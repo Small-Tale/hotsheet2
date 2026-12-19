@@ -75,6 +75,8 @@ export type RealtimeServerMessage =
       available_topics?: string[];
       /** The checkout a `scope=checkout` tickets connection serves (HS2-BR4TFX, HS2-44YMZ1). */
       checkout_scope?: string;
+      /** The client build the web host serves, added by its bridge (HS2-KPJWBK, HS2-00JF6R). */
+      client_build?: string;
     }
   | { type: 'reset'; epoch: string; seq: number }
   | ({ type: 'event' } & RealtimeMustEvent)
@@ -153,6 +155,8 @@ export function parseServerMessage(raw: string): RealtimeServerMessage | undefin
             heartbeat_ms: value.heartbeat_ms,
             ...(value.available_topics === undefined ? {} : { available_topics: value.available_topics }),
             ...(value.checkout_scope === undefined ? {} : { checkout_scope: value.checkout_scope }),
+            // An absent or malformed build (an older or direct host) is not a protocol error.
+            ...(text(value.client_build) ? { client_build: value.client_build } : {}),
           }
         : undefined;
     case 'reset':

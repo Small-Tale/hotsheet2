@@ -62,7 +62,12 @@ export interface RealtimeChannelOptions {
   /** Consecutive failed socket opens before the channel uses the long poll. */
   socketFailuresBeforePoll?: number;
   pollWaitMs?: number;
+  /** The client build a web host's bridge names on `welcome` (HS2-KPJWBK, HS2-00JF6R). */
+  onClientBuild?: (build: string) => void;
 }
+
+/** A connection that ended or failed without a reason of its own (a socket close or refusal). */
+export const REALTIME_CONNECTION_LOST = 'The real-time channel connection was lost.';
 
 const SOCKET_OPEN = 1;
 const DEFAULT_SOCKET_FAILURES_BEFORE_POLL = 2;
@@ -80,6 +85,11 @@ export class RealtimeChannel {
   private readonly subscribers = new Map<string, Set<RealtimeSubscriber>>();
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
   private readonly availabilityListeners = new Set<() => void>();
+  private readonly failureListeners = new Set<(reason: unknown) => void>();
+  /** The current connection's own failure, such as the long poll's HTTP error (HS2-00JF6R). */
+  private failure: unknown;
+  /** Ends the current reconnect backoff early (HS2-00JF6R). */
+  private nap: AbortController | undefined;
   private availableTopics: ReadonlySet<string> | undefined;
   private scopedCheckout: string | undefined;
   private currentStatus: RealtimeStatus = 'idle';
@@ -112,6 +122,26 @@ export class RealtimeChannel {
   onStatus(listener: (status: RealtimeStatus) => void): () => void {
     this.statusListeners.add(listener);
     return () => this.statusListeners.delete(listener);
+  }
+
+  /**
+   * Every connection that ends or fails while topics are followed: a socket that closed, was refused
+   * or went quiet, or a long poll that failed (HS2-00JF6R). The poll's own error is passed on, so a
+   * caller can recognise a lost project session; a socket gives {@link REALTIME_CONNECTION_LOST}. A
+   * protocol mismatch is reported by the `incompatible` status instead, and stopping reports nothing.
+   */
+  onFailure(listener: (reason: unknown) => void): () => void {
+    this.failureListeners.add(listener);
+    return () => this.failureListeners.delete(listener);
+  }
+
+  /**
+   * Retry now if the channel is waiting out a reconnect backoff, and start the backoff over
+   * (HS2-ZTAJ1R, HS2-00JF6R). A connected, idle or incompatible channel ignores it, so a wake never
+   * adds a request of its own.
+   */
+  wake(): void {
+    this.nap?.abort();
   }
 
   /** The latest handshake's explicit topic support, or undefined before negotiation. */
@@ -273,8 +303,29 @@ export class RealtimeChannel {
       }
       // Reconnect after a bounded backoff; a session that was open retries after the first step.
       this.setStatus('connecting');
-      await this.delay(boundedBackoffMs(Math.max(failures, 1)), signal);
+      const reason = this.failure ?? new Error(REALTIME_CONNECTION_LOST);
+      this.failure = undefined;
+      for (const listener of [...this.failureListeners]) listener(reason);
+      if (isAborted(signal)) return;
+      if (await this.backoff(boundedBackoffMs(Math.max(failures, 1)), signal)) failures = 0;
     }
+  }
+
+  /** Wait out one backoff step; true when {@link wake} ended it early. */
+  private async backoff(ms: number, signal: AbortSignal): Promise<boolean> {
+    const nap = new AbortController();
+    const stop = () => {
+      nap.abort();
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    this.nap = nap;
+    try {
+      await this.delay(ms, nap.signal);
+    } finally {
+      signal.removeEventListener('abort', stop);
+      if (this.nap === nap) this.nap = undefined;
+    }
+    return nap.signal.aborted && !isAborted(signal);
   }
 
   /** One socket from open to close: `opened` if it got its welcome, `unopened` if it never opened. */
@@ -344,6 +395,7 @@ export class RealtimeChannel {
             this.armLiveness(socket);
             this.cursor.welcome(message.epoch, message.seq);
             this.scopedCheckout = message.checkout_scope;
+            if (message.client_build !== undefined) this.options.onClientBuild?.(message.client_build);
             this.setAvailableTopics(message.available_topics ?? []);
             this.setStatus('open');
             this.sendTopicsChangedSinceHello(socket, helloTopics);
@@ -409,7 +461,10 @@ export class RealtimeChannel {
         const payload = await this.options.poll(this.options.channel, query, wake.signal);
         if (isAborted(wake.signal)) continue;
         const reply = parsePollReply(payload);
-        if (!reply) return 'failed';
+        if (!reply) {
+          this.failure = new Error('The real-time channel sent a reply this client cannot read.');
+          return 'failed';
+        }
         if (reply.protocol !== REALTIME_PROTOCOL) return 'incompatible';
         this.incompatible = undefined;
         answered = true;
@@ -425,6 +480,7 @@ export class RealtimeChannel {
         // A topic change aborts this wait; the loop starts a new poll only if the channel still owns demand.
         if (isAborted(wake.signal)) continue;
         if (reason instanceof RealtimeIncompatibleError) return 'incompatible';
+        this.failure = reason;
         return answered ? 'opened' : 'failed';
       } finally {
         signal.removeEventListener('abort', abortWake);

@@ -68,7 +68,7 @@ describe('HS2-3Z0TNH terminal control', () => {
     expect(refresh).not.toHaveBeenCalled();
     emit(1, 14);
     expect(refresh).toHaveBeenCalledExactlyOnceWith(second);
-    control.legacyReconnected(second);
+    control.streamReconnected(second);
     expect(connections[1]?.retryIncompatible).toHaveBeenCalledOnce();
 
     refresh.mockClear();
@@ -109,7 +109,7 @@ describe('HS2-3Z0TNH terminal control', () => {
     control.sync([first, second]);
     emit(0, 200);
     refresh.mockClear();
-    control.legacyReconnected(first);
+    control.streamReconnected(first);
     expect(control.legacyNeedsRefresh(first, [question(1)])).toBe(true);
     expect(connections[0]?.retryIncompatible).toHaveBeenCalledOnce();
     defined(connections[0]).subscriber.onReset?.();

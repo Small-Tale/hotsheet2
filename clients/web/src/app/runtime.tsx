@@ -87,7 +87,7 @@ import {
   isRemoteClient,
   stampedBrowserAuthMode,
 } from '../client-origin';
-import { createServerProtocolNotices } from '../client-update-notice';
+import { createServerProtocolNotices, noteHostClientBuild } from '../client-update-notice';
 import { createLocalRunStarts, mergeRefreshedCommandRuns } from '../command-run-refresh';
 import { type AiFeedbackDialogState } from '../components/ai-feedback-dialog';
 import { APP_WORKBENCH_ID } from '../components/app-shell';
@@ -6246,6 +6246,8 @@ export async function startHotSheetWebClient(
     reportProtocol: (apiPath, channel, incompatible) => {
       serverProtocolNotices.report(apiPath, channel, incompatible);
     },
+    // The web host names the client build it serves on each channel welcome (HS2-00JF6R).
+    onClientBuild: noteHostClientBuild,
   });
   realtimeChannelsRef.current = realtimeChannels;
   const createProjectCpuFeed = (apiPath: string) => {

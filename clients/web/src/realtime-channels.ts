@@ -8,7 +8,7 @@ import type { RealtimeChannelName } from './realtime-protocol';
  */
 export function createRealtimeChannels(
   api: (apiPath: string) => Pick<Api, 'realtimeWebSocketUrl' | 'realtimePoll'>,
-  options: Partial<Pick<RealtimeChannelOptions, 'openSocket'>> & {
+  options: Partial<Pick<RealtimeChannelOptions, 'openSocket' | 'onClientBuild'>> & {
     reportProtocol?: (apiPath: string, channel: RealtimeChannelName, incompatible: boolean) => void;
   } = {},
 ) {
@@ -36,6 +36,7 @@ export function createRealtimeChannels(
           channel,
           openSocket: options.openSocket ?? ((name) => new WebSocket(server.realtimeWebSocketUrl(name))),
           poll: (name, query, signal) => server.realtimePoll(name, query, signal),
+          ...(options.onClientBuild ? { onClientBuild: options.onClientBuild } : {}),
         });
         found.onStatus((status) => {
           if (status === 'incompatible') options.reportProtocol?.(apiPath, channel, true);
@@ -47,6 +48,10 @@ export function createRealtimeChannels(
     },
     retryIncompatible(apiPath: string): void {
       for (const channel of servers.get(apiPath)?.values() ?? []) channel.retryIncompatible();
+    },
+    /** Retry every channel of this server now if it is backing off (HS2-ZTAJ1R, HS2-00JF6R). */
+    wake(apiPath: string): void {
+      for (const channel of servers.get(apiPath)?.values() ?? []) channel.wake();
     },
     close,
     /** Close every channel (the app is being torn down). */

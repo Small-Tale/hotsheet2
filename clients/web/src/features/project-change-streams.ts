@@ -43,10 +43,12 @@ import {
   containsTicketStoreSyncChange,
   createProjectChangeConsumer,
   createProjectChangeWake,
+  type ProjectChangeResync,
   type ProjectChangeStreamOptions,
   startProjectChangeStream,
 } from '../project-change-poll';
 import { createProjectChangeRefresh } from '../project-change-refresh';
+import { followProjectChannelLifecycle } from '../project-channel-lifecycle';
 import { isProjectSessionLost } from '../project-session-recovery';
 import { RealtimeChannel } from '../realtime-channel';
 import type { RealtimeChannels } from '../realtime-channels';
@@ -248,7 +250,8 @@ export interface ProjectChangeStreamsDependencies {
    * (`false`), or was stopped (`undefined`). Standby's freshness line reads it (HS2-EQVZTZ).
    */
   onStreamHealth?: (projectId: string, live: boolean | undefined) => void;
-  realtimeChannels?: Pick<RealtimeChannels, 'retryIncompatible' | 'close'> & Partial<Pick<RealtimeChannels, 'get'>>;
+  realtimeChannels?: Pick<RealtimeChannels, 'retryIncompatible' | 'close'> &
+    Partial<Pick<RealtimeChannels, 'get' | 'wake'>>;
   /**
    * A project's stream found no session for it on the host, which a host restart empties
    * (HS2-6DPA11). The runtime reopens the project (a local root, or a remote-binding checkout through
@@ -263,6 +266,13 @@ export interface ProjectChangeStreamsDependencies {
   useChangeStreamWorker?: boolean;
   /** Injected for tests; defaults to the bundled module worker. */
   createChangeStreamWorker?: () => ChangeStreamWorkerLike | undefined;
+  /**
+   * Run each project's legacy change stream (`/ws/sync`, `/ws/poll`), which owns the stream lifecycle
+   * while it runs. Off, the project's checkout-scoped tickets channel owns it instead (HS2-00JF6R).
+   * Defaults to the `hotsheet.legacy-change-stream` local setting, on unless it is `false`; HS2-AD0BXV
+   * removes the legacy stream and this switch together.
+   */
+  useLegacyChangeStream?: boolean;
   /** Server-clock estimate fed by stamped turn events (HS2-GA5ASE); defaults to the shared one. */
   serverClocks?: ServerClocks;
 }
@@ -278,6 +288,8 @@ export const CHANGE_STREAM_WORKER_READY_TIMEOUT_SETTING = 'hotsheet.change-strea
 /** Local setting that opts this browser into the shared change-stream worker (HS2-SH9179). */
 export const CHANGE_STREAM_WORKER_SETTING = 'hotsheet.change-stream-worker';
 export const CHANGE_STREAM_SHARED_WORKER_SETTING = 'hotsheet.change-stream-shared-worker';
+/** Local setting that turns the legacy change stream off, so the channels own the lifecycle (HS2-00JF6R). */
+export const LEGACY_CHANGE_STREAM_SETTING = 'hotsheet.legacy-change-stream';
 
 /**
  * Keep a stream handler's own failure out of the transport's `onError`, which reports only a
@@ -299,6 +311,15 @@ export function changeStreamWorkerEnabled(): boolean {
     return localStorage.getItem(CHANGE_STREAM_WORKER_SETTING) === 'true';
   } catch {
     return false;
+  }
+}
+
+/** Whether this browser runs the legacy change stream; only an explicit `false` turns it off (HS2-00JF6R). */
+export function legacyChangeStreamEnabled(): boolean {
+  try {
+    return localStorage.getItem(LEGACY_CHANGE_STREAM_SETTING) !== 'false';
+  } catch {
+    return true;
   }
 }
 
@@ -471,7 +492,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
   );
   const hostPermissionsByProject = new Map<string, ReturnType<typeof followHostPermissions>>();
   /** Each open project's wake: a tab click or the network coming back retries a stream that is down (HS2-ZTAJ1R). */
-  const streamWakes = new Map<string, ReturnType<typeof createProjectChangeWake>>();
+  const streamWakes = new Map<string, () => void>();
   const ticketRefresh = createProjectChangeRefresh<Project>(
     (target) => {
       return projectTabRefresh.request(target);
@@ -481,6 +502,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     },
   );
   const useWorker = dependencies.useChangeStreamWorker ?? changeStreamWorkerEnabled();
+  const useLegacy = dependencies.useLegacyChangeStream ?? legacyChangeStreamEnabled();
   const clocks = dependencies.serverClocks ?? serverClocks;
   let workerHost: ReturnType<typeof createChangeStreamWorkerHost> | undefined;
   // Projects whose bridge advertises it share one change long-poll per origin (HS2-6W1NNF),
@@ -680,7 +702,6 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           ? []
           : [standbySettings, featureSettings, browserGrants, pairingRequests];
         const wake = createProjectChangeWake();
-        streamWakes.set(current.id, wake);
         // HS2-X8E1M2: a remote tab follows its server's view of this computer's session.
         const remoteSession = isRemoteProjectId(current.id) ? remoteSessionChanged : undefined;
         // A failure re-reads the session once per failing streak: the first failure after the stream
@@ -755,61 +776,69 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         // so each change applies once, from whichever transport delivers it first.
         const changeLedger = createChangeCursorLedger();
         changeLedgers.set(current.id, changeLedger);
+        // Event-driven state reconciles when the stream (re)establishes continuity rather than on a
+        // polling timer (HS2-NKCXW4): permissions on every resync, drive connections only after an
+        // outage or overflow (opening the project already loaded them). The legacy stream reports
+        // continuity while it runs; without it, the tickets channel does (HS2-00JF6R).
+        const resyncProject = async (reason: ProjectChangeResync) => {
+          sessionRecheckDue = true;
+          onStreamHealth?.(current.id, true);
+          // HS2-WY8QZX: a reconnect of the project's own authenticated stream gives its mismatched
+          // channels, and Terminal control's, one more attempt.
+          if (reason === 'reconnect') realtimeChannels?.retryIncompatible(current.apiPath);
+          if (reason === 'reconnect') terminalControl.streamReconnected(current);
+          // Opening the tab already read the session; a later resync may have missed a grants event.
+          if (reason !== 'initial') remoteSession?.(current.id);
+          if (reason !== 'initial') orchestrationChanged?.(current);
+          milestonesChanged?.(current);
+          automationChanged?.(current);
+          providerQueue?.resync(current.id);
+          await Promise.all([
+            jobs?.resync(current),
+            refreshPermissions(current.id),
+            ...(refreshAdvisoryClaim ? [refreshAdvisoryClaim(current)] : []),
+            ...(refreshClientNotifications && !hostNotifications?.usingHost()
+              ? [refreshClientNotifications(current)]
+              : []),
+            ...(projectLiveStore ? [projectLiveStore.resync(new Api(current.apiPath))] : []),
+            ...(projectHostHealth ? [projectHostHealth.resync()] : []),
+            ...(projectProviderUsage ? [projectProviderUsage.resync()] : []),
+            ...hostResources.map((resource) => resource?.resync()),
+            ...(liveHistory ? [liveHistory.resync()] : []),
+            refreshTerminalDashboard(true, current),
+            refreshProviderOutbox(current),
+            ...(reason === 'initial' ? [] : [refreshDriveConnections(current, false, true)]),
+            ...(reason === 'initial' || !driveContext ? [] : [driveContext.resync(current.id)]),
+            ...(reason === 'initial' || !launchAvailability ? [] : [launchAvailability.resync(current.id)]),
+          ]);
+        };
+        /** The project's stream failed or dropped; only its transport reports here, never a handler. */
+        const streamFailed = (reason: unknown) => {
+          onStreamHealth?.(current.id, false);
+          if (isProjectSessionLost(reason)) projectSessionLost?.(current);
+          // A stream that stops may have lost its session; retries in the same streak do not re-read.
+          // That covers this page's own remote-mode session too: one that expired or was revoked
+          // while open, even before the stream's first handshake, sends this page no event, so the
+          // failure re-reads it once and an ended session shows its screen (HS2-HFEZ96, HS2-F7FARH).
+          if (sessionRecheckDue) {
+            remoteSession?.(current.id);
+            void browserGrants?.resync();
+          }
+          sessionRecheckDue = false;
+        };
         const changeOptions: ProjectChangeStreamOptions = {
           wake,
           client: new Api(current.apiPath),
           beforeRefresh: () => localTicketMutationBarrier.wait(),
           shouldRefresh,
           filterEvents: legacyChannelFilter(changeLedger),
-          // Event-driven state reconciles when the stream (re)establishes continuity rather than
-          // on a polling timer (HS2-NKCXW4): permissions on every resync, drive connections only
-          // after an outage or overflow (opening the project already loaded them).
           onResync: contained(async (reason, cursor) => {
             if (reason === 'initial') handshakeGap.handshake(cursor);
-            sessionRecheckDue = true;
-            onStreamHealth?.(current.id, true);
-            if (reason === 'reconnect') realtimeChannels?.retryIncompatible(current.apiPath);
-            if (reason === 'reconnect') terminalControl.legacyReconnected(current);
-            // Opening the tab already read the session; a later resync may have missed a grants event.
-            if (reason !== 'initial') remoteSession?.(current.id);
-            if (reason !== 'initial') orchestrationChanged?.(current);
-            milestonesChanged?.(current);
-            automationChanged?.(current);
-            providerQueue?.resync(current.id);
-            await Promise.all([
-              jobs?.resync(current),
-              refreshPermissions(current.id),
-              ...(refreshAdvisoryClaim ? [refreshAdvisoryClaim(current)] : []),
-              ...(refreshClientNotifications && !hostNotifications?.usingHost()
-                ? [refreshClientNotifications(current)]
-                : []),
-              ...(projectLiveStore ? [projectLiveStore.resync(new Api(current.apiPath))] : []),
-              ...(projectHostHealth ? [projectHostHealth.resync()] : []),
-              ...(projectProviderUsage ? [projectProviderUsage.resync()] : []),
-              ...hostResources.map((resource) => resource?.resync()),
-              ...(liveHistory ? [liveHistory.resync()] : []),
-              refreshTerminalDashboard(true, current),
-              refreshProviderOutbox(current),
-              ...(reason === 'initial' ? [] : [refreshDriveConnections(current, false, true)]),
-              ...(reason === 'initial' || !driveContext ? [] : [driveContext.resync(current.id)]),
-              ...(reason === 'initial' || !launchAvailability ? [] : [launchAvailability.resync(current.id)]),
-            ]);
+            await resyncProject(reason);
           }),
           refresh,
           // Only the transport reports here: the handlers contain their own failures.
-          onError: (reason) => {
-            onStreamHealth?.(current.id, false);
-            if (isProjectSessionLost(reason)) projectSessionLost?.(current);
-            // A stream that stops may have lost its session; retries in the same streak do not re-read.
-            // That covers this page's own remote-mode session too: one that expired or was revoked
-            // while open, even before the stream's first handshake, sends this page no event, so the
-            // failure re-reads it once and an ended session shows its screen (HS2-HFEZ96, HS2-F7FARH).
-            if (sessionRecheckDue) {
-              remoteSession?.(current.id);
-              void browserGrants?.resync();
-            }
-            sessionRecheckDue = false;
-          },
+          onError: streamFailed,
           onEvents: contained(async (response) => {
             sessionRecheckDue = true;
             onStreamHealth?.(current.id, true);
@@ -896,7 +925,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void reloadTicketGroups(current);
           }),
         };
-        const stopStream = startStream(current, changeOptions);
+        const stopStream = useLegacy ? startStream(current, changeOptions) : () => undefined;
         const ticketsChannel = realtimeChannels?.get?.(current.apiPath, 'tickets');
         const channelsStop = new AbortController();
         let channelQueue = Promise.resolve();
@@ -946,9 +975,31 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void rereadHostKinds();
             },
           });
+        // HS2-00JF6R: without the legacy stream, the checkout-scoped tickets channel reports the
+        // project's continuity and failures to the same resync and failure handling.
+        const channelLifecycle =
+          !useLegacy &&
+          ticketsChannel &&
+          followProjectChannelLifecycle(ticketsChannel, {
+            resync: (reason) => {
+              void contained(resyncProject)(reason);
+            },
+            failed: streamFailed,
+          });
+        streamWakes.set(current.id, () => {
+          wake.wake();
+          realtimeChannels?.wake?.(current.apiPath);
+          // A wake is the user or the network asking for the project again: without the legacy
+          // stream's reconnect, it also gives mismatched channels one more attempt (HS2-WY8QZX).
+          if (!useLegacy) {
+            realtimeChannels?.retryIncompatible(current.apiPath);
+            terminalControl.streamReconnected(current);
+          }
+        });
         projectChangeStreams.set(current.id, () => {
           streamWakes.delete(current.id);
           stopStream();
+          if (channelLifecycle) channelLifecycle.stop();
           channelsStop.abort();
           ticketChanges?.stop();
           hostChanges?.stop();
@@ -981,12 +1032,13 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
   }
   /**
    * Retry one project's change stream now, or every open project's when no id is given, if it is
-   * backing off after an outage (HS2-ZTAJ1R). A live stream ignores it; it never adds a request.
+   * backing off after an outage (HS2-ZTAJ1R). The project's real-time channels wake too (HS2-00JF6R).
+   * A live stream or channel ignores it; it never adds a request.
    */
   function wakeProjectChangeStream(projectId?: string) {
     if (disposed) return;
-    if (projectId === undefined) for (const wake of streamWakes.values()) wake.wake();
-    else streamWakes.get(projectId)?.wake();
+    if (projectId === undefined) for (const wake of streamWakes.values()) wake();
+    else streamWakes.get(projectId)?.();
   }
   return { syncProjectChangeStreams, wakeProjectChangeStream, dispose };
 }

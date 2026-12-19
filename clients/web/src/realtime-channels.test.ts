@@ -68,3 +68,51 @@ describe('createRealtimeChannels (HS2-5K3XFW)', () => {
     expect(channels.get('/peer', 'host')).not.toBe(remote);
   });
 });
+
+describe('channel lifecycle helpers (HS2-00JF6R)', () => {
+  it('wakes only the named route, and passes each welcome build on', () => {
+    // The welcome arms the channel's liveness timer.
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    const builds: string[] = [];
+    const sockets: RealtimeSocket[] = [];
+    const channels = createRealtimeChannels(
+      (path) => ({
+        realtimeWebSocketUrl: (name) => `ws://host${path}/rt/${name}/ws`,
+        realtimePoll: vi.fn(),
+      }),
+      {
+        openSocket: () => {
+          const opened = { ...socket(), readyState: 0 };
+          sockets.push(opened);
+          return opened;
+        },
+        onClientBuild: (build) => builds.push(build),
+      },
+    );
+    const local = channels.get('/local', 'tickets');
+    const remote = channels.get('/peer', 'tickets');
+    const localWake = vi.spyOn(local, 'wake');
+    const remoteWake = vi.spyOn(remote, 'wake');
+    channels.wake('/peer');
+    channels.wake('/unknown');
+    expect(localWake).not.toHaveBeenCalled();
+    expect(remoteWake).toHaveBeenCalledOnce();
+    local.subscribe('store:*', {});
+    const opened = sockets[0] as RealtimeSocket & { readyState: number };
+    opened.readyState = 1;
+    opened.onopen?.({} as Event);
+    opened.onmessage?.({
+      data: JSON.stringify({
+        type: 'welcome',
+        protocol: 1,
+        epoch: 'C1',
+        seq: 0,
+        heartbeat_ms: 20_000,
+        client_build: 'served-2',
+      }),
+    } as MessageEvent);
+    expect(builds).toEqual(['served-2']);
+    channels.closeAll();
+    vi.unstubAllGlobals();
+  });
+});

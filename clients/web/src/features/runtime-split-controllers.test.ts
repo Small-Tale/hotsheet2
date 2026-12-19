@@ -2683,3 +2683,217 @@ describe('host channel conversation and machine permissions (HS2-5Z8HY5)', () =>
     controller.dispose();
   });
 });
+
+describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
+  class LifecycleSocket implements RealtimeSocket {
+    readyState = 0;
+    onopen: ((event: Event) => void) | null = null;
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onclose: ((event: CloseEvent) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    send() {
+      // The hello and subscriptions are covered by the channel's own tests.
+    }
+    close() {
+      this.readyState = 3;
+    }
+    open(welcome: Record<string, unknown> = { checkout_scope: 'a' }) {
+      this.readyState = 1;
+      this.onopen?.({} as Event);
+      this.onmessage?.({
+        data: JSON.stringify({ type: 'welcome', protocol: 1, heartbeat_ms: 20_000, epoch: 'C1', seq: 0, ...welcome }),
+      } as MessageEvent);
+    }
+    drop() {
+      this.readyState = 3;
+      this.onclose?.({} as CloseEvent);
+    }
+  }
+
+  function owner(options: { legacy: boolean; id?: string }) {
+    const id = options.id ?? 'a';
+    const sockets: LifecycleSocket[] = [],
+      polls: { reject: (reason: unknown) => void }[] = [],
+      backoffs: (() => void)[] = [],
+      channels = new Map<string, RealtimeChannel>(),
+      projects = signal([{ ...project('a'), id }]),
+      noop = vi.fn(async () => undefined),
+      refreshPermissions = vi.fn(async () => undefined),
+      refreshDriveConnections = vi.fn(async () => undefined),
+      browserGrantsResync = vi.fn(async () => undefined),
+      remoteSessionChanged = vi.fn(),
+      projectSessionLost = vi.fn(),
+      health: (boolean | undefined)[] = [],
+      retryIncompatible = vi.fn(),
+      wakeChannels = vi.fn(),
+      controller = createProjectChangeStreamsController({
+        projects,
+        project: () => projects.value[0],
+        shellMode: signal('project'),
+        statsProjectId: signal(undefined),
+        localTicketMutationBarrier: createRefreshBarrier(),
+        localTicketChangeAcknowledgements: new LocalTicketChangeAcknowledgements(),
+        projectTabRefresh: { request: noop },
+        turnStreamEvents: () => [],
+        conversationPersistence: { flush: vi.fn() } as never,
+        updateConversation: vi.fn(),
+        deliverConversationActivity: vi.fn(),
+        refreshDriveConnections,
+        refreshPermissions,
+        serverResolvedPermission: vi.fn(),
+        permissionRulesChanged: vi.fn(),
+        applyTerminalRenamed: vi.fn(),
+        refreshTerminalDashboard: noop,
+        refreshProviderOutbox: noop,
+        refreshCommands: noop,
+        refreshCustomViews: noop,
+        refreshRepositoryStatus: noop,
+        loadConfidenceReport: noop,
+        loadRepositorySize: noop,
+        browserGrants: { applyEvents: noop, resync: browserGrantsResync },
+        remoteSessionChanged,
+        projectSessionLost,
+        onStreamHealth: (_projectId: string, live: boolean | undefined) => health.push(live),
+        useLegacyChangeStream: options.legacy,
+        realtimeChannels: {
+          get: (apiPath: string, name: 'tickets' | 'host' | 'terminal') => {
+            const key = `${apiPath}|${name}`;
+            let channel = channels.get(key);
+            if (!channel) {
+              channel = new RealtimeChannel({
+                channel: name,
+                openSocket: () => {
+                  const socket = new LifecycleSocket();
+                  if (name === 'tickets') sockets.push(socket);
+                  return socket;
+                },
+                poll: () =>
+                  new Promise((_resolve, reject) => {
+                    if (name === 'tickets') polls.push({ reject });
+                  }),
+                delay: () =>
+                  new Promise((resolve) => {
+                    if (name === 'tickets') backoffs.push(resolve);
+                  }),
+                setTimer: () => 0,
+                clearTimer: () => undefined,
+              });
+              channels.set(key, channel);
+            }
+            return channel;
+          },
+          retryIncompatible,
+          wake: wakeChannels,
+          close: vi.fn(),
+        },
+      } as never);
+    controller.syncProjectChangeStreams();
+    const socket = (index: number) => defined(sockets[index]);
+    const retry = async () => {
+      backoffs.shift()?.();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const settle = () => vi.advanceTimersByTimeAsync(0);
+    return {
+      controller,
+      socket,
+      polls,
+      retry,
+      settle,
+      refreshPermissions,
+      refreshDriveConnections,
+      browserGrantsResync,
+      remoteSessionChanged,
+      projectSessionLost,
+      health,
+      retryIncompatible,
+      wakeChannels,
+    };
+  }
+
+  it('runs the resync re-reads and stream health from the channel when the legacy stream is off', async () => {
+    const t = owner({ legacy: false });
+    expect(streams.started).toEqual([]);
+    t.socket(0).open();
+    await t.settle();
+    expect(t.health).toEqual([true]);
+    expect(t.refreshPermissions).toHaveBeenCalledTimes(1);
+    // Opening the project already read its drive connections; only a reconnect reads them again.
+    expect(t.refreshDriveConnections).not.toHaveBeenCalled();
+    expect(t.retryIncompatible).not.toHaveBeenCalled();
+    t.socket(0).drop();
+    await t.settle();
+    expect(t.health).toEqual([true, false]);
+    await t.retry();
+    t.socket(1).open();
+    await t.settle();
+    expect(t.health).toEqual([true, false, true]);
+    expect(t.refreshPermissions).toHaveBeenCalledTimes(2);
+    expect(t.refreshDriveConnections).toHaveBeenCalledTimes(1);
+    // HS2-WY8QZX: the project's own stream reconnected, so mismatched channels get one more attempt.
+    expect(t.retryIncompatible).toHaveBeenCalledWith('/api/a');
+    t.controller.dispose();
+    // A stopped project no longer follows its channel's lifecycle.
+    t.socket(1).drop();
+    await t.settle();
+    expect(t.health).toEqual([true, false, true]);
+  });
+
+  it('rechecks the session once per failing streak, and reopens a lost project session', async () => {
+    const t = owner({ legacy: false, id: remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'far-ab12cd') });
+    t.socket(0).open();
+    await t.settle();
+    // Opening the tab already read its session.
+    expect(t.remoteSessionChanged).not.toHaveBeenCalled();
+    t.socket(0).drop();
+    await t.settle();
+    await t.retry();
+    t.socket(1).drop();
+    await t.settle();
+    await t.retry();
+    t.socket(2).drop();
+    await t.settle();
+    // Three failures in one streak read the session once.
+    expect(t.remoteSessionChanged).toHaveBeenCalledTimes(1);
+    expect(t.browserGrantsResync).toHaveBeenCalledTimes(1);
+    expect(t.projectSessionLost).not.toHaveBeenCalled();
+    // Two refused sockets move the channel to its long poll, whose 404 names a lost session.
+    await t.retry();
+    defined(t.polls[0]).reject(new Error(PROJECT_SESSION_LOST_MESSAGE));
+    await t.settle();
+    expect(t.projectSessionLost).toHaveBeenCalledTimes(1);
+    expect(t.remoteSessionChanged).toHaveBeenCalledTimes(1);
+    t.controller.dispose();
+  });
+
+  it('wakes the project channels, and retries mismatched channels only without the legacy stream', () => {
+    const channelOnly = owner({ legacy: false });
+    channelOnly.controller.wakeProjectChangeStream('a');
+    expect(channelOnly.wakeChannels).toHaveBeenCalledWith('/api/a');
+    expect(channelOnly.retryIncompatible).toHaveBeenCalledWith('/api/a');
+    channelOnly.controller.dispose();
+    const legacy = owner({ legacy: true });
+    legacy.controller.wakeProjectChangeStream();
+    expect(legacy.wakeChannels).toHaveBeenCalledWith('/api/a');
+    expect(legacy.retryIncompatible).not.toHaveBeenCalled();
+    legacy.controller.dispose();
+  });
+
+  it('leaves the lifecycle to the legacy stream while it runs', async () => {
+    const t = owner({ legacy: true });
+    expect(streams.started).toEqual(['/api/a']);
+    t.socket(0).open();
+    await t.settle();
+    t.socket(0).drop();
+    await t.settle();
+    expect(t.health).toEqual([]);
+    expect(t.refreshPermissions).not.toHaveBeenCalled();
+    expect(t.browserGrantsResync).not.toHaveBeenCalled();
+    await defined(streams.onResync.get('/api/a'))('initial', 1);
+    expect(t.health).toEqual([true]);
+    expect(t.refreshPermissions).toHaveBeenCalledTimes(1);
+    defined(streams.onError.get('/api/a'))(new Error(PROJECT_SESSION_LOST_MESSAGE));
+    expect(t.projectSessionLost).toHaveBeenCalledTimes(1);
+    t.controller.dispose();
+  });
+});

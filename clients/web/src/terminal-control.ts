@@ -160,11 +160,12 @@ export function createTerminalControl<T extends ControlProject>(
   return {
     sync,
     /**
-     * The project's legacy stream reconnected: give an incompatible terminal channel one more
-     * attempt (HS2-WY8QZX's reconnect signal, which HS2-00JF6R moves off the legacy stream). The
-     * stamps need no reset, because they name the server run (HS2-C47C43).
+     * The project's stream reconnected, or was woken: give an incompatible terminal channel one more
+     * attempt (HS2-WY8QZX's reconnect signal). The legacy stream reports it while it runs, and the
+     * project's tickets channel without it (HS2-00JF6R). The stamps need no reset, because they name
+     * the server run (HS2-C47C43).
      */
-    legacyReconnected(project: T): void {
+    streamReconnected(project: T): void {
       const id = serverId(project);
       const server = id ? servers.get(id) : undefined;
       server?.connection?.channel.retryIncompatible();

@@ -13,6 +13,7 @@ import {
   installTerminalWebSocketBridge,
   isProjectWebSocketPath,
   webSocketRawText,
+  withRealtimeClientBuild,
   withTerminalReplayParams,
 } from './terminal-ws-bridge';
 import { defined } from './test-defined';
@@ -799,5 +800,53 @@ describe('change bridge client build announcement (HS2-KPJWBK)', () => {
     expect(frames[0]).toEqual({ version: 2, type: 'closed', client: 'tab', project: 'a', subscription: 1 });
     browser.close();
     await once(browser, 'close');
+  });
+});
+
+describe('channel welcome client build (HS2-00JF6R)', () => {
+  it('adds the served build to only the first frame of a channel socket when it is the welcome', async () => {
+    const upstreamHttp = createServer(),
+      upstream = new WebSocketServer({ server: upstreamHttp });
+    servers.push(upstream, upstreamHttp);
+    upstream.on('connection', (socket) => {
+      socket.send(JSON.stringify({ type: 'welcome', protocol: 1, epoch: 'C1', seq: 0, heartbeat_ms: 20_000 }));
+      socket.send(JSON.stringify({ type: 'welcome', protocol: 1, epoch: 'C1', seq: 0, heartbeat_ms: 20_000 }));
+      socket.send(JSON.stringify({ type: 'heartbeat', seq: 0 }));
+    });
+    const upstreamPort = await listen(upstreamHttp),
+      bridgeHttp = createServer();
+    servers.push(bridgeHttp);
+    installProjectWebSocketBridge(
+      { httpServer: bridgeHttp },
+      () => undefined,
+      () => `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=server-only&checkout=p`,
+      () => undefined,
+      () => 'bundle-served',
+    );
+    const bridgePort = await listen(bridgeHttp),
+      browser = new WebSocket(`ws://127.0.0.1:${bridgePort}/__hotsheet/project-api/p/rt/tickets/ws`),
+      frames: Record<string, unknown>[] = [];
+    browser.on('message', (data) => {
+      frames.push(JSON.parse(webSocketRawText(data)) as Record<string, unknown>);
+    });
+    await vi.waitFor(() => {
+      expect(frames).toHaveLength(3);
+    });
+    expect(frames[0]).toMatchObject({ type: 'welcome', client_build: 'bundle-served' });
+    expect(frames[1]).not.toHaveProperty('client_build');
+    expect(frames[2]).toEqual({ type: 'heartbeat', seq: 0 });
+    browser.close();
+    await once(browser, 'close');
+  });
+
+  it('leaves other frames, unknown builds and malformed text unchanged', () => {
+    const welcome = '{"type":"welcome","protocol":1}';
+    expect(withRealtimeClientBuild(welcome, 'b1')).toBe('{"type":"welcome","protocol":1,"client_build":"b1"}');
+    expect(withRealtimeClientBuild(welcome, undefined)).toBeUndefined();
+    expect(withRealtimeClientBuild(welcome, '')).toBeUndefined();
+    expect(withRealtimeClientBuild('{"type":"heartbeat","seq":1}', 'b1')).toBeUndefined();
+    expect(withRealtimeClientBuild('[1]', 'b1')).toBeUndefined();
+    expect(withRealtimeClientBuild('null', 'b1')).toBeUndefined();
+    expect(withRealtimeClientBuild('not json', 'b1')).toBeUndefined();
   });
 });

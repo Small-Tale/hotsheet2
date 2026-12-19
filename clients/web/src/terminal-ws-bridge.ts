@@ -42,6 +42,25 @@ export function webSocketRawText(data: WebSocket.RawData): string {
   return Buffer.from(data).toString('utf8');
 }
 
+/**
+ * A real-time channel's `welcome` frame with the served client build added (HS2-KPJWBK, HS2-00JF6R),
+ * or undefined for any other frame or an unknown build, which then passes unchanged. Every channel
+ * (re)connection starts with one, so a page that outlived a host restart learns of a newer bundle
+ * without polling, as the change mux's subscription answers tell it today.
+ */
+export function withRealtimeClientBuild(frame: string, build: string | undefined): string | undefined {
+  if (!build) return undefined;
+  let message: unknown;
+  try {
+    message = JSON.parse(frame);
+  } catch {
+    return undefined;
+  }
+  if (typeof message !== 'object' || message === null || Array.isArray(message)) return undefined;
+  if ((message as { type?: unknown }).type !== 'welcome') return undefined;
+  return JSON.stringify({ ...message, client_build: build });
+}
+
 export async function browserTerminalAttachTarget(
   requestUrl: string | undefined,
   resolveTarget: TargetResolver = projectTerminalWebSocketUrl,
@@ -558,6 +577,8 @@ export function installProjectWebSocketBridge(
                 ...remoteOptions,
               }),
               pending: Array<{ data: WebSocket.RawData; binary: boolean }> = [];
+            // A channel's first frame is its `welcome`; only that one is read, to name the build.
+            let awaitingWelcome = browserRealtime.test(pathname);
             const stopWatchingRevocation =
               project && remoteOptions
                 ? onRemoteProjectSessionClosed((closed) => {
@@ -575,7 +596,16 @@ export function installProjectWebSocketBridge(
               for (const frame of pending.splice(0)) upstream.send(frame.data, { binary: frame.binary });
             });
             upstream.on('message', (data, binary) => {
-              if (browser.readyState === WebSocket.OPEN) browser.send(data, { binary });
+              if (browser.readyState !== WebSocket.OPEN) return;
+              if (awaitingWelcome && !binary) {
+                awaitingWelcome = false;
+                const welcome = withRealtimeClientBuild(webSocketRawText(data), clientBuild());
+                if (welcome !== undefined) {
+                  browser.send(welcome);
+                  return;
+                }
+              }
+              browser.send(data, { binary });
             });
             // A terminal's ended close code reaches the browser, so it stops reattaching (HS2-QWT94V).
             const closeBrowser = (code?: unknown, reason?: unknown) => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { followHostConversation, isHostConversationKind, parseHostConversationEvent } from './host-conversation';
 import { followHostPermissions } from './host-permissions';
 import {
+  REALTIME_CONNECTION_LOST,
   RealtimeChannel,
   type RealtimeChannelOptions,
   RealtimeIncompatibleError,
@@ -830,5 +831,94 @@ describe('machine-wide permission events (HS2-5Z8HY5)', () => {
     expect(witness.socketAt(0).sent[0]).toMatchObject({ topics: ['permissions'] });
     expect(permissions.machineSupported()).toBe(false);
     permissions.stop();
+  });
+});
+
+describe('stream lifecycle hooks (HS2-00JF6R)', () => {
+  it('reports each ended or failed connection, with the long poll error when there is one', async () => {
+    const { channel, socketAt, pollAt, releaseDelay } = harness();
+    const failures: unknown[] = [];
+    channel.onFailure((reason) => failures.push(reason instanceof Error ? reason.message : reason));
+    channel.subscribe('t', {});
+    socketAt(0).open();
+    socketAt(0).receive(welcome());
+    // A welcomed socket that drops is a failure.
+    socketAt(0).drop();
+    await tick();
+    expect(failures).toEqual([REALTIME_CONNECTION_LOST]);
+    await releaseDelay();
+    // Two refused sockets, then the long poll's own error names the cause.
+    socketAt(1).drop();
+    await tick();
+    await releaseDelay();
+    socketAt(2).drop();
+    await tick();
+    await releaseDelay();
+    expect(failures).toEqual([REALTIME_CONNECTION_LOST, REALTIME_CONNECTION_LOST, REALTIME_CONNECTION_LOST]);
+    pollAt(0).reject(new Error('Project session is not open.'));
+    await tick();
+    expect(failures.at(-1)).toBe('Project session is not open.');
+    await releaseDelay();
+    pollAt(1).resolve({ nope: true });
+    await tick();
+    expect(failures.at(-1)).toBe('The real-time channel sent a reply this client cannot read.');
+    // Stopping reports nothing.
+    const before = failures.length;
+    channel.close();
+    await tick();
+    expect(failures).toHaveLength(before);
+  });
+
+  it('does not report a protocol mismatch as a connection failure', async () => {
+    const { channel, socketAt } = harness();
+    const failures: unknown[] = [];
+    channel.onFailure((reason) => failures.push(reason));
+    channel.subscribe('t', {});
+    socketAt(0).open();
+    socketAt(0).receive({ type: 'incompatible', protocol: 2 });
+    await tick();
+    expect(channel.status).toBe('incompatible');
+    expect(failures).toEqual([]);
+  });
+
+  it('wakes a backoff early and starts it over, and ignores a wake while connected', async () => {
+    const { channel, sockets, socketAt, delays } = harness();
+    channel.subscribe('t', {});
+    // A wake with nothing to cut short does nothing.
+    channel.wake();
+    await tick();
+    expect(sockets).toHaveLength(1);
+    socketAt(0).drop();
+    await tick();
+    expect(delays).toEqual([1_000]);
+    expect(sockets).toHaveLength(1);
+    channel.wake();
+    await tick();
+    expect(sockets).toHaveLength(2);
+    // Opened but never welcomed: still a failure, without counting toward the long-poll fallback.
+    socketAt(1).open();
+    socketAt(1).drop();
+    await tick();
+    channel.wake();
+    await tick();
+    // The woken backoff started over: without the wake the second failure would wait 2 s.
+    expect(delays).toEqual([1_000, 1_000]);
+    socketAt(2).open();
+    socketAt(2).receive(welcome());
+    channel.wake();
+    await tick();
+    expect(channel.status).toBe('open');
+    expect(sockets).toHaveLength(3);
+  });
+
+  it('names the client build a welcome carries, and accepts a welcome without one', () => {
+    const builds: string[] = [];
+    const { channel, socketAt } = harness({ onClientBuild: (build) => builds.push(build) });
+    channel.subscribe('t', {});
+    socketAt(0).open();
+    socketAt(0).receive({ ...welcome(), client_build: 'build-2' });
+    expect(channel.status).toBe('open');
+    expect(builds).toEqual(['build-2']);
+    expect(parseServerMessage(JSON.stringify({ ...welcome(), client_build: 7 }))).toEqual(welcome());
   });
 });
