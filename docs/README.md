@@ -408,7 +408,8 @@ returns (HS2-HM9FRV); omitted overrides retain the registered default and replay
 retain their original route. External-source adapters remain partial
 (HS2-3ETJ26), blocked on native claim evidence (HS2-BPKM76) and authenticated events/setup
 (HS2-SGQ183; Jira and GitLab signed delivery HS2-J3N1TR). Registry-only source support diagnostics and honest external watch capability
-are shipped independently (HS2-FG7ZMF); they do not enable external assignments or drained.
+are shipped independently (HS2-FG7ZMF). A source with an Up Next selector, a bound claim backend and a live verified
+webhook delivery now counts as covered, and `finish drained` reads its Up Next and claims once (HS2-SFQ7C0, shipped).
 A project may opt in to provisional readiness (HS2-2SJPCH): with the committed
 `speculation` policy enabled, `coordination assign` starts a ticket on a prerequisite
 that is in `final_testing` with a pushed `CI gate commit`, records the speculative

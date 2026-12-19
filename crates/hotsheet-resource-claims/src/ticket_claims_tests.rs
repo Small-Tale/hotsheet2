@@ -830,3 +830,28 @@ fn hs2_t0enzg_display_marks_provisional_offline_and_a_conflict_after_reconnect()
     r.offline(&r.b);
     assert!(b.display(connection, &["99"]).is_err());
 }
+
+#[test]
+fn hs2_sfq7c0_live_targets_list_each_connections_live_claims_only() {
+    let local = local();
+    let a = local.session("a");
+    let (github, issue) = TICKETS[0];
+    let (jira, key) = TICKETS[2];
+    assert!(a.live_targets(github).unwrap().is_empty());
+    a.claim(github, issue, "worker-a", None, LEASE).unwrap();
+    a.claim(jira, key, "worker-a", None, LEASE).unwrap();
+    assert_eq!(
+        a.live_targets(github).unwrap(),
+        [ticket_resource(github, issue).unwrap().to_string()]
+    );
+    // Another session sees the same backend state.
+    assert_eq!(local.session("b").live_targets(jira).unwrap().len(), 1);
+    // A lapsed claim is not live.
+    local.clock.advance_ms(61_000);
+    assert!(a.live_targets(github).unwrap().is_empty());
+    let unbound = session(&local.dir.path().join("c"), None);
+    assert_eq!(
+        unbound.live_targets(github).unwrap_err().code(),
+        "unsupported"
+    );
+}

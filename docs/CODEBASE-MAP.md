@@ -1007,6 +1007,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/checkout_page.rs   #   shared batched k-way checkout page merge, cursor codec (v2 for ID and v3 for timestamp sorts, HS2-6G4M4D), filter fingerprint, counts envelope (server + serverless MCP, HS2-JVF20F)
       src/note_doctor_checkout.rs # checkout-wide note-doctor sweep: each linked Markdown/Git store swept, findings labelled by connection and qualified id, other providers listed as unsupported (CLI + server + serverless MCP, HS2-ZD72B0)
       src/orchestration/transport_paths.rs # Shared orchestration routing, machine-local path and cached cleanup classifiers (HS2-G131DP). CLI runtime, MCP and server TLS keep their own adapters.
+      src/watch_proofs.rs    #   HS2-SFQ7C0 metadata-only webhook watch proofs a server publishes to <HOTSHEET_HOME>/coordination-watch/<pid>.json and the coordinator's live-server filter
       src/claim_backends.rs  #   claim backend configurations and namespace/data-source bindings in machine (<HOTSHEET_HOME>/resource-claims/configurations.json) and project (.hotsheet2/resource-claims.json) scopes; git_store_sources (store:<instanceId>) (HS2-JJWESD, docs/36 §36.13)
       src/gitref_cas.rs      #   Git-ref compare-and-swap markers (refs/hotsheet/claims/<ulid>, refs/hotsheet/resource-claims/<ns>/<res>): acquire/renew/release with force-with-lease, fencing (HS2-WJF0D8, docs/36 §36.14)
       src/claim_codec.rs     #   ClaimKey and the plain:/hmac-sha256:/enc:v1: metadata codecs shared by ticket and resource claims (HS2-EWGPTZ, docs/36 §36.15)
@@ -2016,6 +2017,12 @@ private ledger through `hotsheet-ticketing/src/orchestration/hosted_validations.
 capability/limitation diagnostics without adapter or secret resolution (HS2-FG7ZMF);
 `source_support_tests.rs` and `tests/support/source_support.rs` pin metadata transitions,
 zero external requests and exact unchanged state on rejected foreign transitions.
+HS2-SFQ7C0: `source_support::ExternalFacts` adds claim-backend bindings and live server
+watch proofs (`hotsheet-ticketing/src/watch_proofs.rs`, `<home>/coordination-watch/<pid>.json`,
+published by `hotsheet-server/src/github_webhooks.rs::mark_watch_verified`), so a fully
+covered external source leaves `uncovered_sources`; `Coordinator::finish_with_probe` reads it
+once through `ExternalQueueProbe` (CLI `dispatch/provider_claims.rs::ExternalQueue`);
+`source_coverage_tests.rs` pins the matrix.
 `dispatch/coordination.rs` exposes idempotent setup,
 registration, exact dispatch/acknowledgement, findings-note validation with
 full-precision claim authority, optional per-assignment route-evidence validation

@@ -508,6 +508,20 @@ impl TicketClaims {
         Ok(ended)
     }
 
+    /// HS2-SFQ7C0: every live process claim on the connection's tickets, as backend
+    /// targets (`<namespace>/<resource>`). A coordinator refuses `drained` while any
+    /// remains. An unbound connection is unsupported, never an empty list.
+    pub fn live_targets(&self, connection_id: &str) -> Result<Vec<String>, TicketClaimError> {
+        let bound = self.require(connection_id)?;
+        let namespace = ticket_resource(connection_id, "probe")?.namespace().clone();
+        Ok(bound
+            .backend
+            .list(&namespace)?
+            .iter()
+            .map(crate::model::Claim::target)
+            .collect())
+    }
+
     /// The ticket's claim as this machine sees it. `worker` marks the caller's own claim
     /// and surfaces its local provisional or conflict state.
     pub fn status(

@@ -41,6 +41,8 @@ struct RecentDeliveries {
     revisions: HashMap<String, String>,
     /// Process-local proof tied to the actual HMAC key bytes, not only its name.
     verified_sources: HashMap<String, [u8; 32]>,
+    /// HS2-SFQ7C0: the metadata of each verified source, mirrored for the coordinator.
+    watch_proofs: HashMap<String, hotsheet_ticketing::watch_proofs::WatchProof>,
 }
 
 /// Shared by every signed provider route (GitHub, and Jira/GitLab under HS2-J3N1TR);
@@ -114,14 +116,51 @@ impl DeliveryState {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn mark_verified(&self, source_key: &str, secret: &[u8]) {
         let mut recent = self.0.lock_or_recover();
         if recent.verified_sources.len() >= MAX_DELIVERIES {
             recent.verified_sources.clear();
+            recent.watch_proofs.clear();
         }
         recent
             .verified_sources
             .insert(source_key.to_owned(), secret_proof(secret));
+    }
+
+    /// HS2-SFQ7C0: [`Self::mark_verified`] plus the source's metadata-only proof. Returns
+    /// whether the published proof set changed (a new source, or a bounded-map reset).
+    fn mark_verified_proof(
+        &self,
+        source_key: &str,
+        secret: &[u8],
+        proof: hotsheet_ticketing::watch_proofs::WatchProof,
+    ) -> bool {
+        let mut recent = self.0.lock_or_recover();
+        let mut changed = false;
+        if recent.verified_sources.len() >= MAX_DELIVERIES {
+            recent.verified_sources.clear();
+            changed = !recent.watch_proofs.is_empty();
+            recent.watch_proofs.clear();
+        }
+        recent
+            .verified_sources
+            .insert(source_key.to_owned(), secret_proof(secret));
+        if !recent.watch_proofs.contains_key(source_key) {
+            recent.watch_proofs.insert(source_key.to_owned(), proof);
+            changed = true;
+        }
+        changed
+    }
+
+    /// The metadata of every source verified during this process.
+    fn watch_proofs(&self) -> Vec<hotsheet_ticketing::watch_proofs::WatchProof> {
+        self.0
+            .lock_or_recover()
+            .watch_proofs
+            .values()
+            .cloned()
+            .collect()
     }
 
     pub(crate) fn verified(&self, source_key: &str, secret: &[u8]) -> bool {
@@ -134,10 +173,13 @@ impl DeliveryState {
 
     fn unverify_connection(&self, connection_id: &str) {
         let prefix = format!("{connection_id}:");
-        self.0
-            .lock_or_recover()
+        let mut recent = self.0.lock_or_recover();
+        recent
             .verified_sources
             .retain(|key, _| !key.starts_with(&prefix));
+        recent
+            .watch_proofs
+            .retain(|_, proof| proof.connection_id != connection_id);
     }
 }
 
@@ -173,6 +215,46 @@ impl Drop for DeliveryReservation {
 
 pub(crate) fn forget_connection(state: &AppState, connection_id: &str) {
     state.webhook_deliveries.unverify_connection(connection_id);
+    publish_watch_proofs(state);
+}
+
+/// HS2-SFQ7C0: a signed delivery from `connection`, verified with `secret_ref`, was
+/// re-read during this process. Records the in-memory proof `watch` reads and mirrors
+/// the process's metadata-only proof set for the coordinator's coverage report.
+pub(crate) fn mark_watch_verified(
+    state: &AppState,
+    connection: &ProviderConnection,
+    secret_ref: &str,
+    secret: &[u8],
+) {
+    let key = format!("{}:{}:{secret_ref}", connection.id, connection.locator);
+    let proof = hotsheet_ticketing::watch_proofs::WatchProof {
+        connection_id: connection.id.clone(),
+        provider: connection.provider.to_string(),
+        locator: connection.locator.clone(),
+        secret_ref: secret_ref.to_owned(),
+        verified_at: OffsetDateTime::now_utc()
+            .format(&Rfc3339)
+            .unwrap_or_default(),
+    };
+    if state
+        .webhook_deliveries
+        .mark_verified_proof(&key, secret, proof)
+    {
+        publish_watch_proofs(state);
+    }
+}
+
+/// Mirror this process's proof set to `<machine home>/coordination-watch/<pid>.json`.
+/// A failed write leaves the coordinator fail-closed (the source stays uncovered).
+fn publish_watch_proofs(state: &AppState) {
+    if let Err(error) = hotsheet_ticketing::watch_proofs::publish(
+        state.machine_home(),
+        std::process::id(),
+        &state.webhook_deliveries.watch_proofs(),
+    ) {
+        tracing::warn!(%error, "could not publish webhook watch proofs for coordination");
+    }
 }
 
 #[derive(Serialize)]
@@ -561,7 +643,6 @@ fn receive_sync(
         .and_then(serde_json::Value::as_str)
         .filter(|value| !value.is_empty())
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "GitHub webhook not configured"))?;
-    let verification_key = format!("{connection_id}:{}:{secret_ref}", connection.locator);
     let checkouts = linked_checkouts(state, &connection)?;
     if checkouts.is_empty() {
         return Err(ApiError::new(
@@ -690,9 +771,7 @@ fn receive_sync(
             // The authoritative 404 confirms removal. There is no issue revision to
             // compare after deletion; the signed delivery id prevents a duplicate.
             read.check().map_err(connection_credential_error)?;
-            state
-                .webhook_deliveries
-                .mark_verified(&verification_key, secret.as_bytes());
+            mark_watch_verified(state, &connection, secret_ref, secret.as_bytes());
             state.emit(ChangeEvent {
                 live: None,
                 cursor: None,
@@ -737,9 +816,7 @@ fn receive_sync(
     }
     if signed_at < authoritative_at {
         read.check().map_err(connection_credential_error)?;
-        state
-            .webhook_deliveries
-            .mark_verified(&verification_key, secret.as_bytes());
+        mark_watch_verified(state, &connection, secret_ref, secret.as_bytes());
         reservation.commit();
         return Ok(Json(WebhookReceipt {
             accepted: false,
@@ -753,9 +830,7 @@ fn receive_sync(
     let fresh = state
         .webhook_deliveries
         .newer_revision(&issue_key, &ticket.updated_at);
-    state
-        .webhook_deliveries
-        .mark_verified(&verification_key, secret.as_bytes());
+    mark_watch_verified(state, &connection, secret_ref, secret.as_bytes());
     if fresh {
         state.emit(ChangeEvent {
             live: None,
@@ -801,6 +876,32 @@ mod tests {
         assert!(recent.seen.len() <= MAX_DELIVERIES);
         assert!(recent.order.len() <= MAX_DELIVERIES);
         assert!(recent.revisions.len() <= MAX_DELIVERIES);
+    }
+
+    #[test]
+    fn hs2_sfq7c0_proof_set_changes_only_on_new_or_forgotten_sources() {
+        let deliveries = DeliveryState::default();
+        let proof = |id: &str| hotsheet_ticketing::watch_proofs::WatchProof {
+            connection_id: id.into(),
+            provider: "github".into(),
+            locator: "synthetic/repo".into(),
+            secret_ref: "hook-ref".into(),
+            verified_at: "2026-12-19T00:00:00Z".into(),
+        };
+        let key = |id: &str| format!("{id}:synthetic/repo:hook-ref");
+        assert!(deliveries.mark_verified_proof(&key("a"), b"synthetic", proof("a")));
+        // A later delivery from the same source republishes nothing.
+        assert!(!deliveries.mark_verified_proof(&key("a"), b"synthetic", proof("a")));
+        assert!(deliveries.mark_verified_proof(&key("b"), b"synthetic", proof("b")));
+        assert!(deliveries.verified(&key("a"), b"synthetic"));
+        deliveries.unverify_connection("a");
+        assert!(!deliveries.verified(&key("a"), b"synthetic"));
+        let left: Vec<_> = deliveries
+            .watch_proofs()
+            .into_iter()
+            .map(|proof| proof.connection_id)
+            .collect();
+        assert_eq!(left, ["b"]);
     }
 
     #[test]

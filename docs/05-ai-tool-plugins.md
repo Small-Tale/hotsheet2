@@ -3597,8 +3597,7 @@ support (HS2-FG7ZMF): canonical provider capabilities (with the host-dependent
 `write_behind` always false, HS2-15RTJ9), native query/evidence-read support,
 current queue/claim/event verification support, configuration state and explicit reasons.
 A source with Up Next names its `up_next_label` (GitHub `up-next`, a Jira source's
-configured label, default `up-next`; HS2-W95F5Z); the field is omitted otherwise, and Jira
-stays uncovered for drained until HS2-J3N1TR and HS2-3SJ8JX.
+configured label, default `up-next`; HS2-W95F5Z); the field is omitted otherwise.
 These entries never resolve an adapter, credential or external ticket, and do not prove
 remote availability or authorize a mailbox transition. Disabled, missing, invalid and
 reconfigured source metadata stay distinct; an unregistered connection gets an explicit
@@ -3606,11 +3605,40 @@ unknown-source error. Additional Git stores remain outside the selected local ob
 Older snapshots omit `source_support`; reading them defaults this field to an empty report,
 without changing the persisted pool schema or role versions. Foreign-source assignment
 replay, handoff, recovery, review-return and code/findings completion remain rejected before
-state mutation. HS2-SGQ183 adds a signed GitHub ingress and manual callback setup,
-but headless coordination reports `event_subscription:false` for GitHub/Jira/GitLab
-until native event consumption and claim verification land. Server GitHub descriptors
-can report `watch:true` after a verified delivery; Git retains its implemented watch
-capability in coordination.
+state mutation. HS2-SGQ183 (GitHub) and HS2-J3N1TR (Jira, GitLab) add signed ingress;
+server descriptors report `watch:true` only after a verified, re-read delivery in the
+current server process. Git retains its implemented watch capability in coordination.
+
+**External source coverage (HS2-SFQ7C0).** An external source is _covered_, and leaves
+`uncovered_sources`, only while all of these hold; when any is missing it stays uncovered
+(fail-closed) with the matching reason:
+
+1. the connection is enabled, its descriptor validates and checkout metadata agrees
+   (otherwise `source_disabled`, `provider_descriptor_unavailable` or
+   `checkout_source_metadata_mismatch`);
+2. it has an Up Next selector, `capabilities.up_next`: GitHub's label or a Jira source's
+   per-source label. GitLab has none, so it stays uncovered for automatic dispatch
+   (`up_next_unsupported`);
+3. it is bound to a claim backend (`resource source bind`, project binding first, then
+   machine; HS2-3SJ8JX), so process claims are real (`native_claims_unsupported`
+   otherwise; reported as `claim_verification`);
+4. a live server on this machine verified and re-read a signed delivery from this exact
+   source (connection id, provider, locator and webhook key reference) during its current
+   process (`coordination_events_unavailable` otherwise; reported as
+   `event_subscription`).
+
+Each server mirrors its in-memory proof set, metadata only (never a key value or digest),
+to `<machine home>/coordination-watch/<pid>.json`; a key-reference change withdraws it.
+A proof counts only while an instance record names that live pid and the proof is not
+older than the record, so a stopped, crashed or restarted server proves nothing until its
+own next verified delivery. A covered source reports `queue_observed:true`. Waits also
+watch the proof directory, so publishing or withdrawing a proof wakes them; snapshots and
+waits read local files only and never a provider. `coordination finish --reason drained`
+is the one explicit read: for each covered source it queries the provider's open Up Next
+and lists the bound backend's live claims once, refusing `drained` when either is
+non-empty or the read fails. `finish --reason blocked` reads nothing. A webhook key whose
+value is rotated under the same reference is only noticed by the server; the coordinator
+keeps the proof until that server withdraws it (HS2-DG8CNX).
 This workflow adds no timer network polling. Remote CI completion needs an actual
 supported status/event route or human cue; without one the integrator reports the
 specific pending CI and unavailable wake route instead of reporting exhaustion.

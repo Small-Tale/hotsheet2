@@ -156,11 +156,17 @@ impl Coordinator {
             .into_iter()
             .filter(|c| c.id == self.project_id)
             .collect();
-        let source_support = super::source_support::reports(
+        let external_facts = super::source_support::ExternalFacts::load(
+            &self.registry_home,
+            &self.project,
+            &connections,
+        );
+        let source_support = super::source_support::reports_with(
             selected_connection.as_deref(),
             &self.source,
             &connections,
             &checkouts,
+            &external_facts,
         );
         // Store-only links are named by their directory in the coverage gaps (HS2-83KFB5).
         let mut store_ids = std::collections::BTreeMap::new();
@@ -192,6 +198,10 @@ impl Coordinator {
         }
         uncovered_sources.sort();
         uncovered_sources.dedup();
+        // HS2-SFQ7C0: a source every coverage condition holds for is observed through
+        // its verified delivery, bound claims and Up Next; `finish` reads it once.
+        let covered = super::source_support::covered_external(&source_support);
+        uncovered_sources.retain(|id| !covered.contains(id));
         let coverage_gaps = super::source_support::coverage_gaps(
             &uncovered_sources,
             &source_support,

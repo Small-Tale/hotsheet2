@@ -55,6 +55,8 @@ pub mod scope;
 #[cfg(test)]
 mod scope_tests;
 mod snapshot;
+#[cfg(test)]
+mod source_coverage_tests;
 mod source_support;
 #[cfg(test)]
 mod source_support_tests;
@@ -96,6 +98,22 @@ pub use preferences::{
 pub use retire::{RetiredAssignment, RetirementReport, SkippedRetirement};
 pub use strategy::{IntegrationStrategy, StrategyPolicy, StrategyRequest};
 pub use worker_shipping::{IntegrationRecord, read_integration_records};
+
+/// HS2-SFQ7C0: what `finish drained` reads once from a covered external source.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExternalQueueState {
+    /// Native ids of the source's open Up Next tickets.
+    pub up_next: Vec<String>,
+    /// Targets of live process claims on its bound claim backend.
+    pub live_claims: Vec<String>,
+}
+
+/// HS2-SFQ7C0: the one-shot read `finish drained` makes of each covered external source
+/// (its Up Next query and bound-backend claims). Snapshots and waits never call it, so
+/// no provider is read on a timer. An error refuses `drained`.
+pub trait ExternalQueueProbe {
+    fn read(&self, connection_id: &str) -> Result<ExternalQueueState, String>;
+}
 
 pub struct Coordinator {
     pub(crate) directory: PathBuf,
@@ -1352,12 +1370,56 @@ impl Coordinator {
         })
     }
 
+    /// HS2-SFQ7C0: a covered external source is drained only when its own Up Next is
+    /// empty and its bound backend holds no live claim, read now. Fail-closed.
+    fn external_drained(
+        snapshot: &Snapshot,
+        probe: Option<&dyn ExternalQueueProbe>,
+    ) -> Result<(), CoordinationError> {
+        for id in source_support::covered_external(&snapshot.source_support) {
+            let Some(probe) = probe else {
+                return Err(CoordinationError::Conflict(format!(
+                    "covered source '{id}' cannot be declared drained without reading its Up Next and claims"
+                )));
+            };
+            let state = probe.read(&id).map_err(|error| {
+                CoordinationError::Conflict(format!(
+                    "covered source '{id}' could not confirm its Up Next and claims: {error}"
+                ))
+            })?;
+            if !state.live_claims.is_empty() {
+                return Err(CoordinationError::Conflict(format!(
+                    "live ticket claims remain in flight in source '{id}'"
+                )));
+            }
+            if !state.up_next.is_empty() {
+                return Err(CoordinationError::Conflict(format!(
+                    "Up Next is not drained in source '{id}'"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn finish(
         &self,
         integrator: &str,
         generation: &str,
         now: i64,
         reason: &str,
+    ) -> Result<(), CoordinationError> {
+        self.finish_with_probe(integrator, generation, now, reason, None)
+    }
+
+    /// [`Self::finish`] that can confirm covered external sources (HS2-SFQ7C0). Without
+    /// a probe, a covered external source refuses `drained`.
+    pub fn finish_with_probe(
+        &self,
+        integrator: &str,
+        generation: &str,
+        now: i64,
+        reason: &str,
+        probe: Option<&dyn ExternalQueueProbe>,
     ) -> Result<(), CoordinationError> {
         if !matches!(reason, "drained" | "blocked") {
             return Err(CoordinationError::Conflict(
@@ -1392,6 +1454,9 @@ impl Coordinator {
             return Err(CoordinationError::Conflict(
                 "provider queue cannot be declared drained without its query/event adapter".into(),
             ));
+        }
+        if reason == "drained" {
+            Self::external_drained(&snapshot, probe)?;
         }
         // HS2-V9BXWF: an assignment whose selected-source ticket is closed is terminal
         // for `finish`, including review-returned and findings handoffs.

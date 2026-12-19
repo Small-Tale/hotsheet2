@@ -1688,7 +1688,16 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         CoordinationCmd::Finish {
             integrator: i,
             reason,
-        } => coordinator.finish(&i.id, &i.session, now, &reason)?,
+        } => coordinator.finish_with_probe(
+            &i.id,
+            &i.session,
+            now,
+            &reason,
+            Some(&super::provider_claims::ExternalQueue {
+                store: &ctx.path,
+                project: &args.project,
+            }),
+        )?,
         CoordinationCmd::Leave { identity: i, role } => {
             coordinator.leave(role, &i.id, &i.session)?
         }

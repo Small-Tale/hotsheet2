@@ -408,7 +408,6 @@ fn receive_sync(
     let authoritative = provider.get(&delivered.native_id);
     read.check().map_err(connection_credential_error)?;
     let issue_key = format!("{connection_id}:{}", delivered.native_id);
-    let verified = verification_key(&connection, reference);
     let ticket = match authoritative {
         Ok(ticket) => ticket,
         // Jira reports deletion; GitLab has no deletion hook, so its authoritative
@@ -416,7 +415,12 @@ fn receive_sync(
         Err(ProviderError::NotFound { .. })
             if delivered.deleted || kind == ProviderKind::GitLab =>
         {
-            deliveries.mark_verified(&verified, secret.as_bytes());
+            crate::github_webhooks::mark_watch_verified(
+                state,
+                &connection,
+                reference,
+                secret.as_bytes(),
+            );
             emit(
                 state,
                 connection_id,
@@ -429,7 +433,12 @@ fn receive_sync(
         }
         Err(ProviderError::NotFound { .. }) => {
             // A Jira edit raced a deletion; the deletion delivery reports it.
-            deliveries.mark_verified(&verified, secret.as_bytes());
+            crate::github_webhooks::mark_watch_verified(
+                state,
+                &connection,
+                reference,
+                secret.as_bytes(),
+            );
             reservation.commit();
             return Ok(receipt(state, false, false));
         }
@@ -461,7 +470,7 @@ fn receive_sync(
     read.check().map_err(connection_credential_error)?;
     // A delayed or stale delivery re-reads a revision already emitted: no event.
     let fresh = deliveries.advance_revision(&issue_key, &at, &notes);
-    deliveries.mark_verified(&verified, secret.as_bytes());
+    crate::github_webhooks::mark_watch_verified(state, &connection, reference, secret.as_bytes());
     if fresh {
         emit(
             state,

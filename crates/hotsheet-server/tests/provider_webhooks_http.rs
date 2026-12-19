@@ -331,6 +331,18 @@ async fn poll(router: &axum::Router, since: u64) -> Value {
     body
 }
 
+/// HS2-SFQ7C0: the metadata-only proof set this server published for the coordinator.
+fn published_proofs(fx: &Fixture) -> Value {
+    let path = fx
+        ._dir
+        .path()
+        .join("home/coordination-watch")
+        .join(format!("{}.json", std::process::id()));
+    std::fs::read_to_string(path).map_or(Value::Null, |text| {
+        serde_json::from_str::<Value>(&text).unwrap()["proofs"].clone()
+    })
+}
+
 async fn watch(router: &axum::Router, id: &str) -> Value {
     let (status, providers) = send(router, authed("GET", "/providers", None)).await;
     assert_eq!(status, StatusCode::OK);
@@ -420,6 +432,13 @@ async fn hs2_j3n1tr_jira_signed_delivery_rereads_and_replays_once() {
     assert_eq!(events[0]["store"], "jira-synthetic");
     assert_eq!(events[0]["id"], "SYN-7");
     assert_eq!(watch(router, "jira-synthetic").await, true);
+    // HS2-SFQ7C0: the verified source is mirrored for the coordinator, metadata only.
+    assert_eq!(
+        published_proofs(&fx),
+        json!([{"connection_id":"jira-synthetic","provider":"jira","locator":"SYN",
+            "secret_ref":KEY,"verified_at":published_proofs(&fx)[0]["verified_at"]}])
+    );
+    assert!(!published_proofs(&fx).to_string().contains(VALUE));
     let (_, setup) = send(
         router,
         authed("GET", "/providers/jira-synthetic/webhook", None),
@@ -512,6 +531,8 @@ async fn hs2_j3n1tr_jira_signed_delivery_rereads_and_replays_once() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(setup["active"], false);
+    // HS2-SFQ7C0: and withdraws the coordinator's proof with it.
+    assert_eq!(published_proofs(&fx), Value::Null);
     let (status, _) = send(router, jira_delivery(&signature, Some("d-6"), &body)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

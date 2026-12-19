@@ -141,6 +141,11 @@ impl Coordinator {
         if tickets.is_dir() {
             watched.push((tickets.as_path(), RecursiveMode::Recursive));
         }
+        // HS2-SFQ7C0: a server publishing or withdrawing a webhook watch proof changes
+        // source coverage, so it wakes this wait like any other registry change.
+        let watch_proofs = hotsheet_ticketing::watch_proofs::proof_dir(&registry_home);
+        std::fs::create_dir_all(&watch_proofs)?;
+        watched.push((watch_proofs.as_path(), RecursiveMode::NonRecursive));
         // Subscribe before reading/registering: a producer may arrive at any startup
         // point, and durable state closes the watch/reconnect race. Every path is
         // registered before the platform watcher starts once (HS2-N1QDZW). HS2-F6F42W:
@@ -277,11 +282,15 @@ impl Coordinator {
                             p.starts_with(&tickets)
                                 || p == &registry_file
                                 || p == &providers_file
+                                || p.starts_with(&watch_proofs)
                                 || p.file_name().is_some_and(|n| n == "state.json")
                         });
                     ticket_changed = event.need_rescan()
                         || event.paths.iter().any(|p| {
-                            p.starts_with(&tickets) || p == &registry_file || p == &providers_file
+                            p.starts_with(&tickets)
+                                || p == &registry_file
+                                || p == &providers_file
+                                || p.starts_with(&watch_proofs)
                         });
                 }
                 Ok(Ok(_)) => {}

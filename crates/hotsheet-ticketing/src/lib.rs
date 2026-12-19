@@ -103,6 +103,7 @@ pub mod sync_replay;
 pub mod sync_saved_writes;
 pub mod sync_stale_locks;
 pub mod terminal_limits;
+pub mod watch_proofs;
 pub mod wire;
 pub mod zone_database;
 

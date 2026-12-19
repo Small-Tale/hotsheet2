@@ -361,3 +361,143 @@ fn hs2_gsaa65_provider_claim_next_and_claim_run_route_through_the_bound_backend(
         "{next}"
     );
 }
+
+/// HS2-SFQ7C0: the coordinator covers the bound GitHub source only once a live server
+/// published a watch proof for its exact webhook configuration, and `finish drained` then
+/// reads the provider's Up Next once through the real binary instead of trusting it.
+#[test]
+fn hs2_sfq7c0_coordinator_covers_a_verified_bound_source_and_reads_it_to_finish() {
+    let f = Fixture::new();
+    let project = f.project();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &[
+            "-c",
+            "user.name=Synthetic",
+            "-c",
+            "user.email=synthetic@example.test",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "synthetic",
+        ][..],
+    ] {
+        let status = hotsheet_ticketing::git::command()
+            .args(args)
+            .current_dir(&project)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    std::fs::write(
+        f.store().join("providers.json"),
+        format!(
+            r#"{{"connections":[{{"id":"{CONNECTION}","provider":"github","locator":"acme/repo","settings":{{"api_base":"http://{}","credential":{{"secret":"cli-bundle"}},"webhook":{{"secret":"hs2-sfq7c0-hook"}}}}}}]}}"#,
+            f.github.addr
+        ),
+    )
+    .unwrap();
+    let project_arg = project.to_str().unwrap();
+    let coordination = |args: &[&str]| -> Output {
+        let mut all = vec!["coordination", "--project", project_arg];
+        all.extend_from_slice(args);
+        f.run(&all)
+    };
+    let status = |label: &str| -> serde_json::Value {
+        let output = coordination(&["status"]);
+        assert!(output.status.success(), "{label}: {}", text(&output));
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let registered = coordination(&[
+        "register",
+        "--role",
+        "integrator",
+        "--id",
+        "integrator",
+        "--session",
+        "s1",
+    ]);
+    assert!(registered.status.success(), "{}", text(&registered));
+    assert_eq!(
+        status("unbound")["uncovered_sources"],
+        serde_json::json!([CONNECTION])
+    );
+
+    // Bound, but no server verified a delivery: still uncovered.
+    f.bind();
+    assert_eq!(
+        status("unproven")["uncovered_sources"],
+        serde_json::json!([CONNECTION])
+    );
+
+    // A live server (this test process) published a proof for the exact source.
+    let home = f.root.path().join("home");
+    let instances = home.join("instances");
+    std::fs::create_dir_all(&instances).unwrap();
+    let record = instances.join("synthetic.json");
+    std::fs::write(
+        &record,
+        serde_json::json!({"pid": std::process::id(), "url": "http://127.0.0.1:9",
+            "secret": "synthetic-bearer", "store_path": "/nonexistent-synthetic-store"})
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&record)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
+    hotsheet_ticketing::watch_proofs::publish(
+        &home,
+        std::process::id(),
+        &[hotsheet_ticketing::watch_proofs::WatchProof {
+            connection_id: CONNECTION.into(),
+            provider: "github".into(),
+            locator: "acme/repo".into(),
+            secret_ref: "hs2-sfq7c0-hook".into(),
+            verified_at: "2026-12-19T00:00:00Z".into(),
+        }],
+    )
+    .unwrap();
+    let covered = status("covered");
+    assert_eq!(covered["uncovered_sources"], serde_json::json!([]));
+    let support = covered["source_support"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["connection_id"] == CONNECTION)
+        .unwrap()
+        .clone();
+    assert_eq!(support["queue_observed"], true, "{support}");
+    assert_eq!(support["event_subscription"], true, "{support}");
+    assert_eq!(support["claim_verification"], true, "{support}");
+    // Snapshots never read the provider.
+    assert_eq!(f.github.reads.load(Ordering::SeqCst), 0);
+
+    // The synthetic Up Next still holds #41 and #42: drained is refused after one read.
+    let refused = coordination(&[
+        "finish",
+        "--id",
+        "integrator",
+        "--session",
+        "s1",
+        "--reason",
+        "drained",
+    ]);
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused).contains(&format!("Up Next is not drained in source '{CONNECTION}'")),
+        "{}",
+        text(&refused)
+    );
+    assert_eq!(f.github.reads.load(Ordering::SeqCst), 1);
+
+    // The publishing server stopped: the source is uncovered again.
+    std::fs::remove_file(&record).unwrap();
+    assert_eq!(
+        status("stopped")["uncovered_sources"],
+        serde_json::json!([CONNECTION])
+    );
+}

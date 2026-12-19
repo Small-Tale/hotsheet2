@@ -1599,9 +1599,11 @@ until a delivery verifies with the new value. Disabling or unlinking the source
 clears advertised support.
 An accepted push wakes the home's handoff checks for a matching released ticket.
 The issue-watch capability still requires successful issue delivery.
-The headless coordination source report still refuses remote assignment and
-completion until HS2-BPKM76 and HS2-3ETJ26 add native claim verification and
-event subscription consumption.
+Each server mirrors the sources it verified during its current process, metadata
+only, to `<machine home>/coordination-watch/<pid>.json`; a key-reference change
+withdraws the entry. The coordinator counts a bound source with an Up Next selector
+as covered only while such a proof is live (HS2-SFQ7C0; definition in
+[05](05-ai-tool-plugins.md)).
 GitHub does not automatically retry a failed webhook delivery. After correcting
 reachability, credentials, or provider-read failure, use the repository's
 **Settings → Webhooks → [hook] → Recent Deliveries → Redeliver** for each failed

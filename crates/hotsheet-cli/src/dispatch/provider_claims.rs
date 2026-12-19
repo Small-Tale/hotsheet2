@@ -171,3 +171,35 @@ pub(crate) fn claim_next(
     print_notices(status);
     Ok(())
 }
+
+/// HS2-SFQ7C0: `coordination finish drained` reads each covered external source once:
+/// its open Up Next through the configured provider and its live process claims through
+/// the bound backend. Only that explicit command calls it; snapshots and waits never do.
+pub(crate) struct ExternalQueue<'a> {
+    pub(crate) store: &'a Path,
+    pub(crate) project: &'a Path,
+}
+
+impl hotsheet_cli::coordination::ExternalQueueProbe for ExternalQueue<'_> {
+    fn read(
+        &self,
+        connection_id: &str,
+    ) -> std::result::Result<hotsheet_cli::coordination::ExternalQueueState, String> {
+        let live_claims = claims(Some(self.project))
+            .live_targets(connection_id)
+            .map_err(|error| failure(error).to_string())?;
+        let provider = super::providers::configured_provider(self.store, connection_id)
+            .map_err(|error| format!("{error:#}"))?;
+        let up_next = provider
+            .query(&hotsheet_resource_claims::ticket_claim_next::up_next_query())
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .filter(|ticket| ticket.up_next)
+            .map(|ticket| ticket.native_id)
+            .collect();
+        Ok(hotsheet_cli::coordination::ExternalQueueState {
+            up_next,
+            live_claims,
+        })
+    }
+}

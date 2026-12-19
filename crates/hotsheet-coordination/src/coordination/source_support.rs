@@ -1,7 +1,23 @@
 //! Metadata-only source diagnostics. Never resolve providers, credentials or tickets.
+//!
+//! HS2-SFQ7C0: an external source is **covered** only when every one of these holds,
+//! and stays uncovered (fail-closed) when any is missing:
+//!
+//! 1. it is enabled, its descriptor validates and its checkout metadata agrees;
+//! 2. it has an Up Next selector (`capabilities.up_next`: GitHub's label, a Jira
+//!    source's per-source label; GitLab has none);
+//! 3. it is bound to a claim backend, so process claims are real (HS2-3SJ8JX);
+//! 4. a live server on this machine verified and re-read a signed delivery from this
+//!    exact source (id, provider, locator and webhook key reference) during its current
+//!    process (HS2-SGQ183, HS2-J3N1TR), published as a watch proof.
+//!
+//! A covered source leaves `uncovered_sources`; `finish drained` then reads its Up Next
+//! and live claims once through [`super::ExternalQueueProbe`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+
+use hotsheet_ticketing::watch_proofs::WatchProof;
 
 use hotsheet_ticketing::{
     ProviderCapabilities, ProviderConnection, ProviderError, checkouts::Checkout,
@@ -39,19 +55,94 @@ impl super::Coordinator {
             .into_iter()
             .filter(|c| c.id == self.project_id)
             .collect();
-        let reports = reports(None, &self.source, &connections, &checkouts);
+        let facts = ExternalFacts::load(&self.registry_home, &self.project, &connections);
+        let reports = reports_with(None, &self.source, &connections, &checkouts, &facts);
         Ok(
             match reports.iter().find(|r| r.connection_id == connection_id) {
                 Some(report) => format!(
                     "source '{connection_id}' ({}): {}; provider claim/handoff verification is unsupported (HS2-3ETJ26)",
                     report.provider,
-                    report.reasons.join(", "),
+                    if report.reasons.is_empty() {
+                        // HS2-SFQ7C0: coverage fences drained; it does not admit mailbox work.
+                        "covered for drained only".to_owned()
+                    } else {
+                        report.reasons.join(", ")
+                    },
                 ),
                 None => format!(
                     "source '{connection_id}' is unknown to the configured source metadata; provider claim/handoff verification is unsupported (HS2-3ETJ26)"
                 ),
             },
         )
+    }
+}
+
+/// HS2-SFQ7C0: the runtime facts, beyond descriptor metadata, that can cover a source.
+#[derive(Debug, Default)]
+pub(super) struct ExternalFacts {
+    /// Connections bound to a claim backend (the binding registry, metadata only).
+    pub(super) bound: BTreeSet<String>,
+    /// Live servers' watch proofs by connection id.
+    pub(super) proofs: BTreeMap<String, Vec<WatchProof>>,
+}
+
+impl ExternalFacts {
+    /// Read bindings and live watch proofs for `connections`' external sources. Reads
+    /// local files only: no provider, credential or network access.
+    pub(super) fn load(
+        registry_home: &Path,
+        project: &Path,
+        connections: &[ProviderConnection],
+    ) -> Self {
+        let external: Vec<&ProviderConnection> = connections
+            .iter()
+            .filter(|c| !c.disabled && c.is_external_provider())
+            .collect();
+        if external.is_empty() {
+            return Self::default();
+        }
+        // An unreadable binding registry binds nothing.
+        let bound =
+            hotsheet_ticketing::claim_backends::Registries::load(registry_home, Some(project))
+                .map(|registries| {
+                    external
+                        .iter()
+                        .filter(|c| {
+                            registries
+                                .source(std::slice::from_ref(&c.id))
+                                .is_ok_and(|resolved| resolved.is_some())
+                        })
+                        .map(|c| c.id.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+        let live: BTreeSet<u32> = hotsheet_launch::external_launch::running_servers(registry_home)
+            .into_iter()
+            .map(|server| server.pid)
+            .collect();
+        let proofs =
+            hotsheet_ticketing::watch_proofs::live_proofs(registry_home, |pid| live.contains(&pid));
+        Self { bound, proofs }
+    }
+
+    /// Whether a live proof matches the connection as it is configured now. A changed
+    /// locator or webhook key reference lapses an earlier proof.
+    fn watch_live(&self, connection: &ProviderConnection) -> bool {
+        let Some(secret_ref) = connection
+            .settings
+            .pointer("/webhook/secret")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.is_empty())
+        else {
+            return false;
+        };
+        self.proofs.get(&connection.id).is_some_and(|proofs| {
+            proofs.iter().any(|proof| {
+                proof.provider == connection.provider
+                    && proof.locator == connection.locator
+                    && proof.secret_ref == secret_ref
+            })
+        })
     }
 }
 
@@ -78,7 +169,7 @@ pub(super) fn project_connections(
         .collect()
 }
 
-fn describe(connection: &ProviderConnection) -> SourceSupport {
+fn describe(connection: &ProviderConnection, facts: &ExternalFacts) -> SourceSupport {
     let descriptor = hotsheet_extsync::descriptor(connection);
     let mut report = SourceSupport {
         connection_id: connection.id.clone(),
@@ -107,12 +198,17 @@ fn describe(connection: &ProviderConnection) -> SourceSupport {
         } else {
             report.reasons.push("up_next_unsupported".into());
         }
-        if !capabilities.claims {
+        // HS2-SFQ7C0: process claims come from a bound claim backend (HS2-3SJ8JX).
+        report.claim_verification = capabilities.claims || facts.bound.contains(&connection.id);
+        if !report.claim_verification {
             report.reasons.push("native_claims_unsupported".into());
         }
-        report
-            .reasons
-            .push("coordination_events_unavailable".into());
+        report.event_subscription = facts.watch_live(connection);
+        if !report.event_subscription {
+            report
+                .reasons
+                .push("coordination_events_unavailable".into());
+        }
     } else {
         report.configuration = SourceConfiguration::Invalid;
         report
@@ -148,15 +244,33 @@ fn local(connection_id: String, selected: bool) -> SourceSupport {
 
 /// Reuse the exact enumeration inputs used for uncovered-source fencing. No store is
 /// opened here; selected-source facts already came from the existing local snapshot.
+#[cfg(test)]
 pub(super) fn reports(
     selected: Option<&str>,
     source_path: &Path,
     connections: &[ProviderConnection],
     checkouts: &[Checkout],
 ) -> Vec<SourceSupport> {
+    reports_with(
+        selected,
+        source_path,
+        connections,
+        checkouts,
+        &ExternalFacts::default(),
+    )
+}
+
+/// [`reports`] with the runtime facts that can cover an external source (HS2-SFQ7C0).
+pub(super) fn reports_with(
+    selected: Option<&str>,
+    source_path: &Path,
+    connections: &[ProviderConnection],
+    checkouts: &[Checkout],
+    facts: &ExternalFacts,
+) -> Vec<SourceSupport> {
     let mut reports: BTreeMap<String, SourceSupport> = connections
         .iter()
-        .map(|c| (c.id.clone(), describe(c)))
+        .map(|c| (c.id.clone(), describe(c, facts)))
         .collect();
     for checkout in checkouts {
         for source in &checkout.sources {
@@ -230,7 +344,27 @@ pub(super) fn reports(
         }
         reports.insert(selected.to_owned(), report);
     }
+    // HS2-SFQ7C0: only a source every coverage condition holds for is observed; a
+    // disabled, mismatched or otherwise reasoned source stays uncovered.
+    for report in reports.values_mut() {
+        if report.is_external_provider() {
+            report.queue_observed = report.configuration == SourceConfiguration::Ready
+                && report.reasons.is_empty()
+                && report.capabilities.as_ref().is_some_and(|c| c.up_next)
+                && report.claim_verification
+                && report.event_subscription;
+        }
+    }
     reports.into_values().collect()
+}
+
+/// The external sources [`reports_with`] found covered (HS2-SFQ7C0).
+pub(super) fn covered_external(reports: &[SourceSupport]) -> BTreeSet<String> {
+    reports
+        .iter()
+        .filter(|report| report.is_external_provider() && report.queue_observed)
+        .map(|report| report.connection_id.clone())
+        .collect()
 }
 
 fn provider_label(provider: &str) -> String {

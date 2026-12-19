@@ -1532,6 +1532,13 @@ pins two more selections for each: the `project-tab-warm-cache.spec.ts` search
 width cases (HS2-RDFY4A, HS2-C5Y899) and the `providers.spec.ts` workspace search
 focus case (HS2-GRAQ2K). Both escaped a green local gate for HS2-6PZ35D.
 
+HS2-SFQ7C0 covers coordinator coverage of webhook-verified external sources:
+
+- Coverage matrix (each condition missing, GitLab without Up Next, lapsed key reference, locator or provider, disabled, mismatched metadata), snapshot lapse on server stop, restart and key-reference change, and fail-closed `finish drained` probes in `crates/hotsheet-coordination/src/coordination/source_coverage_tests.rs`.
+- Proof publication, live-pid and stale-proof filtering in `crates/hotsheet-ticketing/src/watch_proofs_tests.rs`; server proof set changes in `crates/hotsheet-server/src/github_webhooks.rs # hs2_sfq7c0`, and publish/withdraw through the real router in `crates/hotsheet-server/tests/provider_webhooks_http.rs`.
+- Bound-backend live claim listing in `crates/hotsheet-resource-claims/src/ticket_claims_tests.rs # hs2_sfq7c0`.
+- Real binary E2E against a synthetic GitHub API in `crates/hotsheet-cli/tests/provider_claim_next.rs # hs2_sfq7c0`: uncovered while unbound or unproven, covered with a proof, snapshots read no provider, `finish drained` reads Up Next once and refuses, and a stopped server uncovers the source.
+
 HS2-J3N1TR covers Jira and GitLab change delivery:
 
 - Signature, token, timestamp and project-binding parsers, plus idempotent shared setup, in `crates/hotsheet-extsync/src/provider_webhook_tests.rs`.

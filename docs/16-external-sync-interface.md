@@ -319,9 +319,9 @@ site, so a team that already uses `up-next` for its own meaning picks another la
 - **Reporting.** Jira sources report `capabilities.up_next: true` with `up_next` among the
   `query_fields`, and the coordination source support report names each source's
   `up_next_label` (GitHub `up-next`, Jira the configured label). Up Next eligibility alone
-  does not make a Jira source covered: it still counts as uncovered for a drained result
-  until authenticated change delivery (HS2-J3N1TR) and bound process claims (HS2-3SJ8JX)
-  exist (HS2-3ETJ26).
+  does not make a Jira source covered: it also needs a bound claim backend (HS2-3SJ8JX)
+  and a live verified webhook delivery (HS2-J3N1TR); see the coverage definition in
+  [05](05-ai-tool-plugins.md) (HS2-SFQ7C0).
 
 The maintainer decision on HS2-9KZSD4 settles the mapping direction below: an external
 ticket will reference a group by an `hs-group:<id>` label whose id is the project
