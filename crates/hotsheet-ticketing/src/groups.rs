@@ -14,6 +14,7 @@
 
 pub mod auto;
 pub mod git_sync;
+pub mod provider;
 pub mod registry;
 
 use std::collections::BTreeMap;
@@ -31,7 +32,11 @@ use crate::store::{FsStore, StoreError};
 /// One ticket's membership, as the directory sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupMember {
-    pub id: Ulid,
+    /// The ticket's provider-native id within the namespace's connection. A Markdown
+    /// store's id is the ticket ULID in canonical form; a ticket-source plugin keeps its
+    /// own spelling (`42`, `PROJ-7`) so a group write round-trips the qualified
+    /// `(connection_id, native_id)` unchanged (HS2-9953F3).
+    pub id: String,
     /// The stored `group` value: an id, or a legacy name awaiting migration.
     pub value: String,
     /// Whether the ticket keeps its group alive. A ticket in Trash still carries its
@@ -108,7 +113,7 @@ impl GroupDirectory {
         Self::new(tickets.into_iter().filter_map(|ticket| {
             let value = ticket.group.clone()?;
             (ticket.status != Status::Moved).then(|| GroupMember {
-                id: ticket.id,
+                id: ticket.id.to_string(),
                 value,
                 live: ticket.status != Status::Deleted,
             })
@@ -140,20 +145,29 @@ impl GroupDirectory {
         &self.members
     }
 
-    /// Every ticket whose value has `key` (see [`group_value_key`]), including tickets
-    /// in Trash.
-    pub fn member_ids(&self, key: &str) -> Vec<Ulid> {
+    /// The native ids of every ticket whose value has `key` (see [`group_value_key`]),
+    /// including tickets in Trash.
+    pub fn member_native_ids(&self, key: &str) -> Vec<&str> {
         self.members
             .iter()
             .filter(|member| group_value_key(&member.value) == key)
-            .map(|member| member.id)
+            .map(|member| member.id.as_str())
+            .collect()
+    }
+
+    /// [`Self::member_native_ids`] of a Markdown store namespace, as ticket ULIDs. A
+    /// native id that is not a ULID cannot name a store ticket and is skipped.
+    pub fn member_ids(&self, key: &str) -> Vec<Ulid> {
+        self.member_native_ids(key)
+            .into_iter()
+            .filter_map(|id| Ulid::from_string(id).ok())
             .collect()
     }
 
     /// Whether any ticket of this namespace, Trash included, stores the group `id`: an
     /// unknown-id placeholder a write may still join (HS2-00K0M0).
     pub fn uses(&self, id: &str) -> bool {
-        !self.member_ids(&group_value_key(id)).is_empty()
+        !self.member_native_ids(&group_value_key(id)).is_empty()
     }
 
     /// Whether any ticket still holds a legacy name value.
@@ -346,6 +360,9 @@ impl GroupError {
 pub struct GroupWrite {
     /// Every rewritten ticket, in id order, for index and change notification.
     pub tickets: Vec<Ticket>,
+    /// Every ticket a provider connection rewrote, scoped to that connection (HS2-9953F3).
+    /// A Markdown store reports its rewrites in `tickets` instead.
+    pub provider_tickets: Vec<crate::wire::ApiTicket>,
     /// The store's live members that the mutation matched.
     pub updated: usize,
 }
@@ -388,6 +405,7 @@ pub fn rewrite_members(
         store.write_ticket_changes_committing(&changes, message)?;
         Ok(GroupWrite {
             tickets: changes.into_iter().map(|(_, after)| after).collect(),
+            provider_tickets: Vec::new(),
             updated,
         })
     })
@@ -688,7 +706,7 @@ pub fn migrate_groups(
             spellings
                 .entry(group_key(name))
                 .or_insert_with(|| name.to_string());
-            candidates.push(member.id);
+            candidates.extend(Ulid::from_string(&member.id).ok());
         }
     }
     let mut migration = GroupMigration::default();

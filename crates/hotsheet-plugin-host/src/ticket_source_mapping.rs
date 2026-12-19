@@ -464,8 +464,10 @@ pub(crate) fn capabilities(description: v1::TicketSourceDescription) -> Provider
         milestones: supports("milestones"),
         due_dates: supports("due_dates"),
         advisory_claims: supports("advisory_claims"),
+        // No ticket-source method batches arbitrary writes, so none can be advertised.
         atomic_batch: false,
-        not_working_report: false,
+        // HS2-9953F3: ReportNotWorking stages evidence and reopens in one call.
+        not_working_report: supports("not_working_report"),
         note_confidence: supports("note_confidence"),
         ai_feedback: supports("ai_feedback"),
         offline_mutation: supports("offline_mutation"),
@@ -473,7 +475,8 @@ pub(crate) fn capabilities(description: v1::TicketSourceDescription) -> Provider
         history: supports("history"),
         watch: supports("watch"),
         provider_idempotency: supports("provider_idempotency"),
-        groups: false,
+        // HS2-9953F3: GroupDirectory and SetGroupOfMembers keep plugin native ids.
+        groups: supports("groups"),
         query_fields: description.query_fields,
     }
 }

@@ -427,6 +427,24 @@ enum Cmd {
         evidence: Vec<PathBuf>,
         #[arg(long)]
         expected_token: Option<String>,
+        /// The linked checkout to authorize a machine-installed ticket source (HS2-9953F3).
+        #[arg(long)]
+        checkout: Option<String>,
+    },
+    /// List, ungroup, or merge one provider connection's ticket groups (HS2-9953F3). A
+    /// connection has no group registry, so groups are named by id; one without the
+    /// `groups` capability refuses.
+    #[command(display_order = root_help::PROVIDERS)]
+    ProviderGroups {
+        connection: String,
+        /// The linked checkout to authorize a machine-installed ticket source.
+        #[arg(long, global = true)]
+        checkout: Option<String>,
+        /// Print JSON instead of text.
+        #[arg(long, global = true)]
+        json: bool,
+        #[command(subcommand)]
+        cmd: Option<dispatch::provider_groups::ProviderGroupsCmd>,
     },
     /// List, retry, or discard queued Jira write-behind edits through the running host
     /// (HS2-FGM2K4). Retry and discard are idempotent.

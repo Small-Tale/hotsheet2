@@ -1605,7 +1605,7 @@ impl Index {
             .into_iter()
             .filter_map(|(id, name, status)| {
                 Some(hotsheet_ticketing::groups::GroupMember {
-                    id: Ulid::from_string(&id).ok()?,
+                    id: Ulid::from_string(&id).ok()?.to_string(),
                     value: name,
                     live: status.as_deref() != Some("deleted"),
                 })

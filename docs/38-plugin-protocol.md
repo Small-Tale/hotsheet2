@@ -528,6 +528,36 @@ Provider-neutral machinery stays in the host:
   `ProviderDescriptor` capabilities. HS2-Y8GQEW removes its remaining provider-name
   comparisons.
 
+### Grouped and atomic writes (HS2-9953F3)
+
+A source enables these methods by listing the feature in `Describe`. The host
+refuses an unadvertised call with `unsupported` before it reaches the plugin.
+GitHub, GitLab and Jira do not advertise them; HS2-PQ4A2C owns their native
+group mapping. `atomic_batch` is never advertised because no method batches
+arbitrary writes.
+
+- **`groups`.** `GroupDirectory` lists every grouped ticket of the connection
+  with its stored group value and whether it is outside Trash (`live`). Native
+  ids keep the provider's spelling (`42`, `PROJ-7`) and appear once.
+  `SetGroupOfMembers` receives that directory, the value key to move and the
+  new value; omitting `to` ungroups. The plugin rewrites every matching member
+  as one mutation or none. It replies with each rewritten ticket and the number
+  of live members matched. The host refuses a reply that names a ticket on
+  another connection, a ticket outside the group, a ticket twice, or a group
+  other than `to`. A connection has no project registry, so groups are named
+  by id. The server's `/providers/{connection}/groups` routes and
+  `hotsheet-cli provider-groups` share one workflow.
+- **`not_working_report`.** The host stages each evidence file with
+  `BeginAttachmentUpload` and `UploadChunk`, then sends one `ReportNotWorking`
+  that names the staged uploads. All calls go to the same process generation.
+  The plugin commits the note, evidence and reopening together or not at all.
+  It never commits staged evidence through `CommitAttachmentUpload`. Staged
+  uploads belong to the process. A restart discards them, and a report that
+  names a missing upload fails. A failed report leaves the ticket unchanged.
+  The caller generates the note and evidence ids. When a retried report carries
+  a note id that is already applied, the plugin answers with the current ticket
+  and does not apply the report again.
+
 ## 38.9 Capability: `ai_drive`
 
 This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):

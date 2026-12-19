@@ -247,6 +247,9 @@ optional `group` id and the connection lists, ungroups, and merges groups
 ([02](02-ticket-storage.md) §2.7.1). Group names live in the project's group registry,
 not in any provider, so one group can later span Markdown/Git tickets and external
 issues at once; a connection on its own accepts ids only. The Markdown/Git provider reports `groups: true`.
+A runtime ticket-source plugin reports `groups: true` only when its `Describe` lists the
+feature; its group directory and group rewrites keep the plugin's native ids, qualified by
+the connection ([38](38-plugin-protocol.md) §38.8, HS2-9953F3).
 GitHub, GitLab, and Jira report `groups: false` for now: a create or update that carries
 `group` (a name or an explicit clear) and the provider's group routes fail with
 `provider connection '<id>' does not support 'groups'` before any request reaches the

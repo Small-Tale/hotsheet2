@@ -235,9 +235,11 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             note_file,
             evidence,
             expected_token,
+            checkout,
         } => cmd_provider_report_not_working(
             path,
             &connection,
+            checkout.as_deref(),
             &id,
             note,
             note_file,
@@ -254,6 +256,12 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             json,
             cmd,
         } => super::provider_outbox::run(path, &connection, json, cmd),
+        Cmd::ProviderGroups {
+            connection,
+            checkout,
+            json,
+            cmd,
+        } => super::provider_groups::run(path, &connection, checkout.as_deref(), json, cmd),
         Cmd::ProviderCopy {
             id,
             to,
@@ -1159,7 +1167,7 @@ fn cmd_provider_attach_plugin(path: &Path, args: InstalledProviderAttachArgs) ->
     Ok(())
 }
 
-fn with_installed_sources<T>(
+pub(crate) fn with_installed_sources<T>(
     path: &Path,
     run: impl FnOnce(&hotsheet_extsync::InstalledTicketSources<'_, OsKeychain>) -> Result<T>,
 ) -> Result<T> {
@@ -1737,50 +1745,55 @@ pub(crate) fn cmd_provider_restore(path: &Path, connection: &str, id: &str) -> R
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)] // reason: one argument per CLI flag (HS2-9953F3)
 pub(crate) fn cmd_provider_report_not_working(
     path: &Path,
     connection: &str,
+    checkout: Option<&str>,
     id: &str,
     note: Option<String>,
     note_file: Option<PathBuf>,
     files: &[PathBuf],
     expected_token: Option<String>,
 ) -> Result<()> {
-    let provider = configured_provider(path, connection)?;
-    if !provider.descriptor().capabilities.not_working_report {
-        bail!("provider connection '{connection}' does not support an atomic Not Working report");
-    }
-    let note = read_note_input(note, note_file, false)?
-        .and_then(|text| (!text.trim().is_empty()).then(|| (Ulid::new(), text)));
-    if note.is_none() && files.is_empty() {
-        bail!("a Not Working report requires a note or at least one evidence attachment");
-    }
-    let at = now_ts();
-    let evidence = files
-        .iter()
-        .map(|file| {
-            let filename = file
-                .file_name()
-                .and_then(|name| name.to_str())
-                .with_context(|| format!("invalid evidence filename {}", file.display()))?;
-            Ok(hotsheet_ticketing::ProviderEvidence {
-                id: Ulid::new(),
-                filename: filename.to_owned(),
-                created_at: at.clone(),
-                bytes: std::fs::read(file)
-                    .with_context(|| format!("reading evidence {}", file.display()))?,
+    let ticket = super::provider_groups::with_connection(path, connection, checkout, |provider| {
+        if !provider.descriptor().capabilities.not_working_report {
+            bail!(
+                "provider connection '{connection}' does not support an atomic Not Working report"
+            );
+        }
+        let note = read_note_input(note, note_file, false)?
+            .and_then(|text| (!text.trim().is_empty()).then(|| (Ulid::new(), text)));
+        if note.is_none() && files.is_empty() {
+            bail!("a Not Working report requires a note or at least one evidence attachment");
+        }
+        let at = now_ts();
+        let evidence = files
+            .iter()
+            .map(|file| {
+                let filename = file
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .with_context(|| format!("invalid evidence filename {}", file.display()))?;
+                Ok(hotsheet_ticketing::ProviderEvidence {
+                    id: Ulid::new(),
+                    filename: filename.to_owned(),
+                    created_at: at.clone(),
+                    bytes: std::fs::read(file)
+                        .with_context(|| format!("reading evidence {}", file.display()))?,
+                })
             })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let ticket = provider.report_not_working(
-        id,
-        at,
-        hotsheet_ticketing::NotWorkingReport {
-            expected_token,
-            note,
-            evidence,
-        },
-    )?;
+            .collect::<Result<Vec<_>>>()?;
+        Ok(provider.report_not_working(
+            id,
+            at,
+            hotsheet_ticketing::NotWorkingReport {
+                expected_token,
+                note,
+                evidence,
+            },
+        )?)
+    })?;
     println!("{}", serde_json::to_string_pretty(&ticket)?);
     Ok(())
 }

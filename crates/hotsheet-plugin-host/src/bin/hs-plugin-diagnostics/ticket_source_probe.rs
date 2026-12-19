@@ -10,6 +10,8 @@ use hotsheet_plugin_protocol::ticket_source::{
 use hotsheet_plugin_protocol::{Payload, PluginError, code, v1};
 use hotsheet_sync::LockExt;
 
+use crate::ticket_source_grouped::{self as grouped, GroupedState};
+
 /// HS2-GGZB37: the native id whose title reports the process id and configured token.
 const PROCESS_ID: &str = "process";
 /// HS2-PGJQQY: the native id whose read makes the probe process exit.
@@ -23,6 +25,10 @@ pub struct TicketSourceProbe {
     received: Mutex<HashMap<String, Vec<u8>>>,
     /// HS2-GGZB37: the synthetic `token` credential each connection was configured with.
     tokens: Mutex<HashMap<String, String>>,
+    /// HS2-9953F3: each connection's configured locator.
+    locators: Mutex<HashMap<String, String>>,
+    /// HS2-9953F3: grouped membership and the count of grouped calls received.
+    grouped: Mutex<GroupedState>,
 }
 
 struct ProbeUpload {
@@ -35,11 +41,120 @@ struct ProbeUpload {
 
 impl TicketSourceProbe {
     fn read_ticket(&self, reference: &v1::TicketSourceRef) -> v1::TicketSourceTicket {
-        self.tickets
+        let mut ticket = self
+            .tickets
             .lock_or_recover()
             .get(&(reference.connection_id.clone(), reference.native_id.clone()))
             .cloned()
-            .unwrap_or_else(|| sample_ticket(reference))
+            .unwrap_or_else(|| sample_ticket(reference));
+        ticket.group = self.grouped.lock_or_recover().group_of(reference);
+        ticket
+    }
+
+    fn advertises_grouped(&self, connection_id: &str) -> bool {
+        grouped::advertises(
+            connection_id,
+            self.locators
+                .lock_or_recover()
+                .get(connection_id)
+                .map(String::as_str),
+        )
+    }
+
+    /// HS2-9953F3: apply a staged Not Working report only after every upload checks out;
+    /// a report whose note id was already applied answers with the current ticket.
+    fn report_not_working(
+        &self,
+        request: v1::TicketSourceNotWorkingRequest,
+    ) -> Result<v1::TicketSourceTicket, PluginError> {
+        let reference = request
+            .ticket
+            .clone()
+            .ok_or_else(|| PluginError::invalid_argument("missing ticket"))?;
+        self.count(&reference.connection_id)?;
+        let mut uploads = self.uploads.lock_or_recover();
+        let mut tickets = self.tickets.lock_or_recover();
+        let key = (reference.connection_id.clone(), reference.native_id.clone());
+        let mut ticket = tickets
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| sample_ticket(&reference));
+        let staged: Vec<String> = request
+            .evidence
+            .iter()
+            .filter_map(|item| item.upload.as_ref().map(|upload| upload.upload_id.clone()))
+            .collect();
+        let discard = |uploads: &mut HashMap<String, ProbeUpload>| {
+            for id in &staged {
+                uploads.remove(id);
+            }
+        };
+        if request
+            .note_id
+            .as_ref()
+            .is_some_and(|id| ticket.notes.iter().any(|note| &note.id == id))
+        {
+            discard(&mut uploads);
+            return Ok(ticket);
+        }
+        if request.expected_token.is_some() && request.expected_token != ticket.concurrency_token {
+            discard(&mut uploads);
+            let mut error = PluginError::new(code::CONFLICT, "provider reported stale write");
+            error.stale = true;
+            return Err(error);
+        }
+        let mut attachments = Vec::new();
+        for item in &request.evidence {
+            let upload = item
+                .upload
+                .as_ref()
+                .ok_or_else(|| PluginError::invalid_argument("missing staged evidence"))?;
+            let pending = uploads.get(&upload.upload_id).ok_or_else(|| {
+                PluginError::invalid_argument("staged evidence is not in this process")
+            })?;
+            if pending.connection_id != reference.connection_id
+                || pending.ticket != reference
+                || pending.attachment.id != item.id
+                || pending.size != pending.data.len() as u64
+            {
+                discard(&mut uploads);
+                return Err(PluginError::invalid_argument("incomplete staged evidence"));
+            }
+            attachments.push(pending.attachment.clone());
+        }
+        if request
+            .evidence
+            .iter()
+            .any(|item| item.filename == grouped::REJECTED_EVIDENCE)
+        {
+            discard(&mut uploads);
+            return Err(PluginError::invalid_argument(
+                "synthetic evidence was rejected",
+            ));
+        }
+        let mut received = self.received.lock_or_recover();
+        for id in &staged {
+            let pending = uploads.remove(id).expect("checked staged evidence");
+            received.insert(id.clone(), pending.data);
+        }
+        ticket.status = "not_started".into();
+        ticket.updated_at = request.now.clone();
+        ticket.concurrency_token = Some(format!("reported-{}", request.now));
+        ticket.attachments.extend(attachments);
+        if let Some(id) = request.note_id {
+            ticket.notes.push(v1::TicketSourceNote {
+                id,
+                kind: "regular".into(),
+                created_at: request.now.clone(),
+                edited_at: request.now,
+                text: request.note_text.unwrap_or_default(),
+                ..Default::default()
+            });
+        }
+        tickets.insert(key, ticket.clone());
+        drop(tickets);
+        ticket.group = self.grouped.lock_or_recover().group_of(&reference);
+        Ok(ticket)
     }
 
     fn count(&self, connection_id: &str) -> Result<usize, PluginError> {
@@ -69,6 +184,10 @@ impl Handler for TicketSourceProbe {
                 eprintln!("configured with {value}");
                 eprintln!("Authorization: Bearer {value}");
             }
+            self.locators.lock_or_recover().insert(
+                configuration.connection_id.clone(),
+                configuration.locator.clone(),
+            );
             if let Some(token) = configuration.credentials.get("token") {
                 self.tokens
                     .lock_or_recover()
@@ -97,6 +216,9 @@ impl Handler for TicketSourceProbe {
             }
             if request.connection_id == "synthetic-stream-limit" {
                 features.extend([QUERY_STREAM_FEATURE.into(), QUERY_AFTER_FEATURE.into()]);
+            }
+            if self.advertises_grouped(&request.connection_id) {
+                features.extend(["groups".into(), "not_working_report".into()]);
             }
             return Ok(context.reply(&v1::TicketSourceDescription {
                 connection_id: request.connection_id,
@@ -165,6 +287,9 @@ impl Handler for TicketSourceProbe {
                     std::process::id(),
                     token.map_or("none", String::as_str)
                 );
+            }
+            if reference.native_id == grouped::CALLS_ID {
+                ticket.title = format!("calls {}", self.grouped.lock_or_recover().calls());
             }
             if reference.native_id == "wrong-scope" {
                 ticket.ticket.as_mut().expect("probe ticket").connection_id =
@@ -253,6 +378,10 @@ impl Handler for TicketSourceProbe {
             {
                 return Err(PluginError::invalid_argument("invalid chunk"));
             }
+            if pending.attachment.filename == grouped::CRASH_EVIDENCE {
+                // HS2-9953F3: lose every staged upload, as a crashing package would.
+                std::process::exit(9);
+            }
             pending.data.extend(chunk.data);
             return Ok(context.reply(&v1::Empty {}));
         }
@@ -303,6 +432,44 @@ impl Handler for TicketSourceProbe {
                 vec![3, 255],
             )?;
             return Ok(context.reply(&v1::Empty {}));
+        }
+        if name == method::GROUP_DIRECTORY.name() {
+            let request = method::GROUP_DIRECTORY.decode_request(&payload)?;
+            self.count(&request.connection_id)?;
+            let mut state = self.grouped.lock_or_recover();
+            state.record_call();
+            return Ok(context.reply(&state.directory(&request.connection_id)));
+        }
+        if name == method::SET_GROUP_OF_MEMBERS.name() {
+            let request = method::SET_GROUP_OF_MEMBERS.decode_request(&payload)?;
+            self.count(&request.connection_id)?;
+            let (changed, updated) = {
+                let mut state = self.grouped.lock_or_recover();
+                state.record_call();
+                state.set_group_of_members(&request)?
+            };
+            let connection_id = GroupedState::reply_connection(&request);
+            let tickets = changed
+                .into_iter()
+                .map(|native_id| {
+                    let mut ticket = self.read_ticket(&v1::TicketSourceRef {
+                        connection_id: request.connection_id.clone(),
+                        native_id: native_id.clone(),
+                    });
+                    ticket.ticket = Some(v1::TicketSourceRef {
+                        connection_id: connection_id.clone(),
+                        native_id,
+                    });
+                    ticket.group = request.to.clone();
+                    ticket
+                })
+                .collect();
+            return Ok(context.reply(&v1::TicketSourceGroupWrite { tickets, updated }));
+        }
+        if name == method::REPORT_NOT_WORKING.name() {
+            let request = method::REPORT_NOT_WORKING.decode_request(&payload)?;
+            self.grouped.lock_or_recover().record_call();
+            return Ok(context.reply(&self.report_not_working(request)?));
         }
         if name == method::WATCH.name() {
             let request = method::WATCH.decode_request(&payload)?;

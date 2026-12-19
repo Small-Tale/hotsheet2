@@ -989,3 +989,44 @@ fn hs2_00k0m0_an_id_the_registry_never_named_is_refused_unless_a_ticket_uses_it(
         .collect::<Vec<_>>();
     assert_eq!(unnamed, vec!["7K3M9P2QXA".to_owned()]);
 }
+
+#[test]
+fn hs2_9953f3_provider_native_ids_survive_the_directory() {
+    let directory = GroupDirectory::new([
+        GroupMember {
+            id: "PROJ-7".into(),
+            value: "7K3M9P2QXA".into(),
+            live: true,
+        },
+        GroupMember {
+            id: "42".into(),
+            value: "7K3M9P2QXA".into(),
+            live: false,
+        },
+    ]);
+    assert_eq!(
+        directory
+            .members()
+            .iter()
+            .map(|member| member.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["42", "PROJ-7"]
+    );
+    assert_eq!(
+        directory.member_native_ids("7K3M9P2QXA"),
+        vec!["42", "PROJ-7"]
+    );
+    assert!(
+        directory.member_ids("7K3M9P2QXA").is_empty(),
+        "a provider spelling never names a Markdown store ticket"
+    );
+    assert!(directory.uses("7K3M9P2QXA"));
+    assert_eq!(directory.summaries(None)[0].count, 1);
+
+    // A Markdown store's member keeps the canonical ULID spelling and still resolves.
+    let (_dir, store) = store();
+    let ticket = create(&store, "Synthetic member", Some("7K3M9P2QXA"));
+    let scanned = GroupDirectory::scan(&store).unwrap();
+    assert_eq!(scanned.members()[0].id, ticket.id.to_string());
+    assert_eq!(scanned.member_ids("7K3M9P2QXA"), vec![ticket.id]);
+}

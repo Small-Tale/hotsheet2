@@ -43,6 +43,8 @@ use crate::ticket_source_ticket::{
 };
 use crate::{PluginHost, ScopedTicketSourceRequest, TicketSourceSession};
 
+mod grouped;
+
 const ATTACHMENT_CHUNK_BYTES: usize = 1024 * 1024;
 const ATTACHMENT_MAX_BYTES: usize = 100 * ATTACHMENT_CHUNK_BYTES;
 
@@ -1371,6 +1373,29 @@ impl TicketProvider for RuntimeTicketProvider {
             native_id,
             "ai_feedback",
         )
+    }
+
+    fn group_directory(&self) -> Result<hotsheet_ticketing::groups::GroupDirectory, ProviderError> {
+        self.plugin_group_directory()
+    }
+
+    fn set_group_of_members(
+        &self,
+        directory: &hotsheet_ticketing::groups::GroupDirectory,
+        from_key: &str,
+        to: Option<&str>,
+        message: &str,
+    ) -> Result<hotsheet_ticketing::groups::GroupWrite, ProviderError> {
+        self.plugin_set_group_of_members(directory, from_key, to, message)
+    }
+
+    fn report_not_working(
+        &self,
+        native_id: &str,
+        now: Timestamp,
+        report: hotsheet_ticketing::NotWorkingReport,
+    ) -> Result<ApiTicket, ProviderError> {
+        self.plugin_report_not_working(native_id, now, report)
     }
 
     fn assign_current_user(&self, native_id: &str) -> Result<ApiTicket, ProviderError> {

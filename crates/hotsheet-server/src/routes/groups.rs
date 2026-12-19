@@ -640,10 +640,11 @@ fn connection_scope(state: &AppState, connection_id: &str) -> Result<ConnectionS
     }
 }
 
-fn provider_directory(
-    provider: &dyn hotsheet_ticketing::TicketProvider,
-) -> Result<GroupDirectory, ApiError> {
-    provider.group_directory().map_err(provider_transfer_error)
+fn provider_group_error(error: groups::provider::ProviderGroupError) -> ApiError {
+    match error {
+        groups::provider::ProviderGroupError::Provider(error) => provider_transfer_error(error),
+        groups::provider::ProviderGroupError::Group(error) => group_error(error),
+    }
 }
 
 pub(crate) async fn list_provider_groups(
@@ -654,7 +655,7 @@ pub(crate) async fn list_provider_groups(
         ConnectionScope::Hosted(scope) => do_list(&scope),
         ConnectionScope::Provider(provider) => Ok(Json(GroupsResponse {
             registry: false,
-            groups: provider_directory(provider.as_ref())?.summaries(None),
+            groups: groups::provider::list(provider.as_ref()).map_err(provider_transfer_error)?,
             registry_sync: None,
         })),
     }
@@ -670,8 +671,9 @@ pub(crate) async fn rename_provider_group(
         ConnectionScope::Provider(provider) => {
             parse_actor(req.actor.as_ref())?;
             // A provider without groups refuses first; one with groups has no names.
-            provider_directory(provider.as_ref())?;
-            Err(group_error(GroupError::RegistryRequired(req.group)))
+            groups::provider::refuse_rename(provider.as_ref(), &req.group)
+                .map(|never| match never {})
+                .map_err(provider_group_error)
         }
     }
 }
@@ -685,11 +687,8 @@ pub(crate) async fn ungroup_provider(
         ConnectionScope::Hosted(scope) => do_ungroup(&state, &scope, req),
         ConnectionScope::Provider(provider) => {
             parse_actor(req.actor.as_ref())?;
-            let directory = provider_directory(provider.as_ref())?;
-            let target = groups::find_group(&directory, None, &req.group).map_err(group_error)?;
-            let write = provider
-                .set_group_of_members(&directory, &target.key, None, "Ungroup tickets")
-                .map_err(provider_transfer_error)?;
+            let write = groups::provider::ungroup(provider.as_ref(), &req.group)
+                .map_err(provider_group_error)?;
             Ok(Json(UngroupResponse {
                 updated: write.updated,
             }))
@@ -706,27 +705,8 @@ pub(crate) async fn merge_provider_groups(
         ConnectionScope::Hosted(scope) => do_merge(&state, &scope, req),
         ConnectionScope::Provider(provider) => {
             parse_actor(req.actor.as_ref())?;
-            let directory = provider_directory(provider.as_ref())?;
-            let from = groups::find_group(&directory, None, &req.from).map_err(group_error)?;
-            let into = groups::find_group(&directory, None, &req.into).map_err(group_error)?;
-            if from.key == into.key {
-                return Err(group_error(GroupError::InvalidMerge(
-                    "a group cannot be merged into itself",
-                )));
-            }
-            if into.summary.legacy {
-                return Err(group_error(GroupError::InvalidMerge(
-                    "migrate legacy group names before merging into one",
-                )));
-            }
-            let write = provider
-                .set_group_of_members(
-                    &directory,
-                    &from.key,
-                    Some(&into.summary.id),
-                    "Merge ticket groups",
-                )
-                .map_err(provider_transfer_error)?;
+            let (into, write) = groups::provider::merge(provider.as_ref(), &req.from, &req.into)
+                .map_err(provider_group_error)?;
             Ok(Json(GroupChangeResponse {
                 id: into.summary.id,
                 name: into.summary.name,

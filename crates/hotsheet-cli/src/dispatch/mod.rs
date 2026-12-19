@@ -41,6 +41,7 @@ mod orchestration_validation;
 pub(crate) mod provider_billing;
 pub(crate) mod provider_claim_run;
 pub(crate) mod provider_claims;
+pub(crate) mod provider_groups;
 pub(crate) mod provider_outbox;
 pub(crate) mod provider_usage;
 pub(crate) mod providers;
@@ -173,6 +174,7 @@ impl Cmd {
             | ProviderAdvisoryClaim { .. }
             | ProviderRestore { .. }
             | ProviderReportNotWorking { .. }
+            | ProviderGroups { .. }
             | ProviderOutbox { .. }
             | ProviderDeleteNote { .. }
             | ProviderCopy { .. }

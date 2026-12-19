@@ -18,6 +18,8 @@ use hotsheet_plugin_protocol::diagnostics::{CAPABILITY, DiagnosticsHandler};
 use hotsheet_plugin_protocol::serve::{Handler, ServeOptions, serve};
 use hotsheet_plugin_protocol::{Transport, v1};
 
+#[path = "hs-plugin-diagnostics/ticket_source_grouped.rs"]
+mod ticket_source_grouped;
 #[path = "hs-plugin-diagnostics/ticket_source_probe.rs"]
 mod ticket_source_probe;
 
