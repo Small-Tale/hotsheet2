@@ -467,7 +467,9 @@ test('hands a taken-over session back to its orchestrator from its drawer tab (H
     // Handing it back: the orchestrator owns it again, unpaused, here and in its record.
     await openMenu();
     await menu.getByRole('menuitem', { name: 'Hand Back to Orchestrator' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Handed back to the orchestrator.' })).toHaveCount(1);
+    // The application toast (HS2-E4F1WM), once: Kerf's toast and its StateBanner are both role=status.
+    const handedBack = page.locator('[data-app-toast]').filter({ hasText: 'Handed back to the orchestrator.' });
+    await expect(handedBack).toHaveCount(1);
     await expect.poll(hosted).toMatchObject({ owner: 'orchestrator', paused: false });
     expect(await record()).toMatchObject({ owner: 'orchestrator', paused: false });
     await waitForSettledMotion(page);
@@ -555,7 +557,8 @@ test('finishes a hand-back once its permission is allowed and reports a denial (
       }).toPass();
       await menu.getByRole('menuitem', { name: item }).click();
     };
-    const toast = (text: string) => page.getByRole('status').filter({ hasText: text });
+    // The application toast's banner (HS2-1582XG): role=status would match Kerf's toast and its banner.
+    const toast = (text: string) => page.locator('[data-app-toast]').filter({ hasText: text });
     const popup = page.locator('[data-component="permission-request-popup"]');
 
     await choose('Take Over from Orchestrator');
