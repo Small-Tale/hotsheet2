@@ -25,6 +25,8 @@ export interface SettingsSurfaceDependencies {
   ticketGuidance?: (current: Project) => Props['ticketGuidance'];
   /** Project Settings › Claim backends (HS2-VXGJTD). */
   claimBackends?: (current: Project) => Props['claimBackends'];
+  /** Project Settings › Remote changes (HS2-9DHKTF). */
+  remoteChange?: (current: Project) => Props['remoteChange'];
   defaultProviders: Readable<Record<string, ProjectTicketSources | undefined>>;
   providerConnections: Readable<readonly ProviderConnection[]>;
   providerSettingsError: Readable<Props['sources']['error']>;
@@ -116,6 +118,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
     automation,
     ticketGuidance,
     claimBackends,
+    remoteChange,
     defaultProviders,
     providerConnections,
     providerSettingsError,
@@ -220,6 +223,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
         automation={settingsCategory() === 'automation' ? automation?.(current) : undefined}
         ticketGuidance={settingsCategory() === 'ticket-guidance' ? ticketGuidance?.(current) : undefined}
         claimBackends={settingsCategory() === 'claim-backends' ? claimBackends?.(current) : undefined}
+        remoteChange={settingsCategory() === 'remote-change' ? remoteChange?.(current) : undefined}
         accounts={{
           accounts: providerAccounts.value,
           error: providerAccountsError.value,

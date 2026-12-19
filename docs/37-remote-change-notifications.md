@@ -2,8 +2,9 @@
 
 Status: partial. The contract, connections, bindings, router, hub and headless workflow ship
 with HS2-8X2S08, the Ably adapter with HS2-BWJWWX, and the server lifecycle and health
-with HS2-6269XG, and waking Git ticket-store sync with HS2-HY8ZPG. Code checkout freshness is
-HS2-1XZ36Z. Server configuration routes and client settings are HS2-9DHKTF.
+with HS2-6269XG, waking Git ticket-store sync with HS2-HY8ZPG, and the server configuration
+routes and Project Settings › Remote changes with HS2-9DHKTF. Code checkout freshness is
+HS2-1XZ36Z.
 
 A Hot Sheet server learns that a Git remote advanced by running its own sync. An external event
 service (a GitHub webhook fanned through a realtime channel, for example) can say so sooner. This
@@ -159,6 +160,33 @@ If the credential operation succeeds and the wake cannot be delivered, the comma
 that result and asks for the same command again. A repeated command can deliver the wake
 without another credential change (HS2-N16R1M).
 
+### 37.6.1 Server routes and Project Settings › Remote changes (HS2-9DHKTF)
+
+The server exposes the same workflow under `/checkouts/{reference}/remote-change`
+(`crates/hotsheet-server/src/routes/remote_change.rs`; schemas in
+`docs/contracts/v1/openapi.yaml`). Every route needs the server secret.
+
+| Route                                        | Workflow operation                                                                                                                                           |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`                                        | `list`, plus `sources_available` (this checkout's code source and each linked Git store with its suggested repository and last sync) and the health snapshot |
+| `PUT/DELETE .../connections/{id}`            | `connection add` / `connection remove`                                                                                                                       |
+| `PUT/DELETE .../connections/{id}/credential` | `connection secret` (the value in a 16 KiB JSON body, never returned) / `--delete`                                                                           |
+| `POST .../connections/{id}/test`             | `connection test`                                                                                                                                            |
+| `PUT/DELETE .../bindings`                    | `bind` / `unbind`; a source this checkout does not offer is `invalid`                                                                                        |
+
+Errors keep the workflow's code: `not_found` 404, `conflict` and `corrupt` 409, `invalid` and
+`unsupported_plugin` 400, `backend_unreachable` 503, others 500.
+
+Connections belong to the machine and are shared by every project on it; bindings name one
+project's sources. Project Settings › Remote changes lists this machine's connections with their
+health, and this project's bindings with when each source last heard a hint and when a store last
+synced. The health snapshot also carries `sources.<source>.last_event_ms`, the host time of the last
+matching hint (never its tip or event id), and the page follows the host's `remote-change-health`
+topic while it is open. Each connection's menu tests it, stores or replaces its credential, or
+removes it after confirmation (refused while bound). Each binding's menu unbinds it. The dialogs
+write only on submit. A typed credential leaves the browser once, in that write, and is never kept
+in page state.
+
 ## 37.7 Limits and failure semantics
 
 At most 256 bindings and 16 refs per binding; a setting value is at most 1024 printable characters;
@@ -174,7 +202,7 @@ outage never affects Git sync, which keeps its own schedule.
 | Start and reload the server hub and publish connection health | shipped (HS2-6269XG)                                       |
 | Wake Git ticket-store sync from a hint or recheck             | shipped (HS2-HY8ZPG)                                       |
 | Wake code checkout freshness from a hint                      | HS2-1XZ36Z                                                 |
-| Server configuration routes and client settings               | HS2-9DHKTF                                                 |
+| Server configuration routes and client settings               | shipped (HS2-9DHKTF)                                       |
 
 ## 37.9 The Ably adapter (HS2-BWJWWX)
 

@@ -7,6 +7,7 @@ import { AUTOMATION_ACTIONS } from '../interaction-attrs/automation';
 import { CLAIM_BACKEND_ACTIONS } from '../interaction-attrs/claim-backends';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
+import { REMOTE_CHANGE_ACTIONS } from '../interaction-attrs/remote-change';
 import { TICKET_GROUP_SETTINGS_ACTIONS } from '../interaction-attrs/ticket-groups';
 import { TICKET_GUIDANCE_ACTIONS } from '../interaction-attrs/ticket-guidance';
 import { EmptyTrashAction } from './empty-trash-action';
@@ -37,6 +38,8 @@ export type TicketViewActionSpec =
   | { kind: 'add-tag-guidance'; size?: 'default' | 'compact' }
   /** Settings › Claim backends: add a configuration (HS2-VXGJTD); `compact` shortens it to "Backend…". */
   | { kind: 'add-claim-backend'; size?: 'default' | 'compact' }
+  /** Settings › Remote changes: add a connection (HS2-9DHKTF); `compact` shortens it to "Connection…". */
+  | { kind: 'add-remote-change-connection'; size?: 'default' | 'compact' }
   /** Settings → Commands: add a command group, then add a command (HS2-YKB7HS). `compact` (the
    * narrow page header) uses small pills with shorter "Group…" and "Command…" labels. `ready: false`
    * disables both until the project's command settings have loaded (HS2-A6K8D5). */
@@ -104,6 +107,18 @@ export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
           icon={<LucideIcon size="s" icon={Plus} name="plus" />}
         >
           {action.size === 'compact' ? 'Backend…' : 'Add Backend…'}
+        </Button>
+      );
+    case 'add-remote-change-connection':
+      return (
+        <Button
+          tone="brand"
+          shape="pill"
+          size={action.size}
+          action={REMOTE_CHANGE_ACTIONS.addRemoteChangeConnection.value}
+          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+        >
+          {action.size === 'compact' ? 'Connection…' : 'Add Connection…'}
         </Button>
       );
     case 'add-tag-guidance':

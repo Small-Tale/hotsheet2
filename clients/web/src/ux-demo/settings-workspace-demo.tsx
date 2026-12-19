@@ -32,6 +32,7 @@ export const SETTINGS_WORKSPACE_DEMO_CATEGORIES: readonly SettingsCategory[] = [
   'permissions',
   'development-strategy',
   'claim-backends',
+  'remote-change',
   'general',
   'accounts',
   'notifications',

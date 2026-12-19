@@ -265,6 +265,8 @@ export interface CommandAndAiInteractionsDependencies {
   readonly refreshTicketGuidance?: (projectId: string) => Promise<void>;
   /** Project Settings › Claim backends (HS2-VXGJTD). */
   readonly refreshClaimBackends?: (current?: Project) => Promise<void>;
+  /** Project Settings › Remote changes (HS2-9DHKTF). */
+  readonly refreshRemoteChange?: (current?: Project) => Promise<void>;
   /** Project Settings › Ticket groups reads every registry group (HS2-GXKX1Q). */
   readonly refreshTicketGroupSettings?: (current?: Project) => Promise<void>;
   readonly capturingShortcutId: Signal<string | undefined>;
@@ -455,6 +457,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     refreshAutomationRules,
     refreshTicketGuidance,
     refreshClaimBackends,
+    refreshRemoteChange,
     refreshTicketGroupSettings,
     capturingShortcutId,
     keyboardShortcutOverrides,
@@ -1280,6 +1283,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       if (category === 'groups') void refreshTicketGroupSettings?.();
       if (category === 'ticket-guidance') void refreshTicketGuidance?.(current.id);
       if (category === 'claim-backends') void refreshClaimBackends?.(current);
+      if (category === 'remote-change') void refreshRemoteChange?.(current);
       if (category === 'automation') {
         // The built-in Group new tickets rule and the project's own rules (HS2-Q60S9A).
         void refreshTicketCreationSettings?.();

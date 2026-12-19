@@ -128,6 +128,8 @@ import { demoModule as quickTicketComposer } from './quick-ticket-composer-demo'
 import { demoModule as registeredProjectsSettings } from './registered-projects-settings-demo';
 import { demoModule as remoteApprovalReminderBanner } from './remote-approval-reminder-banner-demo';
 import { demoModule as remoteAuthScreen } from './remote-auth-screen-demo';
+import { demoModule as remoteChangeDialog } from './remote-change-dialog-demo';
+import { demoModule as remoteChangeSettings } from './remote-change-settings-demo';
 import { demoModule as remoteDevicesSettings } from './remote-devices-settings-demo';
 import { demoModule as remoteProjectPlaceholder } from './remote-project-placeholder-demo';
 import { demoModule as remoteReconnectingBanner } from './remote-reconnecting-banner-demo';
@@ -366,6 +368,8 @@ export const demoModules: readonly DemoModule[] = [
   automationRuleDialog,
   claimBackendSettings,
   claimBackendDialog,
+  remoteChangeSettings,
+  remoteChangeDialog,
   ticketGuidanceSettings,
   ticketGuidanceDialog,
   confidenceBadge,

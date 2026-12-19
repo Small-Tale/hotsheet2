@@ -151,6 +151,7 @@ import {
   quickTicketComposerPanel,
   showQuickTicketComposer,
 } from '../components/quick-ticket-composer';
+import { wireRemoteChangeSettings } from '../components/remote-change-settings-interactions';
 import type { CompactionPreviewState, RepositorySizeState } from '../components/repository-size';
 import { SavedViewContextMenu } from '../components/saved-view-context-menu';
 import { ServerBusyBars } from '../components/server-busy-bars';
@@ -277,6 +278,7 @@ import {
   createRemoteApprovalReminders,
   sessionLifetimeOf,
 } from '../features/remote-approval-reminders';
+import { createRemoteChangeSettings } from '../features/remote-change-settings';
 import { createRemoteDevices } from '../features/remote-devices';
 import { createRepositoryController } from '../features/repository';
 import { createSavedViewsController } from '../features/saved-views';
@@ -4614,7 +4616,9 @@ export async function startHotSheetWebClient(
                           ? ticketGuidance.refresh(current.id, settingsQuiet)
                           : category === 'claim-backends'
                             ? claimBackends.refresh(current)
-                            : Promise.resolve(),
+                            : category === 'remote-change'
+                              ? remoteChange.refresh(current)
+                              : Promise.resolve(),
       // A warm project restores its cached AI tool inventory at activation; only a cold project (or the
       // open AI settings page, which wants an authoritative answer) loads it here (HS2-AZZ9TF).
       aiRefresh =
@@ -7508,6 +7512,15 @@ export async function startHotSheetWebClient(
       publication: milestoneRegistry.listing(current.id)?.registrySync,
       operationError: milestoneWorkspace.operationError.value,
     }),
+    remoteChange: (current) => ({
+      ...remoteChange.view(current.id),
+      now: Date.now(),
+      dialog: {
+        state: remoteChange.dialog.value?.projectId === current.id ? remoteChange.dialog.value : undefined,
+        list: remoteChange.view(current.id).list,
+        compact: viewportMobile.value,
+      },
+    }),
     claimBackends: (current) => ({
       ...claimBackends.view(current.id),
       dialog: {
@@ -8441,6 +8454,30 @@ export async function startHotSheetWebClient(
     confirm: (options) => confirmation.request(options),
     notify: showToast,
   });
+  // Project Settings › Remote changes (HS2-9DHKTF): machine connections and this project's bindings.
+  const remoteChange = createRemoteChangeSettings<Project>({
+    project,
+    transport: (current) => new Api(current.apiPath, ''),
+    confirm: (options) => confirmation.request(options),
+    notify: showToast,
+  });
+  // Its connection health and last hints follow the host channel while the page shows, never a timer.
+  let remoteChangeFollow: { key: string; stop: () => void } | undefined;
+  const disposeRemoteChangeFollow = effect(() => {
+    const current = viewMode.value === 'settings' && settingsCategory() === 'remote-change' ? project() : undefined,
+      key = current ? `${current.id}\u0000${current.apiPath}` : undefined;
+    if (remoteChangeFollow?.key === key) return;
+    remoteChangeFollow?.stop();
+    remoteChangeFollow = undefined;
+    if (!current || key === undefined) return;
+    const projectId = current.id;
+    remoteChangeFollow = {
+      key,
+      stop: remoteChange.followHealth(projectId, realtimeChannels.get(current.apiPath, 'host'), () => {
+        if (project()?.id === projectId) void remoteChange.refresh();
+      }),
+    };
+  });
   // Project Settings › Automation (HS2-Q60S9A): the project's ordered automation rules.
   const automationRules = createAutomationRulesSettings<Project>({
     project,
@@ -9194,6 +9231,27 @@ export async function startHotSheetWebClient(
     cancel: claimBackends.cancel,
     retry: () => {
       void claimBackends.retry();
+    },
+  });
+  // Project Settings › Remote changes (HS2-9DHKTF): Add Connection…, Bind Source…, row menus, dialog.
+  const disposeRemoteChangeSettings = wireRemoteChangeSettings(document.body, {
+    open: remoteChange.open,
+    test: (id) => {
+      void remoteChange.test(id);
+    },
+    remove: (id) => {
+      void remoteChange.remove(id);
+    },
+    unbind: (key) => {
+      void remoteChange.unbind(key);
+    },
+    changeDraft: remoteChange.changeDraft,
+    submit: (form) => {
+      void remoteChange.submit(form);
+    },
+    cancel: remoteChange.cancel,
+    retry: () => {
+      void remoteChange.retry();
     },
   });
   const disposeAutomationSettings = wireAutomationSettings(document.body, {
@@ -10111,6 +10169,7 @@ export async function startHotSheetWebClient(
     refreshAutomationRules: (current?: Project) => automationRules.refresh(current),
     refreshTicketGuidance: (projectId: string) => ticketGuidance.refresh(projectId),
     refreshClaimBackends: (current?: Project) => claimBackends.refresh(current),
+    refreshRemoteChange: (current?: Project) => remoteChange.refresh(current),
     capturingShortcutId,
     saveAiDefaults,
     selectDefaultModel,
@@ -10709,6 +10768,10 @@ export async function startHotSheetWebClient(
       automationRules.reset();
       disposeClaimBackendSettings();
       claimBackends.reset();
+      disposeRemoteChangeSettings();
+      disposeRemoteChangeFollow();
+      remoteChangeFollow?.stop();
+      remoteChange.reset();
       disposeTicketGuidanceSettings();
       ticketGuidance.clear();
       disposeMilestones();

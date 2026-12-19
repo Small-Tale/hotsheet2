@@ -164,6 +164,14 @@ import {
 import { isRecord } from './json-value';
 import { parseLaunchOutcome } from './launch-fallback';
 import type { PermissionAutomation, PermissionRule, PermissionSecretSuggestion } from './permission-notifications';
+import {
+  type RemoteChangeChange,
+  remoteChangeChangeSchema,
+  type RemoteChangeList,
+  remoteChangeListSchema,
+  type RemoteChangeTestReport,
+  remoteChangeTestReportSchema,
+} from './remote-change-response-schema';
 import { developmentStrategyReportSchema, integrationStrategyReportSchema } from './strategy-response-schema';
 import { type ProjectedTicketRow, ticketRowReplySchema, ticketRowResponseSchema } from './ticket-row-response-schema';
 
@@ -246,6 +254,20 @@ export const parseClaimBackendChange: ResponseParser<ClaimBackendChange> = (valu
 export const parseClaimBackendWriteResult: ResponseParser<ClaimBackendWriteResult> = (value) => {
   const parsed = claimBackendWriteResultSchema.safeParse(value);
   return parsed.success ? parsed.data : invalid('claim backend');
+};
+
+/** Project Settings › Remote changes (HS2-9DHKTF): connections, bindings, sources and health. */
+export const parseRemoteChangeList: ResponseParser<RemoteChangeList> = (value) => {
+  const parsed = remoteChangeListSchema.safeParse(value);
+  return parsed.success ? parsed.data : invalid('remote-change settings');
+};
+export const parseRemoteChangeTestReport: ResponseParser<RemoteChangeTestReport> = (value) => {
+  const parsed = remoteChangeTestReportSchema.safeParse(value);
+  return parsed.success ? parsed.data : invalid('remote-change test');
+};
+export const parseRemoteChangeChange: ResponseParser<RemoteChangeChange> = (value) => {
+  const parsed = remoteChangeChangeSchema.safeParse(value);
+  return parsed.success ? parsed.data : invalid('remote-change change');
 };
 
 /** Shared development policy with resolved provenance (HS2-NBDXPW). */

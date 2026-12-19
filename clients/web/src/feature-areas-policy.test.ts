@@ -94,6 +94,8 @@ const CORE = {
     'development-strategy',
     // HS2-VXGJTD: core; the CLI configures claim backends on every install, so the web twin is too.
     'claim-backends',
+    // HS2-9DHKTF: core; `hotsheet-cli remote-change` configures it on every install, so the web twin is too.
+    'remote-change',
     'general',
     'accounts',
     'notifications',

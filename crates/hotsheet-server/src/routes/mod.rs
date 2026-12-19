@@ -33,6 +33,7 @@ pub(crate) mod permissions;
 pub(crate) mod project_tools;
 pub(crate) mod providers;
 pub(crate) mod remote_auth;
+pub(crate) mod remote_change;
 pub(crate) mod remotes;
 pub(crate) mod resource_claim_backends;
 pub(crate) mod resource_claims;

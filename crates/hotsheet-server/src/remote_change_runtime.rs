@@ -61,12 +61,30 @@ impl From<Health> for ConnectionHealth {
 #[derive(Clone, Default, Eq, PartialEq, Serialize)]
 pub(crate) struct Snapshot {
     connections: BTreeMap<String, ConnectionHealth>,
+    /// When each bound source last received a hint, for the settings page (HS2-9DHKTF).
+    sources: BTreeMap<String, SourceActivity>,
+}
+
+/// What a bound source last heard. Only the time: never the hint's tip or event id.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub(crate) struct SourceActivity {
+    pub(crate) last_event_ms: u64,
+}
+
+/// The adapters and credential store the settings routes and the hub use. Tests replace
+/// them with fakes; the host always uses the built-in adapters and the OS credential store.
+#[derive(Clone)]
+pub(crate) struct WorkflowParts {
+    pub(crate) adapters: Vec<Arc<dyn ChangeAdapter>>,
+    pub(crate) secrets: Arc<dyn SecretStore + Send + Sync>,
 }
 
 #[derive(Clone, Default)]
 pub(crate) struct RemoteChanges {
     registry_changed: Arc<Notify>,
     health: Arc<Mutex<Snapshot>>,
+    #[cfg(test)]
+    parts: Arc<Mutex<Option<WorkflowParts>>>,
     #[cfg(test)]
     invalid_registry: Arc<Notify>,
 }
@@ -90,11 +108,33 @@ impl RemoteChanges {
         })
     }
 
+    /// The adapters and credential store for `home` (HS2-9DHKTF).
+    pub(crate) fn parts(&self, home: &Path) -> WorkflowParts {
+        #[cfg(test)]
+        if let Some(parts) = self.parts.lock_or_recover().clone() {
+            return parts;
+        }
+        WorkflowParts {
+            adapters: builtin_adapters(),
+            secrets: Arc::new(OsKeychain::at(home)),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn use_parts(&self, parts: WorkflowParts) {
+        *self.parts.lock_or_recover() = Some(parts);
+    }
+
+    /// The latest published health, for the settings page's first read.
+    pub(crate) fn snapshot(&self) -> Snapshot {
+        self.health.lock_or_recover().clone()
+    }
+
     pub(crate) fn start(&self, state: AppState) -> JoinHandle<()> {
         let home = state.machine_home().to_path_buf();
-        let secrets = Arc::new(OsKeychain::at(&home));
+        let WorkflowParts { adapters, secrets } = self.parts(&home);
         let listener = Arc::new(Listener::waking(state.clone()));
-        self.start_with(state, home, builtin_adapters(), secrets, listener)
+        self.start_with(state, home, adapters, secrets, listener)
     }
 
     fn start_with(
@@ -226,6 +266,8 @@ impl RegistryWatch {
 #[derive(Default)]
 struct Listener {
     health_changed: Notify,
+    /// When each source last received a hint (HS2-9DHKTF).
+    activity: Mutex<BTreeMap<String, SourceActivity>>,
     /// Wakes a bound ticket store's sync; absent where no host state is wired (HS2-HY8ZPG).
     stores: Option<StoreWaker>,
     #[cfg(test)]
@@ -256,6 +298,13 @@ impl ChangeListener for Listener {
     // The hint's advertised tip is never used: the woken sync fetches the real remote.
     fn changed(&self, change: &RemoteChange) {
         self.wake(&change.source);
+        self.activity.lock_or_recover().insert(
+            change.source.clone(),
+            SourceActivity {
+                last_event_ms: crate::routes::permissions::now_ms(),
+            },
+        );
+        self.health_changed.notify_one();
     }
 
     // A connection that came up, or back after a gap, may have missed events.
@@ -410,7 +459,11 @@ impl Owner {
             .iter()
             .map(|id| (id.clone(), active.remove(id).unwrap_or(Health::Idle).into()))
             .collect();
-        Snapshot { connections }
+        let sources = self.listener.activity.lock_or_recover().clone();
+        Snapshot {
+            connections,
+            sources,
+        }
     }
 }
 

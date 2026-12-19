@@ -8759,6 +8759,138 @@
       }
     },
     {
+      "key": "hotsheet-web:remote-change-dialog",
+      "package": "hotsheet-web",
+      "id": "remote-change-dialog",
+      "name": "RemoteChangeDialog",
+      "kind": "component",
+      "purpose": "Project Settings › Remote changes' dialog: Add Connection (with an optional write-only credential), Store or Replace Credential, and Bind Source (source, connection, channel, repository and refs), writing only on submit (HS2-9DHKTF).",
+      "publicExports": [
+        {
+          "name": "RemoteChangeDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/remote-change-dialog.tsx",
+        "src/features/remote-change-settings.ts",
+        "src/remote-change-model.ts"
+      ],
+      "source": "src/components/remote-change-dialog.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/remote-change-dialog.tsx",
+        "composition": "src/components/remote-change-dialog.tsx"
+      }
+    },
+    {
+      "key": "hotsheet-web:remote-change-settings",
+      "package": "hotsheet-web",
+      "id": "remote-change-settings",
+      "name": "RemoteChangeSettings",
+      "kind": "component",
+      "purpose": "Project Settings › Remote changes: this machine's connections to a remote-change event service with their health, and this project's bindings of its code checkout and Git ticket stores with each one's last hint and last sync; Test Connection, Store or Replace Credential… and Remove Connection… in each connection's menu and Unbind in each binding's menu; no credential is ever shown (HS2-9DHKTF).",
+      "publicExports": [
+        {
+          "name": "RemoteChangeSettings"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/remote-change-settings.tsx",
+        "src/components/remote-change-settings-interactions.ts",
+        "src/features/remote-change-settings.ts"
+      ],
+      "source": "src/components/remote-change-settings.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/remote-change-settings.tsx",
+        "composition": "src/components/remote-change-settings.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:remote-devices-settings",
       "package": "hotsheet-web",
       "id": "remote-devices-settings",

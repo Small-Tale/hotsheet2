@@ -799,6 +799,19 @@ async fn hs2_hy8zpg_a_hint_through_the_hub_pulls_another_machines_push_into_the_
     let second = stores.push_from(&other);
     adapter.queued.lock_or_recover().push(hint(2));
     assert!(arrives(&second, REAL_STREAM_TEST_BOUND), "the hinted push");
+    // The settings page sees when the store last heard a hint (HS2-9DHKTF).
+    let deadline = std::time::Instant::now() + REAL_STREAM_TEST_BOUND;
+    while serde_json::to_value(stores.state.remote_changes.snapshot()).unwrap()["sources"][&source]
+        ["last_event_ms"]
+        .as_u64()
+        .is_none()
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the hint's time was published"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 
     // Control: a push nobody hints at stays remote, then its hint pulls it.
     let third = stores.push_from(&other);
@@ -818,4 +831,27 @@ async fn hs2_hy8zpg_a_hint_through_the_hub_pulls_another_machines_push_into_the_
         .await
         .unwrap()
         .unwrap();
+}
+
+#[test]
+fn hs2_9dhktf_a_hint_records_only_when_its_source_last_heard_one() {
+    let listener = Listener::default();
+    let before = crate::routes::permissions::now_ms();
+    listener.recheck(SOURCE, RecheckReason::Connected);
+    assert!(
+        listener.activity.lock_or_recover().is_empty(),
+        "a recheck is not an event"
+    );
+    listener.changed(&RemoteChange {
+        source: SOURCE.to_owned(),
+        ref_name: "refs/heads/main".to_owned(),
+        advertised_tip: Some("synthetic-advertised-tip".to_owned()),
+        event_id: Some("synthetic-event-id".to_owned()),
+    });
+    let activity = listener.activity.lock_or_recover().clone();
+    assert!(activity[SOURCE].last_event_ms >= before);
+    let published = serde_json::to_string(&activity).unwrap();
+    assert!(!published.contains("synthetic-advertised-tip"));
+    assert!(!published.contains("synthetic-event-id"));
+    assert_eq!(activity.len(), 1);
 }

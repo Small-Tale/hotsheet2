@@ -14,6 +14,7 @@ import { milestoneSettingsWorkspaceFixture } from './milestone-settings-demo';
 import { notificationSettingsWorkspaceFixture } from './notification-settings-demo';
 import { orchestrationSettingsWorkspaceFixture } from './orchestration-settings-demo';
 import { registeredProjectsSettingsWorkspaceFixture } from './registered-projects-settings-demo';
+import { remoteChangeSettingsWorkspaceFixture } from './remote-change-settings-demo';
 import { remoteDevicesSettingsWorkspaceFixture } from './remote-devices-settings-demo';
 import {
   demoAutoGrouping,
@@ -104,6 +105,7 @@ export function SettingsWorkspaceDemo() {
         milestones={milestoneSettingsWorkspaceFixture()}
         automation={automationSettingsWorkspaceFixture()}
         claimBackends={claimBackendSettingsWorkspaceFixture()}
+        remoteChange={remoteChangeSettingsWorkspaceFixture()}
         groups={ticketGroupSettingsWorkspaceFixture()}
         notifications={notificationSettingsWorkspaceFixture()}
         devices={remoteDevicesSettingsWorkspaceFixture()}

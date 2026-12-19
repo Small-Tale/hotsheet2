@@ -41,6 +41,7 @@ import { prioritiesToWire } from './priority-wire';
 import { parseProviderUsageSnapshot } from './provider-allowances';
 import { RealtimeIncompatibleError } from './realtime-channel';
 import { parseRealtimePollReply, type RealtimeChannelName } from './realtime-protocol';
+import type { RemoteChangeBindingKey, RemoteChangeBindingWrite } from './remote-change-response-schema';
 import { observeRequest } from './request-observer';
 import { beginServerRequest, describeServerRequest, endServerRequest } from './server-busy';
 import {
@@ -152,6 +153,9 @@ import {
   parseProviderOutboxOperation,
   parseProviderQueueObservation,
   parseQueuedProviderResult,
+  parseRemoteChangeChange,
+  parseRemoteChangeList,
+  parseRemoteChangeTestReport,
   parseRemovedOrchestrationProject,
   parseRepositoryCommitPage,
   parseRepositoryFilePage,
@@ -2422,6 +2426,10 @@ export function parseAdmissionRefusal(value: unknown): AdmissionRefusalDetail | 
 export const MACHINE_CAPACITY_WAIT_MS = 8_000;
 
 /** `/checkouts/{id}/resource-claim-backends{suffix}`, with `?scope=` for a write (HS2-VXGJTD). */
+function remoteChangePath(checkoutId: string, suffix = ''): string {
+  return `/checkouts/${encodeURIComponent(checkoutId)}/remote-change${suffix}`;
+}
+
 function claimBackendsPath(checkoutId: string, suffix = '', scope?: ClaimBackendScopeName): string {
   const path = `/checkouts/${encodeURIComponent(checkoutId)}/resource-claim-backends${suffix}`;
   return scope ? `${path}?scope=${scope}` : path;
@@ -4365,6 +4373,45 @@ export class Api {
         method: 'DELETE',
       },
     );
+  // Project Settings › Remote changes (HS2-9DHKTF): machine connections and this checkout's bindings.
+  remoteChange = (checkoutId: string) => this.parsed(parseRemoteChangeList, remoteChangePath(checkoutId));
+  /** Add or change a connection (`remote-change connection add`). */
+  putRemoteChangeConnection = (
+    checkoutId: string,
+    id: string,
+    write: { plugin: string; settings: Record<string, string> },
+  ) =>
+    this.parsed(parseRemoteChangeChange, remoteChangePath(checkoutId, `/connections/${encodeURIComponent(id)}`), {
+      method: 'PUT',
+      body: JSON.stringify(write),
+    });
+  removeRemoteChangeConnection = (checkoutId: string, id: string) =>
+    this.parsed(parseRemoteChangeChange, remoteChangePath(checkoutId, `/connections/${encodeURIComponent(id)}`), {
+      method: 'DELETE',
+    });
+  /** Store or replace a connection's credential. Write-only: the answer never carries it. */
+  putRemoteChangeCredential = (checkoutId: string, id: string, value: string) =>
+    this.parsed(
+      parseRemoteChangeChange,
+      remoteChangePath(checkoutId, `/connections/${encodeURIComponent(id)}/credential`),
+      { method: 'PUT', body: JSON.stringify({ value }) },
+    );
+  testRemoteChangeConnection = (checkoutId: string, id: string) =>
+    this.parsed(
+      parseRemoteChangeTestReport,
+      remoteChangePath(checkoutId, `/connections/${encodeURIComponent(id)}/test`),
+      { method: 'POST' },
+    );
+  bindRemoteChange = (checkoutId: string, write: RemoteChangeBindingWrite) =>
+    this.parsed(parseRemoteChangeChange, remoteChangePath(checkoutId, '/bindings'), {
+      method: 'PUT',
+      body: JSON.stringify(write),
+    });
+  unbindRemoteChange = (checkoutId: string, key: RemoteChangeBindingKey) =>
+    this.parsed(parseRemoteChangeChange, remoteChangePath(checkoutId, '/bindings'), {
+      method: 'DELETE',
+      body: JSON.stringify(key),
+    });
   timeZoneSettings = (checkoutId: string) =>
     this.parsed(parseTimeZoneSettings, `/checkouts/${encodeURIComponent(checkoutId)}/time-zone-settings`);
   saveTimeZoneSettings = (checkoutId: string, timeZone: string) =>

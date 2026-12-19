@@ -517,6 +517,15 @@ Automated tests use an isolated credential vault and no remote; this checks a re
 3. Bind Source… with the store's "every clone" choice. In a second clone run `hotsheet-cli resource backend list --project <clone>` and confirm the binding arrived through the store commit.
 4. Run `hotsheet-cli resource backend key <id> --export` in a terminal, then use Import Key… on another machine's page with that value. Confirm Test Backend reports the key present there, and that reloading the page never shows the key.
 
+### Remote changes settings against the real service (HS2-9DHKTF)
+
+Automated tests use an isolated credential vault and a closed loopback endpoint; this checks the OS credential store and a real Ably app. Use the throwaway app, key and webhook from "Ably remote-change connection against the real service" below.
+
+1. In a scratch project with a linked Git ticket store, open Settings › Remote changes. Use Add Connection… with ID `shared`, no endpoint, and the subscribe-only key as **Credential**. Confirm the row reads "credential stored · not bound" and **Not Connected**, and that macOS asks for no keychain password while the list loads.
+2. Use Test Connection from the row's "…" menu: confirm "Ready". Replace Credential… with a wrong key and test again: confirm the failure names the refusal and no key text appears anywhere on the page. Replace it with the right key.
+3. Bind Source…, choose the ticket store, enter the channel and confirm the suggested repository. Confirm the badge moves to **Connected** without reloading the page. Push to the ticket store's repository from another clone: within seconds the binding's "Last hint" updates and the store's tickets arrive.
+4. Run `hotsheet-cli remote-change list` in a terminal and confirm it shows the same connection and binding with the credential as `stored`. Unbind, then Remove Connection…, and confirm the CLI list is empty.
+
 ### Native Codex terminal usage and halts (HS2-J14225, HS2-CYHAWB)
 
 The server follows each Codex terminal session's own rollout under its `CODEX_HOME`. CI covers this with synthetic rollouts; this checks an installed Codex, whose rollout format is observed rather than published.

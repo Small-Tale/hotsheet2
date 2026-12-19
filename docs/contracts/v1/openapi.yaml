@@ -236,6 +236,17 @@ paths:
                           minimum: 0
                           description: Backoff duration when reconnecting, in milliseconds.
                       additionalProperties: false
+                  sources:
+                    type: object
+                    description: HS2-9DHKTF; when each bound source last received a matching hint, in Unix milliseconds.
+                    additionalProperties:
+                      type: object
+                      required: [last_event_ms]
+                      properties:
+                        last_event_ms:
+                          type: integer
+                          minimum: 0
+                      additionalProperties: false
                 additionalProperties: false
   /remote-auth/pair:
     post:
@@ -24154,6 +24165,276 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/remote-change:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+    get:
+      operationId: list_checkout_remote_change
+      description:
+        "HS2-9DHKTF: this machine's remote-change plugins, connections and bindings, as `hotsheet-cli remote-change
+        list` prints them, with the sources this checkout may bind and the latest connection health. A credential reads
+        stored or missing, never a value."
+      responses:
+        '200':
+          description: Plugins, connections, bindings, bindable sources and health.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteChangeList'
+        '400': &rc_error_list_checkout_remote_change
+          description:
+            The request failed; code is invalid, not_found, conflict, corrupt, storage, unsupported_plugin or
+            backend_unreachable (docs/37-remote-change-notifications.md §37.6).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *rc_error_list_checkout_remote_change
+        '409': *rc_error_list_checkout_remote_change
+        '503': *rc_error_list_checkout_remote_change
+        default: *rc_error_list_checkout_remote_change
+  /checkouts/{reference}/remote-change/connections/{id}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        description: A remote-change connection id.
+        schema:
+          type: string
+    put:
+      operationId: put_remote_change_connection
+      description:
+        "HS2-9DHKTF: add or change a connection's plugin and plain settings, as `hotsheet-cli remote-change connection
+        add`."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoteChangeConnectionWrite'
+      responses:
+        '200':
+          description: The change and the steps that finish the setup.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteChangeConnectionChange'
+        '400': &rc_error_put_remote_change_connection
+          description:
+            The request failed; code is invalid, not_found, conflict, corrupt, storage, unsupported_plugin or
+            backend_unreachable (docs/37-remote-change-notifications.md §37.6).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *rc_error_put_remote_change_connection
+        '409': *rc_error_put_remote_change_connection
+        '503': *rc_error_put_remote_change_connection
+        default: *rc_error_put_remote_change_connection
+    delete:
+      operationId: delete_remote_change_connection
+      description:
+        'HS2-9DHKTF: remove a connection and its stored credential; refused with conflict while a source is bound to it.'
+      responses:
+        '200':
+          description: The change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteChangeChange'
+        '400': &rc_error_delete_remote_change_connection
+          description:
+            The request failed; code is invalid, not_found, conflict, corrupt, storage, unsupported_plugin or
+            backend_unreachable (docs/37-remote-change-notifications.md §37.6).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *rc_error_delete_remote_change_connection
+        '409': *rc_error_delete_remote_change_connection
+        '503': *rc_error_delete_remote_change_connection
+        default: *rc_error_delete_remote_change_connection
+  /checkouts/{reference}/remote-change/connections/{id}/credential:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        description: A remote-change connection id.
+        schema:
+          type: string
+    put:
+      operationId: put_remote_change_credential
+      description:
+        "HS2-9DHKTF: store or replace a connection's credential in the OS credential store. Write-only: no route returns
+        it."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoteChangeCredentialWrite'
+      responses:
+        '200':
+          description: The change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteChangeChange'
+        '400': &rc_error_put_remote_change_credential
+          description:
+            The request failed; code is invalid, not_found, conflict, corrupt, storage, unsupported_plugin or
+            backend_unreachable (docs/37-remote-change-notifications.md §37.6).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *rc_error_put_remote_change_credential
+        '409': *rc_error_put_remote_change_credential
+        '503': *rc_error_put_remote_change_credential
+        default: *rc_error_put_remote_change_credential
+    delete:
+      operationId: delete_remote_change_credential
+      description: "HS2-9DHKTF: delete a connection's stored credential."
+      responses:
+        '200':
+          description: The change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteChangeChange'
+        '400': &rc_error_delete_remote_change_credential
+          description:
+            The request failed; code is invalid, not_found, conflict, corrupt, storage, unsupported_plugin or
+            backend_unreachable (docs/37-remote-change-notifications.md §37.6).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *rc_error_delete_remote_change_credential
+        '409': *rc_error_delete_remote_change_credential
+        '503': *rc_error_delete_remote_change_credential
+        default: *rc_error_delete_remote_change_credential
+  /checkouts/{reference}/remote-change/connections/{id}/test:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        description: A remote-change connection id.
+        schema:
+          type: string
+    post:
+      operationId: test_remote_change_connection
+      description:
+        'HS2-9DHKTF: one cheap real check of a connection through its plugin. A missing or refused credential is a
+        failed report with next steps, not an error.'
+      responses:
+        '200':
+          description: The test report; it never carries the credential.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteChangeTestReport'
+        '400': &rc_error_test_remote_change_connection
+          description:
+            The request failed; code is invalid, not_found, conflict, corrupt, storage, unsupported_plugin or
+            backend_unreachable (docs/37-remote-change-notifications.md §37.6).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *rc_error_test_remote_change_connection
+        '409': *rc_error_test_remote_change_connection
+        '503': *rc_error_test_remote_change_connection
+        default: *rc_error_test_remote_change_connection
+  /checkouts/{reference}/remote-change/bindings:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+    put:
+      operationId: put_remote_change_binding
+      description:
+        "HS2-9DHKTF: bind one of this checkout's sources to a connection channel, as `hotsheet-cli remote-change bind`.
+        A source this checkout does not offer is invalid."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoteChangeBindingWrite'
+      responses:
+        '200':
+          description: The change and the binding key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteChangeBindingChange'
+        '400': &rc_error_put_remote_change_binding
+          description:
+            The request failed; code is invalid, not_found, conflict, corrupt, storage, unsupported_plugin or
+            backend_unreachable (docs/37-remote-change-notifications.md §37.6).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *rc_error_put_remote_change_binding
+        '409': *rc_error_put_remote_change_binding
+        '503': *rc_error_put_remote_change_binding
+        default: *rc_error_put_remote_change_binding
+    delete:
+      operationId: delete_remote_change_binding
+      description: 'HS2-9DHKTF: remove one binding by its key; removing one that is not there is absent.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoteChangeBindingKey'
+      responses:
+        '200':
+          description: The change and the binding key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteChangeBindingChange'
+        '400': &rc_error_delete_remote_change_binding
+          description:
+            The request failed; code is invalid, not_found, conflict, corrupt, storage, unsupported_plugin or
+            backend_unreachable (docs/37-remote-change-notifications.md §37.6).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *rc_error_delete_remote_change_binding
+        '409': *rc_error_delete_remote_change_binding
+        '503': *rc_error_delete_remote_change_binding
+        default: *rc_error_delete_remote_change_binding
 components:
   securitySchemes:
     HotsheetSecret:
@@ -48393,6 +48674,263 @@ components:
           type: string
         shared:
           type: boolean
+    RemoteChangeHealth:
+      type: object
+      description: HS2-9DHKTF; the same snapshot as GET /remote-change/health and the remote-change-health topic.
+      required: [connections, sources]
+      properties:
+        connections:
+          type: object
+          additionalProperties:
+            type: object
+            required: [state]
+            properties:
+              state:
+                type: string
+                enum: [idle, connecting, connected, reconnecting, auth_failed, misconfigured]
+              since_ms:
+                type: integer
+                minimum: 0
+              retry_in_ms:
+                type: integer
+                minimum: 0
+            additionalProperties: false
+        sources:
+          type: object
+          description: When each bound source last received a matching hint; never the hint itself.
+          additionalProperties:
+            type: object
+            required: [last_event_ms]
+            properties:
+              last_event_ms:
+                type: integer
+                minimum: 0
+            additionalProperties: false
+      additionalProperties: false
+    RemoteChangeRepository:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 0
+        full_name:
+          type: string
+      additionalProperties: false
+    RemoteChangeBinding:
+      type: object
+      required: [source, connection, channel, repository, refs]
+      properties:
+        source:
+          type: string
+          description: checkout:<id> or store:<instance id>.
+        connection:
+          type: string
+        channel:
+          type: string
+        repository:
+          $ref: '#/components/schemas/RemoteChangeRepository'
+        refs:
+          type: array
+          items:
+            type: string
+      additionalProperties: false
+    RemoteChangeList:
+      type: object
+      required: [plugins, connections, bindings, sources_available, health]
+      properties:
+        plugins:
+          type: array
+          items:
+            type: object
+            required: [id, display_name, contract, settings, credential, credential_help]
+            properties:
+              id:
+                type: string
+              display_name:
+                type: string
+              contract:
+                type: integer
+                minimum: 0
+              settings:
+                type: array
+                items:
+                  type: object
+                  required: [key, label, required, help]
+                  properties:
+                    key:
+                      type: string
+                    label:
+                      type: string
+                    required:
+                      type: boolean
+                    help:
+                      type: string
+                  additionalProperties: false
+              credential:
+                type: boolean
+              credential_help:
+                type: string
+            additionalProperties: false
+        connections:
+          type: array
+          items:
+            type: object
+            required: [id, plugin, settings, credential, bindings]
+            properties:
+              id:
+                type: string
+              plugin:
+                type: string
+              settings:
+                type: object
+                additionalProperties:
+                  type: string
+              credential:
+                description: Whether the OS credential store holds the credential; never its value.
+                enum: [stored, missing, null]
+              bindings:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RemoteChangeBinding'
+            additionalProperties: false
+        bindings:
+          type: array
+          description: Every binding on this machine, including other projects' sources.
+          items:
+            $ref: '#/components/schemas/RemoteChangeBinding'
+        sources_available:
+          type: array
+          description: The sources this checkout may bind, the code checkout first.
+          items:
+            type: object
+            required: [source, kind, label, repository]
+            properties:
+              source:
+                type: string
+              kind:
+                type: string
+                enum: [code, store]
+              label:
+                type: string
+              connection_id:
+                type: string
+              repository:
+                type: [string, 'null']
+                description: owner/name suggested by the GitHub origin remote.
+              last_sync_at:
+                type: [string, 'null']
+                format: date-time
+            additionalProperties: false
+        health:
+          $ref: '#/components/schemas/RemoteChangeHealth'
+      additionalProperties: false
+    RemoteChangeConnectionWrite:
+      type: object
+      required: [plugin]
+      properties:
+        plugin:
+          type: string
+        settings:
+          type: object
+          additionalProperties:
+            type: string
+      additionalProperties: false
+    RemoteChangeCredentialWrite:
+      type: object
+      required: [value]
+      properties:
+        value:
+          type: string
+          writeOnly: true
+      additionalProperties: false
+    RemoteChangeBindingKey:
+      type: object
+      required: [source, connection, channel]
+      properties:
+        source:
+          type: string
+        connection:
+          type: string
+        channel:
+          type: string
+      additionalProperties: false
+    RemoteChangeBindingWrite:
+      type: object
+      required: [source, connection, channel]
+      properties:
+        source:
+          type: string
+        connection:
+          type: string
+        channel:
+          type: string
+        repository:
+          type: string
+          description: owner/name.
+        repository_id:
+          type: integer
+          minimum: 0
+        refs:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+      additionalProperties: false
+    RemoteChangeChangeKind:
+      type: string
+      enum: [created, updated, unchanged, removed, absent]
+    RemoteChangeChange:
+      type: object
+      required: [change, connection]
+      properties:
+        change:
+          $ref: '#/components/schemas/RemoteChangeChangeKind'
+        connection:
+          type: string
+      additionalProperties: false
+    RemoteChangeConnectionChange:
+      type: object
+      required: [change, connection, next_steps]
+      properties:
+        change:
+          $ref: '#/components/schemas/RemoteChangeChangeKind'
+        connection:
+          type: string
+        next_steps:
+          type: array
+          items:
+            type: string
+      additionalProperties: false
+    RemoteChangeBindingChange:
+      type: object
+      required: [change, source, connection, channel]
+      properties:
+        change:
+          $ref: '#/components/schemas/RemoteChangeChangeKind'
+        source:
+          type: string
+        connection:
+          type: string
+        channel:
+          type: string
+      additionalProperties: false
+    RemoteChangeTestReport:
+      type: object
+      required: [connection, ok]
+      properties:
+        connection:
+          type: string
+        ok:
+          type: boolean
+        code:
+          type: string
+        error:
+          type: string
+        next_steps:
+          type: array
+          items:
+            type: string
+      additionalProperties: false
     ClaimBackendList:
       type: object
       required:

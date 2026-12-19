@@ -2854,6 +2854,48 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "remote-change-dialog",
+      "name": "RemoteChangeDialog",
+      "kind": "component",
+      "purpose": "Project Settings › Remote changes' dialog: Add Connection (with an optional write-only credential), Store or Replace Credential, and Bind Source (source, connection, channel, repository and refs), writing only on submit (HS2-9DHKTF).",
+      "useWhen": [
+        "Hot Sheet needs to add a remote-change connection, store its credential, or bind a source in Project Settings."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific RemoteChangeDialog behavior."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/remote-change-dialog.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
+      "id": "remote-change-settings",
+      "name": "RemoteChangeSettings",
+      "kind": "component",
+      "purpose": "Project Settings › Remote changes: this machine's connections to a remote-change event service with their health, and this project's bindings of its code checkout and Git ticket stores with each one's last hint and last sync; Test Connection, Store or Replace Credential… and Remove Connection… in each connection's menu and Unbind in each binding's menu; no credential is ever shown (HS2-9DHKTF).",
+      "useWhen": [
+        "Hot Sheet needs Project Settings for remote-change connections and this project's bindings."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific RemoteChangeSettings behavior."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/remote-change-settings.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "remote-devices-settings",
       "name": "RemoteDevicesSettings",
       "kind": "component",

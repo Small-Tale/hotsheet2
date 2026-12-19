@@ -24,6 +24,7 @@ import {
   Lock,
   MemoryStick,
   MonitorSmartphone,
+  RadioTower,
   ShieldCheck,
   SlidersHorizontal,
   TerminalSquare,
@@ -53,6 +54,7 @@ export type SettingsCategory =
   | 'permissions'
   | 'development-strategy'
   | 'claim-backends'
+  | 'remote-change'
   | 'general'
   | 'accounts'
   | 'notifications'
@@ -87,6 +89,8 @@ const projectCategories = [
   { id: 'development-strategy', label: 'Development workflow', icon: GitBranch, iconName: 'git-branch' },
   // Where resource and ticket claims are kept, for this project and this machine (HS2-VXGJTD).
   { id: 'claim-backends', label: 'Claim backends', icon: Lock, iconName: 'lock' },
+  // Hints that a Git remote moved: this machine's connections and this project's bindings (HS2-9DHKTF).
+  { id: 'remote-change', label: 'Remote changes', icon: RadioTower, iconName: 'radio-tower' },
 ] as const;
 
 const appCategories = [
@@ -182,6 +186,10 @@ export const SETTINGS_STORAGE: Record<SettingsCategory, readonly SettingsStorage
   // HS2-VXGJTD: both scopes through the checkout route; a write names its scope.
   'claim-backends': [
     { control: 'Claim backend configurations and bindings', server: '/checkouts/{project}/resource-claim-backends' },
+  ],
+  // HS2-9DHKTF: machine connections and this project's bindings, through the checkout route.
+  'remote-change': [
+    { control: 'Remote-change connections and bindings', server: '/checkouts/{project}/remote-change' },
   ],
   general: [
     { control: 'Theme', browser: 'hotsheet.theme' },

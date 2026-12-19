@@ -3238,6 +3238,31 @@ pub fn app(state: AppState) -> Router {
             axum::routing::put(routes::resource_claim_backends::bind_machine_claim_source)
                 .delete(routes::resource_claim_backends::unbind_machine_claim_source),
         )
+        // HS2-9DHKTF: remote-change connections and this checkout's bindings.
+        .route(
+            "/checkouts/{reference}/remote-change",
+            get(routes::remote_change::list),
+        )
+        .route(
+            "/checkouts/{reference}/remote-change/connections/{id}",
+            axum::routing::put(routes::remote_change::put_connection)
+                .delete(routes::remote_change::delete_connection),
+        )
+        .route(
+            "/checkouts/{reference}/remote-change/connections/{id}/credential",
+            axum::routing::put(routes::remote_change::put_credential)
+                .delete(routes::remote_change::delete_credential)
+                .layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/checkouts/{reference}/remote-change/connections/{id}/test",
+            post(routes::remote_change::test_connection),
+        )
+        .route(
+            "/checkouts/{reference}/remote-change/bindings",
+            axum::routing::put(routes::remote_change::put_binding)
+                .delete(routes::remote_change::delete_binding),
+        )
         .route(
             "/checkouts/{reference}/resource-claim-backends",
             get(routes::resource_claim_backends::list_checkout_claim_backends),

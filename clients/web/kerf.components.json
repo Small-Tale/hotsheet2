@@ -12086,6 +12086,142 @@
       }
     },
     {
+      "id": "remote-change-settings",
+      "name": "RemoteChangeSettings",
+      "kind": "component",
+      "purpose": "Project Settings \u203a Remote changes: this machine's connections to a remote-change event service with their health, and this project's bindings of its code checkout and Git ticket stores with each one's last hint and last sync; Test Connection, Store or Replace Credential\u2026 and Remove Connection\u2026 in each connection's menu and Unbind in each binding's menu; no credential is ever shown (HS2-9DHKTF).",
+      "source": "src/components/remote-change-settings.tsx",
+      "publicExports": [
+        {
+          "name": "RemoteChangeSettings"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/remote-change-settings.tsx",
+        "src/components/remote-change-settings-interactions.ts",
+        "src/features/remote-change-settings.ts"
+      ],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/remote-change-settings.tsx",
+        "composition": "src/components/remote-change-settings.tsx"
+      },
+      "selection": {
+        "useWhen": ["Hot Sheet needs Project Settings for remote-change connections and this project's bindings."],
+        "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific RemoteChangeSettings behavior."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
+      "id": "remote-change-dialog",
+      "name": "RemoteChangeDialog",
+      "kind": "component",
+      "purpose": "Project Settings \u203a Remote changes' dialog: Add Connection (with an optional write-only credential), Store or Replace Credential, and Bind Source (source, connection, channel, repository and refs), writing only on submit (HS2-9DHKTF).",
+      "source": "src/components/remote-change-dialog.tsx",
+      "publicExports": [
+        {
+          "name": "RemoteChangeDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/remote-change-dialog.tsx",
+        "src/features/remote-change-settings.ts",
+        "src/remote-change-model.ts"
+      ],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/remote-change-dialog.tsx",
+        "composition": "src/components/remote-change-dialog.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "Hot Sheet needs to add a remote-change connection, store its credential, or bind a source in Project Settings."
+        ],
+        "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific RemoteChangeDialog behavior."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "registered-projects-settings",
       "name": "RegisteredProjectsSettings",
       "kind": "component",

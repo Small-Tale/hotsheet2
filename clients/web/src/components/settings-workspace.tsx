@@ -46,6 +46,8 @@ import { PermissionRulesSettings, type PermissionRulesSettingsProps } from './pe
 import { ProjectGeneralSettings, type ProjectGeneralSettingsProps } from './project-general-settings';
 import { ProjectTimeZoneSetting, type ProjectTimeZoneSettingProps } from './project-time-zone-setting';
 import { RegisteredProjectsSettings, type RegisteredProjectsSettingsProps } from './registered-projects-settings';
+import { RemoteChangeDialog, type RemoteChangeDialogProps } from './remote-change-dialog';
+import { RemoteChangeSettings, type RemoteChangeSettingsProps } from './remote-change-settings';
 import { RemoteDevicesSettings, type RemoteDevicesSettingsProps } from './remote-devices-settings';
 import { SettingScopeControl } from './setting-scope-control';
 import { type SettingsCategory, settingsCategoryTitle } from './settings-navigation';
@@ -115,6 +117,8 @@ export interface SettingsWorkspaceProps {
   commands: CommandSettingsEditorProps;
   /** Project Settings › Claim backends (HS2-VXGJTD): both scopes' backends, bindings and the dialog. */
   claimBackends?: ClaimBackendSettingsProps & { dialog?: ClaimBackendDialogProps };
+  /** Project Settings › Remote changes (HS2-9DHKTF): connections, this project's bindings and the dialog. */
+  remoteChange?: RemoteChangeSettingsProps & { dialog?: RemoteChangeDialogProps };
   lifecycle: { days: number; feedback?: TrashRetentionFeedback; draft?: TrashRetentionDraft };
   terminals: ProjectSwitchFeedback;
   /** App Settings → Terminal memory (HS2-Y5DYC0). */
@@ -191,6 +195,7 @@ export function SettingsWorkspace({
   guidance,
   ticketGuidance = {},
   claimBackends = {},
+  remoteChange = {},
   commands,
   lifecycle,
   terminals,
@@ -256,6 +261,12 @@ export function SettingsWorkspace({
             <>
               <ClaimBackendSettings {...claimBackends} />
               <ClaimBackendDialog {...claimBackends.dialog} />
+            </>
+          )}
+          {category === 'remote-change' && (
+            <>
+              <RemoteChangeSettings {...remoteChange} />
+              <RemoteChangeDialog {...remoteChange.dialog} />
             </>
           )}
           {category === 'accounts' && <AccountsSettings {...accounts} />}
