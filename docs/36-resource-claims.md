@@ -679,6 +679,44 @@ and wiring of scheduler and process-exit callers remain separate.
 An unbound store, or one bound to a `local` configuration, behaves exactly as before,
 except that a lost claim is still recorded after a pull (below).
 
+**Opting an existing store in (HS2-ATVEY9).** Two machine homes sharing an unbound store
+can both hold one ticket until a pull (below); that duplicated required verification more
+than once. Binding the store to a `git_ref` configuration removes the window. The switch is
+an explicit, headless, idempotent opt-in; nothing binds a store by default (that default is
+the open decision HS2-71820Y), and switching a live project's store is the maintainer's call
+(this project's is HS2-RRGFES).
+
+1. On one clone: `hotsheet-cli resource backend add shared --kind git-ref --project <store>`
+   (add `--offline provisional` to claim locally while the remote is unreachable, and
+   `--credential` to key holder fields, §36.15), then
+   `hotsheet-cli resource source bind --store <store> --backend shared --project <store>`.
+   Both commit `.hotsheet2/resource-claims.json` in the store and answer `unchanged` when
+   repeated.
+2. `hotsheet-cli resource backend test shared --project <store>` lists the claim refs.
+3. `hotsheet-cli sync` on that clone, then on every other active home. The binding takes
+   effect on a home once it has pulled it; until then that home still claims unbound.
+
+No secret is involved beyond each home's Git access to the remote; with `--credential`
+each home needs the key (`resource backend key shared --export|--import`, through the OS
+credential store). A home that loses access to the remote claims nothing under the default
+`fail_closed` policy, or claims provisionally under `provisional` and is settled when it
+next reaches the remote.
+
+**Claims live at the switch.** A claim taken while the store was unbound has no marker.
+Other clones that pulled it are still refused by its frontmatter, but the holder's renew
+cannot tell it from a shared claim whose marker went missing and refuses ("inspect the
+unverified shared claim", HS2-XKAMKG). Switch when no claims are live, or have each such
+holder `release` and `claim` again after the binding arrives; that new claim is on the
+remote. Migrating such a claim at its renew is HS2-CDRK45.
+
+**Validation.** `crates/hotsheet-cli/tests/clone_claim_rollout.rs` runs the procedure on
+two machine homes over a real bare remote, starting unbound: the opt-in is idempotent and
+reaches the existing clone by sync; a clone that has not pulled the holder's claim is
+refused and its ticket repaired to name the holder; a release hands over at once; a lapsed
+lease hands over and the old holder's renew is refused naming the new one; a claim from
+before the switch is re-taken through the backend; a provisional offline claim settles
+against the remote holder. Fail-closed offline claims are pinned by `ticket_claim_backend.rs`.
+
 **Lost claims on an unbound store (HS2-JKMV7Q).** Without a backend, two machines can
 both claim a ticket; a pull keeps the newer `claimed_by` and unions `claim_history`. After
 every sync pass that pulls, `reconcile` checks each ticket's newest Claim event written by
