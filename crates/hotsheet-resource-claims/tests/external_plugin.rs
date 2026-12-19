@@ -1323,3 +1323,99 @@ fn hs2_q9hwqc_a_refused_or_unanswered_grant_is_released() {
         holder.claim.claim_id
     );
 }
+
+/// HS2-VPZGJK: a ticket store bound to this real subprocess plugin takes every claim
+/// through it, from two copies of the store on two machine homes. The binding and the
+/// backend come from the store's registry through the shared resolver; plugin approval is
+/// read from the plugin's home and renewal tokens stay under each machine's home.
+#[test]
+fn hs2_vpzgjk_a_store_bound_to_an_external_plugin_claims_through_it() {
+    use hotsheet_resource_claims::store_claims::StoreClaimPort;
+    use hotsheet_resource_claims::ticket_claims::bound_source_for;
+    use hotsheet_ticketing::claim_backends::{Scope, git_store_sources};
+    use hotsheet_ticketing::claim_port::{TicketClaimPort, with_port};
+    use hotsheet_ticketing::ops::{self, NewTicket, OpError};
+    use hotsheet_ticketing::{FsStore, StoreMetadata};
+
+    let plugin = install_with("fake", "none", 20, false);
+    approve(&plugin.home, "fake", &plugin.plugin_dir).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let a = FsStore::init(dir.path().join("a"), &StoreMetadata::new("EX")).unwrap();
+    let now = || hotsheet_model::Timestamp::from_datetime(time::OffsetDateTime::now_utc());
+    let ticket = ulid::Ulid::new();
+    ops::create(
+        &a,
+        ticket,
+        "EX",
+        now(),
+        NewTicket {
+            title: "synthetic plugin-claimed ticket".into(),
+            ..NewTicket::default()
+        },
+    )
+    .unwrap();
+    let source = git_store_sources(&a).remove(0);
+    // The store's own (project) registry, which every clone shares; the machine registry
+    // the ticket operations read is the test process's home, not the plugin's.
+    Scope::Project {
+        root: a.root().to_path_buf(),
+    }
+    .update(|r| {
+        r.upsert_configuration(plugin.configuration("fake"))?;
+        r.bind_source(&source, "fake");
+        Ok(())
+    })
+    .unwrap();
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_dir(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    copy_dir(a.root(), &dir.path().join("b"));
+    let b = FsStore::open(dir.path().join("b")).unwrap();
+    let machine = |name: &str| -> Arc<dyn TicketClaimPort> {
+        let home = plugin.home.clone();
+        Arc::new(StoreClaimPort::with_resolver(
+            &dir.path().join(name),
+            Arc::new(move |_: &Path, project: &Path, sources: &[String]| {
+                bound_source_for(&home, Some(project), sources)
+            }),
+        ))
+    };
+    let claim = |store: &FsStore, worker: &str| {
+        ops::claim(store, &ticket, &now(), now().plus_minutes(30), worker, None)
+    };
+
+    with_port(machine("machine-a"), || claim(&a, "worker-a")).unwrap();
+    match with_port(machine("machine-b"), || claim(&b, "worker-b")) {
+        Err(OpError::WrongWorker { holder, .. }) => assert_eq!(holder, "worker-a"),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    with_port(machine("machine-a"), || {
+        ops::renew(&a, &ticket, now(), now().plus_minutes(30), "worker-a")
+    })
+    .unwrap();
+    with_port(machine("machine-a"), || {
+        ops::release(&a, &ticket, now(), "worker-a", false)
+    })
+    .unwrap();
+    with_port(machine("machine-b"), || claim(&b, "worker-b")).unwrap();
+    let ops_run: Vec<String> = plugin
+        .runs()
+        .iter()
+        .filter_map(|run| {
+            let stdin: Value = serde_json::from_str(run["stdin"].as_str()?).ok()?;
+            stdin["op"].as_str().map(str::to_owned)
+        })
+        .collect();
+    for op in ["acquire", "renew", "release"] {
+        assert!(ops_run.iter().any(|o| o == op), "{op}: {ops_run:?}");
+    }
+}

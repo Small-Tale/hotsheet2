@@ -1571,6 +1571,8 @@ fn main() -> Result<()> {
     // `| head` closing our stdout is a normal end of output, not a panic (HS2-4BT3VF).
     hotsheet_cli::broken_pipe::install_broken_pipe_exit();
     hotsheet_cli::init_logging();
+    // HS2-VPZGJK: a Git store bound to an external or Upstash backend claims through it.
+    hotsheet_resource_claims::store_claims::install();
     // HS2-9TV6A2: this executable implements `merge-driver`; stores it syncs, creates, or
     // links register it as their semantic ticket merge driver.
     if let Ok(program) = std::env::current_exe() {

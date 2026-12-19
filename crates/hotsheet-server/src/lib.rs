@@ -2013,6 +2013,8 @@ impl AppState {
 /// Build the router. Ticket routes require the secret; `/health` and `/ws/sync` don't
 /// (the WS checks the secret via a query param, since browsers can't set WS headers).
 pub fn app(state: AppState) -> Router {
+    // HS2-VPZGJK: a Git store bound to an external or Upstash backend claims through it.
+    hotsheet_resource_claims::store_claims::install();
     let protected = Router::new()
         .route("/checkouts/{reference}/jobs", get(routes::jobs::list_jobs))
         .route(

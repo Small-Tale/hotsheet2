@@ -502,7 +502,8 @@ in two projects, or in a project and on the machine, never shares a claim.
 ticket store. A Git store's connection id is derived from its local path and differs
 between clones, so bind the store identity (`--store <path>`) to cover every clone.
 A Git store bound to a `git_ref` configuration routes its ticket claims through it
-(§36.14); a `local` binding changes nothing for ticket claims.
+(§36.14). A store bound to an `external` or `upstash_redis` configuration routes them through
+the `ClaimBackend` trait (§36.19). A `local` binding changes nothing for ticket claims.
 
 **Commands.** All are idempotent, print JSON (`change` is `created`, `updated`,
 `unchanged`, `removed` or `absent`), and take `--project <dir>` to use the project
@@ -975,9 +976,8 @@ before the failure is reported (HS2-Q9HWQC, §36.5).
   these IDs fails to load. `resource plugin list` lists failed directories in
   `load_errors` alongside the plugins that loaded.
 - **Fail closed.** An unreachable plugin refuses the claim; a `provisional` offline policy is not
-  offered for external backends. Provider connections claim tickets through an external
-  backend (HS2-3SJ8JX, §36.18). A Git ticket store does not yet (HS2-VPZGJK): `resource source
-bind` refuses one for a store, and a store bound to one refuses to claim.
+  offered for external backends. Provider connections (HS2-3SJ8JX, §36.18) and Git ticket
+  stores (HS2-VPZGJK, §36.19) claim tickets through an external backend.
 
 `hotsheet-cli resource backend add <id> --kind external --setting plugin=<id> [--setting
 key=value]` configures one; `resource plugin list` shows each plugin's capabilities, settings
@@ -1064,8 +1064,8 @@ pruned with HS2-FYXHA6.
   A 429 on the final attempt returns `backend_unreachable` and names the configuration.
   A 401 returns `unsupported` and names `resource backend secret <id> token`.
   A refused command is a storage error. An unreachable service fails closed.
-- **Ticket claims.** Provider connections can bind to this backend (§36.18). A Git ticket
-  store cannot yet (HS2-VPZGJK); `resource source bind` refuses it for a store.
+- **Ticket claims.** Provider connections (§36.18) and Git ticket stores (§36.19) can bind to
+  this backend.
 
 **Verification.** `tests/upstash.rs` runs the conformance suite and the cases above against a fake
 that speaks the service's real HTTP shapes (401, 429 with `Retry-After`, 400 `{"error"}`, a JSON
@@ -1212,3 +1212,73 @@ back:
 against a synthetic GitHub API: unbound refusal, two workers contending, `claim-run` refused
 without the claim, a guarded command completing, and a claim released mid-run stopping the
 tree.
+
+## 36.19 Git store ticket claims through any backend (HS2-VPZGJK)
+
+A Git ticket store whose source is bound to an `external` or `upstash_redis` configuration
+claims its tickets through that backend, with the provider workflow of §36.18
+(`hotsheet_resource_claims::store_claims` over `ticket_claims`). `resource source bind` accepts
+every kind for a store. Stores that are unbound, bound to `local`, or bound to `git_ref` keep
+their earlier behavior, refs and files unchanged (§36.14).
+
+- **Key.** The connection is the store's first source key: `store:<instanceId>`, which every
+  clone shares, or its connection id for a store without an instance id. The native id is the
+  ticket's ULID. The binding resolves through all of the store's source keys, the same way the
+  Git-ref gate resolves it.
+- **Holder fields, renewal tokens and the unreadable-holder marker** are as in §36.18. A token
+  stays on the claiming machine under `<HOTSHEET_HOME>/resource-claims/ticket-claims/`.
+- **Who may hold a ticket.** The backend decides; the frontmatter stays the shared projection.
+
+| Operation                                   | Effect                                                                                                                                          |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claim, claim-next, claim-next across stores | Acquired in the backend before the frontmatter write. A ticket another holder has is refused (`WrongWorker` naming it) or skipped by claim-next |
+| Claim whose write fails                     | The claim just granted is released in the backend                                                                                               |
+| Renew                                       | Renewed in the backend. A claim the backend lapsed or never had (for example, taken before the store was bound) is taken again when free        |
+| Renew after another holder took it          | Refused naming that holder; the frontmatter keeps its last lease                                                                                |
+| Release, completion, any terminal state     | The write that ends the claim releases this machine's backend claim of the releasing worker (best effort)                                       |
+| Forced release by another worker            | The holder's backend claim cannot be released from here, so it lapses at its lease on the backend's clock                                       |
+| Backend unreachable                         | `claim_backend_unreachable`; nothing is claimed or renewed. These kinds offer no `provisional` policy                                           |
+
+- **Everything else** follows the unbound store's rules: claim provenance, lost claims after a
+  pull (HS2-JKMV7Q) and automatic release.
+- **The distributed work loop** ([08](08-distributed-and-remote.md) §8.5) claims through Git
+  refs, so it refuses a store bound this way rather than bypass the backend. Use claim-next.
+- **The port.** `hotsheet-resource-claims` depends on `hotsheet-ticketing`, so ticketing defines
+  the port (`hotsheet_ticketing::claim_port`) and the CLI, server and MCP shim install the
+  implementation at startup (`store_claims::install`). A program without it refuses every claim
+  of such a store and names the reason. Nothing is written.
+- **Rebinding.** Binding moves nothing by itself: this machine's live claims move into the new
+  backend at their next renew, unless another holder has taken the ticket there first. What
+  unbinding or rebinding should do with claims held at that moment, and whether a Git store with
+  a remote should default to a `git_ref` binding, are open decisions (HS2-5NY33M,
+  HS2-71820Y).
+- **Not yet built (HS2-S5GX54).** A holder that took a ticket in the backend shows only after
+  its frontmatter syncs, a claim lost in the backend is found at its worker's next renew rather
+  than pushed to the session, and an advisory plugin's grant carries no `claim_standing` mark.
+
+**Verification.** The following tests cover this section:
+
+- `hotsheet-ticketing/src/claim_port_tests.rs` drives the real ticket operations through an
+  in-memory backend shared by two copies of one store. It covers:
+  - contention for each kind;
+  - the lease sent;
+  - a failed ticket write giving the fresh grant back;
+  - claim-next, single and across stores;
+  - renew, including a lapsed claim, a lost claim and a claim taken before binding;
+  - release, completion and forced release;
+  - fail-closed;
+  - the missing port;
+  - the distributed work loop refused;
+  - unbound and `local` stores never reaching the port.
+- `hotsheet-resource-claims/src/store_claims_tests.rs` runs the same operations over the real
+  workflow on a local backend with a manual clock decades from this machine's. Two machine homes
+  share it, and the tests cover:
+  - keyed holders;
+  - expiry on the backend clock;
+  - renew and release;
+  - claim-next;
+  - rebinding.
+- `tests/external_plugin.rs` (`hs2_vpzgjk_…`) does the same through the real subprocess plugin
+  resolved from the registry.
+- `hotsheet-cli/tests/store_claim_backend.rs` runs bind, claim, renew and release headlessly
+  through an external shell plugin, and covers a changed plugin failing closed.

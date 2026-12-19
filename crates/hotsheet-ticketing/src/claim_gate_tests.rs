@@ -1233,11 +1233,17 @@ fn hs2_322zsz_a_store_bound_to_an_external_backend_refuses_to_claim_without_it()
         Ok(())
     })
     .unwrap();
-    // A Git store's gate does not route through external backends yet (HS2-VPZGJK): refusing is
-    // the only safe answer, because claiming locally would ignore the binding.
+    // HS2-VPZGJK: an external backend serves a Git store through `claim_port`, which this
+    // crate alone does not install. Refusing is the only safe answer, because claiming
+    // locally would ignore the binding.
     match claim(&f.a, &f.tickets[0], "worker-a") {
         Err(OpError::Store(StoreError::Io(error))) => {
-            assert!(error.to_string().contains("not supported yet"), "{error}");
+            assert!(
+                error
+                    .to_string()
+                    .contains("need a Hot Sheet program with resource claims"),
+                "{error}"
+            );
         }
         other => panic!("expected a refusal: {other:?}"),
     }

@@ -17,6 +17,7 @@ use hotsheet_model::{
 };
 
 use crate::claim_gate;
+use crate::claim_port;
 use crate::store::{FsStore, ManagedCompletionMode, StoreError};
 
 mod claim_provenance;
@@ -3660,6 +3661,28 @@ pub fn claim_next_for(
 ) -> Result<Option<Ticket>, StoreError> {
     store.with_ticket_transaction(|| {
         let Some(gate) = claim_gate::ticket_gate(store)? else {
+            // HS2-VPZGJK: a ticket another holder has in the bound backend is skipped.
+            if let Some(port) = claim_port::port_gate(store)? {
+                let mut queue: Vec<Ticket> =
+                    claim_next_queue(store.list_tickets()?, now, true, assignee).collect();
+                queue.sort_by(claim_next_order);
+                for mut t in queue {
+                    apply_next_claim(
+                        &mut t,
+                        now,
+                        lease_expires.clone(),
+                        worker,
+                        label.clone(),
+                        eta.clone(),
+                        actor,
+                    );
+                    if port_next_claim(&port, &t, worker, now)? {
+                        write_port_claim(store, &port, &t, worker, true)?;
+                        return Ok(Some(t));
+                    }
+                }
+                return Ok(None);
+            }
             let Some(mut t) = claim_next_queue(store.list_tickets()?, now, true, assignee)
                 .min_by(claim_next_order)
             else {
@@ -3713,6 +3736,58 @@ fn gated_next_claim(
     }
 }
 
+/// HS2-VPZGJK: take a claim-next candidate through the port. `false` when another holder
+/// has it in the backend.
+fn port_next_claim(
+    port: &claim_port::PortGate,
+    t: &Ticket,
+    worker: &str,
+    now: &Timestamp,
+) -> Result<bool, StoreError> {
+    Ok(
+        port.acquire(t, worker, now, t.claim_lease_expires_at.as_ref())?
+            == claim_port::Acquired::Granted,
+    )
+}
+
+/// HS2-VPZGJK: write a ticket whose claim the port just granted. When the write fails, a
+/// claim this write was taking is given back rather than left to lapse; a renewed one
+/// keeps its earlier lease.
+fn write_port_claim(
+    store: &FsStore,
+    port: &claim_port::PortGate,
+    t: &Ticket,
+    worker: &str,
+    fresh: bool,
+) -> Result<(), StoreError> {
+    store
+        .write_ticket_committing(t)
+        .inspect_err(|_| {
+            if fresh {
+                let _ = port.release(t, worker); // reason: the write error is returned; a claim left behind lapses
+            }
+        })
+        .map(|_| ())
+}
+
+/// HS2-VPZGJK: refuse a claim or renew the bound backend gave to another holder.
+fn port_claim(
+    port: &claim_port::PortGate,
+    t: &Ticket,
+    worker: &str,
+    now: &Timestamp,
+) -> Result<(), OpError> {
+    match port.acquire(t, worker, now, t.claim_lease_expires_at.as_ref())? {
+        claim_port::Acquired::Granted => Ok(()),
+        claim_port::Acquired::HeldBy(holder) => Err(OpError::WrongWorker {
+            detail: claim_gate::lost_detail(t, worker),
+            slug: t.slug.clone(),
+            holder,
+            worker: worker.to_string(),
+        }),
+    }
+}
+
 /// The ticket claim-next selected and the assignment scope it was selected under; both are
 /// re-checked inside the claim transaction (HS2-NHEJ10).
 struct NextCandidate<'a> {
@@ -3743,10 +3818,16 @@ fn claim_next_candidate(
             return Ok(None);
         };
         apply_next_claim(&mut t, now, lease_expires, worker, label, eta, actor);
-        if let Some(gate) = gate
-            && !gated_next_claim(store, &gate, &t, worker, now)?
-        {
-            return Ok(None);
+        if let Some(gate) = gate {
+            if !gated_next_claim(store, &gate, &t, worker, now)? {
+                return Ok(None);
+            }
+        } else if let Some(port) = claim_port::port_gate(store)? {
+            if !port_next_claim(&port, &t, worker, now)? {
+                return Ok(None);
+            }
+            write_port_claim(store, &port, &t, worker, true)?;
+            return Ok(Some(t));
         }
         store.write_ticket_committing(&t)?;
         Ok(Some(t))
@@ -3950,6 +4031,14 @@ pub fn claim_with_options(
                 claim_gate::gate_reclaim(store, &gate, &t, worker, now)?
             };
             check_claim_outcome(store, &gate, &t, worker, now, outcome)?;
+        } else if let Some(port) = claim_port::port_gate(store)? {
+            // HS2-VPZGJK: a store bound through the port takes the claim there first.
+            port_claim(&port, &t, worker, now)?;
+            if start == ClaimStart::Start {
+                start_claimed_ticket(&mut t, now, actor);
+            }
+            write_port_claim(store, &port, &t, worker, fresh)?;
+            return Ok(t);
         }
         if start == ClaimStart::Start {
             start_claimed_ticket(&mut t, now, actor);
@@ -4582,6 +4671,12 @@ where
         if let Some(gate) = &gate {
             let outcome = claim_gate::gate_renew(store, gate, &t, worker, &now, &lease_expires)?;
             check_claim_outcome(store, gate, &t, worker, &now, outcome)?;
+        } else if let Some(port) = claim_port::port_gate(store)? {
+            // HS2-VPZGJK: renew in the bound backend. A live local claim the backend has no
+            // record of (taken before the binding) is acquired here; another holder wins.
+            let mut renewed = t.clone();
+            renewed.claim_lease_expires_at = Some(lease_expires.clone());
+            port_claim(&port, &renewed, worker, &now)?;
         }
         t.claim_lease_expires_at = Some(lease_expires.clone());
         if let Some(eta) = eta {

@@ -1010,11 +1010,18 @@ pub fn bound_source(
     project: Option<&Path>,
     connection_id: &str,
 ) -> Result<Option<BoundSource>, ClaimError> {
+    bound_source_for(home, project, &[connection_id.to_owned()])
+}
+
+/// [`bound_source`] for the first of several source keys that is bound (HS2-VPZGJK: a Git
+/// store answers to its `store:<instanceId>` and its connection id).
+pub fn bound_source_for(
+    home: &Path,
+    project: Option<&Path>,
+    sources: &[String],
+) -> Result<Option<BoundSource>, ClaimError> {
     let registries = Registries::load(home, project).map_err(registry_error)?;
-    let Some(resolved) = registries
-        .source(&[connection_id.to_owned()])
-        .map_err(registry_error)?
-    else {
+    let Some(resolved) = registries.source(sources).map_err(registry_error)? else {
         return Ok(None);
     };
     let keying = if resolved.configuration.credential.is_some()

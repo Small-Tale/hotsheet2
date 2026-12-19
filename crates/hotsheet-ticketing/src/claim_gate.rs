@@ -28,6 +28,8 @@
 //!   another's until the key is imported.
 //!
 //! An unbound store, or one bound to a `local` configuration, behaves exactly as before.
+//! A store bound to an `external` or `upstash_redis` configuration claims through
+//! [`crate::claim_port`] instead (HS2-VPZGJK).
 
 #[path = "claim_gate_unprojected.rs"]
 mod unprojected;
@@ -212,17 +214,9 @@ pub fn ticket_gate_with(
     };
     let configuration = resolved.configuration;
     Ok(match configuration.kind {
-        BackendKind::Local => None,
-        // HS2-VPZGJK moves this gate onto the `ClaimBackend` trait (provider connections
-        // already claim through every kind, HS2-3SJ8JX). Until then a
-        // store bound to one must not silently claim without it.
-        BackendKind::External | BackendKind::UpstashRedis => {
-            return Err(config_error(format!(
-                "ticket claims through a {} backend ('{}') are not supported yet",
-                configuration.kind.as_str(),
-                configuration.id
-            )));
-        }
+        // HS2-VPZGJK: these kinds claim through the `ClaimBackend` trait
+        // (`crate::claim_port`), which fails closed in a program without it.
+        BackendKind::Local | BackendKind::External | BackendKind::UpstashRedis => None,
         BackendKind::GitRef => {
             let repository = configuration
                 .setting("repository")
@@ -626,6 +620,10 @@ pub fn after_write(store: &FsStore, ticket: &Ticket) {
         let _ = gate
             .cas
             .release(&GitRefCas::ticket_ref(&ticket.id), &attempt.to_string());
+    }
+    // HS2-VPZGJK: a store bound through the port releases the worker's backend claim.
+    if let Ok(Some(port)) = crate::claim_port::port_gate(store) {
+        let _ = port.release(ticket, &last.worker); // reason: best effort; a claim left behind lapses at its lease
     }
 }
 

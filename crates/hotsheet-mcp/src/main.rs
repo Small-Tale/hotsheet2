@@ -36,6 +36,8 @@ struct Cli {
 }
 
 fn main() -> Result<()> {
+    // HS2-VPZGJK: the serverless backend claims a bound Git store's tickets through it.
+    hotsheet_resource_claims::store_claims::install();
     let cli = Cli::parse();
     let cwd = std::env::current_dir()?;
     if cli.project.is_some() && (cli.path.is_some() || cli.server.is_some() || cli.secret.is_some())

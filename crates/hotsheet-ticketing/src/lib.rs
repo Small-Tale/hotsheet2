@@ -27,6 +27,7 @@ pub mod claim_cache;
 pub mod claim_codec;
 pub mod claim_gate;
 pub mod claim_host;
+pub mod claim_port;
 mod claim_release;
 pub mod completion_remote;
 pub mod corrupt_cache;

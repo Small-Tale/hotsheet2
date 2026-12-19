@@ -23,6 +23,7 @@ mod interrupt;
 mod local;
 mod model;
 mod service;
+pub mod store_claims;
 pub mod ticket_claim_next;
 pub mod ticket_claim_routes;
 pub mod ticket_claims;

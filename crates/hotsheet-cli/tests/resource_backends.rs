@@ -545,8 +545,8 @@ fn hs2_322zsz_plugin_settings_are_checked_and_ticket_claims_refuse_an_external_b
         "{}",
         secret.stderr
     );
-    // HS2-3SJ8JX: a provider connection claims through any backend kind; a Git store's
-    // gate does not yet (HS2-VPZGJK).
+    // HS2-3SJ8JX, HS2-VPZGJK: a provider connection and a Git store claim through any
+    // backend kind.
     let ticket = ok(
         &e.home,
         &["source", "bind", "some-connection", "--backend", "plug"],
@@ -562,8 +562,8 @@ fn hs2_322zsz_plugin_settings_are_checked_and_ticket_claims_refuse_an_external_b
             "plug",
         ],
     );
-    assert!(!store.ok);
-    assert!(store.stderr.contains("HS2-VPZGJK"), "{}", store.stderr);
+    assert!(store.ok, "{}", store.stderr);
+    assert_eq!(store.json["change"], "created", "{}", store.stdout);
 }
 
 #[test]
@@ -662,6 +662,7 @@ fn hs2_k9j1rk_an_upstash_configuration_is_checked_and_names_the_token_command() 
         &e.home,
         &["source", "bind", "0123456789abcdef", "--backend", "up"],
     );
-    assert!(!store.ok);
-    assert!(store.stderr.contains("HS2-VPZGJK"), "{}", store.stderr);
+    // HS2-VPZGJK: a Git store binds to Upstash too.
+    assert!(store.ok, "{}", store.stderr);
+    assert_eq!(store.json["change"], "created", "{}", store.stdout);
 }

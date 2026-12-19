@@ -42,6 +42,15 @@ pub fn select_and_claim(
     lease_minutes: i64,
     now: &Timestamp,
 ) -> Result<Option<ClaimMarker>, DistError> {
+    // HS2-VPZGJK: this loop claims through Git markers only, so on a store whose claims go
+    // through another backend it would bypass that backend; it refuses instead.
+    if let Some(port) = crate::claim_port::port_gate(store).map_err(store_err)? {
+        return Err(DistError::Store(format!(
+            "the distributed work loop claims through Git refs, but this store's claims go through the {} backend '{}'; use claim-next instead",
+            port.kind.as_str(),
+            port.configuration
+        )));
+    }
     let expires = now.plus_minutes(lease_minutes);
     for id in candidates(store, now)? {
         // HS2-JPW9DZ: the marker names the local claim attempt it records, so on a store
