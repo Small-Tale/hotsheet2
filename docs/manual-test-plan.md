@@ -682,6 +682,13 @@ terminal is hidden, then return and type. Verify the PTY reports the restored vi
 grid size, and check that a passive return does not move keyboard focus into the terminal.
 Switch repeatedly between the same two tabs and verify only the shown terminal attaches.
 
+**Dashboard tile visibility (HS2-3Z0TNH).** Open a Workspace Grid with more terminals than fit,
+at wide, medium, and phone widths, with output still arriving. Scroll the grid. Check in the
+browser's network panel that only tiles on the page hold an open attach WebSocket. A tile
+scrolled back into view shows its old content at once and the missed output once, in order.
+Open the drawer on a terminal whose tile is scrolled away and check that it attaches once and
+accepts typing. Hide the Workspace Grid and check that its tiles' sockets close.
+
 **Shared local terminal control (HS2-3Z0TNH).** Open two checkouts on one local server and
 leave a terminal in the background tab. A terminal question still updates its project
 attention and shows the existing question. Closing the other checkout preserves control

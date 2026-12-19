@@ -171,7 +171,10 @@ const claimOf = (grid: string) => {
  * (HS2-JQCGQF). Its screen stays inside the card and fills it along one axis.
  */
 async function expectScaled80x24Tile(page: Page, tile: Locator, id: string) {
+  // Only a tile on the page is attached and laid out; one scrolled away is detached (HS2-3Z0TNH).
+  await tile.scrollIntoViewIfNeeded();
   const viewport = tile.locator('[data-presentation="tile"]');
+  await expect(viewport).not.toHaveAttribute('data-offscreen', 'true');
   await expect(viewport).toHaveAttribute('data-geometry-ready', 'true');
   await expect(viewport).toHaveAttribute('data-grid-size', '80x24');
   await expect(viewport).toHaveAttribute('data-sizing-focus', 'true');
@@ -391,7 +394,8 @@ for (const width of [1280, 390])
     expect(await emulatorOf(page, 'demo-one')).toEqual([
       { ...first, inTile: false, inSession: true, presentation: 'drawer' },
     ]);
-    expect(await socketsFor(page, 'demo-one')).toBe(1);
+    // Moves between the drawer and its tile keep the socket; only the earlier scroll back reattached.
+    expect(await socketsFor(page, 'demo-one')).toBe(firstSockets);
     await drawer.getByRole('button', { name: 'Project Grid' }).click();
     await expect(drawer.locator('[data-terminal-key="demo-checkout:demo-one"] [data-presentation="tile"]')).toHaveCount(
       1,
@@ -400,7 +404,7 @@ for (const width of [1280, 390])
     expect(await emulatorOf(page, 'demo-one')).toEqual([
       { ...first, inTile: false, inSession: true, presentation: 'drawer' },
     ]);
-    expect(await socketsFor(page, 'demo-one')).toBe(1);
+    expect(await socketsFor(page, 'demo-one')).toBe(firstSockets);
   });
 
 // HS2-JQCGQF: a drawer terminal moved into the drawer project grid and the Workspace Grid claims a

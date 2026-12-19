@@ -942,7 +942,13 @@ function initializeTerminalViewport(
     }
   };
   const reconnectNow = () => {
-    if (disposed || ended || parked || scaledPreview) return;
+    if (scaledPreview) return;
+    reconnectAttached();
+  };
+  // Activity never reconnects a read-only preview, but its owner's explicit resume does: a dashboard
+  // tile scrolled back into view reattaches from its applied position (HS2-3Z0TNH).
+  const reconnectAttached = () => {
+    if (disposed || ended || parked) return;
     if (socketStale()) abandonSocket();
     if (socket && socket.readyState !== WebSocket.CLOSED) return;
     if (reconnect !== undefined) window.clearTimeout(reconnect);
@@ -1154,7 +1160,7 @@ function initializeTerminalViewport(
     } else {
       claim();
     }
-    reconnectNow();
+    reconnectAttached();
     // HS2-M5QPED: a terminal restored into the drawer joins an open terminal search.
     if (!scaledPreview) element.dispatchEvent(new CustomEvent(TERMINAL_SEARCH_READY_EVENT, { bubbles: true }));
     if (!webglParked) return;

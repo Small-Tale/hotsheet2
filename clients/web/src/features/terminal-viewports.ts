@@ -138,8 +138,8 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
     disposalsPerTurn: 2,
     schedule: (work) => requestAnimationFrame(() => window.setTimeout(work, 0)),
     mount: (element) => {
-      if (terminalTilePreview(element) && mountFreshTileInstance(element)) return;
-      mountTerminalViewportElement(element);
+      if (!(terminalTilePreview(element) && mountFreshTileInstance(element))) mountTerminalViewportElement(element);
+      syncTileVisibility();
     },
     dispose: (work) => {
       work();
@@ -196,6 +196,7 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
       element.remove();
       dispose();
     };
+    forgetTileVisibility(element);
     parking.park(element);
     element.dataset.parked = 'true';
     if (deferredParks) deferredParks.set(identity, element);
@@ -309,6 +310,96 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
   function enforceWarmTerminalLimit() {
     trimWarmTerminalLimit();
     promoteTilePreviews();
+    syncTileVisibility();
+  }
+
+  // One I/O socket per visible tile (HS2-3Z0TNH): a mounted grid tile, whether a lightweight preview
+  // or a hosted dedicated instance, stays observed. A tile that leaves the page (scrolled away or in
+  // a hidden grid) detaches its I/O and keeps its emulator; it reattaches from its applied position
+  // when it returns. Uses the same margin as the progressive mount, so a tile mounts and attaches
+  // at the same edge.
+  const tileVisibilityTargets = new Map<HTMLElement, HTMLElement>();
+  const tileViewportsByTarget = new Map<HTMLElement, HTMLElement>();
+  const offscreenTiles = new Set<HTMLElement>();
+  let tileVisibilityObserver: IntersectionObserver | undefined;
+
+  function ensureTileVisibilityObserver() {
+    if (tileVisibilityObserver || typeof IntersectionObserver === 'undefined') return tileVisibilityObserver;
+    tileVisibilityObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const element = tileViewportsByTarget.get(entry.target as HTMLElement);
+          if (!element) continue;
+          if (entry.isIntersecting) {
+            if (!offscreenTiles.delete(element)) continue;
+            delete element.dataset.offscreen;
+            element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_RESUME_EVENT, { detail: { focus: false } }));
+          } else if (!offscreenTiles.has(element) && element.dataset.parked !== 'true') {
+            offscreenTiles.add(element);
+            element.dataset.offscreen = 'true';
+            element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
+          }
+        }
+      },
+      { rootMargin: '160px' },
+    );
+    return tileVisibilityObserver;
+  }
+
+  /** Stop watching a viewport whose new owner (drawer, magnified card, parking) resumes or parks it. */
+  function forgetTileVisibility(element: HTMLElement) {
+    const target = tileVisibilityTargets.get(element);
+    if (target) {
+      tileVisibilityObserver?.unobserve(target);
+      tileViewportsByTarget.delete(target);
+      tileVisibilityTargets.delete(element);
+    }
+    offscreenTiles.delete(element);
+    delete element.dataset.offscreen;
+  }
+
+  function liveTileViewports(): Map<HTMLElement, HTMLElement> {
+    const live = new Map<HTMLElement, HTMLElement>(),
+      tileOf = (element: HTMLElement) => element.closest<HTMLElement>('[data-component="terminal-tile"]') ?? element;
+    for (const element of terminalViewportMounts.keys())
+      if (element.isConnected && terminalTilePreview(element)) live.set(element, tileOf(element));
+    for (const [host, hosted] of hostedViewports)
+      if (host.isConnected && hosted.element.parentElement === host) live.set(hosted.element, tileOf(host));
+    return live;
+  }
+
+  function syncTileVisibility() {
+    const live = liveTileViewports();
+    for (const [element, target] of [...tileVisibilityTargets]) {
+      const next = live.get(element);
+      if (next === target) continue;
+      if (next) {
+        // The same live tile viewport moved to a re-rendered tile: watch the new one and keep its
+        // detached state until the observer reports the new tile on the page.
+        tileVisibilityObserver?.unobserve(target);
+        tileViewportsByTarget.delete(target);
+        tileVisibilityTargets.delete(element);
+        continue;
+      }
+      const wasOffscreen = offscreenTiles.has(element);
+      forgetTileVisibility(element);
+      // Still mounted outside a tile without an owner that resumed it: reattach rather than strand it.
+      if (
+        wasOffscreen &&
+        element.isConnected &&
+        element.dataset.parked !== 'true' &&
+        terminalViewportMounts.has(element)
+      )
+        element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_RESUME_EVENT, { detail: { focus: false } }));
+    }
+    const observer = live.size > 0 ? ensureTileVisibilityObserver() : undefined;
+    if (!observer) return;
+    for (const [element, target] of live) {
+      if (tileVisibilityTargets.has(element)) continue;
+      tileVisibilityTargets.set(element, target);
+      tileViewportsByTarget.set(target, element);
+      observer.observe(target);
+    }
   }
 
   // The drawer takes the instance back from a tile; the tile falls back to its lightweight preview.
@@ -319,6 +410,8 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
         identity === undefined ? undefined : [...hostedViewports].find(([, hosted]) => hosted.identity === identity);
     if (!found) return undefined;
     const [host, hosted] = found;
+    // The resume below reattaches it, also when the tile had detached it offscreen.
+    forgetTileVisibility(hosted.element);
     releaseTileHost(host);
     placeholder.replaceWith(hosted.element);
     copyViewportLabel(placeholder, hosted.element);
@@ -506,6 +599,7 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
       if (parkedViewports.get(identity)?.element === element)
         element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
     promoteTilePreviews();
+    syncTileVisibility();
     // A render can move a live viewport or re-present its magnified popover, leaving body focused
     // even though the same xterm input survives. Restore only that interrupted focus (HS2-PSV7BG).
     if (focusedInput)

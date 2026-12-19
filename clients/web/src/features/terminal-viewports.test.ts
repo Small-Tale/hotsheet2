@@ -1002,4 +1002,124 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
     view.owner.enforceWarmTerminalLimit();
     expect(view.disposals.get(asElement(y.dedicated))).toHaveBeenCalledTimes(1);
   });
+
+  describe('one I/O socket per visible tile (HS2-3Z0TNH)', () => {
+    /** Every observer watching `target` hears whether it is on the page, like the real observer. */
+    function stubObservers() {
+      const observers: { callback: IntersectionObserverCallback; targets: Set<unknown> }[] = [];
+      class Observer {
+        private entry: { callback: IntersectionObserverCallback; targets: Set<unknown> };
+        constructor(callback: IntersectionObserverCallback) {
+          this.entry = { callback, targets: new Set() };
+          observers.push(this.entry);
+        }
+        observe(target: unknown) {
+          this.entry.targets.add(target);
+        }
+        unobserve(target: unknown) {
+          this.entry.targets.delete(target);
+        }
+      }
+      vi.stubGlobal('IntersectionObserver', Observer);
+      const watching = (target: FakeNode) => observers.filter(({ targets }) => targets.has(target)).length;
+      const show = (target: FakeNode, isIntersecting: boolean) => {
+        for (const { callback, targets } of [...observers])
+          if (targets.has(target))
+            callback([{ target, isIntersecting } as unknown as IntersectionObserverEntry], {} as IntersectionObserver);
+      };
+      return { show, watching };
+    }
+    const tileEvents = (node: FakeNode) =>
+      node.events.filter((type) => type === 'hs-terminal-viewport-park' || type === 'hs-terminal-viewport-resume');
+
+    it('detaches a scrolled-away preview, reattaches it on return, and forgets it when the tile leaves', async () => {
+      const io = stubObservers(),
+        view = setup({ value: 0 }),
+        grid = view.tile('x');
+      view.sync();
+      io.show(grid.card, true);
+      await paint();
+      expect(mount).toHaveBeenCalledWith(asElement(grid.preview), expect.any(Object));
+      expect(io.watching(grid.card), 'the mounted tile stays observed').toBe(1);
+      // The observer's first report for an on-screen tile changes nothing.
+      io.show(grid.card, true);
+      expect(tileEvents(grid.preview)).toEqual([]);
+      for (let round = 0; round < 3; round++) {
+        io.show(grid.card, false);
+        io.show(grid.card, false);
+        expect(grid.preview.dataset.offscreen).toBe('true');
+        io.show(grid.card, true);
+        io.show(grid.card, true);
+        expect(grid.preview.dataset.offscreen).toBeUndefined();
+      }
+      expect(tileEvents(grid.preview)).toEqual(
+        Array(3).fill(['hs-terminal-viewport-park', 'hs-terminal-viewport-resume']).flat(),
+      );
+      // Re-syncing a steady grid neither re-parks nor re-resumes.
+      view.sync();
+      expect(tileEvents(grid.preview)).toHaveLength(6);
+      // Hidden, then removed: the stale tile is unobserved and its disposal is not preceded by a resume.
+      io.show(grid.card, false);
+      view.clear();
+      view.sync();
+      await paint();
+      expect(io.watching(grid.card)).toBe(0);
+      expect(tileEvents(grid.preview).at(-1)).toBe('hs-terminal-viewport-park');
+      expect(view.disposals.get(asElement(grid.preview))).toHaveBeenCalledTimes(1);
+      expect(mount).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a re-rendered offscreen preview detached until its new tile is on the page', async () => {
+      const io = stubObservers(),
+        view = setup({ value: 0 }),
+        first = view.tile('x');
+      view.sync();
+      io.show(first.card, true);
+      await paint();
+      io.show(first.card, false);
+      // A grid re-render replaces the tile; the live preview moves into the fresh placeholder.
+      view.clear();
+      const second = view.tile('x');
+      view.sync();
+      expect(first.preview.parentElement).toBe(second.frame);
+      expect(io.watching(first.card)).toBe(0);
+      expect(io.watching(second.card)).toBe(1);
+      expect(first.preview.dataset.offscreen).toBe('true');
+      expect(tileEvents(first.preview)).toEqual(['hs-terminal-viewport-park']);
+      io.show(second.card, true);
+      expect(tileEvents(first.preview)).toEqual(['hs-terminal-viewport-park', 'hs-terminal-viewport-resume']);
+      expect(mount).toHaveBeenCalledTimes(1);
+    });
+
+    it('detaches an offscreen hosted instance and lets the drawer reclaim it with a single resume', async () => {
+      const io = stubObservers(),
+        view = setup(),
+        grid = view.tile('x');
+      view.sync();
+      io.show(grid.card, true);
+      await paint();
+      const instance = grid.preview.children[0];
+      expect(io.watching(grid.card)).toBe(1);
+      io.show(grid.card, false);
+      expect(tileEvents(instance)).toEqual(['hs-terminal-viewport-park']);
+      // The drawer opens the terminal while its tile is offscreen: one resume reattaches it.
+      const back = view.drawer('x');
+      view.sync();
+      expect(instance.parentElement).toBe(back.session);
+      expect(instance.dataset.offscreen).toBeUndefined();
+      expect(tileEvents(instance)).toEqual(['hs-terminal-viewport-park', 'hs-terminal-viewport-resume']);
+      // The drawer's instance is no longer the tile's: the tile reporting on-screen does not touch it.
+      io.show(grid.card, false);
+      io.show(grid.card, true);
+      expect(tileEvents(instance)).toHaveLength(2);
+      // The drawer closes: the instance returns to the tile and is watched again.
+      back.session.remove();
+      view.sync();
+      expect(instance.parentElement).toBe(grid.preview);
+      expect(io.watching(grid.card)).toBe(1);
+      io.show(grid.card, false);
+      expect(tileEvents(instance).at(-1)).toBe('hs-terminal-viewport-park');
+      expect(view.disposals.get(asElement(instance))).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -5845,6 +5845,18 @@ interrupts a tail-first replay before the full snapshot arrived, the restored vi
 the full snapshot so the earlier history is still available.
 When a tile, Magnified card, or dedicated session adopts the same viewport in a single render,
 the visible terminal keeps its attachment through the handoff.
+
+**One I/O socket per visible dashboard tile (HS2-3Z0TNH).** Workspace Grid and drawer
+project-grid tiles follow the same rule as the drawer. That applies to a lightweight preview and
+to a hosted dedicated instance alike. A mounted tile stays observed with the same 160px margin
+that triggers its progressive mount. When the tile leaves the page (scrolled away inside its
+grid, or in a hidden grid), its viewport detaches: the I/O socket, heartbeat and pending
+reconnects stop, and its emulator and content stay. When the tile returns, the same emulator
+reattaches once from its last applied stream position. A tile that is offscreen carries
+`data-offscreen="true"` on its live viewport. The drawer or a Magnified card reclaims a detached
+instance with its own resume, so it reattaches once. User activity never reattaches a read-only
+preview (HS2-KRQRWH); only the owner's resume does. The maintainer chose this over a shared
+low-rate snapshot socket and over a live socket for the focused tile only (2026-12-19).
 Project activation parks the outgoing project's keep-alive viewports
 before changing the selected project signal, so pending xterm rendering in
 the old project cannot hold the destination's first frame during PTY output

@@ -2047,6 +2047,44 @@ describe('a closed socket reconnects on user activity instead of waiting out its
     expect(sockets).toHaveLength(2);
     view.dispose();
   });
+
+  it('detaches an offscreen dashboard preview and reattaches it only on its owner’s resume (HS2-3Z0TNH)', () => {
+    const { viewport, listeners } = element();
+    Object.assign(viewport.dataset, { displayMode: 'scaled-preview', gridPolicy: 'dashboard-80x24' });
+    const dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' }),
+      fire = (type: string) => {
+        for (const [name, handler] of listeners.mock.calls as Array<[string, (event: Event) => void]>)
+          if (name === type) handler(new CustomEvent(type, { detail: { focus: false } }));
+      },
+      fireWindow = (type: string) => {
+        for (const [name, handler] of windowMock.addEventListener.mock.calls as Array<[string, () => void]>)
+          if (name === type) handler();
+      },
+      open = () => {
+        const socket = sockets.at(-1)!;
+        socket.readyState = 1;
+        socket.dispatchEvent(new Event('open'));
+        return socket;
+      };
+    open();
+    for (let round = 1; round <= 3; round++) {
+      const live = sockets.at(-1)!;
+      fire(TERMINAL_VIEWPORT_PARK_EVENT);
+      expect(live.close).toHaveBeenCalledTimes(1);
+      expect(viewport.dataset.connection).toBe('parked');
+      // Activity never reattaches a read-only preview, parked or not (HS2-KRQRWH).
+      fireWindow('focus');
+      fireWindow('online');
+      expect(sockets).toHaveLength(round);
+      fire(TERMINAL_VIEWPORT_RESUME_EVENT);
+      expect(sockets, `round ${String(round)}: one fresh attach`).toHaveLength(round + 1);
+      // A duplicate resume while that attach is open opens no second socket.
+      open();
+      fire(TERMINAL_VIEWPORT_RESUME_EVENT);
+      expect(sockets).toHaveLength(round + 1);
+    }
+    dispose();
+  });
 });
 
 describe('a terminal that ended stays ended and never reattaches (HS2-QWT94V)', () => {
