@@ -82,6 +82,22 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
         if (index >= 0) changeSockets.splice(index, 1);
       });
     });
+    // HS2-5Z8HY5: a remote host delivers turn events on its host channel, never the change stream.
+    const hostSockets: WebSocketRoute[] = [];
+    let hostSeq = 0;
+    await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/rt\/host\/ws/, (socket) => {
+      hostSockets.push(socket);
+      socket.onMessage((message) => {
+        if ((JSON.parse(message.toString()) as { type?: string }).type === 'hello')
+          socket.send(
+            JSON.stringify({ type: 'welcome', protocol: 1, epoch: 'remote-host', seq: hostSeq, heartbeat_ms: 20_000 }),
+          );
+      });
+      socket.onClose(() => {
+        const index = hostSockets.indexOf(socket);
+        if (index >= 0) hostSockets.splice(index, 1);
+      });
+    });
     for (const item of checkouts) {
       await page.context().route(`**${item.apiPath}/**`, async (route) => {
         const request = route.request();
@@ -176,6 +192,9 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
             events.push(update);
             for (const socket of changeSockets.filter((candidate) => candidate.url().includes(item.apiPath)))
               socket.send(JSON.stringify(update));
+            hostSeq++;
+            for (const socket of hostSockets.filter((candidate) => candidate.url().includes(item.apiPath)))
+              socket.send(JSON.stringify({ type: 'event', seq: hostSeq, topic: `store:${item.root}`, data: update }));
           }
           return;
         }
