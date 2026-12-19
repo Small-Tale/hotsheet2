@@ -413,3 +413,409 @@ fn hs2_6269xg_health_conversion_omits_every_adapter_error_message() {
         assert_eq!(json!(ConnectionHealth::from(health)), expected);
     }
 }
+
+// ---- HS2-HY8ZPG: a hint wakes the bound Git ticket store's authoritative sync --------
+
+use std::sync::mpsc::Receiver;
+
+use hotsheet_notify::remote_change::ChangeHint;
+
+use crate::sync_loop::{SyncKick, spawn_sync_loop};
+
+fn git(cwd: &Path, args: &[&str]) {
+    let status = hotsheet_ticketing::git::command()
+        .args(args)
+        .current_dir(cwd)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+fn git_stdout(cwd: &Path, args: &[&str]) -> String {
+    let output = hotsheet_ticketing::git::command()
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+fn identify(repo: &Path) {
+    git(repo, &["config", "user.name", "Wake Test"]);
+    git(repo, &["config", "user.email", "wake@test.invalid"]);
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    hotsheet_sync::paths::canonicalize(path).unwrap()
+}
+
+fn instance(root: &Path) -> String {
+    FsStore::open(root)
+        .unwrap()
+        .metadata()
+        .unwrap()
+        .instance_id
+        .unwrap()
+}
+
+/// A host whose checkout registry links three Git ticket stores: one published to a bare
+/// remote, one with no remote, and a designated root inside a code repository that has a
+/// remote of its own. All content is synthetic.
+struct Stores {
+    dir: tempfile::TempDir,
+    home: PathBuf,
+    registry: PathBuf,
+    published: PathBuf,
+    remote: PathBuf,
+    local_only: PathBuf,
+    designated: PathBuf,
+    state: AppState,
+}
+
+impl Stores {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let home = root.join("home");
+        let bootstrap = FsStore::init(root.join("bootstrap"), &StoreMetadata::new("HB")).unwrap();
+
+        let remote = root.join("tickets.git");
+        git(
+            &root,
+            &["init", "--quiet", "--bare", remote.to_str().unwrap()],
+        );
+        let published = root.join("published.hs2");
+        FsStore::init_git(&published, &StoreMetadata::new("HS")).unwrap();
+        identify(&published);
+        git(&published, &["add", "-A"]);
+        git(&published, &["commit", "--quiet", "-m", "init"]);
+        git(
+            &published,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        );
+        git(&published, &["push", "--quiet", "-u", "origin", "HEAD"]);
+
+        let local_only = root.join("local.hs2");
+        FsStore::init_git(&local_only, &StoreMetadata::new("HL")).unwrap();
+        identify(&local_only);
+        git(&local_only, &["add", "-A"]);
+        git(&local_only, &["commit", "--quiet", "-m", "init"]);
+
+        // A code repository that tracks its own ticket root (HS2-V6JEBR).
+        let code_remote = root.join("code.git");
+        git(
+            &root,
+            &["init", "--quiet", "--bare", code_remote.to_str().unwrap()],
+        );
+        let code = root.join("code");
+        std::fs::create_dir_all(&code).unwrap();
+        git(&code, &["init", "--quiet"]);
+        identify(&code);
+        let designated = code.join("tickets");
+        FsStore::init(&designated, &StoreMetadata::new("HD")).unwrap();
+        git(&code, &["add", "-A"]);
+        git(&code, &["commit", "--quiet", "-m", "code with tickets"]);
+        git(
+            &code,
+            &["remote", "add", "origin", code_remote.to_str().unwrap()],
+        );
+        git(&code, &["push", "--quiet", "-u", "origin", "HEAD"]);
+
+        let registry = home.join("checkouts.json");
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(&registry)
+            .register(
+                &code,
+                None,
+                None,
+                vec![published.clone(), local_only.clone(), designated.clone()],
+            )
+            .unwrap();
+        let state = AppState::new(bootstrap, "synthetic-server-secret".to_owned())
+            .unwrap()
+            .with_machine_home(&home)
+            .with_checkout_registry(&registry)
+            .with_default_codex_home(root.join("no-codex-home"));
+        Self {
+            dir,
+            home,
+            registry,
+            published,
+            remote,
+            local_only,
+            designated,
+            state,
+        }
+    }
+
+    /// Clone the published store's remote to `name` beside the fixture.
+    fn clone_remote(&self, name: &str) -> PathBuf {
+        let clone = self.dir.path().join(name);
+        git(
+            self.dir.path(),
+            &[
+                "clone",
+                "--quiet",
+                self.remote.to_str().unwrap(),
+                clone.to_str().unwrap(),
+            ],
+        );
+        identify(&clone);
+        clone
+    }
+
+    /// Another machine pushes one synthetic file; returns its store-relative name.
+    fn push_from(&self, other: &Path) -> String {
+        let file = format!("synthetic-{}.md", ulid::Ulid::new());
+        std::fs::write(other.join(&file), "synthetic\n").unwrap();
+        git(other, &["add", &file]);
+        git(other, &["commit", "--quiet", "-m", "other machine"]);
+        git(other, &["push", "--quiet"]);
+        file
+    }
+}
+
+fn next_kick(kicks: &Receiver<SyncKick>, within: Duration) -> Option<SyncKick> {
+    kicks.recv_timeout(within).ok()
+}
+
+#[test]
+fn hs2_hy8zpg_waking_a_store_kicks_each_publishing_clone_and_skips_the_rest() {
+    let stores = Stores::new();
+    let published = instance(&stores.published);
+    // Without a sync loop the request is reported, never silently lost.
+    assert_eq!(
+        wake_store(&stores.state, &published),
+        [(canonical(&stores.published), StoreWake::NotRunning)]
+    );
+
+    let (tx, kicks) = std::sync::mpsc::channel();
+    stores.state.set_sync_kicker(tx);
+    assert_eq!(
+        wake_store(&stores.state, &published),
+        [(canonical(&stores.published), StoreWake::Requested)]
+    );
+    assert_eq!(
+        kicks.try_recv(),
+        Ok(SyncKick::Store(canonical(&stores.published))),
+        "a prompt pass over that store only"
+    );
+    // No remote, or a designated root whose enclosing code repository owns its Git:
+    // ticket-store sync never runs Git there.
+    for store in [&stores.local_only, &stores.designated] {
+        assert_eq!(
+            wake_store(&stores.state, &instance(store)),
+            [(canonical(store), StoreWake::NotPublishing)]
+        );
+    }
+    assert!(wake_store(&stores.state, "01JSYNTHETICUNKNOWNSTORE00").is_empty());
+    assert!(kicks.try_recv().is_err(), "nothing else was kicked");
+
+    // A second local clone of the same store answers to the same instance id.
+    let second = stores.clone_remote("second.hs2");
+    hotsheet_ticketing::checkouts::CheckoutRegistry::new(&stores.registry)
+        .register(
+            &stores.dir.path().join("code"),
+            None,
+            None,
+            vec![
+                stores.published.clone(),
+                stores.local_only.clone(),
+                stores.designated.clone(),
+                second.clone(),
+            ],
+        )
+        .unwrap();
+    let mut woken = wake_store(&stores.state, &published);
+    woken.sort();
+    let mut expected = vec![
+        (canonical(&stores.published), StoreWake::Requested),
+        (canonical(&second), StoreWake::Requested),
+    ];
+    expected.sort();
+    assert_eq!(woken, expected);
+    let mut kicked = vec![kicks.try_recv().unwrap(), kicks.try_recv().unwrap()];
+    kicked.sort_by_key(|kick| format!("{kick:?}"));
+    let mut want = vec![
+        SyncKick::Store(canonical(&stores.published)),
+        SyncKick::Store(canonical(&second)),
+    ];
+    want.sort_by_key(|kick| format!("{kick:?}"));
+    assert_eq!(kicked, want);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_hy8zpg_the_listener_wakes_store_sources_on_hints_and_rechecks_only() {
+    let stores = Stores::new();
+    let (tx, kicks) = std::sync::mpsc::channel();
+    stores.state.set_sync_kicker(tx);
+    let listener = Listener::waking(stores.state.clone());
+    let source = format!("store:{}", instance(&stores.published));
+    let kick = SyncKick::Store(canonical(&stores.published));
+
+    listener.changed(&RemoteChange {
+        source: source.clone(),
+        ref_name: "refs/heads/main".into(),
+        advertised_tip: Some("a".repeat(40)),
+        event_id: Some("synthetic-event-1".into()),
+    });
+    assert_eq!(
+        next_kick(&kicks, REAL_STREAM_TEST_BOUND),
+        Some(kick.clone())
+    );
+    listener.recheck(&source, RecheckReason::Connected);
+    assert_eq!(next_kick(&kicks, REAL_STREAM_TEST_BOUND), Some(kick));
+
+    // A code checkout is code freshness (HS2-1XZ36Z), and a listener without host state
+    // wakes nothing.
+    listener.changed(&RemoteChange {
+        source: "checkout:synthetic-0123456789ab".into(),
+        ref_name: "refs/heads/main".into(),
+        advertised_tip: None,
+        event_id: None,
+    });
+    listener.recheck("checkout:synthetic-0123456789ab", RecheckReason::Connected);
+    Listener::default().recheck(&source, RecheckReason::Connected);
+    assert_eq!(next_kick(&kicks, Duration::from_millis(300)), None);
+}
+
+/// Emits `Connected`, then each queued hint on its first channel, until stopped.
+#[derive(Default)]
+struct Hinting {
+    queued: Mutex<Vec<ChangeHint>>,
+}
+
+impl ChangeAdapter for Hinting {
+    fn descriptor(&self) -> AdapterDescriptor {
+        AdapterDescriptor {
+            id: "hinting",
+            display_name: "Hinting",
+            contract: CONTRACT_VERSION,
+            settings: Vec::new(),
+            credential: true,
+            credential_help: "Synthetic test credential",
+        }
+    }
+
+    fn run(
+        &self,
+        _context: &ConnectionContext,
+        channels: &[String],
+        emit: &mut dyn FnMut(Event),
+        stop: &AtomicBool,
+    ) -> Result<(), AdapterError> {
+        emit(Event::Connected { resumed: false });
+        while !stop.load(Ordering::Acquire) {
+            for hint in std::mem::take(&mut *self.queued.lock_or_recover()) {
+                emit(Event::Hint {
+                    channel: channels[0].clone(),
+                    hint,
+                });
+            }
+            std::thread::park_timeout(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+
+    fn test(&self, _context: &ConnectionContext) -> Result<(), AdapterError> {
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_hy8zpg_a_hint_through_the_hub_pulls_another_machines_push_into_the_bound_store() {
+    let stores = Stores::new();
+    let other = stores.clone_remote("other");
+    let arrives = |file: &str, within: Duration| {
+        let arrived = stores.published.join(file);
+        let deadline = std::time::Instant::now() + within;
+        while !arrived.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        arrived.exists()
+    };
+    // The regular pass is an hour away: after its first pass only a wake syncs the store.
+    spawn_sync_loop(stores.state.clone(), Duration::from_secs(3600));
+    let deadline = std::time::Instant::now() + REAL_STREAM_TEST_BOUND;
+    while hotsheet_ticketing::sync_health::read_record(&stores.published)
+        .and_then(|record| record.last_attempt_at)
+        .is_none()
+    {
+        assert!(std::time::Instant::now() < deadline, "the first pass ran");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Pushed while no connection is up: the connect-time recheck must pull it.
+    let first = stores.push_from(&other);
+
+    let source = format!("store:{}", instance(&stores.published));
+    Registry::update(&stores.home, |registry| {
+        let mut connection = Connection::new(CONNECTION, "hinting")?;
+        connection.credential = Some(Connection::default_credential(CONNECTION));
+        registry.upsert_connection(connection)?;
+        registry.bind(Binding {
+            source: source.clone(),
+            connection: CONNECTION.to_owned(),
+            channel: "tickets".to_owned(),
+            repository: RepoIdentity {
+                id: Some(123),
+                full_name: None,
+            },
+            refs: vec!["refs/heads/*".into()],
+        })?;
+        Ok(())
+    })
+    .unwrap();
+    let adapter = Arc::new(Hinting::default());
+    let secrets = Arc::new(Secrets::default());
+    secrets
+        .set(&Connection::default_credential(CONNECTION), CREDENTIAL)
+        .unwrap();
+    stores.state.start_job_watcher().unwrap();
+    let task = stores.state.remote_changes.start_with(
+        stores.state.clone(),
+        stores.home.clone(),
+        vec![adapter.clone()],
+        secrets,
+        Arc::new(Listener::waking(stores.state.clone())),
+    );
+    latest_health(&stores.state, "connected").await;
+    assert!(
+        arrives(&first, REAL_STREAM_TEST_BOUND),
+        "the recheck pulled the gap"
+    );
+
+    let branch = git_stdout(&stores.published, &["symbolic-ref", "HEAD"]);
+    let hint = |round: u32| ChangeHint {
+        repository: RepoIdentity {
+            id: Some(123),
+            full_name: None,
+        },
+        ref_name: branch.clone(),
+        advertised_tip: Some(git_stdout(&other, &["rev-parse", "HEAD"])),
+        event_id: Some(format!("synthetic-delivery-{round}")),
+        at_ms: crate::routes::permissions::now_ms(),
+    };
+    // The recheck's pass has fetched, so only this hint can pull the next push.
+    let second = stores.push_from(&other);
+    adapter.queued.lock_or_recover().push(hint(2));
+    assert!(arrives(&second, REAL_STREAM_TEST_BOUND), "the hinted push");
+
+    // Control: a push nobody hints at stays remote, then its hint pulls it.
+    let third = stores.push_from(&other);
+    assert!(
+        !arrives(&third, Duration::from_secs(3)),
+        "nothing but a hint syncs the store"
+    );
+    adapter.queued.lock_or_recover().push(hint(3));
+    assert!(arrives(&third, REAL_STREAM_TEST_BOUND), "the late hint");
+    assert_eq!(
+        git_stdout(&stores.published, &["rev-parse", "HEAD"]),
+        git_stdout(&other, &["rev-parse", "HEAD"])
+    );
+
+    stores.state.begin_stopping();
+    tokio::time::timeout(REAL_STREAM_TEST_BOUND, task)
+        .await
+        .unwrap()
+        .unwrap();
+}

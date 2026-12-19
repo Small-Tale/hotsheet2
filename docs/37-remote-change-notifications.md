@@ -2,8 +2,8 @@
 
 Status: partial. The contract, connections, bindings, router, hub and headless workflow ship
 with HS2-8X2S08, the Ably adapter with HS2-BWJWWX, and the server lifecycle and health
-with HS2-6269XG. Waking Git ticket-source sync is HS2-HY8ZPG. Server configuration
-routes and client settings are HS2-9DHKTF.
+with HS2-6269XG, and waking Git ticket-store sync with HS2-HY8ZPG. Code checkout freshness is
+HS2-1XZ36Z. Server configuration routes and client settings are HS2-9DHKTF.
 
 A Hot Sheet server learns that a Git remote advanced by running its own sync. An external event
 service (a GitHub webhook fanned through a realtime channel, for example) can say so sooner. This
@@ -118,7 +118,26 @@ latest snapshot. Each value contains the state and, where applicable, `since_ms`
 unbound connection reports `idle`. Deleting a connection removes it from the snapshot.
 
 The consumer implements `ChangeListener` (`changed`, `recheck`, `health`). The server
-publishes health now. Waking Git ticket-source sync from a hint or recheck is HS2-HY8ZPG.
+publishes health and wakes bound Git ticket stores.
+
+**Waking a Git ticket store (HS2-HY8ZPG).** A hint, or a recheck after a connect or a gap, for a
+`store:<instance id>` source asks the host's sync loop for a prompt pass over every local clone
+of that store. A clone is a hosted store or a Git store linked to a registered checkout whose
+`hotsheet-store.json` carries the instance id. Routing is by that identity, never by a shared
+channel, so two stores in one project bound to one channel each sync only on their own hints.
+
+- The request is the same one a CLI write makes (`POST /sync/kick`, HS2-D9ZGAE). The sync
+  loop's fetch, semantic integration, indexing and change stream stay authoritative, and the
+  hint's advertised tip is never used.
+- The loop coalesces the request with other kicks and runs one sync at a time. While an
+  unreachable remote holds it in backoff, the request waits for the backed-off pass instead of
+  adding one. The 30 s healthy cadence is unchanged, so a missed or absent hint costs at most
+  that cadence.
+- A clone with no remote, or a designated root whose enclosing code repository owns its Git
+  (HS2-V6JEBR), is skipped: a hint never starts ticket-store Git work there.
+- The lookup reads store metadata and asks Git whether a clone publishes, off the hub's threads.
+  Nothing runs on a timer.
+- `checkout:` sources are code freshness (HS2-1XZ36Z) and wake nothing yet.
 
 ## 37.6 Headless workflow
 
@@ -153,7 +172,8 @@ outage never affects Git sync, which keeps its own schedule.
 | Contract, registry, router, hub, workflow, CLI                | shipped (HS2-8X2S08)                                       |
 | Ably adapter and the GitHub push mapping                      | shipped (HS2-BWJWWX); the live service check is HS2-EZHM94 |
 | Start and reload the server hub and publish connection health | shipped (HS2-6269XG)                                       |
-| Wake Git ticket-source sync from a hint or recheck            | HS2-HY8ZPG                                                 |
+| Wake Git ticket-store sync from a hint or recheck             | shipped (HS2-HY8ZPG)                                       |
+| Wake code checkout freshness from a hint                      | HS2-1XZ36Z                                                 |
 | Server configuration routes and client settings               | HS2-9DHKTF                                                 |
 
 ## 37.9 The Ably adapter (HS2-BWJWWX)

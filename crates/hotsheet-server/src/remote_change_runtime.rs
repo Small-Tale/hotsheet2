@@ -1,4 +1,11 @@
 //! Host lifecycle and browser-safe status for the optional remote-change hub (HS2-6269XG).
+//!
+//! A hint or a recheck for a bound Git ticket store (`store:<instance id>`) wakes that store's
+//! authoritative sync (HS2-HY8ZPG): the host asks its sync loop for a prompt pass over every
+//! local clone of the store, exactly as a CLI write does. The loop's fetch, integration,
+//! indexing and change stream stay authoritative; it coalesces the request with other kicks
+//! and never shortens an offline backoff. Code checkouts (`checkout:<checkout id>`) are code
+//! freshness, HS2-1XZ36Z.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -86,7 +93,8 @@ impl RemoteChanges {
     pub(crate) fn start(&self, state: AppState) -> JoinHandle<()> {
         let home = state.machine_home().to_path_buf();
         let secrets = Arc::new(OsKeychain::at(&home));
-        self.start_with(state, home, builtin_adapters(), secrets, Arc::default())
+        let listener = Arc::new(Listener::waking(state.clone()));
+        self.start_with(state, home, builtin_adapters(), secrets, listener)
     }
 
     fn start_with(
@@ -218,20 +226,44 @@ impl RegistryWatch {
 #[derive(Default)]
 struct Listener {
     health_changed: Notify,
+    /// Wakes a bound ticket store's sync; absent where no host state is wired (HS2-HY8ZPG).
+    stores: Option<StoreWaker>,
     #[cfg(test)]
     rechecks: Mutex<Vec<String>>,
     #[cfg(test)]
     recheck_observed: Notify,
 }
 
-impl ChangeListener for Listener {
-    // HS2-HY8ZPG owns delivery to the authoritative Git sync, including rechecks.
-    fn changed(&self, _change: &RemoteChange) {}
+impl Listener {
+    fn waking(state: AppState) -> Self {
+        Self {
+            stores: Some(StoreWaker {
+                state,
+                runtime: tokio::runtime::Handle::current(),
+            }),
+            ..Self::default()
+        }
+    }
 
-    fn recheck(&self, _source: &str, _reason: RecheckReason) {
+    fn wake(&self, source: &str) {
+        if let Some(stores) = &self.stores {
+            stores.wake(source);
+        }
+    }
+}
+
+impl ChangeListener for Listener {
+    // The hint's advertised tip is never used: the woken sync fetches the real remote.
+    fn changed(&self, change: &RemoteChange) {
+        self.wake(&change.source);
+    }
+
+    // A connection that came up, or back after a gap, may have missed events.
+    fn recheck(&self, source: &str, _reason: RecheckReason) {
+        self.wake(source);
         #[cfg(test)]
         {
-            self.rechecks.lock_or_recover().push(_source.to_owned());
+            self.rechecks.lock_or_recover().push(source.to_owned());
             self.recheck_observed.notify_one();
         }
     }
@@ -239,6 +271,92 @@ impl ChangeListener for Listener {
     fn health(&self, _connection: &str, _health: &Health) {
         self.health_changed.notify_one();
     }
+}
+
+/// The prefix of a Git ticket store's binding source (`docs/37` §37.3).
+const STORE_SOURCE: &str = "store:";
+
+/// What waking one local clone of a bound store did (HS2-HY8ZPG).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) enum StoreWake {
+    /// The sync loop will sync the clone promptly, coalesced with its other work.
+    Requested,
+    /// The clone has no remote of its own, or is a designated root whose enclosing code
+    /// repository owns its Git (HS2-V6JEBR): ticket-store sync never runs Git there.
+    NotPublishing,
+    /// The clone stopped being hosted or registered before the request.
+    NotRegistered,
+    /// This host runs no sync loop.
+    NotRunning,
+}
+
+/// Hands hints for bound Git ticket stores to the host's sync loop, off the hub's threads.
+struct StoreWaker {
+    state: AppState,
+    runtime: tokio::runtime::Handle,
+}
+
+impl StoreWaker {
+    fn wake(&self, source: &str) {
+        let Some(instance) = source.strip_prefix(STORE_SOURCE) else {
+            return;
+        };
+        let (state, instance) = (self.state.clone(), instance.to_owned());
+        // Reading store metadata and asking Git whether a clone publishes may block; the
+        // hub's threads must not.
+        drop(self.runtime.spawn_blocking(move || {
+            let woken = wake_store(&state, &instance);
+            let requested = woken
+                .iter()
+                .filter(|(_, outcome)| *outcome == StoreWake::Requested)
+                .count();
+            tracing::debug!(
+                clones = woken.len(),
+                requested,
+                "remote-change hint woke a ticket store's sync"
+            );
+        }));
+    }
+}
+
+/// Wake the sync of every local clone of the Git ticket store `instance` (HS2-HY8ZPG): the
+/// hosted stores and the Git stores linked to registered checkouts whose metadata carries
+/// that instance id. Routing is by the store's own identity, never by a shared channel.
+pub(crate) fn wake_store(state: &AppState, instance: &str) -> Vec<(PathBuf, StoreWake)> {
+    let mut roots: Vec<PathBuf> = state
+        .hosted_store_roots()
+        .into_iter()
+        .filter_map(|(_, root)| hotsheet_sync::paths::canonicalize(Path::new(&root)).ok())
+        .chain(state.registered_git_store_roots())
+        .collect();
+    roots.sort();
+    roots.dedup();
+    roots
+        .into_iter()
+        .filter(|root| store_instance(root).as_deref() == Some(instance))
+        .map(|root| {
+            let outcome = if !hotsheet_ticketing::sync::publishes_to_remote(&root) {
+                StoreWake::NotPublishing
+            } else {
+                match state.request_store_sync(&root) {
+                    crate::sync_loop::StoreSyncRequest::Accepted => StoreWake::Requested,
+                    crate::sync_loop::StoreSyncRequest::NotRegistered => StoreWake::NotRegistered,
+                    crate::sync_loop::StoreSyncRequest::NotRunning => StoreWake::NotRunning,
+                }
+            };
+            (root, outcome)
+        })
+        .collect()
+}
+
+/// The instance id a store's metadata records; `None` for a legacy store without one or a
+/// root that is not a store.
+fn store_instance(root: &Path) -> Option<String> {
+    hotsheet_ticketing::FsStore::open_without_maintenance(root)
+        .ok()?
+        .metadata()
+        .ok()?
+        .instance_id
 }
 
 struct Owner {
