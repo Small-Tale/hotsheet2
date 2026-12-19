@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { actionLog, DEMO_STAGE_ATTRIBUTE, resetActionLog, wireActionLog } from './action-log';
+import {
+  ACTION_LOG_TOGGLE_ACTION,
+  actionLog,
+  actionLogOpen,
+  DEMO_STAGE_ATTRIBUTE,
+  resetActionLog,
+  resetActionLogOpen,
+  wireActionLog,
+} from './action-log';
 import { selectDemo } from './components/demo-state';
 
 let dispose: (() => void) | undefined;
@@ -24,6 +32,9 @@ beforeEach(() => {
       <button type="button" data-action="remove-tag" aria-label="Remove needs-design"></button>
       <button type="button" data-action="archive"><span>Archive</span></button>
       <p data-demo-event>No actions yet</p>
+      <section data-action-log>
+        <details data-action="${ACTION_LOG_TOGGLE_ACTION}"><summary>Entries</summary></details>
+      </section>
     </section>
     <form data-settings="demo"><button type="button" data-action="reset-settings">Reset</button></form>
     <button type="button" data-action="outside">Outside</button>`;
@@ -36,6 +47,7 @@ afterEach(() => {
   dispose = undefined;
   document.body.replaceChildren();
   resetActionLog();
+  resetActionLogOpen();
   vi.useRealTimers();
 });
 
@@ -100,6 +112,23 @@ describe('wireActionLog (HS2-89692E)', () => {
     report().textContent = 'Entry rendered';
     await settle();
     expect(actionLog.value).toEqual([]);
+  });
+
+  it('follows the log disclosure without logging its own toggle (HS2-ADB6HX)', async () => {
+    const details = root.querySelector('details')!;
+    const toggle = (open: boolean) => {
+      details.open = open;
+      details.dispatchEvent(new Event('toggle'));
+    };
+    button('summary').click();
+    toggle(true);
+    await settle();
+    expect(actionLogOpen.value).toBe(true);
+    expect(actionLog.value).toEqual([]);
+    toggle(false);
+    expect(actionLogOpen.value).toBe(false);
+    toggle(true);
+    expect(actionLogOpen.value).toBe(true);
   });
 
   it('stops observing once disposed', async () => {

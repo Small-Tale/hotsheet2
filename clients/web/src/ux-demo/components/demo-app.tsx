@@ -4,7 +4,7 @@ import { Text } from '@kerfjs/ui/text';
 import { ProjectTabContextMenu } from '../../components/project-tab-context-menu';
 import { TicketRowContextMenu } from '../../components/ticket-row-context-menu';
 import { isBulkReopenSelection } from '../../ticket-bulk-operations';
-import { actionLog, DEMO_STAGE_ATTRIBUTE } from '../action-log';
+import { actionLog, actionLogOpen, DEMO_STAGE_ATTRIBUTE } from '../action-log';
 import { demoCatalog, demoKind, findDemo, kerfCatalogSections } from '../catalog';
 import { demoEntry } from '../registry';
 import { collectionTickets } from '../ticket-collections-demo';
@@ -78,7 +78,7 @@ export function DemoApp() {
             >
               {Demo && <Demo />}
               {/* The entry's Action Log follows its examples once a reviewer has acted (HS2-89692E). */}
-              {actionLog.value.length > 0 && <ActionLog entries={actionLog.value} />}
+              {actionLog.value.length > 0 && <ActionLog entries={actionLog.value} open={actionLogOpen.value} />}
             </CatalogExampleStack>
           )
         }

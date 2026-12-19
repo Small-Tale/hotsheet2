@@ -25,9 +25,18 @@ const REPORT_SELECTOR = '[data-demo-event]';
 const LABEL_LIMIT = 60;
 
 export const actionLog = signal<readonly ActionLogEntry[]>([]);
+/** The log's Disclosure `data-action`; its native `toggle` drives `actionLogOpen`. */
+export const ACTION_LOG_TOGGLE_ACTION = 'toggle-action-log';
+/** Whether the reviewer opened the log. It starts closed so a closed log renders no entry text that would
+ * repeat a report beside the report itself (HS2-ADB6HX); it stays open across entries until closed. */
+export const actionLogOpen = signal(false);
 
 export function resetActionLog(): void {
   actionLog.value = [];
+}
+
+export function resetActionLogOpen(): void {
+  actionLogOpen.value = false;
 }
 
 /** Collapse whitespace (including the empty report's no-break space) so blank reports read as blank. */
@@ -135,12 +144,19 @@ export function wireActionLog(root: HTMLElement): () => void {
   });
   listeners.add(
     delegateCapture(root, 'click', `[${DEMO_STAGE_ATTRIBUTE}] [data-action]`, (_event, target) => {
-      if (quiet) return;
+      // The log's own disclosure is catalog chrome, not a mock action.
+      if (quiet || target.closest('[data-action-log]')) return;
       pending.push({ kind: 'action', text: describeDemoAction(target) });
       schedule();
     }),
   );
   listeners.add(delegateCapture(root, 'click', DEMO_ACTIONS.resetSettings.selector, restart));
+  listeners.add(
+    delegateCapture(root, 'toggle', `[data-action="${ACTION_LOG_TOGGLE_ACTION}"]`, (_event, details) => {
+      const open = (details as HTMLDetailsElement).open;
+      if (actionLogOpen.value !== open) actionLogOpen.value = open;
+    }),
+  );
   listeners.add(onDemoSelected(restart));
   return () => {
     listeners.dispose();

@@ -664,6 +664,15 @@ test('logs mock actions and reports for the selected catalog entry (HS2-89692E)'
 
   await remove.click();
   await expect(report).toHaveText('Remove requested for demo-tag');
+  // The log starts closed and renders no entry text, so the report's text stays unique on the page
+  // (HS2-ADB6HX); opening it is not itself logged.
+  const disclosure = log.locator('details');
+  await expect(disclosure).toHaveJSProperty('open', false);
+  await expect(log.locator('summary')).toContainText('2');
+  await expect(entries).toHaveCount(0);
+  await expect(page.getByText('Remove requested for demo-tag')).toHaveCount(1);
+  await log.locator('summary').click();
+  await expect(disclosure).toHaveJSProperty('open', true);
   await expect(entries).toHaveText([
     'Report: Remove requested for demo-tag',
     'Action: Remove needs-design (remove-tag-chip)',
@@ -712,6 +721,10 @@ test('logs mock actions and reports for the selected catalog entry (HS2-89692E)'
   await page.reload();
   await expect(remove).toBeVisible();
   await expect(log).toHaveCount(0);
+  // A reload starts the log closed again.
+  await remove.click();
+  await expect(log.locator('details')).toHaveJSProperty('open', false);
+  await expect(entries).toHaveCount(0);
 });
 
 test('reveals deep-linked and newly selected catalog entries without moving focus', async ({ page }) => {

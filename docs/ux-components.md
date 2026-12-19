@@ -2762,8 +2762,12 @@ entry's examples and every change of a `DemoEvent` report, newest first and numb
 lines. A repeated action keeps its own line even when its report text does not change. A
 report's first rendered text and blank reports are not logged, and settings edits are not mock
 actions. The log renders as a trailing `CatalogExample` labelled Action Log only after something
-was logged, so untouched entries keep their geometry. Reset, selecting another entry, and
-reloading clear it. The log is not a live region, because each `DemoEvent` already announces.
+was logged, so untouched entries keep their geometry. Its entries sit in a Kerf `Disclosure`
+titled Entries with the count as its detail. The disclosure starts closed and renders no entry
+text while closed, so a report's text is never duplicated on the page until a reviewer opens it
+(HS2-ADB6HX). Once opened it stays open across entries until it is closed or the page reloads.
+Reset, selecting another entry, and reloading clear the entries. The log is not a live region,
+because each `DemoEvent` already announces.
 
 Remaining review tooling is tracked separately: viewport presets for desktop web, Tauri/macOS
 and narrow inspector states wait on a Kerf Catalog preset API (KF-8J8TAK, HS2-B00MGN);
