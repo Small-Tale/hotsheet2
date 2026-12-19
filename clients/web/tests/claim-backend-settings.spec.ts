@@ -116,6 +116,28 @@ test('HS2-VXGJTD Settings › Claim backends adds, binds, tests, refuses and rem
     await expect(dialog.getByRole('textbox', { name: 'ID' })).toHaveValue('team');
     await dialog.getByRole('textbox', { name: 'Remote' }).fill('origin');
     await pick(page, dialog, 'When Unreachable', 'Take Provisional Claims');
+    // HS2-5787EC: choices made after the last Kind change survive a re-render across the phone
+    // breakpoint and back. These differ from the draft's values, so a stale draft would revert them.
+    await pick(page, dialog, 'When Unreachable', 'Refuse Claims');
+    await pick(page, dialog, 'Metadata Key', 'Keep a Key on This Machine');
+    for (const [width, height] of [
+      [960, 900],
+      [390, 844],
+      [1440, 1000],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(dialog.getByRole('combobox', { name: 'When Unreachable', exact: true })).toContainText(
+        'Refuse Claims',
+      );
+      await expect(dialog.getByRole('combobox', { name: 'Metadata Key', exact: true })).toContainText(
+        'Keep a Key on This Machine',
+      );
+      await expect(dialog.getByRole('combobox', { name: 'Kind', exact: true })).toContainText('Git Ref');
+      await expect(dialog.getByRole('textbox', { name: 'Remote' })).toHaveValue('origin');
+      await shot(`add-dialog-after-${width}`);
+    }
+    await pick(page, dialog, 'Metadata Key', 'None');
+    await pick(page, dialog, 'When Unreachable', 'Take Provisional Claims');
     await shot('add-dialog-1440');
     await dialog.getByRole('button', { name: 'Add Backend' }).click();
     await expect(dialog).toHaveCount(0);

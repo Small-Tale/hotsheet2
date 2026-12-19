@@ -16,7 +16,7 @@ describe('wireClaimBackendSettings (HS2-VXGJTD)', () => {
       <button data-action="unbind-claim-source" data-claim-scope="project" data-claim-source="store:abc"></button>
       <button data-action="cancel-claim-backend-dialog"></button>
       <button data-action="retry-claim-backends"></button>
-      <form data-action="submit-claim-backend-dialog"><select name="claim-backend-kind"><option value="local" selected></option></select></form>`;
+      <form data-action="submit-claim-backend-dialog"><select name="claim-backend-kind"><option value="local" selected></option></select><select name="claim-backend-offline"><option value="provisional" selected></option></select><input name="claim-backend-key-value"></form>`;
     const bindings = {
       open: vi.fn(),
       test: vi.fn(),
@@ -42,6 +42,14 @@ describe('wireClaimBackendSettings (HS2-VXGJTD)', () => {
     const formElement = document.querySelector('form')!;
     formElement.querySelector('select')!.dispatchEvent(new Event('change', { bubbles: true }));
     expect(bindings.changeDraft).toHaveBeenCalledTimes(1);
+    // HS2-5787EC: When Unreachable updates the draft too; the imported key never does.
+    formElement.querySelector('[name="claim-backend-offline"]')!.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(bindings.changeDraft).toHaveBeenCalledTimes(2);
+    expect((bindings.changeDraft.mock.calls[1]![0] as FormData).get('claim-backend-offline')).toBe('provisional');
+    formElement
+      .querySelector('[name="claim-backend-key-value"]')!
+      .dispatchEvent(new Event('change', { bubbles: true }));
+    expect(bindings.changeDraft).toHaveBeenCalledTimes(2);
     formElement.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     expect(bindings.submit).toHaveBeenCalledTimes(1);
     dispose();

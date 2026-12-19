@@ -13,7 +13,7 @@ export interface ClaimBackendSettingsBindings {
   remove(scope: ClaimBackendScopeName, id: string): void;
   unbindNamespace(scope: ClaimBackendScopeName, namespace: string): void;
   unbindSource(scope: ClaimBackendScopeName, source: string): void;
-  /** Kind or Scope changed: keep the dialog's typed fields while it swaps fields. */
+  /** A dialog field changed: keep the draft current so a re-render never reverts it (HS2-5787EC). */
   changeDraft(form: FormData): void;
   submit(form: FormData): void;
   cancel(): void;
@@ -84,14 +84,13 @@ export function wireClaimBackendSettings(root: HTMLElement, bindings: ClaimBacke
   click(CLAIM_BACKEND_ACTIONS.retryClaimBackends.selector, () => {
     bindings.retry();
   });
-  for (const field of [CLAIM_BACKEND_TARGETS.kind, CLAIM_BACKEND_TARGETS.scope]) {
-    lifetime.add(
-      delegate(root, 'change', field.selector, (_event, target) => {
-        const form = target.closest('form');
-        if (form) bindings.changeDraft(new FormData(form));
-      }),
-    );
-  }
+  // HS2-5787EC: every field, not only Kind and Scope, so a re-render projects the person's choices.
+  lifetime.add(
+    delegate(root, 'change', CLAIM_BACKEND_TARGETS.draftField.selector, (_event, target) => {
+      const form = target.closest('form');
+      if (form) bindings.changeDraft(new FormData(form));
+    }),
+  );
   lifetime.add(
     delegate(root, 'submit', CLAIM_BACKEND_ACTIONS.submitClaimBackendDialog.selector, (event, target) => {
       event.preventDefault();

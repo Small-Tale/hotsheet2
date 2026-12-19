@@ -26,4 +26,12 @@ export const CLAIM_BACKEND_TARGETS = {
   /** The Kind and Scope selects, whose choice swaps the dialog's fields. */
   kind: attr('name', 'claim-backend-kind'),
   scope: attr('name', 'claim-backend-scope'),
+  /**
+   * HS2-5787EC: every dialog field whose change the draft keeps, so a re-render (for example across
+   * the phone breakpoint) never reverts a choice. The imported key is read once on submit and is
+   * never kept, so it is left out.
+   */
+  draftField: {
+    selector: '[name^="claim-backend-"]:not([name="claim-backend-key-value"])',
+  },
 } as const;
