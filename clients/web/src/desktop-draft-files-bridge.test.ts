@@ -75,7 +75,9 @@ async function draft(app: ReturnType<typeof desktopStorageBridge>, key: string) 
       }
     : response.status;
 }
-const records = async (root: string) => (await readdir(join(root, DESKTOP_DRAFT_FILES_DIRECTORY))).sort();
+/** Draft records and temporaries, without the ownership index beside them (HS2-K17CD0). */
+const records = async (root: string) =>
+  (await readdir(join(root, DESKTOP_DRAFT_FILES_DIRECTORY))).filter((name) => !name.startsWith('ownership-')).sort();
 
 describe('private desktop draft files (HS2-791W19)', () => {
   it('returns exact bytes and metadata from a recreated bridge in one private record', async () => {

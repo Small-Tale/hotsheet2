@@ -5,6 +5,7 @@ import {
   DRAFT_HOLDER_SCHEMA,
   type DraftCollectionInput,
   draftReferenceCensus,
+  draftReferenceCensusOf,
   parseDraftFileKey,
   parseDraftHolder,
   parseDraftMark,
@@ -302,5 +303,51 @@ describe('collection lifecycle matrix (HS2-9J99CX)', () => {
     // Collecting the emptied store again changes nothing.
     const again = run(5 + DAY);
     expect([again.deleteFiles, again.putMarks, again.deleteMarks, again.deleteHolders]).toEqual([[], [], [], []]);
+  });
+});
+
+describe('process owners and preference census (HS2-K17CD0)', () => {
+  const owner = (id: string, keys: string[], pids: unknown = [10, 11]) => ({
+    key: id,
+    value: { schema: DRAFT_HOLDER_SCHEMA, version: 1, id, proof: 'process', pids, keys },
+  });
+  const key = 'composer:p:f';
+
+  it('accepts process owners only with usable pids, and pids only on process owners', () => {
+    expect(parseDraftHolder(owner('b', [key]).value)?.pids).toEqual([10, 11]);
+    for (const pids of [null, [], [0], [-1], [1.5], ['10'], 'x'])
+      expect(parseDraftHolder(owner('b', [key], pids).value)).toBeUndefined();
+    expect(parseDraftHolder({ ...owner('b', [key]).value, pids: undefined })).toBeUndefined();
+    expect(parseDraftHolder({ ...holder('a', []).value, pids: [1] })).toBeUndefined();
+  });
+
+  it('proves a bridge owner gone only by its own proof and aborts on another engine owner', () => {
+    const base = { fileKeys: [key], holderProof: 'process' as const, holdersBeforeQuery: new Set(['b']) };
+    expect(plan({ ...base, holders: [owner('b', [key])], liveHolders: new Set(['b']) }).referenced).toEqual([key]);
+    const gone = plan({ ...base, holders: [owner('b', [key])] });
+    expect([gone.deleteHolders, gone.putMarks.map((item) => item.key)]).toEqual([['b'], [key]]);
+    // A browser owner in a desktop index (or the reverse) is not understood: never collect.
+    expect(planDraftFileCollection(input({ ...base, holders: [holder('b', [key])] }))).toEqual({
+      ok: false,
+      reason: 'an owner record is malformed or of an unknown version',
+    });
+    expect(planDraftFileCollection(input({ fileKeys: [key], holders: [owner('b', [key])] })).ok).toBe(false);
+    // A proofless owner stays live under either engine.
+    expect(plan({ ...base, holders: [holder('b', [key], 'none')] }).referenced).toEqual([key]);
+  });
+
+  it('builds the census from saved preference entries, tombstones included', () => {
+    expect(
+      draftReferenceCensusOf([
+        { key: `${PROJECT_SESSION_PREFIX}a`, value: session([{ id: 'one', name: 'x' }]) },
+        { key: `${PROJECT_SESSION_PREFIX}b`, value: null },
+        { key: 'hotsheet.layout', value: 'not json' },
+      ]),
+    ).toEqual({ ok: true, ids: new Set(['one']) });
+    expect(draftReferenceCensusOf([{ key: 'hotsheet.workspace.project-session.v2.a', value: null }])).toEqual({
+      ok: false,
+      reason: 'a project session has an unknown version',
+    });
+    expect(draftReferenceCensusOf([{ key: `${PROJECT_SESSION_PREFIX}a`, value: '{' }]).ok).toBe(false);
   });
 });

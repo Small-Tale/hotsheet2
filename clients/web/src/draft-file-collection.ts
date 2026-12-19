@@ -13,7 +13,8 @@ import { isRecord, parseJson } from './json-value';
  *
  * This module is pure: an engine adapter reads its records inside one transaction, calls
  * `planDraftFileCollection`, and applies the plan in that same transaction. The browser adapter
- * is `browser-draft-ownership.ts`; the desktop adapter is future work (HS2-K17CD0).
+ * is `browser-draft-ownership.ts`; the desktop bridge adapter is `desktop-draft-ownership.ts`
+ * (HS2-K17CD0), whose owners are bridge processes proven gone by their process ids.
  */
 
 /** The saved workspace session of each project, one entry per project (`workspace-session.ts`). */
@@ -27,14 +28,18 @@ export const DRAFT_HOLDER_VERSION = 1;
 export const DRAFT_MARK_VERSION = 1;
 
 /**
- * A live owner's registration. `web-lock` owners are live exactly while the lock manager holds
- * their lock; a `none` owner could not take a lock and is never presumed gone.
+ * A live owner's registration. `web-lock` owners (browser tabs) are live exactly while the lock
+ * manager holds their lock. `process` owners (desktop bridges, HS2-K17CD0) are live while any of
+ * their `pids` may still run. A `none` owner could not take a proof and is never presumed gone.
  */
+export type DraftHolderProof = 'web-lock' | 'process' | 'none';
 export interface DraftHolderRecord {
   schema: typeof DRAFT_HOLDER_SCHEMA;
   version: typeof DRAFT_HOLDER_VERSION;
   id: string;
-  proof: 'web-lock' | 'none';
+  proof: DraftHolderProof;
+  /** The processes a `process` owner lives in; it is gone only when every one is. */
+  pids?: number[];
   keys: string[];
 }
 export interface DraftMarkRecord {
@@ -85,26 +90,47 @@ export function sessionDraftReferences(text: string): string[] | { reason: strin
   return [...composer, ...notWorking];
 }
 
+/** One saved preference: its key and value (`null` is a desktop tombstone). */
+export interface SavedPreference {
+  key: string;
+  value: string | null;
+}
+
+/**
+ * Every attachment id the given saved preferences' project sessions reference, or why they cannot
+ * be trusted. A session key outside the `v1` prefix is an unknown version.
+ */
+export function draftReferenceCensusOf(preferences: Iterable<SavedPreference>): DraftCensus {
+  const ids = new Set<string>();
+  for (const { key, value } of preferences) {
+    if (!key.startsWith(PROJECT_SESSION_FAMILY)) continue;
+    if (!key.startsWith(PROJECT_SESSION_PREFIX))
+      return { ok: false, reason: 'a project session has an unknown version' };
+    // A removed session (a desktop tombstone) references nothing.
+    if (value === null) continue;
+    const references = sessionDraftReferences(value);
+    if (!Array.isArray(references)) return { ok: false, reason: references.reason };
+    for (const id of references) ids.add(id);
+  }
+  return { ok: true, ids };
+}
+
 /** Every attachment id any saved project session references, or why the census failed. */
 export function draftReferenceCensus(storage: Pick<Storage, 'length' | 'key' | 'getItem'>): DraftCensus {
-  const ids = new Set<string>();
+  const preferences: SavedPreference[] = [];
   try {
     for (let index = 0; index < storage.length; index += 1) {
       const key = storage.key(index);
       if (key === null) return { ok: false, reason: 'the session list changed while it was read' };
       if (!key.startsWith(PROJECT_SESSION_FAMILY)) continue;
-      if (!key.startsWith(PROJECT_SESSION_PREFIX))
-        return { ok: false, reason: 'a project session has an unknown version' };
-      const text = storage.getItem(key);
-      if (text === null) return { ok: false, reason: 'a project session disappeared while it was read' };
-      const references = sessionDraftReferences(text);
-      if (!Array.isArray(references)) return { ok: false, reason: references.reason };
-      for (const id of references) ids.add(id);
+      const value = storage.getItem(key);
+      if (value === null) return { ok: false, reason: 'a project session disappeared while it was read' };
+      preferences.push({ key, value });
     }
   } catch {
     return { ok: false, reason: 'saved sessions could not be read' };
   }
-  return { ok: true, ids };
+  return draftReferenceCensusOf(preferences);
 }
 
 /** A stored owner record, or `undefined` when it is malformed or of an unknown version. */
@@ -115,18 +141,28 @@ export function parseDraftHolder(value: unknown): DraftHolderRecord | undefined 
     value.version !== DRAFT_HOLDER_VERSION ||
     typeof value.id !== 'string' ||
     !value.id ||
-    (value.proof !== 'web-lock' && value.proof !== 'none') ||
+    (value.proof !== 'web-lock' && value.proof !== 'process' && value.proof !== 'none') ||
     !Array.isArray(value.keys) ||
     !value.keys.every((key) => typeof key === 'string')
   )
     return undefined;
-  return {
+  const holder: DraftHolderRecord = {
     schema: DRAFT_HOLDER_SCHEMA,
     version: DRAFT_HOLDER_VERSION,
     id: value.id,
     proof: value.proof,
     keys: value.keys,
   };
+  if (value.proof !== 'process') return value.pids === undefined ? holder : undefined;
+  // A process owner without a usable process id could never be proven gone.
+  const pids = value.pids;
+  if (
+    !Array.isArray(pids) ||
+    !pids.length ||
+    !pids.every((pid) => typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0)
+  )
+    return undefined;
+  return { ...holder, pids: pids as number[] };
 }
 
 /** A stored mark, or `undefined` when it is malformed (the planner then marks afresh). */
@@ -146,10 +182,12 @@ export interface DraftCollectionInput {
   holders: readonly { key: unknown; value: unknown }[];
   /** Every mark record, by its file key, read in the collecting transaction. */
   marks: readonly { key: unknown; value: unknown }[];
-  /** Owner ids read before the lock query; only these can be proven gone. */
+  /** Owner ids read before the liveness query; only these can be proven gone. */
   holdersBeforeQuery: ReadonlySet<string>;
-  /** Owner ids whose lock the lock manager holds or has queued, from that one query. */
+  /** Owner ids the liveness query could not prove gone (held or queued locks, running pids). */
   liveHolders: ReadonlySet<string>;
+  /** The proof this engine's owners take (default `web-lock`); another engine's proof aborts. */
+  holderProof?: Exclude<DraftHolderProof, 'none'>;
   census: DraftCensus;
   now: number;
   sweepDelayMs?: number;
@@ -173,16 +211,16 @@ export type DraftCollectionPlan =
 export function planDraftFileCollection(input: DraftCollectionInput): DraftCollectionPlan {
   if (!input.census.ok) return { ok: false, reason: input.census.reason };
   if (!Number.isFinite(input.now)) return { ok: false, reason: 'the clock is unavailable' };
-  const delay = input.sweepDelayMs ?? DRAFT_FILE_SWEEP_DELAY_MS;
+  const delay = input.sweepDelayMs ?? DRAFT_FILE_SWEEP_DELAY_MS,
+    proof = input.holderProof ?? 'web-lock';
   const heldKeys = new Set<string>(),
     deleteHolders: string[] = [];
   for (const { key, value } of input.holders) {
     const holder = parseDraftHolder(value);
-    if (!holder || key !== holder.id)
+    if (!holder || key !== holder.id || (holder.proof !== 'none' && holder.proof !== proof))
       return { ok: false, reason: 'an owner record is malformed or of an unknown version' };
-    // Gone only when it existed before the lock query, took a lock, and that lock is released.
-    const gone =
-      holder.proof === 'web-lock' && input.holdersBeforeQuery.has(holder.id) && !input.liveHolders.has(holder.id);
+    // Gone only when it existed before the liveness query, took a proof, and that proof is over.
+    const gone = holder.proof === proof && input.holdersBeforeQuery.has(holder.id) && !input.liveHolders.has(holder.id);
     if (gone) deleteHolders.push(holder.id);
     else for (const held of holder.keys) heldKeys.add(held);
   }

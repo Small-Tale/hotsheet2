@@ -1,4 +1,3 @@
-import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -6,6 +5,14 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 
+import {
+  createDesktopDraftOwnership,
+  DESKTOP_DRAFT_FILES_DIRECTORY,
+  type DesktopDraftOwnership,
+  desktopRecordName,
+  desktopTemporaryName,
+  DraftOwnershipUnusable,
+} from './desktop-draft-ownership';
 import { desktopOriginRejection, hasJsonContentType } from './desktop-request-guard';
 import {
   DESKTOP_DRAFT_FILE_HEADERS,
@@ -20,11 +27,13 @@ import {
 } from './desktop-storage-contract';
 import { parseJson } from './json-value';
 
-/** Draft bytes live beside the preference records; the preference listing ignores directories. */
-export const DESKTOP_DRAFT_FILES_DIRECTORY = 'draft-files-v1';
+export { DESKTOP_DRAFT_FILES_DIRECTORY } from './desktop-draft-ownership';
 
 /** Per-key atomic records avoid losing unrelated writes from another desktop bridge. */
-export function desktopStorageBridge(directory: string): Hono {
+export function desktopStorageBridge(
+  directory: string,
+  ownership: DesktopDraftOwnership = createDesktopDraftOwnership(directory),
+): Hono {
   const app = new Hono(),
     writes = new Map<string, Promise<void>>(),
     revisions = new Map<string, number>();
@@ -78,20 +87,29 @@ export function desktopStorageBridge(directory: string): Hono {
         .catch(() => undefined)
         .then(async () => {
           if ((revisions.get(revisionKey) ?? 0) >= mutation.revision) return;
-          await mkdir(directory, { recursive: true, mode: 0o700 });
-          const name = createHash('sha256').update(mutation.key).digest('hex'),
+          const name = desktopRecordName(mutation.key),
             destination = join(directory, `${name}.json`),
-            temporary = join(directory, `${name}.${randomUUID()}.tmp`);
-          try {
-            await writeFile(temporary, JSON.stringify({ key: mutation.key, value: mutation.value }), {
-              mode: 0o600,
-              flag: 'wx',
-            });
-            await rename(temporary, destination);
-            revisions.set(revisionKey, mutation.revision);
-          } finally {
-            await rm(temporary, { force: true });
-          }
+            temporary = join(directory, desktopTemporaryName(name));
+          const commit = async () => {
+            await mkdir(directory, { recursive: true, mode: 0o700 });
+            try {
+              await writeFile(temporary, JSON.stringify({ key: mutation.key, value: mutation.value }), {
+                mode: 0o600,
+                flag: 'wx',
+              });
+              await rename(temporary, destination);
+              revisions.set(revisionKey, mutation.revision);
+            } finally {
+              await rm(temporary, { force: true });
+            }
+          };
+          // A session save commits inside the draft ownership transaction so a collection's census
+          // never interleaves with it (HS2-K17CD0). An unusable index blocks every collection, so
+          // preferences then still save without it.
+          await ownership.exclusive(commit).catch(async (error: unknown) => {
+            if (!(error instanceof DraftOwnershipUnusable)) throw error;
+            await commit();
+          });
         });
     writes.set(mutation.key, write);
     try {
@@ -102,7 +120,7 @@ export function desktopStorageBridge(directory: string): Hono {
     // Null is a tombstone: an old webview origin must never import a deleted setting again.
     return context.body(null, 204);
   });
-  draftFileRoutes(app, join(directory, DESKTOP_DRAFT_FILES_DIRECTORY));
+  draftFileRoutes(app, join(directory, DESKTOP_DRAFT_FILES_DIRECTORY), ownership);
   return app;
 }
 
@@ -111,16 +129,17 @@ export function desktopStorageBridge(directory: string): Hono {
  * one private `<sha256(key)>.draft` record: a 4-byte big-endian metadata length, the metadata
  * JSON (which names its key), then the raw bytes. A save writes a temporary and renames it over
  * the record, so a reader sees the whole old record or the whole new one, never a mix. Content is
- * never logged.
+ * never logged. Every route owns or disowns its key through `ownership` (HS2-K17CD0) before
+ * any bytes are written or read, so a collection in any bridge process never removes them.
  */
-function draftFileRoutes(app: Hono, directory: string) {
+function draftFileRoutes(app: Hono, directory: string, ownership: DesktopDraftOwnership) {
   const writes = new Map<string, Promise<unknown>>();
   const keyOf = (url: string) => {
     const key = new URL(url).searchParams.get('key') ?? '';
     return desktopDraftFileKey(key) ? key : undefined;
   };
   const recordOf = (key: string) => {
-    const name = createHash('sha256').update(key).digest('hex');
+    const name = desktopRecordName(key);
     return { path: join(directory, `${name}.draft`), name };
   };
   // One queue per key: a removal issued after a save must not be overtaken by it.
@@ -135,6 +154,11 @@ function draftFileRoutes(app: Hono, directory: string) {
     const key = keyOf(context.req.url);
     if (!key) return context.json({ error: 'Invalid desktop draft file.' }, 400);
     await writes.get(key)?.catch(() => undefined);
+    // Own the key before reading it. An unusable index blocks every collection, so reading
+    // existing bytes without it is safe and keeps a restored draft readable.
+    await ownership.hold([key]).catch((error: unknown) => {
+      if (!(error instanceof DraftOwnershipUnusable)) throw error;
+    });
     let record;
     try {
       record = await readFile(recordOf(key).path);
@@ -169,29 +193,44 @@ function draftFileRoutes(app: Hono, directory: string) {
     // after this save cannot overtake it.
     const body = context.req.arrayBuffer(),
       record = recordOf(metadata.key);
+    // Own the key on arrival too, so the in-flight upload is durably owned while it streams.
+    const arrival = ownership.hold([metadata.key]);
     // An aborted upload can reject while an earlier write still holds the queue; the queued
     // work awaits it and reports the failure, so it must not count as unhandled meanwhile.
     body.catch(() => undefined);
+    arrival.catch(() => undefined);
     await serialized(metadata.key, async () => {
+      // A save never creates bytes nobody owns: an unusable index fails it (HS2-K17CD0).
+      await arrival;
       const header = Buffer.from(JSON.stringify(metadata)),
         length = Buffer.alloc(4);
       length.writeUInt32BE(header.length);
       const contents = Buffer.concat([length, header, new Uint8Array(await body)]);
-      await mkdir(directory, { recursive: true, mode: 0o700 });
-      const temporary = join(directory, `${record.name}.${randomUUID()}.tmp`);
-      try {
-        await writeFile(temporary, contents, { mode: 0o600, flag: 'wx' });
-        await rename(temporary, record.path);
-      } finally {
-        await rm(temporary, { force: true });
-      }
+      // The whole body is here; only the commit holds the cross-process transaction.
+      await ownership.publish(metadata.key, async () => {
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        const temporary = join(directory, desktopTemporaryName(record.name));
+        try {
+          await writeFile(temporary, contents, { mode: 0o600, flag: 'wx' });
+          await rename(temporary, record.path);
+        } finally {
+          await rm(temporary, { force: true });
+        }
+      });
     });
     return context.body(null, 204);
   });
   app.delete(DESKTOP_DRAFT_FILES_PATH, async (context) => {
     const key = keyOf(context.req.url);
     if (!key) return context.json({ error: 'Invalid desktop draft file.' }, 400);
-    await serialized(key, () => rm(recordOf(key).path, { force: true }));
+    const remove = () => rm(recordOf(key).path, { force: true });
+    await serialized(key, () =>
+      ownership.discard(key, remove).catch(async (error: unknown) => {
+        // Removing bytes never endangers a draft; it still happens without a usable index.
+        if (!(error instanceof DraftOwnershipUnusable)) throw error;
+        await remove();
+      }),
+    );
     return context.body(null, 204);
   });
 }

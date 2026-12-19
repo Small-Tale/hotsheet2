@@ -44,7 +44,8 @@ describe('private desktop storage bridge (HS2-RKZKX7)', () => {
         { key: 'hotsheet.open-projects', value: '["/synthetic/project"]' },
       ]),
     );
-    const names = await readdir(root);
+    // The draft-file directory holds the draft ownership index (HS2-K17CD0); the listing skips it.
+    const names = (await readdir(root)).filter((name) => name !== 'draft-files-v1');
     expect(names).toHaveLength(2);
     expect(names.every((name) => /^[a-f0-9]{64}\.json$/.test(name))).toBe(true);
     expect((await stat(root)).mode & 0o777).toBe(privateMode(0o700));

@@ -4401,8 +4401,13 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   store, or a context without Web Locks (an insecure LAN origin) collects nothing. Keys that are
   not composer or reopen draft keys, and sessions of forgotten projects that remain stored, stay
   protected (HS2-DZEKR6). The collector runs only inside the browser that owns the origin's storage, so there
-  is no headless path. Desktop app-data records wait on HS2-K17CD0, which reuses the same
-  lifecycle (`clients/web/src/draft-file-collection.ts`).
+  is no headless path. Desktop app-data records use the same lifecycle
+  (`clients/web/src/draft-file-collection.ts`) through a native adapter (HS2-K17CD0): owners are
+  bridge processes recorded in a versioned SQLite index whose write transaction excludes every
+  other bridge process, and an owner is gone only when neither its bridge nor its desktop shell
+  process exists. Its census reads every saved preference record; a record filed under another
+  key, an unreadable record, and a temporary left by a live, unknown or crashed writer (an
+  interrupted save) block that collection as well.
   The packaged desktop app keeps
   them in private native app-data records so a relaunch on a new bridge port restores them
   too ([desktop guide](tauri-desktop.md), HS2-791W19). A staged file whose recovery copy fails

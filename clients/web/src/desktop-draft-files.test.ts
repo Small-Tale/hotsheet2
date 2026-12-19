@@ -100,7 +100,9 @@ describe('draft file storage routing (HS2-791W19)', () => {
     const remaining = await loadDraftFiles('not-working:project-a', [{ id: 'one', name: 'x' }]);
     expect(await remaining.files[0]?.file.text()).toBe('report');
     await deleteDraftFiles('not-working:project-a', ['one']);
-    expect(await readdir(join(first.directory, DESKTOP_DRAFT_FILES_DIRECTORY))).toEqual([]);
+    expect(
+      (await readdir(join(first.directory, DESKTOP_DRAFT_FILES_DIRECTORY))).filter((name) => name.endsWith('.draft')),
+    ).toEqual([]);
   });
   it('reports one failed read as recoverable without losing the other file', async () => {
     const { fetcher } = await bridgeAt();

@@ -39,6 +39,23 @@ accepted save joins its key's queue on arrival and a later removal cannot be ove
 keep the server's 100 MiB attachment limit. Keys stay scoped by draft kind, project, and draft
 file id; removing, discarding, or submitting a draft deletes its record.
 
+Every bridge process that shares the directory records which draft keys it owns in
+`draft-files-v1/ownership-v1.sqlite` (HS2-K17CD0). The index's write transaction is the
+cross-process lock: the operating system releases it when a process dies, so no stale lock is
+guessed at, and a waiting request retries briefly without blocking the bridge. A bridge owns a key
+before any of its bytes exist or are read: a save owns it when the request arrives (so a held
+upload is already owned) and again when it publishes the record, a restore owns it before
+reading, and a removal stops owning it only after the record is gone. Session and other preference
+saves commit inside the same transaction. An owner lives in its bridge process and the desktop
+shell that launched it; it ends only when the operating system reports that neither process
+exists, never after a timeout, so a window whose bridge is being relaunched stays protected.
+Temporary files name their writer's process. The index is versioned: an index of another
+version, an unknown shape or a corrupt file blocks every collection and fails new draft saves
+(the staged file stays attached with the recovery warning), while restores, removals and
+preference saves continue. The shared collection lifecycle and its fail-closed census are
+described in [clients](06-clients.md); an older app build running at the same time does not
+register its keys.
+
 A failed recovery copy never silently drops a staged file. If a save fails (for example a full
 disk), the file stays attached with its bytes in memory, the composer or Not working dialog
 shows a recovery warning that names the affected files, and the next change retries the save.
