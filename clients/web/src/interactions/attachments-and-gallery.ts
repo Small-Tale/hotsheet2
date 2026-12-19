@@ -75,10 +75,10 @@ import { type AttachmentMenu, type GallerySource, type Project } from './types';
 
 /**
  * The shell's right rail while its panel shows the ticket inspector (not the terminal rail's list).
- * Workbench panel content and the Pane header have no public hook yet (KF-MWMMTW, allowlisted by HS2-HJNN9T).
+ * Located through Kerf's public Workbench and Pane query hooks (KF-MWMMTW, HS2-HG04S1).
  */
 export const INSPECTOR_RAIL_DROP_TARGET =
-  '#app-right-rail:has(> .kui-workbench__panel-content > .kui-pane > .kui-pane__header [data-component="ticket-inspector-header"])';
+  '#app-right-rail:has(> [data-workbench-panel-content] > [data-component="pane"] > [data-pane-header] [data-component="ticket-inspector-header"])';
 
 /** Live application bindings used by this handler group. */
 export interface AttachmentAndGalleryInteractionsDependencies {

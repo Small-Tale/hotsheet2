@@ -15,19 +15,16 @@ import { describe, expect, it } from 'vitest';
  * gap that will retire it. It is exact: a new selector fails, and a removed one fails until its entry
  * is deleted, so the count can only shrink.
  */
+/**
+ * The Kerf gap an allowlisted call site must cite. KF-MWMMTW shipped public query hooks and HS2-HG04S1
+ * adopted them, which emptied the allowlist; a future entry needs its own open gap here.
+ */
 const KERF_PUBLIC_HOOKS_GAP = 'KF-MWMMTW';
 
-const ALLOWED_PRIVATE_SELECTORS: Readonly<Record<string, readonly string[]>> = {
-  // DialogSurface bottom-sheet resize handle, replaced after a morph strips its live aria-value* state.
-  'controlled-open.ts': ['.kui-dialog-surface__sheet-handle'],
-  // Toolbar zones and ToolbarText title text, measured to fit the workspace search field.
-  'workspace-toolbar-visibility.ts': ['.kui-toolbar-text__text', '.kui-toolbar__trailing', '.kui-toolbar__leading'],
-  // Workbench panel content > Pane header, the inspector rail's drop-target check.
-  'interactions/attachments-and-gallery.ts': ['.kui-workbench__panel-content', '.kui-pane', '.kui-pane__header'],
-};
+const ALLOWED_PRIVATE_SELECTORS: Readonly<Record<string, readonly string[]>> = {};
 
 /** The allowlist size this change left; lower it as KF gaps ship, never raise it. */
-const ALLOWLIST_CEILING = 7;
+const ALLOWLIST_CEILING = 0;
 
 const SOURCE_ROOT = resolve(import.meta.dirname);
 const PRIVATE_SELECTOR = /\.kui-[a-z][a-z0-9-]*(?:__[a-z0-9-]+)?/g;

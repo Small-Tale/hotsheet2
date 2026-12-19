@@ -192,3 +192,44 @@ test('HS2-21YB1W reorders a command when released right after crossing onto anot
   expect(await eventBeforeDrop(page)).toBe(crossingEvent(browserName));
   expect(writes).toHaveLength(2);
 });
+
+test('HS2-HG04S1 a file dropped on the inspector rail outside its own drop targets uploads to that ticket', async ({
+  page,
+}) => {
+  await mockLayeredProjects(page, [], false, { source: [] });
+  const uploads: string[] = [];
+  await page.route('**/project-api/source-project/**/tickets/git-source%3Asource/attachments**', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    uploads.push(decodeURIComponent(route.request().headers()['x-hotsheet-filename'] ?? ''));
+    return route.fulfill({ json: { id: 'U1', filename: 'dropped-synthetic.txt' } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openProjects(page);
+  const rail = page.locator('#app-right-rail');
+  // The rail matches as a fallback drop target only while Kerf's public hooks
+  // ([data-workbench-panel-content] > Pane > [data-pane-header]) find the inspector header in it.
+  await expect(
+    rail.locator(
+      ':scope > [data-workbench-panel-content] > [data-component="pane"] > [data-pane-header] [data-component="ticket-inspector-header"]',
+    ),
+  ).toBeVisible();
+  // The pane header's toolbar is outside the header and body wrappers, which carry their own drop target.
+  const header = rail.locator('[data-pane-header] > [data-component="toolbar"]');
+  await expect(header).toBeVisible();
+  expect(await header.evaluate((node) => node.closest('[data-attachment-drop-target]'))).toBeNull();
+  const dataTransfer = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['synthetic'], 'dropped-synthetic.txt', { type: 'text/plain' }));
+    return transfer;
+  });
+  await header.dispatchEvent('dragenter', { dataTransfer });
+  const accepted = await header.evaluate((node, transfer) => {
+    const event = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer });
+    node.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, dataTransfer);
+  expect(accepted, 'the rail accepts the drop as a fallback target').toBe(true);
+  await header.dispatchEvent('drop', { dataTransfer });
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads).toEqual(['dropped-synthetic.txt']);
+});

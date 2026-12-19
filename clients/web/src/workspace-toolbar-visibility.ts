@@ -216,8 +216,8 @@ export function wireWorkspaceToolbarVisibility(
           measuredWidths.set(item, { width: visibleWidth, sizing: item.getAttribute('data-sizing') });
         return measuredWidths.get(item)?.width ?? visibleWidth;
       };
-      // Toolbar zones and ToolbarText's title text have no public hook yet (KF-MWMMTW, allowlisted by HS2-HJNN9T).
-      const titleText = identity?.querySelector<HTMLElement>('.kui-toolbar-text__text');
+      // Kerf's public query hooks for Toolbar zones and ToolbarText's title text (KF-MWMMTW, HS2-HG04S1).
+      const titleText = identity?.querySelector<HTMLElement>('[data-toolbar-text-title]');
       const titleStyle = identity ? getComputedStyle(identity) : null;
       let titleWidth = 0;
       if (identity && titleText && titleStyle) {
@@ -232,9 +232,9 @@ export function wireWorkspaceToolbarVisibility(
           (Number.parseFloat(titleStyle.paddingRight) || 0);
         probe.remove();
       }
-      const trailing = header.querySelector<HTMLElement>('.kui-toolbar__trailing');
+      const trailing = header.querySelector<HTMLElement>('[data-toolbar-zone="trailing"]');
       const gap = Number.parseFloat(getComputedStyle(trailing ?? header).columnGap) || 8;
-      const leading = header.querySelector<HTMLElement>('.kui-toolbar__leading');
+      const leading = header.querySelector<HTMLElement>('[data-toolbar-zone="leading"]');
       const extraWidth = rail
         ? 0
         : [

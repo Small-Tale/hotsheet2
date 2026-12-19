@@ -32,19 +32,9 @@ export function syncControlledOpen(root: ParentNode): void {
       // A detached dialog cannot open modally; the next render after it connects retries.
       if (!desired) closeDialog(element);
       else if (element.isConnected) {
+        // Kerf's bottom-sheet grabber re-asserts its live aria-value* state when a morph strips it,
+        // so the app no longer replaces it (KF-MWMMTW, HS2-HG04S1).
         openDialog(element);
-        // App morphs can remove Kerf's live aria-value* attributes from an unchanged resize
-        // handle. Replacing that handle makes Kerf's own child observer rewire and restore them.
-        if (element.getAttribute('data-presentation') === 'bottom-sheet' && element.hasAttribute('data-resizable')) {
-          // Kerf exposes no public hook for the sheet handle yet (KF-MWMMTW, allowlisted by HS2-HJNN9T).
-          const handle = element.querySelector<HTMLElement>(':scope > .kui-dialog-surface__sheet-handle');
-          if (handle && !handle.hasAttribute('aria-valuenow')) {
-            const focused = element.ownerDocument.activeElement === handle;
-            const replacement = handle.cloneNode(true) as HTMLElement;
-            handle.replaceWith(replacement);
-            if (focused) replacement.focus({ preventScroll: true });
-          }
-        }
       }
     } else if (typeof element.open === 'boolean') {
       if (element.open !== desired) element.open = desired;

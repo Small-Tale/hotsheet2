@@ -128,26 +128,15 @@ describe('controlled custom-element open (HS2-KMDJRH)', () => {
       expect(surface.openDialog).toHaveBeenCalledExactlyOnceWith(detached);
     });
 
-    it('rewires a morph-stripped bottom-sheet resize handle while preserving focus (HS2-3P2DE9)', () => {
-      const replacement = { focus: vi.fn() };
-      const handle = {
-        hasAttribute: vi.fn(() => false),
-        cloneNode: vi.fn(() => replacement),
-        replaceWith: vi.fn(),
-      };
-      const sheet = Object.assign(dialog('true'), {
-        querySelector: vi.fn(() => handle),
-        ownerDocument: { activeElement: handle },
-      });
+    it('leaves a resizable bottom sheet grabber to Kerf instead of replacing it (HS2-HG04S1)', () => {
+      const handle = { hasAttribute: vi.fn(() => false), cloneNode: vi.fn(), replaceWith: vi.fn() };
+      const sheet = Object.assign(dialog('true'), { querySelector: vi.fn(() => handle) });
       sheet.attributes.set('data-presentation', 'bottom-sheet');
       sheet.attributes.set('data-resizable', '');
       syncControlledOpen(rootWith(sheet));
-      expect(handle.cloneNode).toHaveBeenCalledExactlyOnceWith(true);
-      expect(handle.replaceWith).toHaveBeenCalledExactlyOnceWith(replacement);
-      expect(replacement.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
-      handle.hasAttribute.mockReturnValue(true);
-      syncControlledOpen(rootWith(sheet));
-      expect(handle.replaceWith).toHaveBeenCalledTimes(1);
+      expect(surface.openDialog).toHaveBeenCalledWith(sheet);
+      expect(sheet.querySelector).not.toHaveBeenCalled();
+      expect(handle.replaceWith).not.toHaveBeenCalled();
     });
 
     it('delegates idempotence to Kerf: every sync re-asserts the declared state, including after a flip', () => {
