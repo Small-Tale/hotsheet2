@@ -988,10 +988,11 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           });
         streamWakes.set(current.id, () => {
           wake.wake();
-          realtimeChannels?.wake?.(current.apiPath);
-          // A wake is the user or the network asking for the project again: without the legacy
-          // stream's reconnect, it also gives mismatched channels one more attempt (HS2-WY8QZX).
+          // A wake is the user or the network asking for the project again. Without the legacy
+          // stream, the project's channels are its stream: they retry now, and mismatched ones get
+          // one more attempt (HS2-WY8QZX). With it, the channels keep their own backoff as before.
           if (!useLegacy) {
+            realtimeChannels?.wake?.(current.apiPath);
             realtimeChannels?.retryIncompatible(current.apiPath);
             terminalControl.streamReconnected(current);
           }

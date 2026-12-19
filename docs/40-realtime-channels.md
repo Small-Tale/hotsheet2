@@ -106,8 +106,9 @@ answered with 409 and the code `realtime_protocol_mismatch`.
   reconnects.
 - Reconnects use the shared bounded backoff (1 second, doubling to 30 seconds;
   `clients/web/src/bounded-backoff.ts`). The failure count resets once a socket gets its
-  `welcome`. A wake (a project tab click or the network coming back) ends a backoff early and
-  starts it over; a connected or idle channel ignores it (HS2-00JF6R).
+  `welcome`. When a project runs without the legacy stream, a wake (a project tab click or the
+  network coming back) ends a backoff early and starts it over; a connected or idle channel
+  ignores it (HS2-00JF6R, §40.18).
 - Each ended or failed connection is reported to the channel's failure listeners, with the long
   poll's own error when there is one, so a lost project session is recognisable (HS2-00JF6R).
 - Through the web host, each channel socket's first `welcome` names the client build the host
@@ -762,8 +763,9 @@ same two reports, so the lifecycle survives the legacy stream's removal.
   gives the project's incompatible channels and Terminal control's terminal channel one more
   attempt. Without the legacy stream, a wake does the same, so a user or the network coming back
   can clear a mismatch after a rebuild.
-- **Wake (HS2-ZTAJ1R).** A wake also wakes every channel of the project's server, in both modes.
-  It only ends a backoff early, so it adds no request.
+- **Wake (HS2-ZTAJ1R).** Without the legacy stream, a wake also wakes every channel of the
+  project's server. It only ends a backoff early. While the legacy stream runs, the channels keep
+  their own backoff, as before.
 - **Client build (HS2-KPJWBK).** The web host's bridge adds `client_build` to each channel socket's
   first `welcome`. The page notes it the way it notes the change mux's announcement. The channel long
   poll carries none; a page on the long poll learns the build from its next socket.

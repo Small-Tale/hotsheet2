@@ -12,6 +12,7 @@ import type { CompatibilityAssessment } from '../src/compatibility';
 import { releaseBinaryEnvironment } from '../src/local-host';
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
+import { mockHostChannel } from './host-channel-fixture';
 import { openMockedProject } from './open-mocked-project';
 import {
   answerFor,
@@ -312,6 +313,13 @@ test('keeps dismissed source differences quiet across project tabs (HS2-P54NS2)'
     localStorage.setItem('hotsheet.workspace.active-project-root.v1', '/work/first');
   });
   const routes = routeInitialization();
+  // HS2-RMC4FX: in the app the bridge serves each open project's host and tickets channel sockets.
+  // Refused here, every channel fell back to its long poll on the bounded backoff, which a long run
+  // of tab switches reached. Serve them (the tickets channel unscoped, so its follower lets it go).
+  for (const { id } of projects) {
+    await mockHostChannel(page, `/__hotsheet/project-api/${id}/rt/host/ws`);
+    await mockHostChannel(page, `/__hotsheet/project-api/${id}/rt/tickets/ws`);
+  }
   await page.route(appRequests, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) {

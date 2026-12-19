@@ -2866,7 +2866,7 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     t.controller.dispose();
   });
 
-  it('wakes the project channels, and retries mismatched channels only without the legacy stream', () => {
+  it('wakes the project channels and retries mismatched ones only without the legacy stream', () => {
     const channelOnly = owner({ legacy: false });
     channelOnly.controller.wakeProjectChangeStream('a');
     expect(channelOnly.wakeChannels).toHaveBeenCalledWith('/api/a');
@@ -2874,7 +2874,8 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     channelOnly.controller.dispose();
     const legacy = owner({ legacy: true });
     legacy.controller.wakeProjectChangeStream();
-    expect(legacy.wakeChannels).toHaveBeenCalledWith('/api/a');
+    // The channels keep their own backoff while the legacy stream runs.
+    expect(legacy.wakeChannels).not.toHaveBeenCalled();
     expect(legacy.retryIncompatible).not.toHaveBeenCalled();
     legacy.controller.dispose();
   });
