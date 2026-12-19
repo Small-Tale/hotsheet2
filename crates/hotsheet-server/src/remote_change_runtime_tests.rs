@@ -564,14 +564,59 @@ impl Stores {
         clone
     }
 
-    /// Another machine pushes one synthetic file; returns its store-relative name.
-    fn push_from(&self, other: &Path) -> String {
+    /// Another machine pushes one synthetic file; returns the pushed commit and the file's
+    /// store-relative name.
+    fn push_from(&self, other: &Path) -> Pushed {
         let file = format!("synthetic-{}.md", ulid::Ulid::new());
         std::fs::write(other.join(&file), "synthetic\n").unwrap();
         git(other, &["add", &file]);
         git(other, &["commit", "--quiet", "-m", "other machine"]);
         git(other, &["push", "--quiet"]);
-        file
+        Pushed {
+            commit: git_stdout(other, &["rev-parse", "HEAD"]),
+            file,
+        }
+    }
+}
+
+/// One synthetic commit another machine pushed.
+struct Pushed {
+    commit: String,
+    file: String,
+}
+
+/// Whether `pushed` has reached the branch of the clone at `root`: the branch contains its
+/// commit, and so its file is in the working tree.
+///
+/// HS2-MSQRMA: the file alone is no proof. The sync moves the branch with
+/// `git reset --keep`, which writes the working tree before it updates the branch ref, so
+/// under load a test that saw the file read `HEAD` before the pull had finished.
+fn landed(root: &Path, pushed: &Pushed) -> bool {
+    let contains = hotsheet_ticketing::git::command()
+        .args(["merge-base", "--is-ancestor", &pushed.commit, "HEAD"])
+        .current_dir(root)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    if contains {
+        assert!(root.join(&pushed.file).exists(), "the pulled file");
+    }
+    contains
+}
+
+/// Wait up to `within` for `pushed` to land in the clone at `root` ([`landed`]), without
+/// blocking the runtime the sync loop and the hub share.
+async fn arrives(root: &Path, pushed: &Pushed, within: Duration) -> bool {
+    let deadline = std::time::Instant::now() + within;
+    loop {
+        if landed(root, pushed) {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
@@ -726,14 +771,7 @@ impl ChangeAdapter for Hinting {
 async fn hs2_hy8zpg_a_hint_through_the_hub_pulls_another_machines_push_into_the_bound_store() {
     let stores = Stores::new();
     let other = stores.clone_remote("other");
-    let arrives = |file: &str, within: Duration| {
-        let arrived = stores.published.join(file);
-        let deadline = std::time::Instant::now() + within;
-        while !arrived.exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        arrived.exists()
-    };
+    let published = stores.published.clone();
     // The regular pass is an hour away: after its first pass only a wake syncs the store.
     spawn_sync_loop(stores.state.clone(), Duration::from_secs(3600));
     let deadline = std::time::Instant::now() + REAL_STREAM_TEST_BOUND;
@@ -780,7 +818,7 @@ async fn hs2_hy8zpg_a_hint_through_the_hub_pulls_another_machines_push_into_the_
     );
     latest_health(&stores.state, "connected").await;
     assert!(
-        arrives(&first, REAL_STREAM_TEST_BOUND),
+        arrives(&published, &first, REAL_STREAM_TEST_BOUND).await,
         "the recheck pulled the gap"
     );
 
@@ -798,7 +836,10 @@ async fn hs2_hy8zpg_a_hint_through_the_hub_pulls_another_machines_push_into_the_
     // The recheck's pass has fetched, so only this hint can pull the next push.
     let second = stores.push_from(&other);
     adapter.queued.lock_or_recover().push(hint(2));
-    assert!(arrives(&second, REAL_STREAM_TEST_BOUND), "the hinted push");
+    assert!(
+        arrives(&published, &second, REAL_STREAM_TEST_BOUND).await,
+        "the hinted push"
+    );
     // The settings page sees when the store last heard a hint (HS2-9DHKTF).
     let deadline = std::time::Instant::now() + REAL_STREAM_TEST_BOUND;
     while serde_json::to_value(stores.state.remote_changes.snapshot()).unwrap()["sources"][&source]
@@ -816,11 +857,14 @@ async fn hs2_hy8zpg_a_hint_through_the_hub_pulls_another_machines_push_into_the_
     // Control: a push nobody hints at stays remote, then its hint pulls it.
     let third = stores.push_from(&other);
     assert!(
-        !arrives(&third, Duration::from_secs(3)),
+        !arrives(&published, &third, Duration::from_secs(3)).await,
         "nothing but a hint syncs the store"
     );
     adapter.queued.lock_or_recover().push(hint(3));
-    assert!(arrives(&third, REAL_STREAM_TEST_BOUND), "the late hint");
+    assert!(
+        arrives(&published, &third, REAL_STREAM_TEST_BOUND).await,
+        "the late hint"
+    );
     assert_eq!(
         git_stdout(&stores.published, &["rev-parse", "HEAD"]),
         git_stdout(&other, &["rev-parse", "HEAD"])
