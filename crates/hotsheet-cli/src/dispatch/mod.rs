@@ -39,6 +39,7 @@ mod orchestration_templates;
 mod orchestration_triggers;
 mod orchestration_validation;
 pub(crate) mod provider_billing;
+pub(crate) mod provider_claim_run;
 pub(crate) mod provider_claims;
 pub(crate) mod provider_outbox;
 pub(crate) mod provider_usage;

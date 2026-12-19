@@ -1134,7 +1134,29 @@ user assignment stays separate.
     answer, which the MCP shim attaches to its next ticket tool result. A loss is found when a
     surface on this machine touches the ticket. Nothing polls the backend.
   - Web holder display: HS2-T0ENZG.
-  - Provider `claim-next` and `claim-run`: HS2-GSAA65.
+  - **Provider `claim-next` and `claim-run` (HS2-GSAA65), CLI.** The shared module is
+    `hotsheet_resource_claims::ticket_claim_next`.
+    - `claim-next --connection <id> [--claim-project <dir>]` checks the binding first, so an
+      unbound connection is refused as `unsupported` before the provider is read. A provider
+      whose descriptor does not report `up_next` (GitLab) is refused as `unsupported` too,
+      never treated as an empty queue. Otherwise it reads the connection's open Up Next
+      tickets: GitHub's `up-next` label, or a Jira source's per-source label (HS2-W95F5Z).
+    - Candidates are Not Started or Started, not in `final_testing`, and name no
+      `blocked_by` (a provider dependency's state is not read, so any one keeps the ticket
+      out). They are ordered by priority, then the provider's own order.
+    - Each candidate is claimed through `TicketClaims::claim`. A ticket another holder has, or
+      that this worker already holds from this machine (or keeps a conflict on), is skipped. A
+      backend error stops the selection. A claim taken while the backend is unreachable is
+      provisional, exactly as with `claim`.
+    - `claim-run <native-id> --connection <id> [--claim-project <dir>] --worker <id> -- <cmd>`
+      needs this worker's claim from this machine. Preflight and every renewal go through
+      `TicketClaims::renew_exclusive`, which refuses (`not_exclusive`) a provisional,
+      advisory or conflicted claim, so a provisional claim never guards a process. The
+      deadline is this machine's monotonic clock from each renew's start plus the lease, which
+      ends no later than the backend's own expiry. A renewal that fails, loses the claim or
+      comes back provisional stops the process tree, and a successful exit is followed by a
+      final authority renew, as in the Git guard (HS2-MFYYJ9).
+    - Server and MCP `claim-next` for a provider connection: HS2-NQF2X6.
 
 **Verification.** `ticket_claims_tests.rs` covers GitHub-, GitLab- and Jira-shaped connections
 over a `local` backend on a manual backend clock. That backend clock is decades away from the
@@ -1157,3 +1179,20 @@ back:
 - a missing configured key failing closed.
 
 `hotsheet-cli/tests/provider_ticket_claims.rs` runs the headless CLI path end to end.
+
+`ticket_claim_next_tests.rs` (HS2-GSAA65) covers the following:
+
+- candidate eligibility and order;
+- an unbound source refused before the provider is read;
+- a source without Up Next refused;
+- two sessions over GitHub- and Jira-shaped connections never taking the same ticket;
+- other connections' candidates ignored;
+- every non-exclusive standing refused by the guard;
+- over a Git-ref remote taken offline, an offline `claim-next` is provisional and refused by
+  the guard until reconnect, and a lost provisional claim is a conflict the guard and
+  `claim-next` refuse.
+
+`hotsheet-cli/tests/provider_claim_next.rs` runs `claim-next` and `claim-run` headlessly
+against a synthetic GitHub API: unbound refusal, two workers contending, `claim-run` refused
+without the claim, a guarded command completing, and a claim released mid-run stopping the
+tree.

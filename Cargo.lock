@@ -1548,6 +1548,7 @@ version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "hotsheet-http",
+ "hotsheet-model",
  "hotsheet-process-journal",
  "hotsheet-sync",
  "hotsheet-ticketing",

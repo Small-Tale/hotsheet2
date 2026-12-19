@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 use hotsheet_resource_claims::ticket_claims::{TicketClaimError, TicketClaimStatus, TicketClaims};
 
-fn claims(project: Option<&Path>) -> TicketClaims {
+pub(super) fn claims(project: Option<&Path>) -> TicketClaims {
     TicketClaims::open(&hotsheet_plugins::hotsheet_home(), project)
 }
 
@@ -120,5 +120,54 @@ pub(crate) fn status(
         .status(connection, native_id, worker)
         .map_err(failure)?;
     println!("{}", serde_json::to_string_pretty(&status)?);
+    Ok(())
+}
+
+/// HS2-GSAA65: `claim-next --connection`. Selects from the provider's own Up Next (GitHub's
+/// label, a Jira source's per-source label) and claims through the bound backend, skipping
+/// tickets another holder has. The connection is read from the store's provider registry.
+pub(crate) fn claim_next(
+    store: &Path,
+    connection: &str,
+    worker: &str,
+    project: Option<&PathBuf>,
+    label: Option<&str>,
+    lease_minutes: i64,
+) -> Result<()> {
+    let claims = claims(project.map(PathBuf::as_path));
+    // An unbound connection is refused before any provider credential or request.
+    if claims
+        .bound(connection)
+        .map_err(|error| failure(error.into()))?
+        .is_none()
+    {
+        return Err(failure(TicketClaimError::Unsupported {
+            connection: connection.to_owned(),
+        }));
+    }
+    let provider = super::providers::configured_provider(store, connection)?;
+    let claimed = claims
+        .claim_next(provider.as_ref(), worker, label, minutes(lease_minutes))
+        .map_err(|error| anyhow!("{}: {error}", error.code()))?;
+    let Some(claimed) = claimed else {
+        println!("No claimable Up Next tickets in {connection}.");
+        return Ok(());
+    };
+    let status = &claimed.status;
+    println!(
+        "Claimed {}/{} for {worker} (lease {lease_minutes}m, {} via '{}')",
+        status.connection_id,
+        status.native_id,
+        standing(status),
+        status.configuration
+    );
+    println!("{}", claimed.ticket.title);
+    if !claimed.held.is_empty() {
+        println!(
+            "Skipped (held by another holder): {}",
+            claimed.held.join(", ")
+        );
+    }
+    print_notices(status);
     Ok(())
 }

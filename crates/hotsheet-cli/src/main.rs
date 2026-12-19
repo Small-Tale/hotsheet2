@@ -1242,6 +1242,20 @@ enum Cmd {
         /// first, then registry order (HS2-7GG5PY). Ignores `-C`.
         #[arg(long)]
         checkout: Option<String>,
+        /// HS2-GSAA65: claim the next Up Next ticket of this provider connection instead
+        /// (GitHub's label, or a Jira source's per-source label). The claim goes through
+        /// the claim backend the connection is bound to (`resource source bind`); an unbound
+        /// connection, or a source without an Up Next selector, is refused.
+        #[arg(
+            long,
+            value_name = "CONNECTION",
+            conflicts_with_all = ["checkout", "assignee", "unassigned", "eta"]
+        )]
+        connection: Option<String>,
+        /// With `--connection`, also consult this project's claim-backend registry
+        /// (`<DIR>/.hotsheet2/resource-claims.json`); its binding wins.
+        #[arg(long, value_name = "DIR", requires = "connection")]
+        claim_project: Option<PathBuf>,
     },
     /// Claim one exact open ticket by slug or ULID (local lease), even a blocked one:
     /// the output prints its blocked reason to re-evaluate (HS2-BAK4BC).
@@ -1337,6 +1351,15 @@ enum Cmd {
         /// Lease duration for guarded renewals; seconds permit short synthetic tests.
         #[arg(long, default_value_t = 1800, value_parser = clap::value_parser!(u64).range(2..=3600))]
         lease_seconds: u64,
+        /// HS2-GSAA65: guard the command with this worker's provider process claim on
+        /// `ID` (a native id) through the connection's bound claim backend. The claim must
+        /// be a confirmed exclusive claim: a provisional (offline) claim is refused.
+        #[arg(long, value_name = "CONNECTION")]
+        connection: Option<String>,
+        /// With `--connection`, also consult this project's claim-backend registry
+        /// (`<DIR>/.hotsheet2/resource-claims.json`); its binding wins.
+        #[arg(long, value_name = "DIR", requires = "connection")]
+        claim_project: Option<PathBuf>,
         /// Command and arguments after `--`.
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<std::ffi::OsString>,

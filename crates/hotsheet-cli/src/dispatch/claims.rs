@@ -39,10 +39,26 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             worker,
             label,
             lease_minutes,
+            connection: Some(connection),
+            claim_project,
+            ..
+        } => super::provider_claims::claim_next(
+            path,
+            &connection,
+            &worker_id(worker)?,
+            claim_project.as_ref(),
+            label.as_deref(),
+            lease(lease_minutes)?,
+        ),
+        Cmd::ClaimNext {
+            worker,
+            label,
+            lease_minutes,
             eta,
             assignee,
             unassigned,
             checkout: Some(checkout),
+            ..
         } => cmd_claim_next_in_checkout(
             &hotsheet_plugins::hotsheet_home().join("checkouts.json"),
             CheckoutClaim {
@@ -65,6 +81,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             assignee,
             unassigned,
             checkout: None,
+            ..
         } => cmd_claim_next(
             path,
             &ctx.cwd,
@@ -180,6 +197,24 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             worker,
             lease_seconds,
             command,
+            connection: Some(connection),
+            claim_project,
+        } => super::provider_claim_run::run(
+            &super::provider_claims::ProviderClaim {
+                connection: &connection,
+                native_id: &id,
+                worker: &worker,
+                project: claim_project.as_ref(),
+            },
+            lease_seconds,
+            &command,
+        ),
+        Cmd::ClaimRun {
+            id,
+            worker,
+            lease_seconds,
+            command,
+            ..
         } => cmd_claim_run(path, &id, &worker, lease_seconds, &command),
         #[cfg(windows)]
         Cmd::ClaimRunChild { command } => super::claim_process::run_child(&command),
@@ -281,7 +316,7 @@ fn cmd_claim_run(
 /// 60 s early, which leaves a store write and its Git step ample time. Debug
 /// builds accept `HOTSHEET_TEST_CLAIM_RUN_RENEWAL_MARGIN_SECONDS` so a short
 /// synthetic lease can renew often while keeping a wide margin (HS2-J4BAQS).
-fn renewal_margin(lease_seconds: u64) -> Result<Duration> {
+pub(super) fn renewal_margin(lease_seconds: u64) -> Result<Duration> {
     #[cfg(debug_assertions)]
     if let Ok(value) = std::env::var("HOTSHEET_TEST_CLAIM_RUN_RENEWAL_MARGIN_SECONDS") {
         return test_renewal_margin(lease_seconds, &value);

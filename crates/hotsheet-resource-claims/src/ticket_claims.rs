@@ -383,6 +383,30 @@ impl TicketClaims {
         ))
     }
 
+    /// HS2-GSAA65: whether `worker` already holds the ticket's live claim from this machine,
+    /// or keeps a recorded conflict on it. `claim-next` skips such a ticket, as Git
+    /// `claim-next` skips a ticket its worker already holds. A record whose live holder
+    /// cannot be read is treated as held: the next acquire reports the backend's state.
+    pub(crate) fn holds(
+        &self,
+        connection_id: &str,
+        native_id: &str,
+        worker: &str,
+    ) -> Result<bool, TicketClaimError> {
+        let bound = self.require(connection_id)?;
+        let Some(record) = self.load(&bound, connection_id, native_id, worker)? else {
+            return Ok(false);
+        };
+        if record.conflict.is_some() {
+            return Ok(true);
+        }
+        let target = ticket_resource(connection_id, native_id)?;
+        Ok(match bound.backend.get(&target) {
+            Ok(live) => live.is_some_and(|claim| claim.claim_id == record.claim_id),
+            Err(_) => true,
+        })
+    }
+
     /// Renew `worker`'s claim from this machine for `lease`. A provisional claim is
     /// reconciled here; one that lost on reconnect becomes a recorded conflict.
     pub fn renew(

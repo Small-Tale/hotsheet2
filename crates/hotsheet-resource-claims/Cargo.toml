@@ -25,6 +25,8 @@ hotsheet-http.workspace = true
 # HS2-BR14FM: a warning when a claim plugin leaves a process running.
 tracing.workspace = true
 hotsheet-ticketing.workspace = true
+# HS2-GSAA65: provider ticket status and priority for claim-next eligibility.
+hotsheet-model.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

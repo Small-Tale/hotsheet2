@@ -149,11 +149,16 @@ Shipped surfaces:
   `hotsheet_renew` and `hotsheet_release` with `connection` (HS2-JZ7RG9). A claim this machine
   held that another holder took is pushed to the losing session's terminal, or returned once to
   an MCP worker through `/claim-conflicts`.
+- the CLI's `claim-next --connection <id>` and `claim-run <native-id> --connection <id>`
+  (HS2-GSAA65). `claim-next` selects from the provider's own Up Next (GitHub's label, a Jira
+  source's per-source label) and skips tickets another holder has; a source without an Up Next
+  selector (GitLab) is refused as `unsupported`. `claim-run` guards a command only with a
+  confirmed exclusive claim, never a provisional one.
 
 Not yet shipped:
 
 - web holder display (HS2-T0ENZG);
-- provider claim-next and claim-run (HS2-GSAA65).
+- provider `claim-next` through the server and MCP (HS2-NQF2X6).
 
 Two refinements for the
 distributed/team case:
