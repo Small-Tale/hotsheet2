@@ -8,10 +8,19 @@ export function verifyPlaywrightShards(artifacts, destination, count) {
   if (!Number.isSafeInteger(count) || count < 1) throw new Error('Browser shard count must be a positive integer.');
   const expected = Array.from({ length: count }, (_, index) => `playwright-blob-${index + 1}`);
   const actual = readdirSync(artifacts).sort();
-  if (actual.join('\n') !== expected.slice().sort().join('\n'))
+  if (actual.join('\n') !== expected.slice().sort().join('\n')) {
+    // HS2-1G56ZD: a shard uploads its report even when its tests fail, so a missing one has no test
+    // result at all. Say so, so the job reads apart from a test failure; it still fails.
+    const missing = expected
+      .filter((name) => !actual.includes(name))
+      .map((name) => name.slice('playwright-blob-'.length));
+    const notRun = missing.length
+      ? ` ${missing.length === 1 ? 'Shard' : 'Shards'} ${missing.join(', ')} uploaded no report, so it has no test results: the shard job was not started (for example, no hosted runner was acquired), was cancelled, lost its runner, or failed before its tests. This is not a test failure; see the shard job.`
+      : '';
     throw new Error(
-      `Incomplete browser shard reports: expected ${expected.join(', ')}; found ${actual.join(', ') || 'none'}.`,
+      `Incomplete browser shard reports: expected ${expected.join(', ')}; found ${actual.join(', ') || 'none'}.${notRun}`,
     );
+  }
   const reports = expected.map((name, index) => {
     const report = `report-${index + 1}.zip`;
     const files = readdirSync(resolve(artifacts, name));

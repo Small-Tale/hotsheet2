@@ -86,7 +86,7 @@ test('HS2-C6P32J checks setup without displaying a credential', ROOT_TEST_OPTION
 test('HS2-C6P32J reports after the matrix and scopes the ticket-store checkout', ROOT_TEST_OPTIONS, () => {
   const workflow = readFileSync(new URL('../.github/workflows/platforms.yml', import.meta.url), 'utf8');
   const reporter = workflow.split('\n  failure-tickets:\n')[1] ?? '';
-  assert.match(reporter, /needs: \[plan, intel-gpu, core, browsers, browser-report, tauri\]/u);
+  assert.match(reporter, /needs: \[plan, intel-gpu, core, browsers, browsers-macos, browser-report, tauri\]/u);
   assert.match(reporter, /always\(\) && !cancelled\(\).*github\.repository == 'Small-Tale\/hotsheet2'/u);
   assert.match(reporter, /git merge-base --is-ancestor "\$GITHUB_SHA" HEAD/u);
   assert.match(reporter, /git checkout --detach "\$GITHUB_SHA"/u);

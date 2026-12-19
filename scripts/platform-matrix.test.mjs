@@ -20,6 +20,7 @@ import {
   BROWSER_SHARDS,
   browserShards,
   CORE_TARGETS,
+  MACOS_BROWSER_MAX_PARALLEL,
   planOutputs,
   selectTargets,
   TAURI_TARGETS,
@@ -102,10 +103,57 @@ test('HS2-6CVSWX plans duration-balanced browser shards for every selected core 
   }
   const lines = planOutputs('macos-arm64');
   assert.ok(
-    lines.includes(`browsers=${JSON.stringify({ include: browserShards(selectTargets('macos-arm64').core) })}`),
+    lines.includes(`browsers_macos=${JSON.stringify({ include: browserShards(selectTargets('macos-arm64').core) })}`),
   );
   assert.ok(lines.includes(`browser_shards=${BROWSER_SHARDS}`));
   assert.ok(planOutputs('tauri').includes(`browsers=${JSON.stringify({ include: [] })}`));
+});
+
+test('HS2-1G56ZD runs macOS browser shards at most two at a time with the same steps', ROOT_TEST_OPTIONS, () => {
+  // The plan splits shards by OS; an OS group that is not selected is skipped, never an empty matrix.
+  const outputs = (selection) => Object.fromEntries(planOutputs(selection).map((line) => line.split(/=(.*)/su, 2)));
+  const all = outputs('all');
+  const shards = (key) => JSON.parse(all[key]).include;
+  assert.deepEqual(
+    [...shards('browsers'), ...shards('browsers_macos')].toSorted((a, b) =>
+      `${a.target}/${a.shard}`.localeCompare(`${b.target}/${b.shard}`),
+    ),
+    browserShards(selectTargets('all').core).toSorted((a, b) =>
+      `${a.target}/${a.shard}`.localeCompare(`${b.target}/${b.shard}`),
+    ),
+    'every shard is planned exactly once',
+  );
+  assert.ok(shards('browsers').length > 0 && shards('browsers').every(({ os }) => os !== 'macos'));
+  assert.ok(shards('browsers_macos').length > 0 && shards('browsers_macos').every(({ os }) => os === 'macos'));
+  assert.equal(all.has_browsers, 'true');
+  assert.equal(all.has_browsers_macos, 'true');
+  assert.equal(outputs('macos-arm64').has_browsers, 'false');
+  assert.equal(outputs('linux-x86_64').has_browsers_macos, 'false');
+
+  const section = (from, to) => workflow.slice(workflow.indexOf(`\n  ${from}:`), workflow.indexOf(`\n  ${to}:`));
+  const linux = section('browsers', 'browsers-macos'),
+    macos = section('browsers-macos', 'browser-report');
+  assert.match(workflow, /has_browsers: \$\{\{ steps\.plan\.outputs\.has_browsers \}\}/);
+  assert.match(workflow, /browsers_macos: \$\{\{ steps\.plan\.outputs\.browsers_macos \}\}/);
+  assert.match(workflow, /has_browsers_macos: \$\{\{ steps\.plan\.outputs\.has_browsers_macos \}\}/);
+  assert.match(linux, /if: \$\{\{ !cancelled\(\) && needs\.plan\.outputs\.has_browsers == 'true' \}\}/);
+  assert.doesNotMatch(linux, /max-parallel/, 'Linux and Windows shards stay fully parallel');
+  assert.match(linux, /\n {4}steps: &browser-shard-steps\n/);
+  assert.match(macos, /needs: \[plan, core\]/);
+  assert.match(macos, /if: \$\{\{ !cancelled\(\) && needs\.plan\.outputs\.has_browsers_macos == 'true' \}\}/);
+  assert.match(macos, /matrix: \$\{\{ fromJSON\(needs\.plan\.outputs\.browsers_macos\) \}\}/);
+  assert.match(macos, /runs-on: \$\{\{ matrix\.runner \}\}/);
+  assert.match(macos, /fail-fast: false/);
+  assert.equal(Number(/\n {6}max-parallel: (\d+)\n/u.exec(macos)?.[1]), MACOS_BROWSER_MAX_PARALLEL);
+  assert.ok(MACOS_BROWSER_MAX_PARALLEL >= 1 && MACOS_BROWSER_MAX_PARALLEL < BROWSER_SHARDS);
+  assert.match(macos, /\n {4}steps: \*browser-shard-steps\n/, 'the macOS shards alias the one step list');
+  // Same display names, so platform-failure-report.mjs and release-platform-gate.mjs still match.
+  for (const job of [linux, macos])
+    assert.match(
+      job,
+      /\n {4}name: \$\{\{ matrix\.target \}\} browsers \(shard \$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.total \}\}\)\n/,
+    );
+  assert.match(workflow, /needs: \[plan, intel-gpu, core, browsers, browsers-macos, browser-report, tauri\]/);
 });
 
 test('HS2-SX2YWN installs each package from its own directory so npm keeps the runner cache', ROOT_TEST_OPTIONS, () => {
@@ -171,7 +219,7 @@ test('HS2-6CVSWX runs the platform browser suite in shards and merges one report
   assert.ok(minutes >= 90 && minutes < job, `a shard step bound (${minutes}) sits inside its job bound (${job})`);
 
   // One merged report per target: every shard required, then the retry and engine reports.
-  assert.match(report, /needs: \[plan, browsers\]/);
+  assert.match(report, /needs: \[plan, browsers, browsers-macos\]/);
   assert.match(report, /matrix: \$\{\{ fromJSON\(needs\.plan\.outputs\.core\) \}\}/);
   assert.match(report, /pattern: platform-blob-\$\{\{ matrix\.target \}\}-\*/);
   assert.match(report, /mv "\$dir" "playwright-blob-\$\{dir##\*-\}"/);
@@ -440,9 +488,10 @@ test('HS2-HK3RMC sends rav1e ARM assembly to the same verified clang-cl in both 
 });
 
 test('HS2-31RGRK reports every target separately without masking failures', ROOT_TEST_OPTIONS, () => {
-  // Core, browser shards, merged browser reports and Tauri (HS2-6CVSWX added the two browser jobs).
-  assert.equal(workflow.match(/fail-fast: false/g)?.length, 4);
-  assert.equal(workflow.match(/name: \$\{\{ matrix\.target \}\}/g)?.length, 5, 'stable job names for HS2-C6P32J');
+  // Core, browser shards, merged browser reports and Tauri (HS2-6CVSWX added the two browser jobs;
+  // HS2-1G56ZD split the macOS shards into their own job with the same names).
+  assert.equal(workflow.match(/fail-fast: false/g)?.length, 5);
+  assert.equal(workflow.match(/name: \$\{\{ matrix\.target \}\}/g)?.length, 6, 'stable job names for HS2-C6P32J');
   assert.doesNotMatch(workflow, /^\s*continue-on-error:/m, 'a known-failing target reports red');
   assert.match(workflow, /node scripts\/platform-matrix\.mjs --targets "\$TARGETS"/);
 });

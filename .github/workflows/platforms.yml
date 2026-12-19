@@ -47,6 +47,9 @@ jobs:
       core: ${{ steps.plan.outputs.core }}
       has_core: ${{ steps.plan.outputs.has_core }}
       browsers: ${{ steps.plan.outputs.browsers }}
+      has_browsers: ${{ steps.plan.outputs.has_browsers }}
+      browsers_macos: ${{ steps.plan.outputs.browsers_macos }}
+      has_browsers_macos: ${{ steps.plan.outputs.has_browsers_macos }}
       browser_shards: ${{ steps.plan.outputs.browser_shards }}
       tauri: ${{ steps.plan.outputs.tauri }}
       has_tauri: ${{ steps.plan.outputs.has_tauri }}
@@ -430,11 +433,12 @@ jobs:
   # workers on macos-arm64 and linux-arm64 (run 48403717260). Each core target now runs it in
   # duration-balanced shards (scripts/platform-matrix.mjs BROWSER_SHARDS, the HS2-ZZ17V8 planner),
   # using the fixture binaries its core job built. A target whose core job built no binaries
-  # fails its shards at the download step.
+  # fails its shards at the download step. This job runs the Linux and Windows shards; the macOS
+  # shards run the same steps in `browsers-macos` below (HS2-1G56ZD).
   browsers:
     name: ${{ matrix.target }} browsers (shard ${{ matrix.shard }}/${{ matrix.total }})
     needs: [plan, core]
-    if: ${{ !cancelled() && needs.plan.outputs.has_core == 'true' }}
+    if: ${{ !cancelled() && needs.plan.outputs.has_browsers == 'true' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     strategy:
@@ -443,7 +447,7 @@ jobs:
     defaults:
       run:
         shell: bash
-    steps:
+    steps: &browser-shard-steps
       - uses: actions/checkout@v5
 
       - name: Free runner disk (Linux)
@@ -551,11 +555,30 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # HS2-1G56ZD: all four macOS arm64 shards asking for a hosted runner at once lost one to three
+  # of them to "not acquired" cancellations (runs 49857552619, 50061450671, 50299252654). The
+  # macOS shards run the same steps, at most MACOS_BROWSER_MAX_PARALLEL (scripts/platform-matrix.mjs)
+  # at a time; a shard that still never starts leaves its report missing and the merged report red.
+  browsers-macos:
+    name: ${{ matrix.target }} browsers (shard ${{ matrix.shard }}/${{ matrix.total }})
+    needs: [plan, core]
+    if: ${{ !cancelled() && needs.plan.outputs.has_browsers_macos == 'true' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.browsers_macos) }}
+    defaults:
+      run:
+        shell: bash
+    steps: *browser-shard-steps
+
   # HS2-6CVSWX: one merged report per target. The retry and engine reports read it, so they see
   # the whole suite; a missing shard report fails this job instead of shrinking the evidence.
   browser-report:
     name: ${{ matrix.target }} browsers (merged report)
-    needs: [plan, browsers]
+    needs: [plan, browsers, browsers-macos]
     if: ${{ !cancelled() && needs.plan.outputs.has_core == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -811,7 +834,7 @@ jobs:
 
   failure-tickets:
     name: Report platform failures to Hot Sheet
-    needs: [plan, intel-gpu, core, browsers, browser-report, tauri]
+    needs: [plan, intel-gpu, core, browsers, browsers-macos, browser-report, tauri]
     if: ${{ always() && !cancelled() && needs.plan.result == 'success' && github.repository == 'Small-Tale/hotsheet2' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 35

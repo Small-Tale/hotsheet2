@@ -74,6 +74,34 @@ test('HS2-6CK09C refuses the observed odd-shard-only CI run before merging', ROO
   assert.equal(existsSync(destination), false);
 });
 
+test(
+  'HS2-1G56ZD names never-run shards apart from test failures and still refuses them',
+  ROOT_TEST_OPTIONS,
+  (context) => {
+    const { root, artifacts, destination } = fixture([1, 3]);
+    context.after(() => rmSync(root, { recursive: true, force: true }));
+    assert.throws(
+      () => verifyPlaywrightShards(artifacts, destination, 4),
+      (error) =>
+        /^Incomplete browser shard reports: expected playwright-blob-1, playwright-blob-2, playwright-blob-3, playwright-blob-4; found playwright-blob-1, playwright-blob-3\. Shards 2, 4 uploaded no report/u.test(
+          error.message,
+        ) &&
+        error.message.includes('no hosted runner was acquired') &&
+        error.message.includes('This is not a test failure'),
+    );
+    assert.equal(existsSync(destination), false);
+    const one = fixture([1, 2, 3]);
+    context.after(() => rmSync(one.root, { recursive: true, force: true }));
+    assert.throws(() => verifyPlaywrightShards(one.artifacts, one.destination, 4), /\. Shard 4 uploaded no report/u);
+    const extra = fixture([1, 2, 3, 4, 5]);
+    context.after(() => rmSync(extra.root, { recursive: true, force: true }));
+    assert.throws(
+      () => verifyPlaywrightShards(extra.artifacts, extra.destination, 4),
+      (error) => /found .*playwright-blob-5\.$/u.test(error.message) && !error.message.includes('uploaded no report'),
+    );
+  },
+);
+
 test('HS2-6CK09C refuses a wrong or extra report inside a named shard', ROOT_TEST_OPTIONS, (context) => {
   const { root, artifacts, destination } = fixture([1, 2, 3, 4]);
   context.after(() => rmSync(root, { recursive: true, force: true }));

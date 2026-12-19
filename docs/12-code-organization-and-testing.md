@@ -1381,7 +1381,12 @@ fast for an idle client. Two rules follow:
   linux-arm64. The core job hands its five fixture binaries over as a tar artifact
   (`platform-browser-fixtures-<target>`). Each shard runs its share of the HS2-ZZ17V8
   duration plan (`BROWSER_SHARDS` in `scripts/platform-matrix.mjs`) and uploads a blob report.
-  A `<target> browsers (merged report)` job requires every shard's report, merges them, and runs the
+  The macOS shards run the same steps in their own `browsers-macos` job, at most
+  `MACOS_BROWSER_MAX_PARALLEL` (two) at a time, because four simultaneous macOS arm64 requests
+  lost shards to "not acquired by Runner" cancellations (HS2-1G56ZD); Linux and Windows shards
+  stay fully parallel.
+  A `<target> browsers (merged report)` job requires every shard's report (a missing report is
+  named as a shard whose tests never ran, not a test failure, and still fails), merges them, and runs the
   retry, engine and slowest-test reports on the merged JSON (`platform-browser-report-<target>`).
   That suite runs in Chromium; WebKit runs only in the specs that
   launch it (see the browser engine matrix, HS2-HW6VED). Every suite runs even when an

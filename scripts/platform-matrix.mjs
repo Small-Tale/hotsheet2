@@ -59,6 +59,14 @@ export const TAURI_TARGETS = Object.freeze(
  */
 export const BROWSER_SHARDS = 4;
 
+/**
+ * HS2-1G56ZD: scheduled runs 49857552619, 50061450671 and 50299252654 lost one to three macOS
+ * arm64 shards that never acquired a hosted runner when all four asked at once. The plan emits
+ * the macOS shards as their own matrix, which platforms.yml runs at most this many at a time;
+ * Linux and Windows shards stay fully parallel.
+ */
+export const MACOS_BROWSER_MAX_PARALLEL = 2;
+
 /** One browser-suite shard job per selected core target and shard. */
 export function browserShards(core) {
   return core.flatMap((entry) =>
@@ -109,7 +117,10 @@ export function planOutputs(selection) {
   return [
     `core=${JSON.stringify({ include: core })}`,
     `has_core=${core.length > 0}`,
-    `browsers=${JSON.stringify({ include: browserShards(core) })}`,
+    `browsers=${JSON.stringify({ include: browserShards(core.filter(({ os }) => os !== 'macos')) })}`,
+    `has_browsers=${core.some(({ os }) => os !== 'macos')}`,
+    `browsers_macos=${JSON.stringify({ include: browserShards(core.filter(({ os }) => os === 'macos')) })}`,
+    `has_browsers_macos=${core.some(({ os }) => os === 'macos')}`,
     `browser_shards=${BROWSER_SHARDS}`,
     `tauri=${JSON.stringify({ include: tauri })}`,
     `has_tauri=${tauri.length > 0}`,
