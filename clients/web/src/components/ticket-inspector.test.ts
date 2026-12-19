@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { allFeaturesOn, featureSettings, resetFeatureSettings } from '../feature-areas';
-import { toggleTicketTitleExpanded } from '../ticket-title-disclosure';
+import { recordTicketTitleClip, toggleTicketTitleExpanded } from '../ticket-title-disclosure';
 import { TicketAttachments } from './ticket-attachments';
 import { TicketInspector, ticketInspectorPanel } from './ticket-inspector';
 
@@ -224,6 +224,24 @@ describe('TicketInspector', () => {
     } finally {
       toggleTicketTitleExpanded('beta:xqh0md', 'sidebar');
     }
+  });
+
+  it('re-emits the measured title clip so a render keeps the published flag (HS2-9NPDMF)', () => {
+    const slug = 'HS2-9NPDMF-CLIP';
+    // Unmeasured: no flag, so the title-clip wiring measures and publishes it.
+    expect(String(TicketInspector({ ...base, slug, ticketKey: 'alpha:9npdmf' }))).not.toContain('data-title-clipped');
+    recordTicketTitleClip('alpha:9npdmf', 'sidebar', true);
+    recordTicketTitleClip('alpha:9npdmf', 'reader', false);
+    const sidebar = String(TicketInspector({ ...base, slug, ticketKey: 'alpha:9npdmf' }));
+    const reader = String(TicketInspector({ ...base, slug, ticketKey: 'alpha:9npdmf', presentation: 'reader' }));
+    expect(sidebar).toContain('data-presentation="sidebar" data-title-expanded="false" data-title-clipped="true"');
+    expect(reader).toContain('data-presentation="reader" data-title-expanded="false" data-title-clipped="false"');
+    // Another source's ticket with the same slug keeps its own measurement.
+    expect(String(TicketInspector({ ...base, slug, ticketKey: 'beta:9npdmf' }))).not.toContain('data-title-clipped');
+    recordTicketTitleClip('alpha:9npdmf', 'sidebar', false);
+    expect(String(TicketInspector({ ...base, slug, ticketKey: 'alpha:9npdmf' }))).toContain(
+      'data-title-clipped="false"',
+    );
   });
 
   it('styles only its own title and maps persisted editor heights onto child tokens (HS2-DYAR0S)', () => {

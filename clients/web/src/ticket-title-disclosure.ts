@@ -22,3 +22,21 @@ export function toggleTicketTitleExpanded(ticketKey: string, presentation: Prese
   expandedTitles.add(id);
   return true;
 }
+
+// HS2-9NPDMF: the clip measurement the title-clip wiring last published for each ticket and
+// presentation. The disclosure template emits it, so a render pass keeps `data-title-clipped`
+// instead of the morph dropping it and the wiring republishing it in a later frame (work outside
+// any render pass). An unmeasured title emits no flag until the wiring measures it.
+const clippedTitles = new Map<string, boolean>();
+
+export function isTitlePresentation(value: string | undefined): value is Presentation {
+  return value === 'sidebar' || value === 'reader';
+}
+
+export function recordedTicketTitleClip(ticketKey: string, presentation: Presentation): boolean | undefined {
+  return clippedTitles.get(key(ticketKey, presentation));
+}
+
+export function recordTicketTitleClip(ticketKey: string, presentation: Presentation, clipped: boolean): void {
+  clippedTitles.set(key(ticketKey, presentation), clipped);
+}

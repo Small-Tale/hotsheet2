@@ -10,7 +10,13 @@
  * HS2-8R0NV7: the observer watches the whole app, so it only schedules a measurement for records
  * that can change a disclosure (see `mutationAffectsTitleDisclosure`). Streamed chat chunks and
  * editor typing elsewhere in the page cost a record check, not a query and layout read per title.
+ *
+ * HS2-9NPDMF: each publish is also recorded by ticket key and presentation, and the inspector
+ * template emits the recorded flag, so a render pass keeps it rather than dropping it for a
+ * republish in a later frame.
  */
+import { isTitlePresentation, recordTicketTitleClip } from '../ticket-title-disclosure';
+
 const DISCLOSURE_SELECTOR = '[data-ticket-title-disclosure]';
 const TITLE_SELECTOR = ':scope > h1';
 
@@ -87,6 +93,10 @@ export function wireTicketTitleClip(root: HTMLElement, environment?: TitleClipEn
     const title = disclosure.querySelector<HTMLElement>(TITLE_SELECTOR);
     const clipped = String(title ? titleIsClipped(title) : false);
     flagged.add(disclosure);
+    const ticketKey = disclosure.dataset.ticketKey ?? disclosure.dataset.ticketSlug;
+    const { presentation } = disclosure.dataset;
+    if (ticketKey && isTitlePresentation(presentation))
+      recordTicketTitleClip(ticketKey, presentation, clipped === 'true');
     if (disclosure.dataset.titleClipped !== clipped) disclosure.dataset.titleClipped = clipped;
   };
   const resize = env.createResizeObserver(() => {

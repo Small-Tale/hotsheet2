@@ -49,7 +49,7 @@ import { ticketJobIndicator } from '../ticket-jobs';
 import type { TicketMilestoneFields } from '../ticket-milestone-fields';
 import { scopedTicketNoteKey, type TicketNoteWindows } from '../ticket-note-window';
 import { eachKeyPart } from '../ticket-row-items';
-import { isTicketTitleExpanded } from '../ticket-title-disclosure';
+import { isTicketTitleExpanded, recordedTicketTitleClip } from '../ticket-title-disclosure';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
 import { LiveClaimNotice, type LiveClaimNoticeProps } from './active-claim';
 import { AdvisoryClaimNotice, type AdvisoryClaimNoticeProps } from './advisory-claim-notice';
@@ -295,6 +295,8 @@ export function ticketInspectorPanel({
   const jobIndicator = ticketJobIndicator(jobs?.state.page?.jobs ?? []);
   const jobView = jobIndicator && jobPresentation(jobIndicator.leading, jobs?.now ?? 0);
   const jobsTarget = jobs && `${jobs.projectId}:${slug}:${presentation}`;
+  // HS2-9NPDMF: re-emit the last measured clip so a render keeps the flag the title-clip wiring set.
+  const recordedClip = recordedTicketTitleClip(ticketKey, presentation);
   // HS2-3TSEAX: the card sits beneath the field it resolves so it never shifts the clicked control.
   const conflictPlacement = fieldConflict
     ? ticketFieldConflictPlacement(fieldConflict.key, { infoShown: activeTab === 'info' && !contentLoading })
@@ -441,6 +443,7 @@ export function ticketInspectorPanel({
           data-ticket-key={ticketKey}
           data-presentation={presentation}
           data-title-expanded={String(isTicketTitleExpanded(ticketKey, presentation))}
+          data-title-clipped={recordedClip === undefined ? undefined : String(recordedClip)}
         >
           <h1
             class={

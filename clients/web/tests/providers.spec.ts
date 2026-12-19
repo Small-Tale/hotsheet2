@@ -33517,6 +33517,46 @@ test('generates video posters in the browser for uploads and lazy backfills with
   await expect(uploaded).not.toHaveAttribute('src', /.+/);
 });
 
+// HS2-9NPDMF: queue the page's animation-frame callbacks until `releaseAnimationFrames`, which runs
+// them in the next real frame and resolves after it, so frame-deferred work has a fixed order
+// against a metrics reset instead of depending on the host's frame timing.
+type FrameHoldWindow = Window & { __releaseHeldFrames?: () => void };
+const holdAnimationFrames = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    const view = window as FrameHoldWindow,
+      original = window.requestAnimationFrame.bind(window),
+      held = new Map<number, FrameRequestCallback>();
+    let next = 0;
+    const cancel = window.cancelAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) => {
+      next -= 1;
+      held.set(next, callback);
+      return next;
+    };
+    window.cancelAnimationFrame = (handle) => {
+      if (!held.delete(handle)) cancel(handle);
+    };
+    view.__releaseHeldFrames = () => {
+      window.requestAnimationFrame = original;
+      window.cancelAnimationFrame = cancel;
+      delete view.__releaseHeldFrames;
+      for (const callback of held.values()) original(callback);
+      held.clear();
+    };
+  });
+const releaseAnimationFrames = (page: import('@playwright/test').Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        (window as FrameHoldWindow).__releaseHeldFrames?.();
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+
 test('releases video resources and event work after repeated gallery playback cycles', async ({ page }) => {
   test.setTimeout(60_000);
   await mockProject(page);
@@ -33606,6 +33646,9 @@ test('releases video resources and event work after repeated gallery playback cy
     expect(updateMs).toBeLessThan(1000);
     expect((await renderMetrics(page))?.passes, (await renderPassOrigins(page)).join('\n')).toBe(0);
     if (cycle === 2) await gallery.screenshot({ path: 'target/visual-captures/hs2-3f7n4p-third-playback-cycle.png' });
+    // HS2-9NPDMF: a slow runner paints its next frame only after the post-close reset below. Hold
+    // frame callbacks across the close so frame-deferred work lands after that reset on every host.
+    await holdAnimationFrames(page);
     await gallery.getByRole('button', { name: 'Close video gallery' }).click();
     await expect(gallery).toHaveCount(0);
     expect(
@@ -33622,11 +33665,16 @@ test('releases video resources and event work after repeated gallery playback cy
       }),
     ).toEqual({ connected: false, paused: true, hasSource: false, srcObject: null, loadCalls: 1, pauseCalls: 1 });
     await resetRenderMetrics(page, true);
+    await releaseAnimationFrames(page);
     await retained.evaluate((node) => {
       for (let index = 0; index < 600; index += 1) node.dispatchEvent(new Event('timeupdate', { bubbles: true }));
     });
     await page.waitForTimeout(250);
-    expect(await renderMetrics(page), (await renderPassOrigins(page)).join('\n')).toEqual({ passes: 0, mutations: 0 });
+    // HS2-9NPDMF: a mutation outside any render pass has no pass origin, so name its target too.
+    expect(
+      await renderMetrics(page),
+      [...(await renderPassOrigins(page)), ...(await renderMutationTargets(page))].join('\n'),
+    ).toEqual({ passes: 0, mutations: 0 });
     const settledRequests = requests.length;
     await page.waitForTimeout(250);
     expect(requests).toHaveLength(settledRequests);
