@@ -73,7 +73,14 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: 'eslint-policy', include: ['src/eslint-policy.test.ts'], sequence: { groupOrder: 0 } },
+        test: {
+          name: 'eslint-policy',
+          include: ['src/eslint-policy.test.ts'],
+          sequence: { groupOrder: 0 },
+          // HS2-JE4KY7: CI=true makes typescript-eslint build whole one-shot programs, which took
+          // this worker past the macOS runner's 2 GB heap. Keep the project service's lazy program.
+          env: { TSESTREE_SINGLE_RUN: 'false' },
+        },
       },
       {
         extends: true,

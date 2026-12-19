@@ -37,8 +37,8 @@ function rawWebSocketLinesInRoutes(path: string, text: string): number[] {
 describe('web ESLint policy', () => {
   it('HS2-7KXGMC schedules the cold policy route before parallel unit work without dropping fast-suite coverage', () => {
     const config = readFileSync(new URL('../vitest.config.ts', import.meta.url), 'utf8');
-    expect(config).toContain(
-      "name: 'eslint-policy', include: ['src/eslint-policy.test.ts'], sequence: { groupOrder: 0 }",
+    expect(config).toMatch(
+      /name: 'eslint-policy',\s+include: \['src\/eslint-policy\.test\.ts'\],\s+sequence: \{ groupOrder: 0 \},/u,
     );
     expect(config).toContain("...BINARY_SUITES, 'src/eslint-policy.test.ts'");
     // HS2-3FQNGT adds one isolated jsdom pilot after the policy route.
@@ -48,6 +48,15 @@ describe('web ESLint policy', () => {
     expect(config).toContain("environment: 'jsdom'");
     expect(packageJson.scripts['test:unit:fast']).toContain('--project eslint-policy --project unit');
     expect(config).not.toMatch(/\bmaxWorkers\b/u);
+  });
+
+  it('HS2-JE4KY7 keeps in-process typed lint on the project service, never CI single-run programs', () => {
+    // typescript-eslint infers a one-shot CLI run from CI=true and then builds whole tsconfig
+    // programs. In this long-lived worker that took the typed proofs past the macOS runner's
+    // 2 GB default heap (about 1.2 GB without CI=true, over 2 GB with it, both on Node 22).
+    const config = readFileSync(new URL('../vitest.config.ts', import.meta.url), 'utf8');
+    expect(config).toMatch(/name: 'eslint-policy',[^}]*\}[^}]*env: \{ TSESTREE_SINGLE_RUN: 'false' \}/u);
+    expect(process.env.TSESTREE_SINGLE_RUN).toBe('false');
   });
 
   it('HS2-V94A8M never waits for networkidle in browser tests while the change long poll stays open', () => {
