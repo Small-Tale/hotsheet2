@@ -2714,7 +2714,7 @@ and top-layer helpers, Reset, and the shared ticket and project-tab menu dismiss
 Shared fixtures live in `src/ux-demo/fixtures.ts`. Stateful Web Awesome control properties stay synchronized when a demo
 reset restores its canonical mock state. Every settings form ends with a Reset action, including the
 TicketInspector, AIConversation, QuickTicketComposer, and ContentTransition forms (HS2-X1SM48).
-Further catalog review tooling is tracked by HS2-89692E.
+The catalog Action Log and the remaining review tooling are described below.
 
 Kerf beta.83 removes the Catalog geometry overlay API. The UX demo no longer outlines
 transparent component bounds or external margins.
@@ -2756,10 +2756,19 @@ reloading that link seeds the existing Scenario control and specimen. Unknown, m
 or ambiguous selections use All Normal. Changing Scenario or choosing Reset updates
 the current specimen without writing browser history. Reloading reapplies the linked value.
 
-HS2-89692E tracks broader review tooling,
-including consistent viewport presets for desktop web, Tauri/macOS and narrow inspector
-states, keyboard and focus demonstrations, URL-addressable deterministic scenarios within
-entries, and visible event/action reporting for mocked interactions.
+The catalog keeps a visible Action Log for the selected entry (HS2-89692E,
+`src/ux-demo/action-log.ts`). It records every `data-action` a reviewer clicks inside the
+entry's examples and every change of a `DemoEvent` report, newest first and numbered, up to 50
+lines. A repeated action keeps its own line even when its report text does not change. A
+report's first rendered text and blank reports are not logged, and settings edits are not mock
+actions. The log renders as a trailing `CatalogExample` labelled Action Log only after something
+was logged, so untouched entries keep their geometry. Reset, selecting another entry, and
+reloading clear it. The log is not a live region, because each `DemoEvent` already announces.
+
+Remaining review tooling is tracked separately: viewport presets for desktop web, Tauri/macOS
+and narrow inspector states wait on a Kerf Catalog preset API (KF-8J8TAK, HS2-B00MGN);
+scenario links for every entry (HS2-91HYN6); keyboard and focus demonstrations (HS2-4275KJ);
+and the mock service layer below (HS2-775N1M).
 
 The mock layer should implement the same client-facing service interfaces as the real
 HTTP/WebSocket adapters:

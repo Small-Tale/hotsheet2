@@ -45,6 +45,7 @@ import { withControlledOpen } from '../controlled-open';
 import { allFeaturesOn, featureSettings } from '../feature-areas';
 import { wireTopLayerOverlays } from '../top-layer-overlay';
 import { wireTicketRailToolbarVisibility, wireWorkspaceToolbarVisibility } from '../workspace-toolbar-visibility';
+import { wireActionLog } from './action-log';
 import { DemoApp } from './components/demo-app';
 import {
   applyDisplayPreferences,
@@ -92,6 +93,8 @@ demoListeners.add(wireWorkspaceToolbarVisibility(root));
 demoListeners.add(wireTicketRailToolbarVisibility(root));
 // Every demo module installs its own interactions, in their original registration order.
 demoListeners.add(wireDemoModules(root));
+// The catalog-wide Action Log records the selected entry's actions and reports (HS2-89692E).
+demoListeners.add(wireActionLog(root));
 // Demo stages render context-mode PopupMenus statically; keep every one open so the catalog shows
 // the menu itself (the app opens them from its own signals, HS2-2EHD8R).
 // A menu a demo opened from a button carries that button as its trigger, so it anchors there as in

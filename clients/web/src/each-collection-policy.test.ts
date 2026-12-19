@@ -195,6 +195,7 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'features/reader-layers-surface.tsx#readerLayersSurfaceProps': [1, 'bounded'],
   'theme-tile-art.tsx#mockup': [1, 'static'],
   'ux-demo/ai-conversation-demo.tsx#AIConversationDemo': [1, 'demo'],
+  'ux-demo/components/action-log.tsx#ActionLog': [1, 'demo'],
   'ux-demo/choice-card-demo.tsx#ChoiceCardDemo': [1, 'demo'],
   'ux-demo/desktop-remote-dialog-demo.tsx#DesktopRemoteDialogDemo': [1, 'demo'],
   'ux-demo/grid-sidebar-gauges-demo.tsx#GridSidebarGaugesDemo': [1, 'demo'],

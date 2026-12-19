@@ -651,6 +651,69 @@ test('seeds the Stats This Mac catalog scenario from a deep link (HS2-XF6W6M)', 
   await expect(failure).toBeVisible();
 });
 
+test('logs mock actions and reports for the selected catalog entry (HS2-89692E)', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/ux-demo?component=tag-chip');
+  const examples = page.getByRole('region', { name: 'TagChip Examples' });
+  const log = examples.getByRole('region', { name: 'Action Log', exact: true });
+  const entries = log.locator('[data-action-log-entry]');
+  const remove = examples.getByRole('button', { name: 'Remove needs-design' });
+  const report = examples.locator('[data-demo-event]');
+  await expect(remove).toBeVisible();
+  await expect(log).toHaveCount(0);
+
+  await remove.click();
+  await expect(report).toHaveText('Remove requested for demo-tag');
+  await expect(entries).toHaveText([
+    'Report: Remove requested for demo-tag',
+    'Action: Remove needs-design (remove-tag-chip)',
+  ]);
+  // A repeated action keeps its own line although the report's text does not change; the keyboard
+  // route logs it too, and the log's render leaves focus on the specimen.
+  await remove.focus();
+  await page.keyboard.press('Enter');
+  await expect(entries).toHaveText([
+    'Action: Remove needs-design (remove-tag-chip)',
+    'Report: Remove requested for demo-tag',
+    'Action: Remove needs-design (remove-tag-chip)',
+  ]);
+  await expect(entries.first()).toHaveAttribute('data-action-log-sequence', '3');
+  await expect(remove).toBeFocused();
+  await log.screenshot({ path: testInfo.outputPath('action-log-wide.png'), animations: 'disabled' });
+
+  // Settings edits are not mock actions; Reset restores the entry and clears its log.
+  await setDemoSettingsOpen(page, true);
+  const settings = page.locator('[data-settings="tag-chip"]');
+  await settings.getByRole('checkbox', { name: 'Pill shape' }).click();
+  await expect(entries).toHaveCount(3);
+  await settings.getByRole('button', { name: 'Reset' }).click();
+  await expect(report).toHaveText('No actions yet');
+  await expect(log).toHaveCount(0);
+  await expect(settings.getByRole('checkbox', { name: 'Pill shape' })).not.toBeChecked();
+
+  // After a reset the next action starts a fresh sequence.
+  await remove.click();
+  await expect(entries).toHaveText([
+    'Report: Remove requested for demo-tag',
+    'Action: Remove needs-design (remove-tag-chip)',
+  ]);
+  await expect(entries.last()).toHaveAttribute('data-action-log-sequence', '1');
+
+  // Another entry starts without a log, and returning does not restore the old one.
+  await page.locator('[data-item-id="choice-card"]').first().click();
+  await expect(page).toHaveURL(/component=choice-card(&|$)/);
+  await expect(page.getByRole('region', { name: 'Action Log', exact: true })).toHaveCount(0);
+  await page.locator('[data-item-id="tag-chip"]').first().click();
+  await expect(remove).toBeVisible();
+  await expect(log).toHaveCount(0);
+  // The demo kept its last report across selection, so an unchanged report adds no line.
+  await remove.click();
+  await expect(entries).toHaveText(['Action: Remove needs-design (remove-tag-chip)']);
+  await page.reload();
+  await expect(remove).toBeVisible();
+  await expect(log).toHaveCount(0);
+});
+
 test('reveals deep-linked and newly selected catalog entries without moving focus', async ({ page }) => {
   await page.addInitScript(() => {
     (window as Window & { catalogReveals?: string[] }).catalogReveals = [];
@@ -3181,7 +3244,7 @@ test('demonstrates the production Not Working dialog and pending evidence picker
   await dialog.getByRole('button', { name: 'Remove new-proof.txt' }).click();
   await expect(dialog.getByText('new-proof.txt')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Report Not Working' }).click();
-  await expect(page.getByText('Ticket returned to Not Started and added to Up Next.')).toBeVisible();
+  await expect(page.getByText('Ticket returned to Not Started and added to Up Next.', { exact: true })).toBeVisible();
 });
 
 test('previews and dismisses the application danger banner at wide and phone widths (HS2-KEHG7H)', async ({ page }) => {
@@ -3613,7 +3676,7 @@ test('round-trips every TicketRow setting and selection action', async ({ page }
   await row.click();
   await expect(selected).toHaveJSProperty('checked', false);
   await expect(row).not.toHaveAttribute('data-selected', 'true');
-  await expect(page.getByText('Ticket deselected')).toBeVisible();
+  await expect(page.getByText('Ticket deselected', { exact: true })).toBeVisible();
   await setDemoSettingsOpen(page, true);
   await inspector.getByRole('button', { name: 'Reset' }).click();
   await expect(title).toHaveJSProperty('value', 'Build the first client ticket list');
@@ -3651,7 +3714,7 @@ test('round-trips every TicketRow setting and selection action', async ({ page }
   await expect(row.locator('[data-action="toggle-row-up-next"] svg')).toHaveCSS('fill', upNextRailColor);
   await expect(row).toContainText('Claude');
   await expect(row).toContainText('1h ago');
-  await expect(page.getByText('No actions yet')).toBeVisible();
+  await expect(page.getByText('No actions yet', { exact: true })).toBeVisible();
   await title.fill('Post-reset edit works');
   await expect(row).toContainText('Post-reset edit works');
   await setClaimEta('overrun');
@@ -3699,7 +3762,7 @@ test('round-trips every TicketRow setting and selection action', async ({ page }
   await menu.getByText('Toggle Up Next', { exact: true }).click();
   await expect(star).not.toHaveClass(/active/);
   await expect(upNext).toHaveJSProperty('checked', false);
-  await expect(page.getByText('Toggle Up Next selected')).toBeVisible();
+  await expect(page.getByText('Toggle Up Next selected', { exact: true })).toBeVisible();
 
   await title.fill(
     'A deliberately long ticket title that must wrap across no more than two lines while the AI working indicator remains entirely visible',
@@ -4715,11 +4778,11 @@ test('uses the identical responsive TicketRow in list and board compositions', a
   await expect(listRow).toHaveCSS('box-shadow', 'none');
   await listRow.click();
   await expect(listRow).toHaveAttribute('data-selected', 'true');
-  await expect(page.getByText('1 ticket selected')).toBeVisible();
+  await expect(page.getByText('1 ticket selected', { exact: true })).toBeVisible();
   await listRows.nth(1).click({ modifiers: ['Meta'] });
   await expect(listRows.nth(0)).toHaveAttribute('data-selected', 'true');
   await expect(listRows.nth(1)).toHaveAttribute('data-selected', 'true');
-  await expect(page.getByText('2 tickets selected')).toBeVisible();
+  await expect(page.getByText('2 tickets selected', { exact: true })).toBeVisible();
   await listRows.nth(3).click({ modifiers: ['Shift'] });
   await expect(listRows.nth(1)).toHaveAttribute('data-selected', 'true');
   await expect(listRows.nth(2)).toHaveAttribute('data-selected', 'true');
@@ -4728,7 +4791,7 @@ test('uses the identical responsive TicketRow in list and board compositions', a
   const listStar = listRow.locator('[data-action="toggle-row-up-next"]');
   await listStar.click();
   await expect(listStar).not.toHaveClass(/active/);
-  await expect(page.getByText('HS2-R76MMW removed from Up Next')).toBeVisible();
+  await expect(page.getByText('HS2-R76MMW removed from Up Next', { exact: true })).toBeVisible();
 
   await page.locator('.kui-workbench__rail--left [data-item-id="ticket-board"]').click();
   await expect(page).toHaveURL('/ux-demo?component=ticket-board');
@@ -4858,7 +4921,9 @@ test('uses the identical responsive TicketRow in list and board compositions', a
   const menu = page.locator('[data-context-menu="ticket"]');
   await expect(menu.getByRole('menu').first()).toBeVisible();
   await menu.getByText('Toggle Up Next', { exact: true }).click();
-  await expect(page.getByText(/Toggle Up Next selected for HS2-R76MMW/)).toBeVisible();
+  await expect(
+    page.locator('[data-demo-event]').filter({ hasText: /Toggle Up Next selected for HS2-R76MMW/ }),
+  ).toBeVisible();
   await page.goto('/ux-demo?component=ticket-board-column');
   const columnDemo = page.locator('[data-component="ticket-board-column"]');
   expect((await columnDemo.first().boundingBox())!.width).toBeGreaterThanOrEqual(250);
@@ -5237,7 +5302,7 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   await page.screenshot({ path: 'target/visual-captures/hs2-0dcczk-sort-select-wide.png', fullPage: true });
   const prioritySort = sortMenu.locator('[data-workspace-sort="priority"]');
   await prioritySort.click();
-  await expect(page.getByText('Sorted by priority, ascending')).toBeVisible();
+  await expect(page.getByText('Sorted by priority, ascending', { exact: true })).toBeVisible();
   await expect(sortMenu.locator('[data-workspace-sort="priority"]')).toHaveAttribute('aria-checked', 'true');
   await expect(sortSelect.locator('[data-lucide="arrow-up-narrow-wide"]')).toBeVisible();
   const ascendingPriorities = await page
@@ -5252,7 +5317,7 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   await page.screenshot({ path: 'target/visual-captures/hs2-5avfng-priority-ascending.png', fullPage: true });
   await sortSelect.click();
   await prioritySort.click();
-  await expect(page.getByText('Sorted by priority, descending')).toBeVisible();
+  await expect(page.getByText('Sorted by priority, descending', { exact: true })).toBeVisible();
   await expect(sortSelect.locator('[data-lucide="arrow-down-wide-narrow"]')).toBeVisible();
   const descendingPriorities = await page
     .getByRole('listbox', { name: 'Workspace tickets' })
@@ -5352,7 +5417,9 @@ test('connects WorkspaceHeader notifications, actions, reset and badge count acr
   await demo.screenshot({ path: 'target/visual-captures/hs2-y70mjy-notifications-wide.png', animations: 'disabled' });
   await read.getByRole('button', { name: 'Ignore', exact: true }).click();
   await expect(
-    demo.getByText('Demo prompt ignored; the request remains pending in Notifications until answered.'),
+    demo.getByText('Demo prompt ignored; the request remains pending in Notifications until answered.', {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(pending).toHaveCount(2);
   await read.getByRole('button', { name: 'Allow', exact: true }).click();
@@ -5886,7 +5953,9 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   await expect(
     createdList.locator('[data-component="summary-row"]').first().getByRole('button', { name: 'Remove from Up Next' }),
   ).toBeVisible();
-  await expect(page.getByText(/HS2-DEMO\d created in Hot Sheet Git/)).toBeVisible();
+  await expect(
+    page.locator('[data-demo-event]').filter({ hasText: /HS2-DEMO\d created in Hot Sheet Git/ }),
+  ).toBeVisible();
   // HS2-NZMJBJ: several writable sources show a source Select; the last-used one is preselected.
   await page.getByRole('button', { name: /New ticket/ }).click();
   const source = composer.locator('kui-select[name="new-ticket-source"]');
@@ -5900,7 +5969,9 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   await expect(sourceWarning).toContainText('not the default ticket source (Hot Sheet Git)');
   await form.getByRole('textbox', { name: 'Ticket Title' }).fill('Routed to GitHub');
   await composer.getByRole('button', { name: 'Create ticket' }).click();
-  await expect(page.getByText(/HS2-DEMO\d created in GitHub issues/)).toBeVisible();
+  await expect(
+    page.locator('[data-demo-event]').filter({ hasText: /HS2-DEMO\d created in GitHub issues/ }),
+  ).toBeVisible();
   await page.getByRole('button', { name: /New ticket/ }).click();
   await expect(source).toHaveJSProperty('value', 'github-issues');
   await expect(sourceWarning).toBeVisible();
@@ -5958,7 +6029,7 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   await source.click();
   await source.locator('.kui-select__option[data-value="github-issues"]').click();
   await demoRemoveAll.click();
-  await expect(page.getByText('Staged attachments removed')).toBeVisible();
+  await expect(page.getByText('Staged attachments removed', { exact: true })).toBeVisible();
   await expect(form.getByText('demo-proof.png')).toHaveCount(0);
   await expect(demoCreate).toHaveJSProperty('disabled', false);
   await page.getByRole('button', { name: /Cancel/ }).click();
@@ -5967,7 +6038,7 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   const cancel = page.getByRole('button', { name: /Cancel/ });
   await expect(cancel.locator('[data-lucide="x"]')).toHaveCount(0);
   await cancel.click();
-  await expect(page.getByText('Ticket creation cancelled')).toBeVisible();
+  await expect(page.getByText('Ticket creation cancelled', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Ticket Title' })).toHaveCount(0);
   const launcher = page.getByRole('button', { name: /New ticket/ });
   await expect(launcher).toHaveCSS('cursor', 'pointer');
