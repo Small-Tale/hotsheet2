@@ -125,7 +125,34 @@ on the shared remote first, so exactly one machine wins
 ([36](36-resource-claims.md) §36.14, HS2-WJF0D8). On a store without one, the worker
 whose claim a sync gave to another machine is told once, through a live terminal, its
 next `hotsheet-cli` command or its next MCP call, and the Release recorded for it reads
-`reason: lost_after_sync` (HS2-0M383C). Two refinements for the
+`reason: lost_after_sync` (HS2-0M383C).
+
+**Provider tickets (HS2-3SJ8JX, partial).** A GitHub, GitLab or Jira connection bound to a
+claim backend configuration (`resource source bind <connection> --backend <id>`) gets process
+claims keyed by the qualified `(connection_id, native_id)`. Any backend kind can serve them:
+local, Git-ref, Upstash or external. Nothing is written to the provider, so provider user
+assignment stays a separate concept (§10.1). Holder fields are keyed:
+
+- the worker is stored as `hmac-sha256:`;
+- the display label is stored as `enc:v1:`, and is decrypted only where the configuration's key is present.
+
+A claim granted while the backend was unreachable is _provisional_: it is never reported as
+exclusive, and it blocks automatic handoff. If it loses on reconnect, it becomes a recorded
+_conflict_ until the worker releases it. An unbound connection is refused with an explicit
+`unsupported` error. Jira's advisory markers (HS2-BPKM76) stay as they are.
+
+Shipped surfaces:
+
+- the CLI: `claim|renew|release <native-id> --connection <id>` and `resource source status <connection> <native-id>`;
+- the shared workflow `hotsheet_resource_claims::ticket_claims` ([36](36-resource-claims.md) §36.18).
+
+Not yet shipped:
+
+- server and MCP routing (HS2-JZ7RG9);
+- web holder display (HS2-T0ENZG);
+- provider claim-next and claim-run (HS2-GSAA65).
+
+Two refinements for the
 distributed/team case:
 
 - **Human assignment can scope machine claiming.** A `claim-next` can be filtered to

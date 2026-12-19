@@ -1,0 +1,551 @@
+//! HS2-3SJ8JX: provider ticket process claims through a bound backend. Sessions are
+//! separate homes (separate token stores) sharing one backend. The Git-ref cases use a
+//! real bare remote that a test takes offline and back. Connection and native ids are
+//! synthetic GitHub-, GitLab- and Jira-shaped values.
+
+use std::path::Path;
+
+use crate::clock::ManualClock;
+use crate::codec::{ClaimKey, StaticKeyProvider};
+use crate::gitref::GitRefBackend;
+use crate::local::LocalBackend;
+
+use super::*;
+
+/// One synthetic connection and native id per provider shape.
+const TICKETS: [(&str, &str); 3] = [
+    ("github-small-tale-demo", "42"),
+    ("gitlab-demo-group", "17"),
+    ("jira-demo", "DEMO-7"),
+];
+const LEASE: Duration = Duration::from_secs(60);
+
+fn key(byte: u8) -> Arc<StaticKeyProvider> {
+    Arc::new(StaticKeyProvider::new(ClaimKey::from_bytes([byte; 32])))
+}
+
+fn bound(backend: Arc<dyn ClaimBackend>, keying: HolderKeying) -> BoundSource {
+    BoundSource {
+        configuration: "shared".into(),
+        binding_scope: "machine",
+        offline: OfflinePolicy::FailClosed,
+        keying,
+        backend,
+    }
+}
+
+/// A session: its own home (token store) resolving every connection to `source`.
+fn session(home: &Path, source: Option<BoundSource>) -> TicketClaims {
+    TicketClaims::with_resolver(home, Arc::new(move |_: &str| Ok(source.clone())))
+}
+
+struct Local {
+    dir: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    backend: Arc<LocalBackend>,
+}
+
+/// A backend clock far from this machine's, so a client-clock expiry would show.
+const BACKEND_EPOCH_MS: u64 = 1_000_000_000_000;
+
+fn local() -> Local {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::new(BACKEND_EPOCH_MS));
+    let backend = Arc::new(LocalBackend::new(
+        dir.path().join("backend"),
+        clock.clone(),
+        key(7),
+    ));
+    Local {
+        dir,
+        clock,
+        backend,
+    }
+}
+
+impl Local {
+    fn session(&self, name: &str) -> TicketClaims {
+        session(
+            &self.dir.path().join(name),
+            Some(bound(self.backend.clone(), HolderKeying::Required)),
+        )
+    }
+}
+
+#[test]
+fn hs2_3sj8jx_an_unbound_connection_is_explicitly_unsupported() {
+    let dir = tempfile::tempdir().unwrap();
+    let claims = session(dir.path(), None);
+    for (connection, native) in TICKETS {
+        let error = claims
+            .claim(connection, native, "worker-a", None, LEASE)
+            .unwrap_err();
+        assert_eq!(error.code(), "unsupported");
+        assert!(
+            error.to_string().contains("resource source bind"),
+            "{error}"
+        );
+        assert_eq!(
+            claims.status(connection, native, None).unwrap_err().code(),
+            "unsupported"
+        );
+        assert_eq!(
+            claims
+                .renew(connection, native, "worker-a", LEASE)
+                .unwrap_err()
+                .code(),
+            "unsupported"
+        );
+        assert_eq!(
+            claims
+                .release(connection, native, "worker-a")
+                .unwrap_err()
+                .code(),
+            "unsupported"
+        );
+    }
+}
+
+#[test]
+fn hs2_3sj8jx_the_open_resolver_reads_the_source_binding() {
+    use hotsheet_ticketing::claim_backends::{BackendConfiguration, Scope};
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let claims = TicketClaims::open(home, None);
+    assert!(claims.bound("github-small-tale-demo").unwrap().is_none());
+    let scope = Scope::Machine {
+        home: home.to_path_buf(),
+    };
+    scope
+        .update(|registry| {
+            registry.upsert_configuration(BackendConfiguration::new(
+                "machine-local",
+                BackendKind::Local,
+            )?)?;
+            registry.bind_source("github-small-tale-demo", "machine-local");
+            Ok(())
+        })
+        .unwrap();
+    let source = claims.bound("github-small-tale-demo").unwrap().unwrap();
+    assert_eq!(source.configuration, "machine-local");
+    assert_eq!(source.keying, HolderKeying::Required);
+    assert!(claims.bound("jira-demo").unwrap().is_none());
+    let claimed = claims
+        .claim(
+            "github-small-tale-demo",
+            "42",
+            "worker-a",
+            Some("Session A"),
+            LEASE,
+        )
+        .unwrap();
+    assert_eq!(claimed.holder.unwrap().holder, "Session A");
+    assert!(
+        claims
+            .release("github-small-tale-demo", "42", "worker-a")
+            .unwrap()
+    );
+}
+
+#[test]
+fn hs2_3sj8jx_two_sessions_contend_and_the_loser_sees_the_decrypted_holder() {
+    let f = local();
+    let (a, b) = (f.session("a"), f.session("b"));
+    for (connection, native) in TICKETS {
+        let won = a
+            .claim(connection, native, "worker-a", Some("Session A"), LEASE)
+            .unwrap();
+        let holder = won.holder.clone().unwrap();
+        assert!(holder.mine);
+        assert_eq!(holder.holder, "Session A");
+        assert_eq!(holder.guarantee, Guarantee::ExclusiveWithFencing);
+        assert!(won.automatic_handoff_safe && !won.provisional);
+
+        let lost = b
+            .claim(connection, native, "worker-b", Some("Session B"), LEASE)
+            .unwrap_err();
+        let TicketClaimError::Held { holder, .. } = &lost else {
+            panic!("{lost}");
+        };
+        assert_eq!(holder.holder, "Session A");
+        assert!(!holder.mine);
+        assert_eq!(lost.code(), "held_by");
+
+        let seen = b.status(connection, native, Some("worker-b")).unwrap();
+        assert_eq!(seen.holder.as_ref().unwrap().holder, "Session A");
+        assert!(!seen.holder.unwrap().mine);
+        // B never held it, so it has nothing to renew or release.
+        assert_eq!(
+            b.renew(connection, native, "worker-b", LEASE)
+                .unwrap_err()
+                .code(),
+            "not_held"
+        );
+        assert!(!b.release(connection, native, "worker-b").unwrap());
+        assert!(a.status(connection, native, None).unwrap().holder.is_some());
+    }
+}
+
+#[test]
+fn hs2_3sj8jx_keyed_holder_fields_never_reach_the_backend_in_plain() {
+    let f = local();
+    f.session("a")
+        .claim(
+            "jira-demo",
+            "DEMO-7",
+            "worker-secret-id",
+            Some("Label Text"),
+            LEASE,
+        )
+        .unwrap();
+    let claim = f
+        .backend
+        .get(&ticket_resource("jira-demo", "DEMO-7").unwrap())
+        .unwrap()
+        .unwrap();
+    let stored = serde_json::to_string(&claim.metadata).unwrap();
+    assert!(claim.metadata[WORKER_KEY].starts_with(crate::codec::HMAC_PREFIX));
+    assert!(claim.metadata[LABEL_KEY].starts_with(crate::codec::ENC_PREFIX));
+    assert!(!stored.contains("worker-secret-id") && !stored.contains("Label Text"));
+
+    // A reader with another key cannot read the label and cannot tell it is its own.
+    let other = Arc::new(LocalBackend::new(
+        f.dir.path().join("backend"),
+        f.clock.clone(),
+        key(9),
+    ));
+    let reader = session(
+        &f.dir.path().join("reader"),
+        Some(bound(other, HolderKeying::Required)),
+    );
+    let seen = reader
+        .status("jira-demo", "DEMO-7", Some("worker-secret-id"))
+        .unwrap();
+    let holder = seen.holder.unwrap();
+    assert_eq!(holder.holder, UNREADABLE_HOLDER);
+    assert!(!holder.mine);
+}
+
+#[test]
+fn hs2_3sj8jx_expiry_follows_the_backend_clock_and_the_lapsed_holder_loses() {
+    let f = local();
+    let (a, b) = (f.session("a"), f.session("b"));
+    let (connection, native) = TICKETS[0];
+    a.claim(connection, native, "worker-a", None, LEASE)
+        .unwrap();
+    // The backend clock sits decades from this machine's: still live by the backend.
+    assert!(a.renew(connection, native, "worker-a", LEASE).is_ok());
+    f.clock.advance_ms(59_000);
+    assert_eq!(
+        b.claim(connection, native, "worker-b", None, LEASE)
+            .unwrap_err()
+            .code(),
+        "held_by"
+    );
+    f.clock.advance_ms(2_000);
+    let taken = b
+        .claim(connection, native, "worker-b", None, LEASE)
+        .unwrap();
+    assert!(taken.holder.unwrap().mine);
+    // A's renew is refused naming the loss, and its stale token is cleaned up.
+    let lost = a.renew(connection, native, "worker-a", LEASE).unwrap_err();
+    assert_eq!(lost.code(), "lost", "{lost}");
+    assert_eq!(
+        a.renew(connection, native, "worker-a", LEASE)
+            .unwrap_err()
+            .code(),
+        "not_held"
+    );
+}
+
+#[test]
+fn hs2_3sj8jx_a_repeat_claim_by_the_holder_renews_and_release_cleans_up() {
+    let f = local();
+    let a = f.session("a");
+    let (connection, native) = TICKETS[1];
+    let first = a
+        .claim(connection, native, "worker-a", None, LEASE)
+        .unwrap();
+    f.clock.advance_ms(30_000);
+    let again = a
+        .claim(connection, native, "worker-a", None, LEASE)
+        .unwrap();
+    let (first, again) = (first.holder.unwrap(), again.holder.unwrap());
+    assert_eq!(first.claim_id, again.claim_id);
+    assert!(again.expires_at_ms > first.expires_at_ms);
+
+    assert!(a.release(connection, native, "worker-a").unwrap());
+    assert!(
+        fs::read_dir(f.dir.path().join("a").join(LOCAL_ROOT_DIR).join(TOKENS_DIR))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    // Idempotent, and the ticket is free for anyone.
+    assert!(!a.release(connection, native, "worker-a").unwrap());
+    assert!(a.status(connection, native, None).unwrap().holder.is_none());
+    f.session("b")
+        .claim(connection, native, "worker-b", None, LEASE)
+        .unwrap();
+}
+
+#[test]
+fn hs2_3sj8jx_a_lapsed_claim_release_still_cleans_up() {
+    let f = local();
+    let a = f.session("a");
+    let (connection, native) = TICKETS[2];
+    a.claim(connection, native, "worker-a", None, LEASE)
+        .unwrap();
+    f.clock.advance_ms(61_000);
+    assert!(!a.release(connection, native, "worker-a").unwrap());
+    assert_eq!(
+        a.renew(connection, native, "worker-a", LEASE)
+            .unwrap_err()
+            .code(),
+        "not_held"
+    );
+}
+
+#[test]
+fn hs2_3sj8jx_resource_names_are_qualified_and_never_collide() {
+    let raw = ticket_resource("jira-demo", "DEMO-7").unwrap();
+    assert_eq!(raw.to_string(), "tickets.jira-demo/DEMO-7");
+    // The same native id under two connections is two resources.
+    assert_ne!(
+        ticket_resource("github-a", "42").unwrap(),
+        ticket_resource("github-b", "42").unwrap()
+    );
+    // Ids outside the grammar, or shaped like the digest form, are digested.
+    let odd = ticket_resource("GitHub.Upper", "group/project#12").unwrap();
+    assert!(odd.namespace().as_str().starts_with("tickets-h."));
+    assert!(odd.resource().starts_with("x."));
+    let shaped = ticket_resource("jira-demo", "x.abc").unwrap();
+    assert_ne!(shaped.resource(), "x.abc");
+    assert_eq!(ticket_resource("jira-demo", "x.abc").unwrap(), shaped);
+    assert_eq!(ticket_resource("", "1").unwrap_err().code(), "invalid");
+}
+
+// --- Git-ref backend over a real bare remote: fail-closed, provisional, conflicts ---
+
+struct Remote {
+    dir: tempfile::TempDir,
+    a: PathBuf,
+    b: PathBuf,
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = hotsheet_ticketing::git::command()
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+fn remote() -> Remote {
+    let dir = tempfile::tempdir().unwrap();
+    let bare = dir.path().join("remote.git");
+    git(
+        dir.path(),
+        &["init", "--quiet", "--bare", bare.to_str().unwrap()],
+    );
+    git(&bare, &["config", "maintenance.auto", "false"]);
+    let mut clones = Vec::new();
+    for name in ["a", "b"] {
+        let path = dir.path().join(name);
+        git(dir.path(), &["init", "--quiet", path.to_str().unwrap()]);
+        git(&path, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        git(&path, &["config", "maintenance.auto", "false"]);
+        clones.push(path);
+    }
+    let b = clones.pop().unwrap();
+    let a = clones.pop().unwrap();
+    Remote { dir, a, b }
+}
+
+impl Remote {
+    fn session(&self, repo: &Path, offline: OfflinePolicy, keyed: bool) -> TicketClaims {
+        let home = repo.join("machine-home");
+        let keys: Option<Arc<dyn crate::codec::KeyProvider>> = keyed.then(|| {
+            let provider: Arc<dyn crate::codec::KeyProvider> = key(3);
+            provider
+        });
+        let backend = Arc::new(GitRefBackend::new(
+            &home, "shared", repo, "origin", offline, keys,
+        ));
+        let mut source = bound(
+            backend,
+            if keyed {
+                HolderKeying::Required
+            } else {
+                HolderKeying::Plain
+            },
+        );
+        source.offline = offline;
+        session(&home, Some(source))
+    }
+
+    fn offline(&self, repo: &Path) {
+        let gone = self.dir.path().join("gone.git");
+        git(
+            repo,
+            &["remote", "set-url", "origin", gone.to_str().unwrap()],
+        );
+    }
+
+    fn reconnect(&self, repo: &Path) {
+        let bare = self.dir.path().join("remote.git");
+        git(
+            repo,
+            &["remote", "set-url", "origin", bare.to_str().unwrap()],
+        );
+    }
+}
+
+#[test]
+fn hs2_3sj8jx_fail_closed_refuses_while_the_backend_is_unreachable() {
+    let r = remote();
+    let a = r.session(&r.a, OfflinePolicy::FailClosed, true);
+    r.offline(&r.a);
+    let (connection, native) = TICKETS[0];
+    let error = a
+        .claim(connection, native, "worker-a", None, LEASE)
+        .unwrap_err();
+    assert_eq!(error.code(), "backend_unreachable", "{error}");
+    r.reconnect(&r.a);
+    // Nothing was recorded: there is nothing to renew.
+    assert_eq!(
+        a.renew(connection, native, "worker-a", LEASE)
+            .unwrap_err()
+            .code(),
+        "not_held"
+    );
+    assert!(a.claim(connection, native, "worker-a", None, LEASE).is_ok());
+}
+
+#[test]
+fn hs2_3sj8jx_a_provisional_claim_is_never_exclusive_and_reconciles_on_reconnect() {
+    let r = remote();
+    let a = r.session(&r.a, OfflinePolicy::Provisional, true);
+    let (connection, native) = TICKETS[2];
+    r.offline(&r.a);
+    let provisional = a
+        .claim(connection, native, "worker-a", Some("Session A"), LEASE)
+        .unwrap();
+    assert!(provisional.provisional);
+    assert!(!provisional.automatic_handoff_safe);
+    assert_eq!(
+        provisional.holder.as_ref().unwrap().guarantee,
+        Guarantee::AdvisoryOnly
+    );
+    let seen = a.status(connection, native, Some("worker-a")).unwrap();
+    assert!(seen.provisional && !seen.automatic_handoff_safe);
+
+    r.reconnect(&r.a);
+    let confirmed = a.renew(connection, native, "worker-a", LEASE).unwrap();
+    assert!(!confirmed.provisional);
+    assert!(confirmed.automatic_handoff_safe);
+    assert_eq!(
+        confirmed.holder.unwrap().guarantee,
+        Guarantee::ExclusiveWithFencing
+    );
+    // Another machine now sees the confirmed holder through the remote.
+    let b = r.session(&r.b, OfflinePolicy::Provisional, true);
+    let held = b
+        .claim(connection, native, "worker-b", None, LEASE)
+        .unwrap_err();
+    let TicketClaimError::Held { holder, .. } = held else {
+        panic!("{held}");
+    };
+    assert_eq!(holder.holder, "Session A");
+}
+
+#[test]
+fn hs2_3sj8jx_a_provisional_claim_that_lost_is_a_conflict_until_released() {
+    let r = remote();
+    let a = r.session(&r.a, OfflinePolicy::Provisional, true);
+    let b = r.session(&r.b, OfflinePolicy::Provisional, true);
+    let (connection, native) = TICKETS[0];
+    r.offline(&r.a);
+    a.claim(connection, native, "worker-a", Some("Session A"), LEASE)
+        .unwrap();
+    b.claim(connection, native, "worker-b", Some("Session B"), LEASE)
+        .unwrap();
+    r.reconnect(&r.a);
+
+    let conflict = a.renew(connection, native, "worker-a", LEASE).unwrap_err();
+    assert_eq!(conflict.code(), "conflict", "{conflict}");
+    assert!(conflict.to_string().contains("Session B"), "{conflict}");
+    let seen = a.status(connection, native, Some("worker-a")).unwrap();
+    assert_eq!(seen.conflict.as_deref(), Some("Session B"));
+    assert!(!seen.automatic_handoff_safe);
+    // Neither renew nor a fresh claim clears it; only a release does.
+    assert_eq!(
+        a.renew(connection, native, "worker-a", LEASE)
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(
+        a.claim(connection, native, "worker-a", None, LEASE)
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert!(!a.release(connection, native, "worker-a").unwrap());
+    assert!(
+        a.status(connection, native, Some("worker-a"))
+            .unwrap()
+            .conflict
+            .is_none()
+    );
+    // The winner is untouched.
+    let winner = b.status(connection, native, Some("worker-b")).unwrap();
+    assert!(winner.automatic_handoff_safe);
+    assert!(winner.holder.unwrap().mine);
+}
+
+#[test]
+fn hs2_3sj8jx_a_configuration_without_a_key_writes_plain_holders() {
+    let r = remote();
+    let a = r.session(&r.a, OfflinePolicy::FailClosed, false);
+    let (connection, native) = TICKETS[1];
+    let claimed = a
+        .claim(connection, native, "worker-a", Some("Session A"), LEASE)
+        .unwrap();
+    let holder = claimed.holder.unwrap();
+    assert_eq!(holder.holder, "Session A");
+    assert!(holder.mine);
+    let b = r.session(&r.b, OfflinePolicy::FailClosed, false);
+    let seen = b.status(connection, native, Some("worker-b")).unwrap();
+    assert_eq!(seen.holder.unwrap().holder, "Session A");
+}
+
+#[test]
+fn hs2_3sj8jx_a_configured_key_that_is_missing_fails_closed() {
+    let r = remote();
+    // The configuration names a key (Required) but the backend has none.
+    let home = r.a.join("machine-home");
+    let backend = Arc::new(GitRefBackend::new(
+        &home,
+        "shared",
+        &r.a,
+        "origin",
+        OfflinePolicy::FailClosed,
+        None,
+    ));
+    let a = session(&home, Some(bound(backend.clone(), HolderKeying::Required)));
+    let (connection, native) = TICKETS[2];
+    let error = a
+        .claim(connection, native, "worker-a", None, LEASE)
+        .unwrap_err();
+    assert_eq!(error.code(), "unsupported", "{error}");
+    assert!(
+        backend
+            .get(&ticket_resource(connection, native).unwrap())
+            .unwrap()
+            .is_none()
+    );
+}

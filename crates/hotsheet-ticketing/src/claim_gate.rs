@@ -213,7 +213,8 @@ pub fn ticket_gate_with(
     let configuration = resolved.configuration;
     Ok(match configuration.kind {
         BackendKind::Local => None,
-        // HS2-3SJ8JX routes ticket claims through every backend kind. Until then a
+        // HS2-VPZGJK moves this gate onto the `ClaimBackend` trait (provider connections
+        // already claim through every kind, HS2-3SJ8JX). Until then a
         // store bound to one must not silently claim without it.
         BackendKind::External | BackendKind::UpstashRedis => {
             return Err(config_error(format!(

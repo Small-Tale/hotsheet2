@@ -1264,12 +1264,21 @@ enum Cmd {
         /// Lease the ticket without starting it: a Not Started ticket keeps its status and
         /// phase until `edit --status started` or a `--started-phase` edit starts it
         /// (HS2-QZVKDV). Refused for a Backlog ticket.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "connection")]
         no_start: bool,
         /// Estimated completion time for a non-trivial ticket: a duration from now (`45m`,
         /// `2h`, `1h30m`) or an RFC 3339 timestamp (HS2-DQQ0AX).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "connection")]
         eta: Option<String>,
+        /// HS2-3SJ8JX: claim a provider ticket instead. `ID` is then its native id (an issue
+        /// number or key) and the claim goes through the claim backend this connection is
+        /// bound to (`resource source bind`). An unbound connection is refused.
+        #[arg(long, value_name = "CONNECTION")]
+        connection: Option<String>,
+        /// With `--connection`, also consult this project's claim-backend registry
+        /// (`<DIR>/.hotsheet2/resource-claims.json`); its binding wins.
+        #[arg(long, value_name = "DIR", requires = "connection")]
+        claim_project: Option<PathBuf>,
     },
     /// Release a claim (only the holding worker, unless --force), or with `--all` every claim
     /// the worker holds.
@@ -1281,11 +1290,19 @@ enum Cmd {
         /// (HS2-1D5NM4).
         #[arg(long)]
         worker: Option<String>,
-        #[arg(long)]
+        #[arg(long, conflicts_with = "connection")]
         force: bool,
         /// Release every claim held by `--worker` (a launcher's end-of-session safety net).
-        #[arg(long, conflicts_with_all = ["id", "force"])]
+        #[arg(long, conflicts_with_all = ["id", "force", "connection"])]
         all: bool,
+        /// HS2-3SJ8JX: release a provider ticket's process claim instead. `ID` is then its
+        /// native id; only this machine's own claim can be released.
+        #[arg(long, value_name = "CONNECTION")]
+        connection: Option<String>,
+        /// With `--connection`, also consult this project's claim-backend registry
+        /// (`<DIR>/.hotsheet2/resource-claims.json`); its binding wins.
+        #[arg(long, value_name = "DIR", requires = "connection")]
+        claim_project: Option<PathBuf>,
     },
     /// Renew a claim's lease (must be the holding worker).
     #[command(display_order = root_help::COORDINATION)]
@@ -1300,8 +1317,16 @@ enum Cmd {
         lease_minutes: Option<i64>,
         /// A new estimated completion time, replacing the current one (HS2-DQQ0AX). Without it the
         /// estimate is kept, and renew warns once it has passed.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "connection")]
         eta: Option<String>,
+        /// HS2-3SJ8JX: renew a provider ticket's process claim instead. `ID` is then its
+        /// native id. A provisional claim is reconciled with the backend here.
+        #[arg(long, value_name = "CONNECTION")]
+        connection: Option<String>,
+        /// With `--connection`, also consult this project's claim-backend registry
+        /// (`<DIR>/.hotsheet2/resource-claims.json`); its binding wins.
+        #[arg(long, value_name = "DIR", requires = "connection")]
+        claim_project: Option<PathBuf>,
     },
     /// Run a local command while renewing one exact live ticket claim (HS2-MFYYJ9).
     #[command(display_order = root_help::COORDINATION)]

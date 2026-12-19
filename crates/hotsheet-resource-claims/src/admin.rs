@@ -473,14 +473,19 @@ impl<'a, S: SecretStore> BackendAdmin<'a, S> {
             }
         };
         let (_, bound, _) = find_in(&visible, &configuration)?;
-        if matches!(
-            bound.kind,
-            BackendKind::External | BackendKind::UpstashRedis
-        ) {
+        // HS2-3SJ8JX: provider connections claim through the `ClaimBackend` trait, so every
+        // kind serves them (`ticket_claims`). A Git ticket store's gate still speaks the
+        // Git-ref compare-and-swap only, until HS2-VPZGJK moves it onto the trait.
+        if is_git_store_source(&source)
+            && matches!(
+                bound.kind,
+                BackendKind::External | BackendKind::UpstashRedis
+            )
+        {
             return Err(AdminError::new(
                 "unsupported",
                 format!(
-                    "ticket claims cannot go through a {} backend yet (HS2-3SJ8JX); '{configuration}' serves resource namespaces only",
+                    "a Git ticket store cannot claim through a {} backend yet (HS2-VPZGJK); '{configuration}' serves provider connections and resource namespaces",
                     bound.kind.as_str()
                 ),
             ));
@@ -497,6 +502,16 @@ impl<'a, S: SecretStore> BackendAdmin<'a, S> {
         let change = self.mutate(&self.scope(scope)?, |r| Ok(r.unbind_source(&source)))?;
         Ok(json!({ "change": change, "source": source }))
     }
+}
+
+/// A source key that names a Git ticket store: its shared `store:<instanceId>`, or the
+/// 16-hex-digit connection id a local store answers to (`git_connection_id`).
+fn is_git_store_source(source: &str) -> bool {
+    source.starts_with(hotsheet_ticketing::claim_backends::STORE_SOURCE_PREFIX)
+        || (source.len() == 16
+            && source
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
 fn find_in(

@@ -545,12 +545,25 @@ fn hs2_322zsz_plugin_settings_are_checked_and_ticket_claims_refuse_an_external_b
         "{}",
         secret.stderr
     );
-    let ticket = run(
+    // HS2-3SJ8JX: a provider connection claims through any backend kind; a Git store's
+    // gate does not yet (HS2-VPZGJK).
+    let ticket = ok(
         &e.home,
         &["source", "bind", "some-connection", "--backend", "plug"],
     );
-    assert!(!ticket.ok);
-    assert!(ticket.stderr.contains("HS2-3SJ8JX"), "{}", ticket.stderr);
+    assert_eq!(ticket["change"], "created", "{ticket}");
+    let store = run(
+        &e.home,
+        &[
+            "source",
+            "bind",
+            "store:01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "--backend",
+            "plug",
+        ],
+    );
+    assert!(!store.ok);
+    assert!(store.stderr.contains("HS2-VPZGJK"), "{}", store.stderr);
 }
 
 #[test]
@@ -640,9 +653,15 @@ fn hs2_k9j1rk_an_upstash_configuration_is_checked_and_names_the_token_command() 
         "{}",
         wrong_key.stderr
     );
-    let ticket = run(
+    let ticket = ok(
         &e.home,
         &["source", "bind", "some-connection", "--backend", "up"],
     );
-    assert!(ticket.stderr.contains("HS2-3SJ8JX"), "{}", ticket.stderr);
+    assert_eq!(ticket["change"], "created", "{ticket}");
+    let store = run(
+        &e.home,
+        &["source", "bind", "0123456789abcdef", "--backend", "up"],
+    );
+    assert!(!store.ok);
+    assert!(store.stderr.contains("HS2-VPZGJK"), "{}", store.stderr);
 }

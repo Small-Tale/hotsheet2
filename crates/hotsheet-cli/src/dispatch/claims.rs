@@ -80,10 +80,29 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             worker,
             label,
             lease_minutes,
+            connection: Some(connection),
+            claim_project,
+            ..
+        } => super::provider_claims::claim(
+            &super::provider_claims::ProviderClaim {
+                connection: &connection,
+                native_id: &id,
+                worker: &worker_id(worker)?,
+                project: claim_project.as_ref(),
+            },
+            label.as_deref(),
+            lease(lease_minutes)?,
+        ),
+        Cmd::Claim {
+            id,
+            worker,
+            label,
+            lease_minutes,
             // `--start` is accepted for compatibility; it is the default.
             start: _,
             no_start,
             eta,
+            ..
         } => cmd_claim(
             path,
             &ctx.cwd,
@@ -102,10 +121,23 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             },
         ),
         Cmd::Release {
+            id: Some(id),
+            worker,
+            connection: Some(connection),
+            claim_project,
+            ..
+        } => super::provider_claims::release(&super::provider_claims::ProviderClaim {
+            connection: &connection,
+            native_id: &id,
+            worker: &worker_id(worker)?,
+            project: claim_project.as_ref(),
+        }),
+        Cmd::Release {
             id,
             worker,
             force,
             all,
+            ..
         } => {
             let worker = worker_id(worker)?;
             match id {
@@ -117,7 +149,24 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             id,
             worker,
             lease_minutes,
+            connection: Some(connection),
+            claim_project,
+            ..
+        } => super::provider_claims::renew(
+            &super::provider_claims::ProviderClaim {
+                connection: &connection,
+                native_id: &id,
+                worker: &worker_id(worker)?,
+                project: claim_project.as_ref(),
+            },
+            lease(lease_minutes)?,
+        ),
+        Cmd::Renew {
+            id,
+            worker,
+            lease_minutes,
             eta,
+            ..
         } => cmd_renew(
             path,
             &ctx.cwd,

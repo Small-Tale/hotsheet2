@@ -974,8 +974,9 @@ before the failure is reported (HS2-Q9HWQC, §36.5).
   these IDs fails to load. `resource plugin list` lists failed directories in
   `load_errors` alongside the plugins that loaded.
 - **Fail closed.** An unreachable plugin refuses the claim; a `provisional` offline policy is not
-  offered for external backends. Ticket claims do not route through an external backend yet
-  (HS2-3SJ8JX): `resource source bind` refuses one and a store bound to one refuses to claim.
+  offered for external backends. Provider connections claim tickets through an external
+  backend (HS2-3SJ8JX, §36.18). A Git ticket store does not yet (HS2-VPZGJK): `resource source
+bind` refuses one for a store, and a store bound to one refuses to claim.
 
 `hotsheet-cli resource backend add <id> --kind external --setting plugin=<id> [--setting
 key=value]` configures one; `resource plugin list` shows each plugin's capabilities, settings
@@ -1062,8 +1063,8 @@ pruned with HS2-FYXHA6.
   A 429 on the final attempt returns `backend_unreachable` and names the configuration.
   A 401 returns `unsupported` and names `resource backend secret <id> token`.
   A refused command is a storage error. An unreachable service fails closed.
-- **Ticket claims** do not route through this backend yet (HS2-3SJ8JX); `resource source bind`
-  refuses it.
+- **Ticket claims.** Provider connections can bind to this backend (§36.18). A Git ticket
+  store cannot yet (HS2-VPZGJK); `resource source bind` refuses it for a store.
 
 **Verification.** `tests/upstash.rs` runs the conformance suite and the cases above against a fake
 that speaks the service's real HTTP shapes (401, 429 with `Retry-After`, 400 `{"error"}`, a JSON
@@ -1072,3 +1073,68 @@ whose text differs from the library's. The fake has no Lua interpreter, so the s
 real Redis only in `tests/upstash_live.rs`, which needs a dedicated database
 (`HOTSHEET_TEST_UPSTASH_URL`, `HOTSHEET_TEST_UPSTASH_TOKEN`) and returns at once without one. Run it
 after any script change ([manual-test-plan.md](manual-test-plan.md), "Upstash claim backend").
+
+## 36.18 Provider ticket process claims (HS2-3SJ8JX)
+
+A GitHub, GitLab or Jira connection bound to a configuration with
+`resource source bind <connection> --backend <id>` gets process claims through that backend.
+Any kind works: `local`, `git_ref`, `upstash_redis` or `external`. All three surfaces share
+`hotsheet_resource_claims::ticket_claims`. Claims never write to the provider, and provider
+user assignment stays separate.
+
+- **Key.** The qualified `(connection_id, native_id)`. The resource is
+  `tickets.<connection>/<native-id>`. A connection id that is not a valid namespace becomes
+  `tickets-h.<digest>`, and a native id outside the resource grammar (or starting with `x.`)
+  becomes `x.<digest>`. The same native id under two connections is therefore always two
+  resources.
+- **Holder fields.** These are the metadata `worker` and `label`:
+  - With a key (any configuration that names a credential, and `local`), the worker is stored
+    as `hmac-sha256:` and the label as `enc:v1:`.
+  - A configuration that names no credential stores both as `plain:`.
+  - A configuration that names a key this machine lacks fails closed and names the key
+    commands. A plain worker id never reaches it.
+- **Reading the holder.** A reader with the key sees the decrypted label and whether the claim
+  is its own. Without the key it sees the unreadable-holder marker.
+- **Renewal tokens.** A token stays on the claiming machine under
+  `<HOTSHEET_HOME>/resource-claims/ticket-claims/` (owner-only) and is never printed.
+  `renew` and `release` find it by worker id. A repeated `claim` by the holder renews.
+  Releasing nothing is not an error, and a lapsed or replaced claim's record is cleaned up.
+  There is no forced release of another holder's claim: it ends when its lease lapses on the
+  backend's clock.
+- **Provisional and conflicts.** An advisory grant from an exclusive backend is _provisional_,
+  for example Git-ref with the `provisional` offline policy while its remote is unreachable.
+  Status reports `provisional: true` and `automatic_handoff_safe: false`. The next renew
+  reconciles it with the backend (§36.14). If another holder won meanwhile, the claim becomes a
+  recorded `conflict` that names that holder. Renew and claim then refuse it until the worker
+  releases it.
+- **Unbound connections** are refused with `unsupported`, and the message names the bind command.
+  Jira's provider-native advisory markers (HS2-BPKM76) are unaffected.
+- **Surfaces.**
+  - CLI: `claim <native-id> --connection <id>`, `renew` and `release` with the same flag, each
+    taking `--claim-project <dir>` for a project binding; `resource source status <connection>
+<native-id> [--worker] [--project]` prints `TicketClaimStatus` JSON.
+  - Server and MCP routing: HS2-JZ7RG9.
+  - Web holder display: HS2-T0ENZG.
+  - Provider `claim-next` and `claim-run`: HS2-GSAA65.
+
+**Verification.** `ticket_claims_tests.rs` covers GitHub-, GitLab- and Jira-shaped connections
+over a `local` backend on a manual backend clock. That backend clock is decades away from the
+client's. The cases are:
+
+- two contending sessions;
+- expiry;
+- a repeated claim;
+- release cleanup;
+- keyed holder fields absent from the backend;
+- reading with another key.
+
+The same file covers a Git-ref backend over a real bare remote that the test takes offline and
+back:
+
+- fail-closed;
+- provisional then reconciled;
+- provisional then a conflict until release;
+- plain holders without a key;
+- a missing configured key failing closed.
+
+`hotsheet-cli/tests/provider_ticket_claims.rs` runs the headless CLI path end to end.

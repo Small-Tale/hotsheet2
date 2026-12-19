@@ -23,6 +23,7 @@ mod interrupt;
 mod local;
 mod model;
 mod service;
+pub mod ticket_claims;
 mod token;
 pub mod upstash;
 

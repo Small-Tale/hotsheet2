@@ -1233,7 +1233,7 @@ fn hs2_322zsz_a_store_bound_to_an_external_backend_refuses_to_claim_without_it()
         Ok(())
     })
     .unwrap();
-    // Ticket claims do not route through external backends yet (HS2-3SJ8JX): refusing is
+    // A Git store's gate does not route through external backends yet (HS2-VPZGJK): refusing is
     // the only safe answer, because claiming locally would ignore the binding.
     match claim(&f.a, &f.tickets[0], "worker-a") {
         Err(OpError::Store(StoreError::Io(error))) => {

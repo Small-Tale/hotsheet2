@@ -163,6 +163,22 @@ pub(crate) enum SourceCmd {
         #[command(flatten)]
         scope: ScopeArg,
     },
+    /// Show the process claim of one provider ticket through its connection's bound
+    /// backend, as JSON (HS2-3SJ8JX). The holder label is decrypted when this machine has
+    /// the configuration's key. `provisional`, `conflict` and `automatic_handoff_safe`
+    /// say whether the claim can be trusted.
+    Status {
+        /// The provider connection id.
+        connection: String,
+        /// The ticket's native id (an issue number or key).
+        native_id: String,
+        /// Mark this worker's own claim and include its local provisional or conflict
+        /// state. Falls back to `HOTSHEET_WORKER_ID`.
+        #[arg(long)]
+        worker: Option<String>,
+        #[command(flatten)]
+        scope: ScopeArg,
+    },
 }
 
 impl ScopeArg {
@@ -394,6 +410,19 @@ pub(crate) fn source(cmd: SourceCmd) -> Result<()> {
                 admin.bind_source(scope.write_scope(), &key, &target)
             })?)
         }
+        SourceCmd::Status {
+            connection,
+            native_id,
+            worker,
+            scope,
+        } => super::provider_claims::status(
+            &connection,
+            &native_id,
+            worker
+                .or_else(|| std::env::var("HOTSHEET_WORKER_ID").ok())
+                .as_deref(),
+            scope.project.as_deref(),
+        ),
         SourceCmd::Unbind {
             source,
             store,
