@@ -36,6 +36,7 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { spawnSync } from './child-process';
 import { servedClientBuildId } from './client-build-host';
 import { localClientUrl, publishClientUrl } from './client-discovery';
+import { collectDesktopDraftFilesCommand } from './desktop-draft-ownership';
 import { desktopStorageBridge } from './desktop-storage-bridge';
 import { packagedTicketSources } from './desktop-ticket-sources';
 import { createDevApp } from './dev-server';
@@ -718,6 +719,12 @@ function argument(name: string): string | undefined {
 // Started directly (`node dist-host/local-host.js [--host <address>] [--port <port>]
 // [--tls-cert <pem> --tls-key <pem>] [--feature <name>]…`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  // HS2-RR4PMF: the headless desktop draft collection runs alone, with no host or snapshot work.
+  if (process.argv.includes('--collect-desktop-draft-files')) {
+    const { code, output } = await collectDesktopDraftFilesCommand(argument('collect-desktop-draft-files'));
+    (code === 2 ? process.stderr : process.stdout).write(`${output}\n`);
+    process.exit(code);
+  }
   const host = argument('host') ?? '127.0.0.1',
     port = Number(argument('port') ?? LOCAL_HOST_DEFAULT_PORT),
     // Read before any snapshot work, so a wrong path fails at once (HS2-747RTD).

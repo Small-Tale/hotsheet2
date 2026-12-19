@@ -43,6 +43,8 @@ export function parseDesktopStorageMutation(value: unknown) {
 
 /** Staged draft attachment bytes, keyed by `<draft kind>:<project>:<draft file id>` (HS2-791W19). */
 export const DESKTOP_DRAFT_FILES_PATH = '/__hotsheet/desktop-draft-files';
+/** One collection of unreferenced draft records, once per desktop page load (HS2-RR4PMF). */
+export const DESKTOP_DRAFT_COLLECT_PATH = '/__hotsheet/desktop-draft-files/collect';
 // Matches the server's attachment body limit; a larger file could never be uploaded anyway.
 export const DESKTOP_DRAFT_FILE_LIMIT = 100 * 1024 * 1024;
 export const DESKTOP_DRAFT_FILE_NAME_LIMIT = 1024;

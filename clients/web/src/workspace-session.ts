@@ -1,10 +1,15 @@
 import { browserDraftFileRecord, fileFromBrowserDraftRecord } from './browser-draft-file-contract';
 import { createBrowserDraftMutationQueue } from './browser-draft-mutation-queue';
-import { type BrowserDraftStore, createBrowserDraftStore, type DraftCollectionResult } from './browser-draft-ownership';
+import { type BrowserDraftStore, createBrowserDraftStore } from './browser-draft-ownership';
 import { trySetStorageItem } from './browser-storage';
 import type { InspectorTab } from './components/ticket-inspector';
-import { deleteDesktopDraftFile, loadDesktopDraftFile, saveDesktopDraftFile } from './desktop-draft-files';
-import { PROJECT_SESSION_PREFIX } from './draft-file-collection';
+import {
+  collectDesktopDraftFiles,
+  deleteDesktopDraftFile,
+  loadDesktopDraftFile,
+  saveDesktopDraftFile,
+} from './desktop-draft-files';
+import { type DraftCollectionResult, PROJECT_SESSION_PREFIX } from './draft-file-collection';
 import type { InlineFeedbackReply } from './feedback-replies';
 import type { TicketView } from './ticket-views';
 
@@ -282,11 +287,12 @@ export async function deleteDraftFiles(scope: string, ids: readonly string[]) {
   );
 }
 /**
- * Collect this origin's unreferenced browser draft records once (HS2-9J99CX). The desktop bridge
- * keeps its own records, whose collection waits on durable desktop ownership (HS2-K17CD0).
+ * Collect unreferenced draft records once: this origin's IndexedDB records in a browser
+ * (HS2-9J99CX), or the desktop bridge's app-data records, which it collects under its
+ * cross-process ownership index (HS2-K17CD0, HS2-RR4PMF).
  */
-export function collectBrowserDraftFiles(): Promise<DraftCollectionResult | undefined> {
-  if (desktopDraftFiles()) return Promise.resolve(undefined);
+export function collectDraftFiles(): Promise<DraftCollectionResult> {
+  if (desktopDraftFiles()) return collectDesktopDraftFiles();
   return browserDraftStore().collect();
 }
 /** Own this tab's keys under a fresh lock after a back/forward cache restore (HS2-9J99CX). */

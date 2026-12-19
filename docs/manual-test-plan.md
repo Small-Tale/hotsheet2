@@ -1484,6 +1484,15 @@ the file stays attached and restorable. Close tab A; the record may only disappe
 origin's IndexedDB after two later page loads at least 24 hours apart. On an insecure LAN
 origin, confirm nothing is collected and staging still works.
 
+### Desktop draft collection (HS2-RR4PMF)
+
+In a packaged build with a disposable app-data directory (`HOTSHEET_DESKTOP_STORAGE_DIRECTORY`), stage two
+synthetic files in Create ticket, remove one reference by clearing it in a second launch while the first
+stays open, and confirm both records remain while the first app runs. Quit both, then run
+`--collect-desktop-draft-files` with the bundled Node against that directory twice more than 24 hours apart
+(or relaunch): only the unreferenced record disappears, and the staged file still restores. Force-quit the
+app during a large save and confirm the next collection reports an aborted run and deletes nothing.
+
 ### In-app prompt replacements (HS2-WMZ6Z5)
 
 In the packaged Tauri application, rename an attachment from its item menu in the inspector and modal reader. Verify Enter/blur finish, Escape cancellation, blank/no-change behavior, failure retention and a later edit. Create and cancel a command group in project settings, including a duplicate name. Option/Alt-click an AI drawer choice; verify initial values, unknown-provider validation, blank model and Provider Default effort, effort-select reset and unsupported-model disable, and that Cancel/Escape starts nothing. Run an explicitly chosen real provider only in an authorized native smoke session. Check keyboard focus and wide/medium/phone/wide transitions. No browser-native prompt should open.

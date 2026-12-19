@@ -2,6 +2,7 @@ import { browserRandomId } from './browser-id';
 import {
   DRAFT_HOLDER_SCHEMA,
   DRAFT_HOLDER_VERSION,
+  type DraftCollectionResult,
   type DraftHolderRecord,
   draftReferenceCensus,
   planDraftFileCollection,
@@ -38,10 +39,7 @@ export interface BrowserDraftStoreOptions {
   sweepDelayMs?: number;
 }
 
-export type DraftCollectionResult =
-  | { status: 'collected'; deleted: string[]; marked: string[]; kept: number; removedOwners: number }
-  | { status: 'skipped'; reason: string }
-  | { status: 'aborted'; reason: string };
+export type { DraftCollectionResult } from './draft-file-collection';
 
 interface Owner {
   id: string;

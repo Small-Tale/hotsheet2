@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import { type BrowserContext, expect, type Page } from '@playwright/test';
 import { Hono } from 'hono';
 
 import type { FullTicket } from '../src/api';
+import { createDesktopDraftOwnership, desktopRecordName } from '../src/desktop-draft-ownership';
 import { DESKTOP_DRAFT_FILES_DIRECTORY, desktopStorageBridge } from '../src/desktop-storage-bridge';
 import { projectScopedServerPath } from '../src/project-bridge';
 import { projectTab } from './open-mocked-project';
@@ -39,6 +40,8 @@ export async function desktopApp(
   context: BrowserContext,
   baseURL: string,
   serverOptions: Parameters<typeof realTicketServer>[0] = {},
+  /** HS2-RR4PMF: a shorter wait between collection proofs, so a later launch can sweep. */
+  bridgeOptions: { sweepDelayMs?: number } = {},
 ) {
   const server = await realTicketServer(serverOptions),
     appData = await mkdtemp(join(tmpdir(), 'hs2-desktop-drafts-e2e-')),
@@ -48,7 +51,7 @@ export async function desktopApp(
   const openedProjects = [
     { id: server.checkoutId, root: server.root, name: 'drafts', stores: [server.store], apiPath },
   ];
-  let bridge = desktopStorageBridge(preferences),
+  let bridge = desktopStorageBridge(preferences, createDesktopDraftOwnership(preferences, bridgeOptions)),
     fault: Fault = () => false,
     bridgeGate: (method: string, key: string) => Promise<void> = () => Promise.resolve(),
     apiGate: (method: string, path: string) => Promise<void> = () => Promise.resolve(),
@@ -93,7 +96,7 @@ export async function desktopApp(
   host.all('*', async (context) => {
     const request = context.req.raw,
       url = new URL(request.url);
-    if (/^\/__hotsheet\/desktop-(storage|draft-files)$/u.test(url.pathname)) {
+    if (/^\/__hotsheet\/desktop-(storage|draft-files(\/collect)?)$/u.test(url.pathname)) {
       const key = url.searchParams.get('key') ?? '',
         failure = key ? fault({ method: request.method, key }) : false;
       if (failure) {
@@ -275,6 +278,17 @@ export async function desktopApp(
       });
       return checkout.id;
     },
+    /** Write a framed record no bridge owns, as an app that quit before its session save leaves. */
+    async plantRecord(key: string, name: string, bytes: number[]) {
+      const header = Buffer.from(JSON.stringify({ key, name, type: 'application/octet-stream', lastModified: 0 })),
+        length = Buffer.alloc(4);
+      length.writeUInt32BE(header.length);
+      await mkdir(drafts, { recursive: true, mode: 0o700 });
+      await writeFile(
+        join(drafts, `${desktopRecordName(key)}.draft`),
+        Buffer.concat([length, header, Buffer.from(bytes)]),
+      );
+    },
     records: async () => (await readdir(drafts).catch(() => [])).filter((name) => name.endsWith('.draft')),
     failWhen(next: Fault) {
       fault = next;
@@ -282,7 +296,7 @@ export async function desktopApp(
     /** Quit and relaunch: a new loopback origin (fresh localStorage and IndexedDB) and a new bridge. */
     async launch(page?: Page) {
       await page?.close();
-      bridge = desktopStorageBridge(preferences);
+      bridge = desktopStorageBridge(preferences, createDesktopDraftOwnership(preferences, bridgeOptions));
       // Alternate listener ports so every launch is a different browser origin.
       const origin = origins[launches++ % 2];
       const next = await context.newPage();

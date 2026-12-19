@@ -172,7 +172,9 @@ collector, called once per page load from `app/runtime.tsx` (HS2-9J99CX). `src/d
 is the native adapter: a versioned `draft-files-v1/ownership-v1.sqlite` index (`node:sqlite`) whose write
 transaction excludes other bridge processes, process-proven bridge owners registered on every draft
 save/restore/removal, and the strict preference census (HS2-K17CD0; multi-process proof in
-`desktop-draft-ownership.process.test.ts`).
+`desktop-draft-ownership.process.test.ts`). Its `collect` applies the plan, reached by the page-load
+`POST /__hotsheet/desktop-draft-files/collect` (`collectDraftFiles` in `workspace-session.ts`) and the headless
+`local-host --collect-desktop-draft-files <dir>` (HS2-RR4PMF; E2E `tests/desktop-draft-collection.spec.ts`).
 `src/draft-file-recovery.ts` derives blocking recovery state from failed saves and unreadable
 references; `src/draft-submission-state.ts` cleans submitted origin references while preserving
 later draft text and references (HS2-791W19).

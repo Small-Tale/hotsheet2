@@ -121,7 +121,8 @@ controlled-close flush for large pending draft strings (HS2-E0H7S0). See the
 session or open tab references are marked, then deleted only after a later revalidated proof,
 with per-tab Web Lock ownership and fail-closed handling (HS2-9J99CX). Desktop app-data
 records have durable cross-process bridge ownership and a fail-closed census (HS2-K17CD0);
-their collection is HS2-RR4PMF. See [clients](06-clients.md).
+unreferenced desktop records are marked, then deleted only after a later revalidated proof,
+once per page load or headless (HS2-RR4PMF). See [clients](06-clients.md).
 
 > Status legend used throughout: **Decided** (recommendation made, ready to
 > build) · **Proposed** (recommendation made, wants maintainer confirmation) ·

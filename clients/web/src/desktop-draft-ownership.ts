@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, open, readdir, readFile } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -8,6 +8,7 @@ import {
   DRAFT_HOLDER_SCHEMA,
   DRAFT_HOLDER_VERSION,
   type DraftCollectionPlan,
+  type DraftCollectionResult,
   type DraftHolderRecord,
   draftReferenceCensusOf,
   parseDraftHolder,
@@ -346,6 +347,40 @@ export function createDesktopDraftOwnership(preferences: string, options: Deskto
       return exclusive((db) => survey(db));
     },
     survey,
+    /**
+     * Collect once (HS2-RR4PMF): apply the survey's plan in the same transaction, or report why
+     * nothing was collected. A dead writer's temporary can never be committed, so an aborted run
+     * clears it and a later run can proceed.
+     */
+    collect(): Promise<DraftCollectionResult> {
+      return exclusive(async (db) => {
+        const surveyed = await survey(db);
+        if (!surveyed.ok) {
+          for (const path of surveyed.interrupted) await rm(path, { force: true });
+          return { status: 'aborted', reason: surveyed.reason };
+        }
+        const { plan, records } = surveyed,
+          putMark = db.prepare('INSERT OR REPLACE INTO marks (key, record) VALUES (?, ?)'),
+          dropMark = db.prepare('DELETE FROM marks WHERE key = ?'),
+          dropHolder = db.prepare('DELETE FROM holders WHERE id = ?');
+        for (const mark of plan.putMarks) putMark.run(mark.key, JSON.stringify(mark.value));
+        for (const key of plan.deleteMarks) dropMark.run(key);
+        for (const holder of plan.deleteHolders) dropHolder.run(holder);
+        // Records go last: a failed removal rolls the index back, and the mark of a record that
+        // did go is dropped by the next run.
+        for (const key of plan.deleteFiles) {
+          const name = records.get(key);
+          if (name) await rm(join(drafts, name), { force: true });
+        }
+        return {
+          status: 'collected',
+          deleted: plan.deleteFiles,
+          marked: plan.putMarks.map((mark) => mark.key),
+          kept: plan.referenced.length + plan.unknown.length,
+          removedOwners: plan.deleteHolders.length,
+        };
+      });
+    },
     async close(): Promise<void> {
       await queue.catch(() => undefined);
       const db = database;
@@ -374,5 +409,33 @@ async function draftRecordKey(path: string): Promise<string | undefined> {
     }
   } finally {
     await handle.close();
+  }
+}
+
+/**
+ * The headless collection (HS2-RR4PMF): `local-host --collect-desktop-draft-files <directory>`
+ * runs the same transaction a desktop page load triggers, against an explicitly named app-data
+ * preference directory, and prints the result as JSON. It never accepts a live set; owners and
+ * references come only from that directory.
+ */
+export async function collectDesktopDraftFilesCommand(
+  directory: string | undefined,
+): Promise<{ code: number; output: string }> {
+  if (!directory?.trim())
+    return { code: 2, output: 'Usage: local-host --collect-desktop-draft-files <desktop preference directory>' };
+  try {
+    if (!(await stat(directory)).isDirectory()) throw new Error('not a directory');
+  } catch {
+    return { code: 2, output: 'The desktop preference directory does not exist.' };
+  }
+  const ownership = createDesktopDraftOwnership(directory, { pids: [process.pid] });
+  try {
+    const result = await ownership.collect();
+    return { code: result.status === 'aborted' ? 1 : 0, output: JSON.stringify(result) };
+  } catch (error) {
+    const reason = error instanceof DraftOwnershipUnusable ? error.message : 'Draft collection failed.';
+    return { code: 1, output: JSON.stringify({ status: 'aborted', reason }) };
+  } finally {
+    await ownership.close();
   }
 }

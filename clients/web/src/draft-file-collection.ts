@@ -47,6 +47,12 @@ export interface DraftMarkRecord {
   since: number;
 }
 
+/** What one collection did, in any engine. */
+export type DraftCollectionResult =
+  | { status: 'collected'; deleted: string[]; marked: string[]; kept: number; removedOwners: number }
+  | { status: 'skipped'; reason: string }
+  | { status: 'aborted'; reason: string };
+
 export type DraftCensus = { ok: true; ids: Set<string> } | { ok: false; reason: string };
 
 /** A collectable staged-file key: `<kind>:<project>:<attachment id>`; anything else is kept. */

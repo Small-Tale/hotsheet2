@@ -4,9 +4,14 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { deleteDesktopDraftFile, loadDesktopDraftFile, saveDesktopDraftFile } from './desktop-draft-files';
+import {
+  collectDesktopDraftFiles,
+  deleteDesktopDraftFile,
+  loadDesktopDraftFile,
+  saveDesktopDraftFile,
+} from './desktop-draft-files';
 import { DESKTOP_DRAFT_FILES_DIRECTORY, desktopStorageBridge } from './desktop-storage-bridge';
-import { deleteDraftFiles, loadDraftFiles, saveDraftFile } from './workspace-session';
+import { collectDraftFiles, deleteDraftFiles, loadDraftFiles, saveDraftFile } from './workspace-session';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -137,5 +142,37 @@ describe('draft file storage routing (HS2-791W19)', () => {
     await expect(deleteDraftFiles('composer:project-a', ['one'])).rejects.toThrow('synthetic IndexedDB');
     expect(open).toHaveBeenCalledTimes(3);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe('desktop draft collection request (HS2-RR4PMF)', () => {
+  it('asks the bridge, which answers from its own app data, and reads anything else as aborted', async () => {
+    const { fetcher } = await bridgeAt();
+    expect(await collectDesktopDraftFiles(fetcher)).toEqual({
+      status: 'collected',
+      deleted: [],
+      marked: [],
+      kept: 0,
+      removedOwners: 0,
+    });
+    const answer = (response: Response) => vi.fn(() => Promise.resolve(response)) as unknown as typeof fetch;
+    expect(await collectDesktopDraftFiles(answer(new Response(null, { status: 403 })))).toMatchObject({
+      status: 'aborted',
+    });
+    expect(await collectDesktopDraftFiles(answer(Response.json({ status: 'deleted everything' })))).toMatchObject({
+      status: 'aborted',
+    });
+  });
+  it('routes a desktop page load collection to the bridge and never to IndexedDB', async () => {
+    const { fetcher } = await bridgeAt();
+    vi.stubGlobal('window', { __HOTSHEET_DESKTOP_STORAGE__: true });
+    vi.stubGlobal('fetch', fetcher);
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        throw new Error('desktop drafts must not use origin-scoped IndexedDB');
+      },
+    });
+    expect(await collectDraftFiles()).toMatchObject({ status: 'collected' });
+    expect(fetcher).toHaveBeenCalledWith('/__hotsheet/desktop-draft-files/collect', { method: 'POST' });
   });
 });

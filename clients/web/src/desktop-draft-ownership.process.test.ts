@@ -31,7 +31,10 @@ if (role === 'host') {
   setInterval(() => undefined, 1 << 30);
 } else {
   const { createDesktopDraftOwnership, desktopRecordName, desktopStorageBridge, desktopTemporaryName, DESKTOP_DRAFT_FILES_DIRECTORY } = await import(bundle);
-  const ownership = createDesktopDraftOwnership(directory, { onBusy: () => send({ event: 'busy' }) }),
+  const ownership = createDesktopDraftOwnership(directory, {
+      onBusy: () => send({ event: 'busy' }),
+      sweepDelayMs: process.env.SYNTHETIC_SWEEP_DELAY_MS ? Number(process.env.SYNTHETIC_SWEEP_DELAY_MS) : undefined,
+    }),
     app = desktopStorageBridge(directory, ownership),
     origin = 'http://127.0.0.1:45678',
     releases = new Map(),
@@ -75,6 +78,8 @@ if (role === 'host') {
             body: JSON.stringify({ key: command.key, value: command.value, clientId: 'synthetic', revision: command.revision ?? 1 }),
           })).status,
         };
+      case 'collect':
+        return { result: await ownership.collect() };
       case 'inspect':
         try {
           return { survey: await ownership.inspect() };
@@ -163,9 +168,10 @@ async function appData() {
 }
 
 /** Start a bridge process; `host` launches it through a stand-in shell process instead. */
-function launch(directory: string, role: 'bridge' | 'host' = 'bridge'): Promise<Bridge> {
+function launch(directory: string, role: 'bridge' | 'host' = 'bridge', sweepDelayMs?: number): Promise<Bridge> {
   const child = spawn(process.execPath, ['--no-warnings', script, bundle, directory, role], {
     stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, SYNTHETIC_SWEEP_DELAY_MS: sweepDelayMs === undefined ? '' : String(sweepDelayMs) },
   });
   children.push(child);
   let next = 0;
@@ -364,5 +370,50 @@ describe('desktop draft ownership across bridge processes (HS2-K17CD0)', () => {
         name.startsWith(desktopRecordName(key)),
       ),
     ).toHaveLength(2);
+  });
+});
+
+describe('desktop draft collection across bridge processes (HS2-RR4PMF)', () => {
+  it('sweeps only what a closed app left unreferenced while live bridges upload and hold keys', async () => {
+    const directory = await appData(),
+      closed = await launch(directory, 'host'),
+      orphan = 'composer:project-a:left-behind',
+      referenced = 'composer:project-a:in-session',
+      held = 'not-working:project-b:held',
+      streaming = 'composer:project-c:streaming';
+    // A closed app staged two files; its session names only one of them.
+    expect((await closed.send({ op: 'put', key: orphan, size: 4096 })).status).toBe(204);
+    expect((await closed.send({ op: 'put', key: referenced, size: 64 })).status).toBe(204);
+    expect(
+      (
+        await closed.send({
+          op: 'pref',
+          key: 'hotsheet.workspace.project-session.v1.project-a',
+          value: session(['in-session']),
+        })
+      ).status,
+    ).toBe(204);
+    process.kill(closed.pid, 'SIGKILL');
+    process.kill(closed.ppid, 'SIGKILL');
+    await Promise.all([exited(closed.pid), exited(closed.ppid)]);
+    const [window, collector] = await Promise.all([launch(directory), launch(directory, 'bridge', 0)]);
+    expect((await window.send({ op: 'put', key: held, size: 32 })).status).toBe(204);
+    const upload = window.event({ op: 'put', key: streaming, size: 512, held: true });
+    await upload.event;
+    expect((await collector.send({ op: 'collect' })).result).toMatchObject({
+      status: 'collected',
+      marked: [orphan],
+      deleted: [],
+      removedOwners: 1,
+    });
+    // The second proof deletes the left-behind record while the upload is still streaming.
+    expect((await collector.send({ op: 'collect' })).result).toMatchObject({ deleted: [orphan], marked: [] });
+    await window.send({ op: 'release', key: streaming });
+    expect((await upload.done).status).toBe(204);
+    for (const key of [referenced, held, streaming])
+      expect((await window.send({ op: 'get', key })).status, key).toBe(200);
+    expect((await window.send({ op: 'get', key: orphan })).status).toBe(404);
+    // Nothing else becomes collectable afterwards.
+    expect((await collector.send({ op: 'collect' })).result).toMatchObject({ deleted: [], marked: [] });
   });
 });

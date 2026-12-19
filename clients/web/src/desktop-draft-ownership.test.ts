@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  collectDesktopDraftFilesCommand,
   createDesktopDraftOwnership,
   DESKTOP_DRAFT_FILES_DIRECTORY,
   DESKTOP_DRAFT_OWNERSHIP_FILE,
@@ -18,7 +19,7 @@ import {
   processMayRun,
 } from './desktop-draft-ownership';
 import { desktopStorageBridge } from './desktop-storage-bridge';
-import { DESKTOP_DRAFT_FILES_PATH, DESKTOP_STORAGE_PATH } from './desktop-storage-contract';
+import { DESKTOP_DRAFT_COLLECT_PATH, DESKTOP_DRAFT_FILES_PATH, DESKTOP_STORAGE_PATH } from './desktop-storage-contract';
 import { DRAFT_FILE_SWEEP_DELAY_MS, PROJECT_SESSION_PREFIX } from './draft-file-collection';
 
 // HS2-K17CD0: synthetic app-data directories and bytes only; no customer content.
@@ -45,10 +46,10 @@ const put = (bytes: Uint8Array<ArrayBuffer>) => ({
   },
   body: bytes,
 });
-const preference = (key: string, value: string | null) => ({
+const preference = (key: string, value: string | null, revision = 1) => ({
   method: 'PUT',
   headers: { 'Content-Type': 'application/json', Origin: origin },
-  body: JSON.stringify({ key, value, clientId: 'synthetic', revision: 1 }),
+  body: JSON.stringify({ key, value, clientId: 'synthetic', revision }),
 });
 const session = (ids: string[]) =>
   JSON.stringify({ composer: { attachments: ids.map((id) => ({ id, name: `${id}.bin` })) } });
@@ -295,5 +296,135 @@ describe('desktop draft ownership index (HS2-K17CD0)', () => {
     expect(processMayRun(process.pid)).toBe(true);
     // The highest pid any platform assigns is far below this.
     expect(processMayRun(2 ** 30)).toBe(false);
+  });
+});
+
+describe('desktop draft collection (HS2-RR4PMF)', () => {
+  const DAY = DRAFT_FILE_SWEEP_DELAY_MS;
+  const records = async (directory: string) =>
+    (await readdir(drafts(directory))).filter((name) => name.endsWith('.draft')).length;
+
+  it('marks first, deletes only after a later proof past the delay, and keeps referenced records', async () => {
+    let clock = 10 * DAY;
+    const directory = await appData(),
+      gone = new Set<number>(),
+      writer = bridge(directory, [41, 42], gone),
+      orphan = 'composer:project-a:orphan',
+      kept = 'composer:project-a:kept';
+    await writer.app.request(draftUrl(orphan), put(new Uint8Array(1024)));
+    await writer.app.request(draftUrl(kept), put(new Uint8Array(8)));
+    await writer.app.request(
+      `${origin}${DESKTOP_STORAGE_PATH}`,
+      preference(`${PROJECT_SESSION_PREFIX}project-a`, session(['kept'])),
+    );
+    await writer.ownership.close();
+    const collector = createDesktopDraftOwnership(directory, {
+      pids: [43],
+      processMayRun: (pid) => !gone.has(pid),
+      now: () => clock,
+    });
+    // The writer's shell lives: nothing is unreferenced.
+    expect(await collector.collect()).toMatchObject({ status: 'collected', deleted: [], marked: [], removedOwners: 0 });
+    gone.add(41).add(42);
+    expect(await collector.collect()).toEqual({
+      status: 'collected',
+      deleted: [],
+      marked: [orphan],
+      kept: 1,
+      removedOwners: 1,
+    });
+    clock += DAY - 1;
+    expect(await collector.collect()).toMatchObject({ deleted: [], marked: [] });
+    expect(await records(directory)).toBe(2);
+    clock += 1;
+    expect(await collector.collect()).toMatchObject({ status: 'collected', deleted: [orphan], marked: [] });
+    expect(await records(directory)).toBe(1);
+    // Idempotent afterwards.
+    expect(await collector.collect()).toEqual({
+      status: 'collected',
+      deleted: [],
+      marked: [],
+      kept: 1,
+      removedOwners: 0,
+    });
+  });
+
+  it('never deletes on the delay alone: a restore between the mark and the proof keeps the record', async () => {
+    let clock = 0;
+    const directory = await appData(),
+      gone = new Set([7]),
+      key = 'not-working:project-b:file',
+      first = bridge(directory, [7], gone, { now: () => clock });
+    await first.app.request(draftUrl(key), put(new Uint8Array([1])));
+    expect(await first.ownership.collect()).toMatchObject({ marked: [key] });
+    // Another live window restores the record before the delay ends.
+    const window = bridge(directory, [8], new Set(), { now: () => clock });
+    expect((await window.app.request(draftUrl(key))).status).toBe(200);
+    clock += 2 * DAY;
+    expect(await window.ownership.collect()).toMatchObject({ status: 'collected', deleted: [], marked: [] });
+    expect(await records(directory)).toBe(1);
+  });
+
+  it('aborts without deleting on any doubt and clears a proven-dead writer’s temporary', async () => {
+    let clock = 0;
+    const directory = await appData(),
+      gone = new Set([9, 77]),
+      key = 'composer:project-c:file',
+      { app, ownership } = bridge(directory, [9], gone, { now: () => clock, sweepDelayMs: 0 });
+    await app.request(draftUrl(key), put(new Uint8Array([1])));
+    expect(await ownership.collect()).toMatchObject({ marked: [key] });
+    const interrupted = join(drafts(directory), desktopTemporaryName(desktopRecordName(key), 77));
+    await writeFile(interrupted, 'partial');
+    clock += 1;
+    expect(await ownership.collect()).toEqual({ status: 'aborted', reason: 'an interrupted save was found' });
+    expect(await records(directory)).toBe(1);
+    await expect(stat(interrupted)).rejects.toThrow();
+    // A malformed session blocks the next run too; once it is valid again the proof completes.
+    await app.request(`${origin}${DESKTOP_STORAGE_PATH}`, preference(`${PROJECT_SESSION_PREFIX}p`, '{'));
+    expect(await ownership.collect()).toMatchObject({ status: 'aborted' });
+    expect(await records(directory)).toBe(1);
+    await app.request(`${origin}${DESKTOP_STORAGE_PATH}`, preference(`${PROJECT_SESSION_PREFIX}p`, session([]), 2));
+    expect(await ownership.collect()).toMatchObject({ status: 'collected', deleted: [key] });
+  });
+
+  it('answers the page with the bridge’s own collection and refuses another origin', async () => {
+    const directory = await appData(),
+      { app } = bridge(directory, [1], new Set());
+    const collect = (headers: Record<string, string>) =>
+      app.request(`${origin}${DESKTOP_DRAFT_COLLECT_PATH}`, { method: 'POST', headers });
+    expect((await collect({ Origin: 'http://127.0.0.1:1' })).status).toBe(403);
+    const response = await collect({ Origin: origin });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'collected', deleted: [], marked: [], kept: 0, removedOwners: 0 });
+    // An unusable index answers an aborted run, never an error page.
+    await writeFile(join(drafts(directory), DESKTOP_DRAFT_OWNERSHIP_FILE), 'synthetic corruption');
+    const other = bridge(directory, [1], new Set());
+    expect(
+      await (
+        await other.app.request(`${origin}${DESKTOP_DRAFT_COLLECT_PATH}`, {
+          method: 'POST',
+          headers: { Origin: origin },
+        })
+      ).json(),
+    ).toMatchObject({ status: 'aborted' });
+  });
+
+  it('runs the same collection headless against an explicit directory only', async () => {
+    expect(await collectDesktopDraftFilesCommand(undefined)).toMatchObject({ code: 2 });
+    expect(await collectDesktopDraftFilesCommand(join(tmpdir(), 'hs2-rr4pmf-missing-directory'))).toMatchObject({
+      code: 2,
+    });
+    const directory = await appData();
+    await mkdir(directory, { recursive: true });
+    const result = await collectDesktopDraftFilesCommand(directory);
+    expect([result.code, JSON.parse(result.output)]).toEqual([
+      0,
+      { status: 'collected', deleted: [], marked: [], kept: 0, removedOwners: 0 },
+    ]);
+    await writeFile(join(directory, `${desktopRecordName('hotsheet.bad')}.json`), '{');
+    expect(await collectDesktopDraftFilesCommand(directory)).toEqual({
+      code: 1,
+      output: JSON.stringify({ status: 'aborted', reason: 'a saved preference is malformed' }),
+    });
   });
 });

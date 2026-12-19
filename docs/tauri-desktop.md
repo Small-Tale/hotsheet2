@@ -56,6 +56,21 @@ preference saves continue. The shared collection lifecycle and its fail-closed c
 described in [clients](06-clients.md); an older app build running at the same time does not
 register its keys.
 
+Unreferenced records are collected (HS2-RR4PMF). Once per page load, after project restore, the
+client asks its bridge to collect; the request carries nothing, and the bridge decides from its
+own app data inside the ownership transaction. A record is kept while any saved project session
+references its attachment id or any owner whose bridge or shell process may still run holds its
+key. This covers a record left by a forgotten project, an overwritten or corrupt session (a
+corrupt one blocks collection until it is valid again), or an app that quit between staging and
+its session save. An unreferenced record is first marked; a later collection at least 24 hours
+after the mark that proves it unreferenced again deletes it, and any save or restore in between
+clears the mark. Every doubt described above deletes nothing. A temporary left by a crashed
+writer blocks that run and is then cleared, so the next run can proceed. The same collection
+runs headless against an explicitly named preference directory:
+`<bundled node> dist-host/local-host.mjs --collect-desktop-draft-files <app data>/browser-preferences-v1`
+prints the result as JSON and exits 0 when it collected, 1 when it aborted and 2 for a missing
+directory. It never accepts a list of live keys.
+
 A failed recovery copy never silently drops a staged file. If a save fails (for example a full
 disk), the file stays attached with its bytes in memory, the composer or Not working dialog
 shows a recovery warning that names the affected files, and the next change retries the save.

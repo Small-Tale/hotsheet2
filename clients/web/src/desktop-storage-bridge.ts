@@ -15,6 +15,7 @@ import {
 } from './desktop-draft-ownership';
 import { desktopOriginRejection, hasJsonContentType } from './desktop-request-guard';
 import {
+  DESKTOP_DRAFT_COLLECT_PATH,
   DESKTOP_DRAFT_FILE_HEADERS,
   DESKTOP_DRAFT_FILE_LIMIT,
   DESKTOP_DRAFT_FILES_PATH,
@@ -55,7 +56,7 @@ export function desktopStorageBridge(
     await next();
   });
   app.use(DESKTOP_DRAFT_FILES_PATH, bodyLimit({ maxSize: DESKTOP_DRAFT_FILE_LIMIT }));
-  for (const path of [DESKTOP_STORAGE_PATH, DESKTOP_DRAFT_FILES_PATH])
+  for (const path of [DESKTOP_STORAGE_PATH, DESKTOP_DRAFT_FILES_PATH, DESKTOP_DRAFT_COLLECT_PATH])
     app.use(path, async (context, next) => {
       const rejection = desktopOriginRejection(context.req.raw);
       if (rejection === 'loopback') return context.json({ error: 'Desktop storage requires a loopback host.' }, 403);
@@ -232,6 +233,18 @@ function draftFileRoutes(app: Hono, directory: string, ownership: DesktopDraftOw
       }),
     );
     return context.body(null, 204);
+  });
+  // HS2-RR4PMF: the page asks; the bridge decides everything from its own app data. Any doubt,
+  // including an unusable index or a failed read, reports an aborted run and deletes nothing.
+  app.post(DESKTOP_DRAFT_COLLECT_PATH, async (context) => {
+    try {
+      return context.json(await ownership.collect());
+    } catch (error) {
+      return context.json({
+        status: 'aborted',
+        reason: error instanceof DraftOwnershipUnusable ? error.message : 'Draft collection failed.',
+      });
+    }
   });
 }
 

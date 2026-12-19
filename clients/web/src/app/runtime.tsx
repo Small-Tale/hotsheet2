@@ -574,7 +574,7 @@ import {
 } from '../workspace-preferences';
 import {
   activeProjectRoot,
-  collectBrowserDraftFiles,
+  collectDraftFiles,
   loadProjectWorkspaceSession,
   renewBrowserDraftOwner,
   saveActiveProjectRoot,
@@ -10705,7 +10705,7 @@ export async function startHotSheetWebClient(
     }
     // Once per page load, after this tab restored and owned its drafts: collect origin draft
     // records no session or open tab references (HS2-9J99CX). Any doubt keeps every record.
-    void collectBrowserDraftFiles().catch(() => undefined);
+    void collectDraftFiles().catch(() => undefined);
   })();
   // A desktop preference save that fails after mount is shown, not only logged (HS2-2J1VE6).
   options.desktopStorage?.reportFailuresTo(showToast);
