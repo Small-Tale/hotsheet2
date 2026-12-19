@@ -1346,6 +1346,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   scripts/platform-matrix.mjs # Platform target ids, runners, target selection and per-target browser shards (HS2-6CVSWX) for platforms.yml's plan job (HS2-31RGRK; tests: platform-matrix.test.mjs)
   scripts/install-windows-arm64-gas-preprocessor.ps1 # Pinned upstream Perl assembler helper for dav1d in both native Windows arm64 jobs (HS2-BCCF8J; tests: platform-matrix.test.mjs)
   scripts/configure-windows-arm64-aws-lc.ps1 # Probe ARM clang-cl assembly and set AWS_LC_SYS_CC and CC for AWS-LC and rav1e in both native Windows arm64 jobs (HS2-XW91TJ, HS2-HK3RMC; tests: platform-matrix.test.mjs)
+  .github/workflows/webkit-measure.yml # `WebKit full-suite measurement` (HS2-9V2Q6P): manual dispatch only; six `browser-full` shards with `--browser=webkit` for cost and WebKit-only failures; never a gate
   .github/workflows/live.yml # creds-gated nightly live tier (#[ignore] codex/claude turns, GitHub/GitLab/Jira providers)
   .env                       # gitignored, machine-local live-provider settings as 1Password refs; `op run --env-file=.env -- …` (docs/12 §12.7.6)
 ```

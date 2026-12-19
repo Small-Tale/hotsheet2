@@ -1607,6 +1607,11 @@ Environment opt-in profilers (`firefox-pty-profile`, `real-pty-profile`,
 
 <!-- browser-engine-matrix:end -->
 
+`webkit-measure.yml` (HS2-9V2Q6P) is outside this matrix: a manual `workflow_dispatch`-only
+measurement that runs the six `browser-full` shards with `--browser=webkit`. It never runs on
+push, pull request or schedule and is never a gate. Each dispatch costs about three
+runner-hours and needs the maintainer's approval.
+
 Gate evidence reports the same facts. `scripts/check.sh --plan` and each receipt carry
 `browserCoverage`: the engines, files and grep of every selected and deferred Playwright stage,
 plus this CI matrix. A passing gate prints `Browser engines run locally: …` and, when browser

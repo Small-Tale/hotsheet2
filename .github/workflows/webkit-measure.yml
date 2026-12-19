@@ -1,0 +1,230 @@
+# HS2-9V2Q6P: a manually dispatched, nonblocking measurement of the full Playwright suite in
+# WebKit. It mirrors ci.yml's six `browser-full` shards (runner, setup, workers, retries and time
+# limits) and adds `--browser=webkit` to listing, planning, running and verification, so its shard
+# walls, runner minutes and WebKit-only failures compare with the Chromium shards. It never runs
+# on push, pull request or schedule, and it is never a gate: scripts/ci-gate.mjs counts only `CI`.
+# Each dispatch costs about three runner-hours; dispatch it only with the maintainer's approval.
+name: WebKit full-suite measurement
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: webkit-measure-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  webkit-full:
+    name: Full Playwright suite in WebKit (shard ${{ matrix.shard }}/6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure a git identity (tests create + commit git stores)
+        run: |
+          git config --global user.name "Hot Sheet CI"
+          git config --global user.email "ci@smalltale.invalid"
+
+      - name: Install the pinned toolchain
+        run: rustup show
+
+      - name: Cache cargo + target
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-browser-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-browser-
+
+      - name: Prefer the Ubuntu archive for Playwright dependencies
+        run: bash .github/scripts/prefer-ubuntu-archive.sh
+
+      - name: Install the AVIF decoder
+        timeout-minutes: 30
+        uses: ./.github/actions/install-linux-avif-build-dependencies
+        with:
+          extra-packages: libsecret-tools gnome-keyring dbus-user-session
+          pipefail: 'false'
+
+      - name: Build the isolated binaries that the real-server flows spawn
+        run: cargo build -p hotsheet-cli -p hotsheet-server -p hotsheet-terminals --bins --features hotsheet-aitools/test-permission-vault
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+
+      - name: Install web client dependencies
+        working-directory: clients/web
+        run: npm ci
+
+      - name: Read the installed Playwright version
+        id: playwright
+        working-directory: clients/web
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Playwright browsers
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}-chromium-webkit
+
+      - name: Install Playwright Chromium, WebKit, and Linux dependencies
+        working-directory: clients/web
+        run: |
+          for attempt in 1 2 3; do
+            if timeout --kill-after=15s 12m npx playwright install --with-deps chromium webkit; then
+              exit 0
+            else
+              status=$?
+            fi
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::error::Playwright dependency install timed out; stop this job before retrying on a locked dpkg database"
+              exit "$status"
+            fi
+            echo "::warning::Playwright dependency install attempt $attempt failed with status $status"
+            sleep $((attempt * 15))
+          done
+          echo "::error::Playwright dependency install failed after three bounded attempts"
+          exit 1
+
+      - name: Pin the browsers' UI font to metric-compatible Liberation Sans
+        timeout-minutes: 30
+        uses: ./.github/actions/pin-linux-browser-font
+        with:
+          pipefail: 'false'
+
+      # The checked-in Chromium timings plan the WebKit shards too; the list is WebKit's own.
+      - name: Plan shard ${{ matrix.shard }} by measured test duration
+        id: plan
+        working-directory: clients/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright-list.json
+        run: |
+          npx playwright test --browser=webkit --list --reporter=json > /dev/null
+          node ../../scripts/playwright-shard-plan.mjs plan --list "$PLAYWRIGHT_JSON_OUTPUT_FILE" \
+            --timings ../../.github/playwright-shard-timings.json --total 6 --shard ${{ matrix.shard }} \
+            --out "$RUNNER_TEMP/playwright-shard-${{ matrix.shard }}.txt" \
+            --summary "$GITHUB_STEP_SUMMARY" --github-output "$GITHUB_OUTPUT"
+
+      - name: Run shard ${{ matrix.shard }} of the full suite in WebKit
+        working-directory: clients/web
+        timeout-minutes: 35
+        env:
+          HOTSHEET_MEDIA_TEST_VIDEO: tests/fixtures/video-scrub.mp4
+          HOTSHEET_PLAYWRIGHT_RETRIES: '2'
+          HOTSHEET_PLAYWRIGHT_PROGRESS_FILE: ${{ runner.temp }}/playwright-progress-${{ matrix.shard }}.jsonl
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip
+        run: >-
+          dbus-run-session -- bash ../../.github/scripts/with-secret-service.sh npx playwright test
+          ${{ steps.plan.outputs.selection }} --browser=webkit --fully-parallel --workers=2
+          --reporter=blob,../../scripts/playwright-shard-progress.mjs
+
+      - name: Upload the shard's blob report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-blob-${{ matrix.shard }}
+          path: clients/web/blob-report
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # A shard that hits its time limit writes no blob; its progress file still names each result.
+      - name: Upload the shard's incremental progress
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-progress-${{ matrix.shard }}
+          path: ${{ runner.temp }}/playwright-progress-${{ matrix.shard }}.jsonl
+          retention-days: 14
+          if-no-files-found: ignore
+
+  webkit-full-report:
+    name: Full Playwright suite in WebKit (merged report)
+    needs: webkit-full
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+
+      - name: Install web client dependencies
+        working-directory: clients/web
+        run: npm ci
+
+      - name: Download the shard blob reports
+        uses: actions/download-artifact@v7
+        with:
+          pattern: playwright-blob-*
+          path: clients/web/all-blob-reports
+
+      # A measurement merges whatever shards finished; the exactly-once check below names the gap.
+      - name: Collect the shard reports that finished
+        run: |
+          mkdir -p clients/web/verified-blob-reports
+          find clients/web/all-blob-reports -name 'report-*.zip' -exec cp {} clients/web/verified-blob-reports/ \;
+          ls clients/web/verified-blob-reports
+
+      - name: Merge the shard reports
+        working-directory: clients/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
+        run: npx playwright merge-reports --reporter=html,json,list ./verified-blob-reports
+
+      - name: Browser tests that needed a retry
+        working-directory: clients/web
+        run: node ../../scripts/playwright-retries.mjs playwright-report.json --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Browser engines in this run
+        working-directory: clients/web
+        run: node ../../scripts/browser-engines.mjs --report playwright-report.json --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Slowest browser tests
+        working-directory: clients/web
+        run: node ../../scripts/test-profile.mjs --top 20 --playwright playwright-report.json || true
+
+      - name: Upload the WebKit timing report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: webkit-timing-report
+          path: clients/web/playwright-report.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Upload the merged HTML report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: webkit-report-full
+          path: clients/web/playwright-report
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Require every listed WebKit test exactly once
+        working-directory: clients/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright-list.json
+        run: |
+          npx playwright test --browser=webkit --list --reporter=json > /dev/null
+          node ../../scripts/playwright-shard-plan.mjs verify --list "$PLAYWRIGHT_JSON_OUTPUT_FILE" --report playwright-report.json
