@@ -2902,7 +2902,7 @@ checkout name>`, where the host is the machine name the peer last reported on th
   along with toolbars, toolbar text/control groups, page headers, loading indicators,
   and Lucide rendering; the client does not carry local copies of those primitives.
   The web client pins `kerfjs`, `@kerfjs/ui`, `create-kerf-component`, and
-  `eslint-plugin-kerfjs` at 5.0.0-beta.162 (HS2-QCNT47). Its Kerf/Web Awesome
+  `eslint-plugin-kerfjs` at 5.0.0-beta.163 (HS2-R92ABM). Its Kerf/Web Awesome
   spike pins the same `kerfjs` and `eslint-plugin-kerfjs` version (HS2-SY4GCT).
   Run `npx kerfjs setup --ui --guidance-source ../../AGENTS.md` from `clients/web` to
   review the proposed setup, then add `--write --yes` to apply it. The `kerf-app` and
