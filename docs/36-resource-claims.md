@@ -276,6 +276,7 @@ graphical client.
 | Holder fields and per-configuration keys                                                         | Shipped (§36.15).                                                                                         | HS2-EWGPTZ |
 | External claim-backend plugins                                                                   | Shipped (§36.16).                                                                                         | HS2-322ZSZ |
 | Upstash Redis REST backend                                                                       | Shipped (§36.17). Live database verification remains open.                                                | HS2-K9J1RK |
+| Provider ticket process claims in the CLI, server, MCP and web ticket views                      | Shipped (§36.18); server and MCP provider claim-next pending (HS2-NQF2X6)                                 | HS2-T0ENZG |
 
 The first consumer outside tickets is the machine-wide `browser-engines` pool that caps local
 Playwright WebKit browsers (HS2-M6TZB5,
@@ -1133,7 +1134,22 @@ user assignment stays separate.
     without a terminal reads it once as `process_claim_conflicts` in the `/claim-conflicts`
     answer, which the MCP shim attaches to its next ticket tool result. A loss is found when a
     surface on this machine touches the ticket. Nothing polls the backend.
-  - Web holder display: HS2-T0ENZG.
+  - **Web holder display (HS2-T0ENZG).** The checkout ticket list and the checkout ticket
+    detail fill a provider ticket's claim fields from its process claim, through
+    `TicketClaims::display`: `claimed_by` and `worker_label` name the readable holder (the
+    decrypted label, or the unreadable-holder marker), `claim_lease_expires_at` is the
+    backend's expiry, and `claim_standing` is `provisional` for a provisional claim or `lost`
+    (naming this machine's losing worker and the holder) for a recorded conflict or a loss its
+    session has not been told yet. The web list, column and detail views therefore show it
+    with the same indicator, badges and notice as a Markdown ticket's claim (HS2-ZR8B4N), and
+    name the unreadable marker "Unreadable holder". A list page reads each bound connection's
+    claims once (`ClaimBackend::list` on its namespace) and this machine's claim records once.
+    When the backend cannot list (an offline Git-ref remote), only tickets this machine holds
+    records for are read one by one, so a provisional claim still shows. A backend that cannot
+    be read leaves the rows without a claim and never fails the read. Nothing is written: losses
+    are still found by the claim routes. `process_claim_changed` is a ticket-change kind in the
+    web client, so the list and the selected ticket follow a claim, renew or release without
+    polling.
   - **Provider `claim-next` and `claim-run` (HS2-GSAA65), CLI.** The shared module is
     `hotsheet_resource_claims::ticket_claim_next`.
     - `claim-next --connection <id> [--claim-project <dir>]` checks the binding first, so an

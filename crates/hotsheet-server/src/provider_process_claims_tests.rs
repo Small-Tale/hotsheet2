@@ -116,3 +116,95 @@ fn hs2_jz7rg9_a_failed_push_stays_pending() {
     assert_eq!(deliver(&claims, &reach), 0);
     assert_eq!(claims.pending_losses().unwrap().len(), 2);
 }
+
+fn provider_ticket() -> ApiTicket {
+    let ticket = hotsheet_model::Ticket::new(
+        ulid::Ulid::new(),
+        "42",
+        "Synthetic provider ticket",
+        "issue",
+        "2026-12-19T00:00:00Z",
+        "2026-12-19T00:00:00Z",
+    );
+    ApiTicket::from_provider(&ticket, "github-demo", None)
+}
+
+#[test]
+fn hs2_t0enzg_a_process_claim_fills_the_claim_fields_markdown_tickets_use() {
+    let live = TicketClaimDisplay {
+        holder: Some("Session A".into()),
+        expires_at: Some("2026-12-19T01:00:00Z".into()),
+        provisional: false,
+        lost: None,
+    };
+    let mut ticket = provider_ticket();
+    apply_ticket_view_claim(&mut ticket, &live);
+    assert_eq!(ticket.claimed_by.as_deref(), Some("Session A"));
+    assert_eq!(ticket.worker_label.as_deref(), Some("Session A"));
+    assert_eq!(
+        ticket.claim_lease_expires_at.as_deref(),
+        Some("2026-12-19T01:00:00Z")
+    );
+    assert_eq!(ticket.claim_standing, None);
+
+    // Provisional reads as provisional, never as an exclusive claim.
+    let mut ticket = provider_ticket();
+    apply_ticket_view_claim(
+        &mut ticket,
+        &TicketClaimDisplay {
+            provisional: true,
+            ..live.clone()
+        },
+    );
+    assert_eq!(ticket.claim_standing, Some(ClaimStanding::Provisional));
+
+    // A loss wins over the live holder's standing and names both sides.
+    let mut ticket = provider_ticket();
+    apply_ticket_view_claim(
+        &mut ticket,
+        &TicketClaimDisplay {
+            lost: Some(
+                hotsheet_resource_claims::ticket_claims::TicketClaimLossDisplay {
+                    worker: "worker-a".into(),
+                    holder: "Session B".into(),
+                    detected_at: "2026-12-19T00:30:00Z".into(),
+                },
+            ),
+            holder: Some("Session B".into()),
+            ..live.clone()
+        },
+    );
+    assert_eq!(
+        ticket.claim_standing,
+        Some(ClaimStanding::Lost {
+            worker: "worker-a".into(),
+            holder: "Session B".into(),
+            holder_confirmed: None,
+            detected_at: "2026-12-19T00:30:00Z".into(),
+        })
+    );
+    assert_eq!(ticket.claimed_by.as_deref(), Some("Session B"));
+
+    // A loss with no live holder leaves the claim fields empty.
+    let mut ticket = provider_ticket();
+    apply_ticket_view_claim(
+        &mut ticket,
+        &TicketClaimDisplay {
+            holder: None,
+            expires_at: None,
+            provisional: false,
+            lost: Some(
+                hotsheet_resource_claims::ticket_claims::TicketClaimLossDisplay {
+                    worker: "worker-a".into(),
+                    holder: "Session B".into(),
+                    detected_at: String::new(),
+                },
+            ),
+        },
+    );
+    assert!(ticket.claimed_by.is_none() && ticket.claim_lease_expires_at.is_none());
+    assert!(matches!(
+        ticket.claim_standing,
+        Some(ClaimStanding::Lost { .. })
+    ));
+}

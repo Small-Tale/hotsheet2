@@ -12,6 +12,8 @@ const TICKET_CHANGE_KINDS = new Set([
   'created',
   'deleted',
   'moved',
+  // HS2-T0ENZG: a provider ticket's process claim fills its row's claim fields.
+  'process_claim_changed',
   'released',
   'renewed',
   'updated',

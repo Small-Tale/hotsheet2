@@ -26,6 +26,7 @@
 //!   releases it.
 //! - Expiry is always the backend's clock. Nothing here compares the client's time.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -773,6 +774,135 @@ impl TicketClaims {
             }
         }
         Ok(records)
+    }
+}
+
+/// HS2-T0ENZG: one provider ticket's process claim as a ticket view shows it. It carries
+/// no worker id of the live holder and no token.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketClaimDisplay {
+    /// The live holder's readable label, or [`UNREADABLE_HOLDER`]; `None` without a live
+    /// claim.
+    pub holder: Option<String>,
+    /// The live claim's expiry on the backend's clock (RFC 3339).
+    pub expires_at: Option<String>,
+    /// The live claim is provisional: it is never shown as exclusive.
+    pub provisional: bool,
+    /// A claim this machine held on the ticket that another holder took: a recorded
+    /// conflict, or a loss its session has not been told yet.
+    pub lost: Option<TicketClaimLossDisplay>,
+}
+
+/// HS2-T0ENZG: the losing side of [`TicketClaimDisplay::lost`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketClaimLossDisplay {
+    /// This machine's worker whose claim was taken.
+    pub worker: String,
+    /// The readable holder that took it, or [`UNREADABLE_HOLDER`].
+    pub holder: String,
+    /// When the taking claim was granted, when it is still the live claim; empty otherwise.
+    pub detected_at: String,
+}
+
+/// HS2-T0ENZG: reading claims for the web ticket views.
+impl TicketClaims {
+    /// The process claims of `native_ids` under `connection_id`, for ticket lists and
+    /// details. `None` when the connection is unbound. The live claims come from one
+    /// `list` of the connection's namespace and the losses and provisional state from one
+    /// read of this machine's claim records. When the backend cannot list (a Git-ref
+    /// remote that is offline), only the tickets this machine holds records for are read
+    /// one by one, so a provisional claim still shows. Tickets with nothing to show are
+    /// left out. Nothing is written: losses are found by the claim routes' reconcile.
+    pub fn display(
+        &self,
+        connection_id: &str,
+        native_ids: &[&str],
+    ) -> Result<Option<BTreeMap<String, TicketClaimDisplay>>, ClaimError> {
+        let Some(bound) = self.bound(connection_id)? else {
+            return Ok(None);
+        };
+        let mut targets: BTreeMap<String, (String, ResourceRef)> = BTreeMap::new();
+        for native in native_ids {
+            if let Ok(target) = ticket_resource(connection_id, native) {
+                targets.insert(target.resource().to_owned(), ((*native).to_owned(), target));
+            }
+        }
+        let records: Vec<Record> = self
+            .records()?
+            .into_iter()
+            .filter(|record| {
+                record.configuration == bound.configuration
+                    && record.connection_id == connection_id
+                    && targets
+                        .values()
+                        .any(|(native, _)| *native == record.native_id)
+            })
+            .collect();
+        let Some((_, first)) = targets.values().next() else {
+            return Ok(Some(BTreeMap::new()));
+        };
+        let live: Vec<Claim> = match bound.backend.list(first.namespace()) {
+            Ok(claims) => claims,
+            Err(error) if records.is_empty() => return Err(error),
+            Err(_) => {
+                let mut claims = Vec::new();
+                for (native, target) in targets.values() {
+                    if records.iter().any(|record| record.native_id == *native) {
+                        claims.extend(bound.backend.get(target)?);
+                    }
+                }
+                claims
+            }
+        };
+        let codecs = holder_codecs(&bound).ok().flatten();
+        let mut shown = BTreeMap::new();
+        for claim in &live {
+            let Some((native, _)) = targets.get(&claim.resource) else {
+                continue;
+            };
+            let provisional = is_provisional(&bound, claim)
+                || records.iter().any(|record| {
+                    record.native_id == *native
+                        && record.claim_id == claim.claim_id
+                        && record.provisional
+                });
+            shown.insert(
+                native.clone(),
+                TicketClaimDisplay {
+                    holder: Some(view(codecs.as_ref(), claim, None).holder),
+                    expires_at: Some(claim.expires_at.clone()),
+                    provisional,
+                    lost: None,
+                },
+            );
+        }
+        for record in &records {
+            let holder = match (&record.conflict, &record.lost_to) {
+                (Some(conflict), _) => conflict.clone(),
+                (None, Some(lost)) if !lost.notified => lost.holder.clone(),
+                _ => continue,
+            };
+            let entry: &mut TicketClaimDisplay = shown.entry(record.native_id.clone()).or_default();
+            if entry.lost.is_some() {
+                continue;
+            }
+            let detected_at = live
+                .iter()
+                .find(|claim| {
+                    claim.claim_id != record.claim_id
+                        && targets
+                            .get(&claim.resource)
+                            .is_some_and(|(native, _)| *native == record.native_id)
+                })
+                .map(|claim| crate::model::rfc3339(claim.acquired_at_ms))
+                .unwrap_or_default();
+            entry.lost = Some(TicketClaimLossDisplay {
+                worker: record.worker.clone(),
+                holder,
+                detected_at,
+            });
+        }
+        Ok(Some(shown))
     }
 }
 

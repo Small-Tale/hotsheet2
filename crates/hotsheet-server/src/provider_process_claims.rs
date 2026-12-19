@@ -12,7 +12,7 @@
 //! lost it, the same way lost Git claims are pushed (HS2-1639Q0). One whose session is not
 //! reachable stays pending for MCP workers' `/claim-conflicts` reads and the next route call.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path as FsPath, PathBuf};
 
 use axum::Json;
@@ -20,8 +20,10 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use hotsheet_resource_claims::ticket_claim_routes::{self, TicketClaimAction, TicketClaimRequest};
 use hotsheet_resource_claims::ticket_claims::{
-    ProcessClaimLoss, TicketClaimError, TicketClaims, loss_message,
+    ProcessClaimLoss, TicketClaimDisplay, TicketClaimError, TicketClaims, loss_message,
 };
+use hotsheet_ticketing::claim_gate::ClaimStanding;
+use hotsheet_ticketing::wire::ApiTicket;
 use serde_json::Value;
 
 use crate::AppState;
@@ -188,4 +190,54 @@ pub(crate) fn take_notices(
     TicketClaims::open(state.machine_home(), None)
         .take_notices(workers)
         .unwrap_or_default()
+}
+
+/// HS2-T0ENZG: the process claims the web ticket views show for `native_ids` of a
+/// provider connection, read through the same `ticket_claims` workflow as the routes (one
+/// backend read per call). Empty for an unbound connection, and for a backend that cannot
+/// be read: the claim display never fails a ticket read.
+pub(crate) fn ticket_view_claims(
+    state: &AppState,
+    checkout_root: &FsPath,
+    connection_id: &str,
+    native_ids: &[&str],
+) -> BTreeMap<String, TicketClaimDisplay> {
+    if native_ids.is_empty() {
+        return BTreeMap::new();
+    }
+    match TicketClaims::open(state.machine_home(), Some(checkout_root))
+        .display(connection_id, native_ids)
+    {
+        Ok(found) => found.unwrap_or_default(),
+        Err(error) => {
+            tracing::warn!(
+                connection = connection_id,
+                %error,
+                "provider process claims could not be read for the ticket views"
+            );
+            BTreeMap::new()
+        }
+    }
+}
+
+/// HS2-T0ENZG: show a provider ticket's process claim in the claim fields a Markdown
+/// ticket's claim fills, so every view keeps one claim indicator: the readable holder,
+/// the backend's expiry, and `claim_standing` for a provisional claim or a claim this
+/// machine lost.
+pub(crate) fn apply_ticket_view_claim(ticket: &mut ApiTicket, display: &TicketClaimDisplay) {
+    if let (Some(holder), Some(expires_at)) = (&display.holder, &display.expires_at) {
+        ticket.claimed_by = Some(holder.clone());
+        ticket.worker_label = Some(holder.clone());
+        ticket.claim_lease_expires_at = Some(expires_at.clone());
+    }
+    if let Some(lost) = &display.lost {
+        ticket.claim_standing = Some(ClaimStanding::Lost {
+            worker: lost.worker.clone(),
+            holder: lost.holder.clone(),
+            holder_confirmed: None,
+            detected_at: lost.detected_at.clone(),
+        });
+    } else if display.provisional && display.holder.is_some() {
+        ticket.claim_standing = Some(ClaimStanding::Provisional);
+    }
 }

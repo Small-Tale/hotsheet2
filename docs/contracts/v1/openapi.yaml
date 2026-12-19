@@ -35564,7 +35564,9 @@ components:
         has not been told yet; `holder` is the readable holder label or the unreadable-holder marker. HS2-92BV6R:
         `holder_confirmed: false` means merged history retains a live local attempt without a projected holder; `holder`
         is empty and no other holder is asserted. Omitted `holder_confirmed` retains the earlier meaning. Absent
-        otherwise.
+        otherwise. HS2-T0ENZG: a provider ticket of a connection bound to a claim backend carries the same standing for
+        its process claim (docs/36 §36.18), with `claimed_by`, `worker_label` and `claim_lease_expires_at` naming its
+        readable holder and backend expiry.
       oneOf:
         - type: object
           required:

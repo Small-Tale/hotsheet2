@@ -10,7 +10,7 @@ import {
   nextPhaseEstimateTick,
 } from '../active-ticket-work';
 import type { CheckoutTicketCounts, TicketRow as WireTicketRow } from '../api';
-import { claimHolderName } from '../claim-holder';
+import { claimHolderName, readableClaimHolder } from '../claim-holder';
 import type { LiveClaimNoticeProps } from '../components/active-claim';
 import type { Project } from '../interactions/types';
 import { entryOf } from '../record-entry';
@@ -141,7 +141,7 @@ export function claimNotice(ticket: WireTicketRow, now: number): LiveClaimNotice
       agentName: standing.worker,
       standing: {
         kind: 'lost',
-        holder: standing.holder,
+        holder: readableClaimHolder(standing.holder),
         ...(standing.holder_confirmed === false ? { holderConfirmed: false } : {}),
       },
     };

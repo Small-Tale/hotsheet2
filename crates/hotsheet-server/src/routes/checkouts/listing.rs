@@ -515,9 +515,25 @@ fn merge_checkout_page(
                     });
                 }
             };
+            // HS2-T0ENZG: a bound connection's process claims, read once for the batch.
+            let kept: Vec<&str> = page
+                .items
+                .iter()
+                .filter(|item| keeps(&item.ticket.slug))
+                .map(|item| item.ticket.native_id.as_str())
+                .collect();
+            let process_claims = crate::provider_process_claims::ticket_view_claims(
+                state,
+                FsPath::new(&checkout.root),
+                &source.connection_id,
+                &kept,
+            );
             let mut batch = Vec::with_capacity(page.items.len());
             for item in page.items {
                 let mut ticket = item.ticket;
+                if let Some(display) = process_claims.get(&ticket.native_id) {
+                    crate::provider_process_claims::apply_ticket_view_claim(&mut ticket, display);
+                }
                 let key = MergeKey::from_ticket(&ticket);
                 if !keeps(&ticket.slug) {
                     batch.push(checkout_page::SourceRow {

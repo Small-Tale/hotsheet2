@@ -59,6 +59,8 @@ describe('project change long polling', () => {
     expect(containsTicketChange(response(1, 'changed'))).toBe(true);
     expect(containsTicketChange(response(1, 'claimed'))).toBe(true);
     expect(containsTicketChange(response(1, 'activity'))).toBe(false);
+    // HS2-T0ENZG: a provider process claim changes its row's claim fields.
+    expect(containsTicketChange(response(1, 'process_claim_changed'))).toBe(true);
     expect(containsTicketChange(response(1, undefined, true))).toBe(true);
   });
 

@@ -647,8 +647,24 @@ pub(crate) async fn get_checkout_ticket(
     Path((reference, id)): Path<(String, String)>,
 ) -> Result<Json<CheckoutTicketDetail>, ApiError> {
     tokio::task::spawn_blocking(move || {
-        let (checkout, _, mut resolved) = resolve_checkout_ticket(&state, &reference, &id)?;
+        let (checkout, source, mut resolved) = resolve_checkout_ticket(&state, &reference, &id)?;
         resolved.ticket = contextualize_api_ticket(resolved.ticket, &checkout.settings())?;
+        // HS2-T0ENZG: a provider ticket shows its bound process claim like a list row.
+        if source.provider != "git" {
+            let native = resolved.ticket.native_id.clone();
+            let claims = crate::provider_process_claims::ticket_view_claims(
+                &state,
+                std::path::Path::new(&checkout.root),
+                &source.connection_id,
+                &[native.as_str()],
+            );
+            if let Some(display) = claims.get(&native) {
+                crate::provider_process_claims::apply_ticket_view_claim(
+                    &mut resolved.ticket,
+                    display,
+                );
+            }
+        }
         Ok(Json(checkout_ticket_detail(&state, &checkout.id, resolved)))
     })
     .await

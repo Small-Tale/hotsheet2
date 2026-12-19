@@ -689,3 +689,144 @@ fn hs2_jz7rg9_a_promoted_provisional_claim_is_never_a_false_conflict() {
     assert!(a.reconcile(connection, native).unwrap().is_empty());
     assert!(a.pending_losses().unwrap().is_empty());
 }
+
+#[test]
+fn hs2_t0enzg_display_names_live_holders_from_one_list_and_leaves_out_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(
+        session(dir.path(), None)
+            .display("github-small-tale-demo", &["42"])
+            .unwrap()
+            .is_none(),
+        "an unbound connection shows nothing"
+    );
+    let f = local();
+    let (a, viewer) = (f.session("a"), f.session("viewer"));
+    let connection = "github-small-tale-demo";
+    // `x.7` is outside the resource grammar's plain form: it is stored hashed.
+    for native in ["42", "x.7"] {
+        a.claim(connection, native, "worker-a", Some("Session A"), LEASE)
+            .unwrap();
+    }
+    // Another connection's claim on the same native id is a different resource.
+    a.claim("gitlab-demo-group", "42", "worker-a", Some("Other"), LEASE)
+        .unwrap();
+    let shown = viewer
+        .display(connection, &["42", "x.7", "43"])
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        shown.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["42", "x.7"]
+    );
+    let row = &shown["42"];
+    assert_eq!(row.holder.as_deref(), Some("Session A"));
+    assert!(!row.provisional && row.lost.is_none());
+    let live = f
+        .backend
+        .get(&ticket_resource(connection, "42").unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.expires_at.as_deref(), Some(live.expires_at.as_str()));
+    // Nothing for an empty page; after expiry on the backend clock, nothing at all.
+    assert!(viewer.display(connection, &[]).unwrap().unwrap().is_empty());
+    f.clock.advance_ms(61_000);
+    assert!(
+        viewer
+            .display(connection, &["42", "x.7"])
+            .unwrap()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn hs2_t0enzg_display_shows_the_unreadable_marker_without_the_key() {
+    let f = local();
+    f.session("a")
+        .claim("jira-demo", "DEMO-7", "worker-a", Some("Label Text"), LEASE)
+        .unwrap();
+    let other = Arc::new(LocalBackend::new(
+        f.dir.path().join("backend"),
+        f.clock.clone(),
+        key(9),
+    ));
+    let reader = session(
+        &f.dir.path().join("reader"),
+        Some(bound(other, HolderKeying::Required)),
+    );
+    let shown = reader.display("jira-demo", &["DEMO-7"]).unwrap().unwrap();
+    assert_eq!(shown["DEMO-7"].holder.as_deref(), Some(UNREADABLE_HOLDER));
+    assert!(!serde_json::to_string(&shown).unwrap().contains("worker-a"));
+}
+
+#[test]
+fn hs2_t0enzg_display_shows_a_loss_until_it_is_told_and_its_new_holder() {
+    let f = local();
+    let machine = f.session("machine");
+    let (connection, native) = TICKETS[1];
+    machine
+        .claim(connection, native, "worker-a", Some("Session A"), LEASE)
+        .unwrap();
+    f.clock.advance_ms(61_000);
+    machine
+        .claim(connection, native, "worker-b", Some("Session B"), LEASE)
+        .unwrap();
+    assert_eq!(machine.reconcile(connection, native).unwrap().len(), 1);
+    let shown = machine.display(connection, &[native]).unwrap().unwrap();
+    let row = &shown[native];
+    assert_eq!(row.holder.as_deref(), Some("Session B"));
+    let lost = row.lost.as_ref().unwrap();
+    assert_eq!(
+        (lost.worker.as_str(), lost.holder.as_str()),
+        ("worker-a", "Session B")
+    );
+    assert!(!lost.detected_at.is_empty());
+    // Told once: the loss no longer shows, the live holder still does.
+    machine.take_notices(&["worker-a"]).unwrap();
+    let shown = machine.display(connection, &[native]).unwrap().unwrap();
+    assert!(shown[native].lost.is_none());
+    assert_eq!(shown[native].holder.as_deref(), Some("Session B"));
+}
+
+#[test]
+fn hs2_t0enzg_display_marks_provisional_offline_and_a_conflict_after_reconnect() {
+    let r = remote();
+    let a = r.session(&r.a, OfflinePolicy::Provisional, true);
+    let b = r.session(&r.b, OfflinePolicy::Provisional, true);
+    let (connection, native) = TICKETS[0];
+    r.offline(&r.a);
+    a.claim(connection, native, "worker-a", Some("Session A"), LEASE)
+        .unwrap();
+    // The remote cannot be listed: the ticket this machine holds is read on its own.
+    let shown = a.display(connection, &[native, "43"]).unwrap().unwrap();
+    let row = &shown[native];
+    assert_eq!(row.holder.as_deref(), Some("Session A"));
+    assert!(
+        row.provisional,
+        "a provisional claim never shows as exclusive"
+    );
+    assert!(!shown.contains_key("43"));
+
+    b.claim(connection, native, "worker-b", Some("Session B"), LEASE)
+        .unwrap();
+    r.reconnect(&r.a);
+    assert_eq!(
+        a.renew(connection, native, "worker-a", LEASE)
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let shown = a.display(connection, &[native]).unwrap().unwrap();
+    let row = &shown[native];
+    assert_eq!(row.holder.as_deref(), Some("Session B"));
+    assert!(!row.provisional);
+    assert_eq!(row.lost.as_ref().unwrap().holder, "Session B");
+    // Released, the conflict is gone; the winner still shows.
+    assert!(!a.release(connection, native, "worker-a").unwrap());
+    let shown = a.display(connection, &[native]).unwrap().unwrap();
+    assert!(shown[native].lost.is_none());
+    // A machine with nothing recorded cannot read an offline remote: the error surfaces.
+    r.offline(&r.b);
+    assert!(b.display(connection, &["99"]).is_err());
+}

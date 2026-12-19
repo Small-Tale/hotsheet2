@@ -56,3 +56,21 @@ describe('claimNotice (HS2-ZR8B4N)', () => {
     expect(claimNotice(row({ ...live, claimed_by: 'worker-b' }), NOW)).toMatchObject({ agentName: 'worker-b' });
   });
 });
+
+describe('claimNotice for provider process claims (HS2-T0ENZG)', () => {
+  it('names a holder this machine cannot decrypt as an unreadable holder, live or as the taker of a loss', () => {
+    const marker = '(holder unreadable: configuration key not available)';
+    const holder = { ...live, claimed_by: marker, worker_label: marker };
+    expect(claimNotice(row(holder), NOW)).toMatchObject({ agentName: 'Unreadable holder' });
+    expect(
+      claimNotice(
+        row({ ...holder, claim_standing: { kind: 'lost', worker: 'worker-a', holder: marker, detected_at: '' } }),
+        NOW,
+      ),
+    ).toEqual({ agentName: 'worker-a', standing: { kind: 'lost', holder: 'Unreadable holder' } });
+    expect(claimNotice(row({ ...holder, claim_standing: { kind: 'provisional' } }), NOW)).toMatchObject({
+      agentName: 'Unreadable holder',
+      standing: { kind: 'provisional' },
+    });
+  });
+});
