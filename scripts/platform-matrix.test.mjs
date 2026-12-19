@@ -108,10 +108,24 @@ test('HS2-6CVSWX plans duration-balanced browser shards for every selected core 
   assert.ok(planOutputs('tauri').includes(`browsers=${JSON.stringify({ include: [] })}`));
 });
 
+test('HS2-SX2YWN installs each package from its own directory so npm keeps the runner cache', ROOT_TEST_OPTIONS, () => {
+  // A CLI --prefix also moves npm's global npmrc, which holds C:\npm\cache on hosted Windows.
+  const workflows = ['platforms.yml', 'ci.yml', 'ci-quick.yml', 'release.yml', 'live.yml'].map((name) =>
+    readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8'),
+  );
+  for (const text of workflows) assert.doesNotMatch(text, /npm (ci|install)\b[^\n]*--prefix/);
+  const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  browsers:'));
+  const tauri = workflow.slice(workflow.indexOf('\n  tauri:'), workflow.indexOf('\n  failure-tickets:'));
+  for (const job of [core, tauri]) {
+    assert.match(job, /\n {10}\(cd migrator && npm ci\)\n/);
+    assert.match(job, /\n {10}\(cd clients\/web && npm ci\)\n/);
+  }
+});
+
 test('HS2-CWP7G0 runs real screen saver hosting only on macOS ARM64 Core', ROOT_TEST_OPTIONS, () => {
   const name = 'Check native screen saver hosting (macOS)';
   const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  browsers:'));
-  const dependencies = core.indexOf('npm ci --prefix clients/web');
+  const dependencies = core.indexOf('(cd clients/web && npm ci)');
   const begin = core.indexOf(`\n      - name: ${name}\n`);
   assert.ok(dependencies >= 0 && begin > dependencies);
   const step = core.slice(begin, core.indexOf('\n      - name:', begin + 1));

@@ -241,12 +241,15 @@ jobs:
 
       # Every suite below runs even when an earlier suite fails, so one red step never hides
       # another; they all wait for this last setup step.
+      # HS2-SX2YWN: install each package from its own directory. A CLI --prefix also moves npm's
+      # global npmrc, so on hosted Windows it bypassed the runner's C:\npm\cache setting and left
+      # the cached PG18 fixture archive (and setup-node's cache) in a different directory.
       - name: Install Node dependencies
         id: ready
         run: |
           npm ci
-          npm ci --prefix clients/web
-          npm ci --prefix migrator
+          (cd clients/web && npm ci)
+          (cd migrator && npm ci)
 
       - name: Check native screen saver hosting (macOS)
         if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.target == 'macos-arm64' }}
@@ -475,7 +478,7 @@ jobs:
       - name: Install Node dependencies
         run: |
           npm ci
-          npm ci --prefix clients/web
+          (cd clients/web && npm ci)
 
       - name: Prefer the Ubuntu archive for Playwright dependencies
         if: matrix.os == 'linux'
@@ -744,8 +747,8 @@ jobs:
 
       - name: Install Node dependencies
         run: |
-          npm ci --prefix clients/web
-          npm ci --prefix migrator
+          (cd clients/web && npm ci)
+          (cd migrator && npm ci)
 
       # Builds the web bundle, the bridge, the release server/CLI/MCP binaries, and stages them as
       # the shell's external binaries. setup-node's official Node binary is the bundled runtime.
