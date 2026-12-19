@@ -77,7 +77,7 @@ export function interleaveByRank<T>(
     merged: T[] = [];
   for (const item of items) {
     const rank = rankOf(item);
-    while (queue.length && (rank === undefined || queue[0].rank < rank)) merged.push(queue.shift()!.item);
+    while (queue[0] && (rank === undefined || queue[0].rank < rank)) merged.push(queue.shift()!.item);
     merged.push(item);
   }
   return [...merged, ...queue.map((entry) => entry.item)];

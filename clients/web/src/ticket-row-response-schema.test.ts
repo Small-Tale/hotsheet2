@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
+import { defined } from './test-defined';
 import { ticketRowReplySchema, ticketRowResponseSchema } from './ticket-row-response-schema';
 
 const complete = {
@@ -26,7 +27,11 @@ describe('HS2-55KMNR ticket row responses', () => {
       components: { schemas: Record<string, { properties: Record<string, unknown> }> };
     };
     const { Ticket, TicketRow } = contract.components.schemas;
-    const fields = new Set([...Object.keys(Ticket.properties), ...Object.keys(TicketRow.properties), 'store']);
+    const fields = new Set([
+      ...Object.keys(defined(Ticket).properties),
+      ...Object.keys(defined(TicketRow).properties),
+      'store',
+    ]);
     expect(Object.keys(ticketRowReplySchema.shape).sort()).toEqual([...fields].sort());
   });
 

@@ -18,6 +18,7 @@ import {
   formatCiElapsed,
 } from './ci-presentation';
 import type { RightNowCi } from './stats-right-now';
+import { defined } from './test-defined';
 
 const SECOND = 1_000,
   MINUTE = 60 * SECOND,
@@ -121,9 +122,9 @@ describe('several shown runs (HS2-D3JJ49)', () => {
   it('reads CI for one run, or runs that differ in nothing', () => {
     const one = [named('CI')];
     expect(ciRunNaming(one)).toEqual({ workflows: false, branches: false });
-    expect(ciRunName(one[0], ciRunNaming(one))).toBe('CI');
+    expect(ciRunName(defined(one[0]), ciRunNaming(one))).toBe('CI');
     expect(ciRunNaming([])).toEqual({ workflows: false, branches: false });
-    expect(ciChipText(one[0], 'CI')).toBe('CI · 1:00');
+    expect(ciChipText(defined(one[0]), 'CI')).toBe('CI · 1:00');
   });
 
   it('names the workflow when workflows differ, and the branch when branches differ', () => {
@@ -131,9 +132,9 @@ describe('several shown runs (HS2-D3JJ49)', () => {
       byWorkflow = ciRunNaming(workflows);
     expect(byWorkflow).toEqual({ workflows: true, branches: false });
     expect(workflows.map((run) => ciRunName(run, byWorkflow))).toEqual(['CI', 'Platforms']);
-    expect(ciChipText(workflows[1], ciRunName(workflows[1], byWorkflow))).toBe('Platforms · 1:00');
-    expect(ciRunLabel(workflows[1], byWorkflow)).toBe('main Platforms');
-    expect(ciRow(workflows[1], byWorkflow).label).toBe('Platforms running');
+    expect(ciChipText(defined(workflows[1]), ciRunName(defined(workflows[1]), byWorkflow))).toBe('Platforms · 1:00');
+    expect(ciRunLabel(defined(workflows[1]), byWorkflow)).toBe('main Platforms');
+    expect(ciRow(defined(workflows[1]), byWorkflow).label).toBe('Platforms running');
     expect(ciRow({ ...named('CI', 'docs'), status: 'queued' }, { workflows: false, branches: true }).label).toBe(
       'docs CI queued',
     );
@@ -142,14 +143,14 @@ describe('several shown runs (HS2-D3JJ49)', () => {
       byBranch = ciRunNaming(branches);
     expect(byBranch).toEqual({ workflows: false, branches: true });
     expect(branches.map((run) => ciRunName(run, byBranch))).toEqual(['main CI', 'docs CI']);
-    expect(ciChipText({ ...branches[1], status: 'queued' }, 'docs CI')).toBe('docs CI · queued');
-    expect(ciChipText({ ...branches[1], status: 'failure' }, 'docs CI')).toBe('docs CI failed');
+    expect(ciChipText({ ...defined(branches[1]), status: 'queued' }, 'docs CI')).toBe('docs CI · queued');
+    expect(ciChipText({ ...defined(branches[1]), status: 'failure' }, 'docs CI')).toBe('docs CI failed');
 
     const both = [named('CI', 'main'), named('Platforms', 'release/2026-11-long-name')];
-    expect(ciRunName(both[1], ciRunNaming(both))).toBe('release/2026-11… Platforms');
+    expect(ciRunName(defined(both[1]), ciRunNaming(both))).toBe('release/2026-11… Platforms');
     // A run without a workflow reads CI among named ones.
     const unnamed = [{ ...ci('queued'), branch: 'main' }, named('Platforms')];
-    expect(ciRunName(unnamed[0], ciRunNaming(unnamed))).toBe('CI');
+    expect(ciRunName(defined(unnamed[0]), ciRunNaming(unnamed))).toBe('CI');
     expect(ciRunName(named('A very long workflow name'), { workflows: true, branches: false })).toBe(
       'A very long wor…',
     );

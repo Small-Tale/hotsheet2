@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 
 import type { FullTicket, ToolConnection } from '../src/api';
+import { defined } from '../src/test-defined';
 import { manualWebKitTest as test } from './browser-slot';
 import { insecureOriginProxy, remoteOrigin } from './insecure-origin';
 import { backOnPhone, phoneTicketView } from './phone-stack';
@@ -122,7 +123,7 @@ for (const width of [390, 1280]) {
           return route.fulfill({ status: 503, json: { error: 'Test tool is offline' } });
         }
         if (path.endsWith('/attachments') && request.method() === 'POST') {
-          uploads.push(decodeURIComponent(request.headers()['x-hotsheet-attachment-batch']));
+          uploads.push(decodeURIComponent(defined(request.headers()['x-hotsheet-attachment-batch'])));
           // Hold the first attachment on the second ticket. Ticket creation deliberately
           // projects and opens the ticket before its sequential attachment batch settles,
           // so the visible details editor is not the batch-completion boundary.
@@ -136,7 +137,7 @@ for (const width of [390, 1280]) {
           headers: { ...request.headers(), 'X-Hotsheet-Secret': server.secret },
         });
         if (path.endsWith('/attachments') && request.method() === 'POST' && response.ok())
-          storedUploads.push(decodeURIComponent(request.headers()['x-hotsheet-attachment-batch']));
+          storedUploads.push(decodeURIComponent(defined(request.headers()['x-hotsheet-attachment-batch'])));
         return route.fulfill({ response });
       });
       await page.goto(remoteOrigin);

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 import { checkoutReplySchema, checkoutSchema, ticketSourceSchema } from './checkout-response-schema';
+import { defined } from './test-defined';
 
 const contract = parse(readFileSync(new URL('../../../docs/contracts/v1/openapi.yaml', import.meta.url), 'utf8')) as {
   components: { schemas: Record<string, { required: string[]; properties: Record<string, unknown> }> };
@@ -14,7 +15,7 @@ describe('HS2-D3SXNB checkout schemas', () => {
     { name: 'Checkout', schema: checkoutSchema },
     { name: 'TicketSource', schema: ticketSourceSchema },
   ])('matches the OpenAPI $name properties and required fields', ({ name, schema }) => {
-    const documented = contract.components.schemas[name];
+    const documented = defined(contract.components.schemas[name]);
     const required = Object.entries(schema.shape)
       .filter(([, field]) => !field.safeParse(undefined).success)
       .map(([key]) => key);

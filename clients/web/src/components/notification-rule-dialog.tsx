@@ -147,7 +147,7 @@ export function NotificationRuleDialog({ editor, channels, viewChoices = [], rul
               { value: '', label: 'Any' },
               ...NOTIFICATION_SEVERITIES.map((severity) => ({
                 value: severity,
-                label: severity[0].toUpperCase() + severity.slice(1),
+                label: severity.charAt(0).toUpperCase() + severity.slice(1),
               })),
             ]}
           />

@@ -138,14 +138,16 @@ export function FeedbackPrompt({
       <List gap="2xs">
         {choices.groups.map((group, index) => (
           <>
-            <FeedbackBlocks
-              source={choices.regions[index].source}
-              sourceStart={choices.regions[index].sourceStart}
-              noteId={id}
-              replies={inlineReplies}
-              attachmentContext={attachmentContext}
-              replyable={replyable}
-            />
+            {choices.regions[index] && (
+              <FeedbackBlocks
+                source={choices.regions[index].source}
+                sourceStart={choices.regions[index].sourceStart}
+                noteId={id}
+                replies={inlineReplies}
+                attachmentContext={attachmentContext}
+                replyable={replyable}
+              />
+            )}
             {group.inlineQuestion && group.question && (
               // A `CHOICE: question` header carries its question on the header line (HS2-3MHSBS).
               <div class="note-card__feedback-question">
@@ -205,14 +207,16 @@ export function FeedbackPrompt({
             </List>
           </>
         ))}
-        <FeedbackBlocks
-          source={trailing.source}
-          sourceStart={trailing.sourceStart}
-          noteId={id}
-          replies={inlineReplies}
-          attachmentContext={attachmentContext}
-          replyable={replyable}
-        />
+        {trailing && (
+          <FeedbackBlocks
+            source={trailing.source}
+            sourceStart={trailing.sourceStart}
+            noteId={id}
+            replies={inlineReplies}
+            attachmentContext={attachmentContext}
+            replyable={replyable}
+          />
+        )}
       </List>
     </div>
   );

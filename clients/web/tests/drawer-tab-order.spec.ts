@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { MOBILE_BREAKPOINT } from '../src/mobile-layout';
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject } from './open-mocked-project';
@@ -146,7 +147,7 @@ async function installFixture(page: import('@playwright/test').Page) {
     if (path.endsWith('/terminals') && request.method() === 'GET') return route.fulfill({ json: terminals });
     const terminal = path.match(/\/terminals\/([^/]+)$/);
     if (terminal && request.method() === 'DELETE') {
-      terminals = terminals.filter((item) => item.id !== decodeURIComponent(terminal[1]));
+      terminals = terminals.filter((item) => item.id !== decodeURIComponent(defined(terminal[1])));
       return route.fulfill({ status: 204 });
     }
     if (path.endsWith('/repository/status'))

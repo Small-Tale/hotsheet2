@@ -42,8 +42,8 @@ async function expectPaintedText(page: Page, row: Locator) {
     let light = 0,
       dark = 0;
     for (let index = 0; index < rgba.length; index += 4) {
-      if (rgba[index] > 140 && rgba[index + 1] > 140 && rgba[index + 2] > 140) light++;
-      if (rgba[index] < 30 && rgba[index + 1] < 30 && rgba[index + 2] < 30) dark++;
+      if (rgba[index]! > 140 && rgba[index + 1]! > 140 && rgba[index + 2]! > 140) light++;
+      if (rgba[index]! < 30 && rgba[index + 1]! < 30 && rgba[index + 2]! < 30) dark++;
     }
     return { light, dark };
   }, pixels.toString('base64'));

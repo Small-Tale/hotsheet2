@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { TicketRow } from './api';
 import { remoteProjectId } from './remote-projects/identity';
+import { defined } from './test-defined';
 import {
   bestTicketCopies,
   parseTicketLinkReference,
@@ -96,7 +97,10 @@ describe('ticket link resolution', () => {
 
   it('returns every distinct exact source match for a simple choice dialog', () => {
     const duplicate = ticket('HS2-SHARED1', 'jira', 'Shared from Jira');
-    const withDuplicates = [{ ...projects[0], tickets: [...projects[0].tickets, duplicate, duplicate] }, projects[1]];
+    const withDuplicates = [
+      { ...defined(projects[0]), tickets: [...defined(projects[0]).tickets, duplicate, duplicate] },
+      defined(projects[1]),
+    ];
     const result = resolveTicketLink(parseTicketLinkReference('HS2-SHARED1')!, withDuplicates, 'alpha-01');
     expect(result.kind).toBe('choose');
     if (result.kind !== 'choose') throw new Error('Expected multiple exact matches.');
@@ -110,7 +114,10 @@ describe('ticket link resolution', () => {
 
   it('resolves a bare legacy HS-N reference to the imported ticket by legacy_number (HS2-XB5R3Y)', () => {
     const imported = { ...ticket('HS2-IMPORTED1', 'git'), legacy_number: 'HS-1234' };
-    const withLegacy = [{ ...projects[0], tickets: [...projects[0].tickets, imported] }, projects[1]];
+    const withLegacy = [
+      { ...defined(projects[0]), tickets: [...defined(projects[0]).tickets, imported] },
+      defined(projects[1]),
+    ];
     const reference = parseTicketLinkReference('HS-1234')!;
     // Detection already handles HS-N (it matches the shared slug pattern).
     expect(reference).toEqual({ raw: 'HS-1234', slug: 'HS-1234' });
@@ -119,7 +126,9 @@ describe('ticket link resolution', () => {
       match: { projectId: 'alpha-01', slug: 'HS2-IMPORTED1', qualifiedId: 'git:HS2-IMPORTED1' },
     });
     // The retained number matches case-insensitively even if stored in a different case.
-    const lowerStored = [{ ...projects[0], tickets: [{ ...ticket('HS2-IMPORTED2', 'git'), legacy_number: 'hs-777' }] }];
+    const lowerStored = [
+      { ...defined(projects[0]), tickets: [{ ...ticket('HS2-IMPORTED2', 'git'), legacy_number: 'hs-777' }] },
+    ];
     expect(resolveTicketLink(parseTicketLinkReference('HS-777')!, lowerStored, 'alpha-01').kind).toBe('open');
     // A legacy number no ticket carries still reports not-found.
     expect(resolveTicketLink(parseTicketLinkReference('HS-9999')!, withLegacy, 'alpha-01').kind).toBe('not_found');
@@ -127,7 +136,7 @@ describe('ticket link resolution', () => {
 
   it('resolves a single-digit legacy HS-N reference to the imported ticket (HS2-T9TVYT)', () => {
     const imported = { ...ticket('HS2-IMPORTED1', 'git'), legacy_number: 'HS-7' };
-    const withLegacy = [{ ...projects[0], tickets: [...projects[0].tickets, imported] }];
+    const withLegacy = [{ ...defined(projects[0]), tickets: [...defined(projects[0]).tickets, imported] }];
     expect(resolveTicketLink(parseTicketLinkReference('HS-7')!, withLegacy, 'alpha-01')).toMatchObject({
       kind: 'open',
       match: { slug: 'HS2-IMPORTED1' },
@@ -138,8 +147,8 @@ describe('ticket link resolution', () => {
     const importedA = { ...ticket('HS2-IMPA', 'git'), legacy_number: 'HS-42' };
     const importedB = { ...ticket('HS2-IMPB', 'git'), legacy_number: 'HS-42' };
     const withLegacy = [
-      { ...projects[0], tickets: [...projects[0].tickets, importedA] },
-      { ...projects[1], tickets: [...projects[1].tickets, importedB] },
+      { ...defined(projects[0]), tickets: [...defined(projects[0]).tickets, importedA] },
+      { ...defined(projects[1]), tickets: [...defined(projects[1]).tickets, importedB] },
     ];
     const result = resolveTicketLink(parseTicketLinkReference('HS-42')!, withLegacy, 'alpha-01');
     expect(result.kind).toBe('choose');
@@ -182,7 +191,7 @@ describe('copies of one ticket in several tabs (HS2-MBFGRV)', () => {
     const second = remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAX', 'hotsheet2-abc');
     expect(bestTicketCopies([copy(remote), copy(second)]).map((match) => match.projectId)).toEqual([remote]);
     // A copy without a timestamp never wins over a dated one.
-    expect(bestTicketCopies([copy('local', { updatedAt: undefined }), copy(remote)])[0].projectId).toBe(remote);
+    expect(bestTicketCopies([copy('local', { updatedAt: undefined }), copy(remote)])[0]?.projectId).toBe(remote);
   });
 
   it('keeps different tickets that share a slug, and never merges non-ULID provider ids', () => {

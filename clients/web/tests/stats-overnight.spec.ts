@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import type { LiveHistoryList, LiveStoreState } from '../src/api';
 import { liveHistoryState } from '../src/overnight-timeline';
+import { defined } from '../src/test-defined';
 import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
 import { openDemoProject } from './mobile-project-fixture';
 
@@ -55,7 +56,7 @@ test('Stats Overnight shows a lane per project with state segments and completio
   await expect(card).toBeVisible();
   await expect.poll(() => reads.length).toBe(1);
   // Standby was never entered: the last 12 hours.
-  expect(Math.abs(reads[0] - (now - 12 * HOUR))).toBeLessThan(60_000);
+  expect(Math.abs(defined(reads[0]) - (now - 12 * HOUR))).toBeLessThan(60_000);
   const lanes = card.locator('[role="listitem"]');
   await expect(lanes).toHaveCount(3);
   // Lanes stay in name order.
@@ -82,7 +83,7 @@ test('Stats Overnight shows a lane per project with state segments and completio
     ),
   );
   expect(order[0]).toBeGreaterThanOrEqual(0);
-  expect(order[0]).toBeLessThan(order[1]);
+  expect(order[0]).toBeLessThan(defined(order[1]));
 
   // Rendering and the display clock read nothing more.
   expect(reads).toHaveLength(1);
@@ -92,7 +93,7 @@ test('Stats Overnight shows a lane per project with state segments and completio
   await select.locator('.kui-select__trigger').click();
   await select.locator('.kui-select__option[data-value="24h"]').click();
   await expect.poll(() => reads.length).toBe(2);
-  expect(Math.abs(reads[1] - (now - 24 * HOUR))).toBeLessThan(60_000);
+  expect(Math.abs(defined(reads[1]) - (now - 24 * HOUR))).toBeLessThan(60_000);
   await expect(select).toHaveJSProperty('value', '24h');
   // Captures show the resting card, not the select's focus ring.
   await page.evaluate(() => {

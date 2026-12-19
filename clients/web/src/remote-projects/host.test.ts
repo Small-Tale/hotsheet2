@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import {
   beginRemotePairing,
   cliBinary,
@@ -171,8 +172,12 @@ describe('HS2-TY4B90 desktop pairing admission', () => {
     expect(request).toHaveBeenCalledTimes(65);
 
     request.mockImplementation(async () => new Response(null, { status: 409 }));
-    await expect(finishRemotePairing(live.handle)).rejects.toThrow('Approval is pending or expired on the host Mac.');
-    await expect(finishRemotePairing(live.handle)).rejects.toThrow('Approval is pending or expired on the host Mac.');
+    await expect(finishRemotePairing(defined(live).handle)).rejects.toThrow(
+      'Approval is pending or expired on the host Mac.',
+    );
+    await expect(finishRemotePairing(defined(live).handle)).rejects.toThrow(
+      'Approval is pending or expired on the host Mac.',
+    );
     expect(request).toHaveBeenCalledTimes(67);
     expect(request.mock.calls.slice(-2).map(([url]) => url.toString())).toEqual([
       `${address}/remote-auth/redeem`,
@@ -217,7 +222,7 @@ describe('HS2-5NH6E4 credential registry operations through the machine server',
     await expect(Promise.all(pending)).resolves.toEqual(Array(5).fill({ checkouts: [] }));
     const retry = discoverRemoteProjects('same-binding');
     expect(server).toHaveBeenCalledTimes(2);
-    finishes[0](Response.json({ checkouts: [{ id: 'fresh' }] }));
+    defined(finishes[0])(Response.json({ checkouts: [{ id: 'fresh' }] }));
     await expect(retry).resolves.toEqual({ checkouts: [{ id: 'fresh' }] });
   });
 
@@ -235,8 +240,8 @@ describe('HS2-5NH6E4 credential registry operations through the machine server',
     const right = discoverRemoteProjects('right');
     const results = Promise.allSettled([left, same, right]);
     expect(server).toHaveBeenCalledTimes(2);
-    finishes[0](Response.json({ error: 'private details' }, { status: 409 }));
-    finishes[1](Response.json({ checkouts: [] }));
+    defined(finishes[0])(Response.json({ error: 'private details' }, { status: 409 }));
+    defined(finishes[1])(Response.json({ checkouts: [] }));
     expect(await results).toEqual([
       {
         status: 'rejected',
@@ -250,7 +255,7 @@ describe('HS2-5NH6E4 credential registry operations through the machine server',
     ]);
     const retry = discoverRemoteProjects('left');
     expect(server).toHaveBeenCalledTimes(3);
-    finishes[2](Response.json({ checkouts: [] }));
+    defined(finishes[2])(Response.json({ checkouts: [] }));
     await expect(retry).resolves.toEqual({ checkouts: [] });
   });
 
@@ -303,9 +308,10 @@ describe('HS2-5NH6E4 credential registry operations through the machine server',
       'POST /remotes/binding%2F1/renew',
       'DELETE /remotes/binding%2F1',
     ]);
-    expect(calls[1][2]?.headers).toEqual({ 'x-hotsheet-bridge-credential': '1' });
-    for (const index of [0, 2, 3]) expect(calls[index][2]?.headers?.['x-hotsheet-bridge-credential']).toBeUndefined();
-    expect(JSON.parse(calls[4][2]?.body ?? '')).toEqual({ expected_revision: 7 });
+    expect(defined(calls[1])[2]?.headers).toEqual({ 'x-hotsheet-bridge-credential': '1' });
+    for (const index of [0, 2, 3])
+      expect(defined(calls[index])[2]?.headers?.['x-hotsheet-bridge-credential']).toBeUndefined();
+    expect(JSON.parse(defined(calls[4])[2]?.body ?? '')).toEqual({ expected_revision: 7 });
   });
 
   it('keeps refusals, unreachable servers and malformed replies generic', async () => {

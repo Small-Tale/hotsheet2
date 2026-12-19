@@ -71,10 +71,10 @@ export function porcelainPaths(status: string): string[] {
   const entries = status.split('\0').filter(Boolean),
     paths: string[] = [];
   for (let index = 0; index < entries.length; index += 1) {
-    const match = /^([ MTADRCU?!]{1,2}) (.+)$/s.exec(entries[index]);
-    if (!match) continue;
-    paths.push(match[2]);
-    if (/[RC]/.test(match[1])) index += 1;
+    const [, state, path] = /^([ MTADRCU?!]{1,2}) (.+)$/s.exec(entries[index] ?? '') ?? [];
+    if (state === undefined || path === undefined) continue;
+    paths.push(path);
+    if (/[RC]/.test(state)) index += 1;
   }
   return paths;
 }

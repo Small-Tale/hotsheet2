@@ -32,22 +32,22 @@ describe('providerModelEffortEntries (PopupMenu form, HS2-CSRJ9Y)', () => {
     ]);
     // Kerf beta.62 submenus may hold headings and dividers; these hold items only.
     const [provider, model, effort] = entries as Array<Omit<PopupMenuItem, 'submenu'> & { submenu: PopupMenuItem[] }>;
-    expect(provider.submenu.map((item) => [item.action, item.value, item.checked])).toEqual([
+    expect(provider?.submenu.map((item) => [item.action, item.value, item.checked])).toEqual([
       ['pick-provider', 'codex', true],
       ['pick-provider', 'claude', false],
     ]);
-    expect(provider.submenu[0].attributes).toEqual({ 'data-value': 'codex' });
+    expect(provider?.submenu[0]?.attributes).toEqual({ 'data-value': 'codex' });
     // The custom model leads as its own checked row, then the catalog, then Other….
-    expect(model.submenu.map((item) => [item.action, item.value, item.checked])).toEqual([
+    expect(model?.submenu.map((item) => [item.action, item.value, item.checked])).toEqual([
       ['pick-model', 'legacy', true],
       ['pick-model', 'gpt', false],
       ['manual-model', 'other', undefined],
     ]);
-    expect(effort.submenu.map((item) => [item.value, item.checked])).toEqual([
+    expect(effort?.submenu.map((item) => [item.value, item.checked])).toEqual([
       ['low', false],
       ['high', true],
     ]);
-    expect(effort.disabled).toBe(false);
+    expect(effort?.disabled).toBe(false);
   });
 
   it('omits unsupplied submenus and disables Effort without levels, like the JSX form', () => {

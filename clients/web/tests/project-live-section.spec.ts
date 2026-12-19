@@ -9,6 +9,7 @@ import type { HostHardwareFrame } from '../src/host-hardware-feed';
 import { isMobileViewport } from '../src/mobile-layout';
 import { HOST_HEALTH_SNAPSHOT_TOPIC } from '../src/realtime-protocol';
 import { remoteProjectId } from '../src/remote-projects/identity';
+import { defined } from '../src/test-defined';
 import { demoHardwareFrame, hostGaugeDemoReadings } from '../src/ux-demo/host-gauge-fixtures';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { demoHostHealth, demoLiveCiRuns, demoLiveState } from '../src/ux-demo/live-section-fixtures';
@@ -208,8 +209,8 @@ test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW
       }),
     );
     expect(order[0]).toBeGreaterThanOrEqual(0);
-    expect(order[1]).toBeGreaterThan(order[0]);
-    expect(order[2]).toBeGreaterThan(order[1]);
+    expect(order[1]).toBeGreaterThan(defined(order[0]));
+    expect(order[2]).toBeGreaterThan(defined(order[1]));
 
     const tabs = pager.getByRole('tablist', { name: 'Project sidebar pages' });
     await expect(tabs.getByRole('tab')).toHaveCount(2);
@@ -292,7 +293,7 @@ test('HS2-CYA9RD lines the Live chips up with the resource box border at every w
         // The first chip on each line starts the line.
         chips: Array.from(root.querySelectorAll('[data-component="project-live-section"] [data-live-chip]'))
           .map((chip) => chip.getBoundingClientRect())
-          .filter((rect, index, all) => index === 0 || all[index - 1].top !== rect.top)
+          .filter((rect, index, all) => index === 0 || all[index - 1]!.top !== rect.top)
           .map((rect) => rect.left),
       }));
       for (const left of chips)
@@ -742,7 +743,7 @@ test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requ
         buckets: Array.from({ length: 48 }, (_, index) => ({
           start_ms: minute - 7 * 60_000 + index * 10_000,
           tokens: index === 26 ? 2_400 : [0, 300, 120, 0, 450, 80][index % 6],
-        })).filter((bucket) => bucket.tokens > 0),
+        })).filter((bucket) => defined(bucket.tokens) > 0),
       },
     },
   });
@@ -1111,7 +1112,7 @@ test('HS2-T1N4H8 flows the compact Live pills side by side and wraps only when n
     await expect(separator).toHaveAttribute('aria-valuenow', '272');
     const reviewed = await flows('272 failed');
     expect(reviewed.chips.map((chip) => chip.kind)).toEqual(['waiting', 'ci']);
-    expect(Math.abs(reviewed.chips[0].top - reviewed.chips[1].top)).toBeLessThanOrEqual(2);
+    expect(Math.abs(defined(reviewed.chips[0]).top - defined(reviewed.chips[1]).top)).toBeLessThanOrEqual(2);
     await live.screenshot({ path: testInfo.outputPath('hs2-t1n4h8-failed-272.png') });
     await separator.press('Home');
     await expect(separator).toHaveAttribute('aria-valuenow', '250');
@@ -2315,7 +2316,7 @@ test('HS2-MKCJZN leads the Host Stats Resources box with a full-width per-core m
       }).toPass({ timeout: 10_000 });
     };
     for (const [index, count] of [8, 12, 32].entries()) {
-      cores = Array.from({ length: count }, (_, coreIndex) => [0, 100, 35, 82][coreIndex % 4]);
+      cores = Array.from({ length: count }, (_, coreIndex) => defined([0, 100, 35, 82][coreIndex % 4]));
       hostCpu.publish(HOST_CPU_TOPIC, frame(index + 2, cores));
       await page.reload();
       await sidebar.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
@@ -2679,9 +2680,10 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
           }),
         );
         // Ops/s sits beside its rate, or under it once the card is too narrow (HS2-V16J2X).
-        if (Math.abs(bytes.y - readOps.y) <= 1) expect(readOps.x).toBeGreaterThan(bytes.right);
-        else expect(readOps.y).toBeGreaterThan(bytes.y);
-        expect(Math.abs(readOps.right - writeOps.right)).toBeLessThanOrEqual(1);
+        if (Math.abs(defined(bytes).y - defined(readOps).y) <= 1)
+          expect(readOps?.x).toBeGreaterThan(defined(bytes).right);
+        else expect(readOps?.y).toBeGreaterThan(defined(bytes).y);
+        expect(Math.abs(defined(readOps).right - defined(writeOps).right)).toBeLessThanOrEqual(1);
         expect(await host.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
         await captureStorage(`${scheme}-${step}-${width}`);
         await memoryBandwidth.screenshot({
@@ -2769,11 +2771,11 @@ test('HS2-M3BXRE aligns the four compact resource plots and value baselines', as
       const metrics = await card.evaluate((root) =>
         Array.from(root.querySelectorAll('section[aria-label]')).map((metric) => {
           const [caption, plot, value] = Array.from(metric.children);
-          const bounds = plot.getBoundingClientRect();
+          const bounds = plot!.getBoundingClientRect();
           const valueRange = document.createRange();
-          valueRange.selectNodeContents(value.querySelector('[data-ai-rate-value]') ?? value);
+          valueRange.selectNodeContents((value!.querySelector('[data-ai-rate-value]') ?? value)!);
           return {
-            caption: caption.getBoundingClientRect().top,
+            caption: caption!.getBoundingClientRect().top,
             plot: bounds.top,
             height: bounds.height,
             value: valueRange.getBoundingClientRect().top,
@@ -2781,7 +2783,7 @@ test('HS2-M3BXRE aligns the four compact resource plots and value baselines', as
         }),
       );
       expect(metrics).toHaveLength(4);
-      const first = metrics[0];
+      const first = defined(metrics[0]);
       expect(first.height, label).toBeGreaterThan(0);
       expect(Math.abs(first.height - (originalHeight ?? first.height)), label).toBeLessThan(1);
       for (const metric of metrics.slice(1)) {

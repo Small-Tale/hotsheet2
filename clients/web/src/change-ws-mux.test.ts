@@ -8,6 +8,7 @@ import {
   parseChangeWsCommand,
   parseChangeWsMessage,
 } from './change-ws-mux';
+import { defined } from './test-defined';
 
 class FakeSocket extends EventTarget {
   readyState = 0;
@@ -69,11 +70,11 @@ describe('change WebSocket multiplexing (HS2-QJR1K6)', () => {
     b.addEventListener('message', (event) => seen.push(`b:${JSON.parse(event.data as string).cursor}`));
     b.addEventListener('close', () => seen.push('b:close'));
     expect(sockets).toHaveLength(1);
-    sockets[0].open();
-    expect(sockets[0].sent.map((value) => JSON.parse(value).project)).toEqual(['a', 'b']);
-    sockets[0].message({ version: 2, type: 'subscribed', client: 'tab', project: 'b', subscription: 2 });
-    sockets[0].message({ version: 2, type: 'subscribed', client: 'tab', project: 'a', subscription: 1 });
-    sockets[0].message({
+    defined(sockets[0]).open();
+    expect(sockets[0]?.sent.map((value) => JSON.parse(value).project)).toEqual(['a', 'b']);
+    defined(sockets[0]).message({ version: 2, type: 'subscribed', client: 'tab', project: 'b', subscription: 2 });
+    defined(sockets[0]).message({ version: 2, type: 'subscribed', client: 'tab', project: 'a', subscription: 1 });
+    defined(sockets[0]).message({
       version: 2,
       type: 'event',
       client: 'tab',
@@ -81,7 +82,7 @@ describe('change WebSocket multiplexing (HS2-QJR1K6)', () => {
       subscription: 2,
       data: '{"cursor":8}',
     });
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'event',
       client: 'tab',
@@ -90,17 +91,17 @@ describe('change WebSocket multiplexing (HS2-QJR1K6)', () => {
       data: '{"cursor":3}',
     });
     a.close();
-    expect(JSON.parse(sockets[0].sent.at(-1)!).type).toBe('unsubscribe');
+    expect(JSON.parse(defined(sockets[0]).sent.at(-1)!).type).toBe('unsubscribe');
     const c = mux.open('c', 'ws://host/p/c/ws/sync');
     c.addEventListener('open', () => seen.push('c:open'));
-    sockets[0].message({ version: 2, type: 'subscribed', client: 'tab', project: 'c', subscription: 3 });
-    sockets[0].close();
+    defined(sockets[0]).message({ version: 2, type: 'subscribed', client: 'tab', project: 'c', subscription: 3 });
+    defined(sockets[0]).close();
     expect(seen).toEqual(['b:open', 'a:open', 'b:8', 'a:3', 'c:open', 'b:close']);
     const resumed = mux.open('b', 'ws://host/p/b/ws/sync');
     resumed.addEventListener('open', () => seen.push('b:reopen'));
     expect(sockets).toHaveLength(2);
-    sockets[1].open();
-    sockets[1].message({ version: 2, type: 'subscribed', client: 'tab', project: 'b', subscription: 4 });
+    defined(sockets[1]).open();
+    defined(sockets[1]).message({ version: 2, type: 'subscribed', client: 'tab', project: 'b', subscription: 4 });
     expect(seen.at(-1)).toBe('b:reopen');
     c.close();
     resumed.close();
@@ -118,14 +119,14 @@ describe('change WebSocket multiplexing (HS2-QJR1K6)', () => {
     const seen: string[] = [];
     a.addEventListener('open', () => seen.push('a'));
     b.addEventListener('open', () => seen.push('b'));
-    sockets[0].close();
+    defined(sockets[0]).close();
     expect(sockets.map((socket) => socket.url)).toEqual([
       'ws://host/__hotsheet/change-mux/ws',
       'ws://host/p/a/ws/sync',
       'ws://host/p/b/ws/sync',
     ]);
-    sockets[1].open();
-    sockets[2].open();
+    defined(sockets[1]).open();
+    defined(sockets[2]).open();
     expect(seen).toEqual(['a', 'b']);
     a.close();
     b.close();
@@ -139,14 +140,14 @@ describe('change WebSocket multiplexing (HS2-QJR1K6)', () => {
       return socket as unknown as WebSocket;
     });
     const project = mux.open('a', 'ws://host/p/a/ws/sync');
-    sockets[0].open();
-    expect(JSON.parse(sockets[0].sent[0])).toMatchObject({ version: 2, client: 'tab' });
-    sockets[0].close();
+    defined(sockets[0]).open();
+    expect(JSON.parse(defined(defined(sockets[0]).sent[0]))).toMatchObject({ version: 2, client: 'tab' });
+    defined(sockets[0]).close();
     expect(sockets.map((socket) => socket.url)).toEqual([
       'ws://host/__hotsheet/change-mux/ws',
       'ws://host/p/a/ws/sync',
     ]);
-    sockets[1].open();
+    defined(sockets[1]).open();
     expect(project.readyState).toBe(1);
     project.close();
   });
@@ -167,8 +168,8 @@ describe('change WebSocket multiplexing (HS2-QJR1K6)', () => {
     await vi.waitFor(() => {
       expect(sockets).toHaveLength(2);
     });
-    expect(sockets[0].readyState).toBe(3);
-    expect(sockets[1].url).toBe('ws://host/p/a/ws/sync');
+    expect(sockets[0]?.readyState).toBe(3);
+    expect(sockets[1]?.url).toBe('ws://host/p/a/ws/sync');
     project.close();
   });
 
@@ -180,19 +181,33 @@ describe('change WebSocket multiplexing (HS2-QJR1K6)', () => {
       return socket as unknown as WebSocket;
     });
     const first = mux.open('a', 'ws://host/p/a/ws/sync');
-    sockets[0].open();
-    sockets[0].message({ version: 2, type: 'subscribed', client: 'tab', project: 'a', subscription: 1 });
+    defined(sockets[0]).open();
+    defined(sockets[0]).message({ version: 2, type: 'subscribed', client: 'tab', project: 'a', subscription: 1 });
     first.close();
     const second = mux.open('a', 'ws://host/p/a/ws/sync');
     const seen: string[] = [];
     second.addEventListener('open', () => seen.push('open'));
     second.addEventListener('message', () => seen.push('event'));
-    sockets[1].open();
-    sockets[1].message({ version: 2, type: 'subscribed', client: 'tab', project: 'a', subscription: 1 });
-    sockets[1].message({ version: 2, type: 'event', client: 'tab', project: 'a', subscription: 1, data: '{}' });
+    defined(sockets[1]).open();
+    defined(sockets[1]).message({ version: 2, type: 'subscribed', client: 'tab', project: 'a', subscription: 1 });
+    defined(sockets[1]).message({
+      version: 2,
+      type: 'event',
+      client: 'tab',
+      project: 'a',
+      subscription: 1,
+      data: '{}',
+    });
     expect(seen).toEqual([]);
-    sockets[1].message({ version: 2, type: 'subscribed', client: 'tab', project: 'a', subscription: 2 });
-    sockets[1].message({ version: 2, type: 'event', client: 'tab', project: 'a', subscription: 2, data: '{}' });
+    defined(sockets[1]).message({ version: 2, type: 'subscribed', client: 'tab', project: 'a', subscription: 2 });
+    defined(sockets[1]).message({
+      version: 2,
+      type: 'event',
+      client: 'tab',
+      project: 'a',
+      subscription: 2,
+      data: '{}',
+    });
     expect(seen).toEqual(['open', 'event']);
     second.close();
   });
@@ -211,45 +226,47 @@ describe('change WebSocket multiplexing (HS2-QJR1K6)', () => {
     const seen: string[] = [];
     tabA.addEventListener('message', () => seen.push('a'));
     tabB.addEventListener('message', () => seen.push('b'));
-    sockets[0].open();
-    const commands = sockets[0].sent.map((value) => JSON.parse(value) as { client: string; subscription: number });
+    defined(sockets[0]).open();
+    const commands = defined(sockets[0]).sent.map(
+      (value) => JSON.parse(value) as { client: string; subscription: number },
+    );
     expect(commands.map((item) => item.client)).toEqual(['tab-a', 'tab-b']);
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'subscribed',
       client: 'tab-a',
       project: 'same',
-      subscription: commands[0].subscription,
+      subscription: defined(commands[0]).subscription,
     });
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'subscribed',
       client: 'tab-b',
       project: 'same',
-      subscription: commands[1].subscription,
+      subscription: defined(commands[1]).subscription,
     });
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'event',
       client: 'tab-b',
       project: 'same',
-      subscription: commands[1].subscription,
+      subscription: defined(commands[1]).subscription,
       data: '{}',
     });
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'event',
       client: 'tab-a',
       project: 'same',
-      subscription: commands[0].subscription,
+      subscription: defined(commands[0]).subscription,
       data: '{}',
     });
     expect(seen).toEqual(['b', 'a']);
     tabA.close();
-    expect(JSON.parse(sockets[0].sent.at(-1)!).client).toBe('tab-a');
+    expect(JSON.parse(defined(sockets[0]).sent.at(-1)!).client).toBe('tab-a');
     expect(tabB.readyState).toBe(1);
     tabB.close();
-    expect(sockets[0].readyState).toBe(3);
+    expect(sockets[0]?.readyState).toBe(3);
   });
 });
 
@@ -290,8 +307,8 @@ describe('client build announcement on the change bridge (HS2-KPJWBK)', () => {
     const first = mux.open('a', 'ws://host/p/a/ws/sync');
     const opened: string[] = [];
     first.addEventListener('open', () => opened.push('first'));
-    sockets[0].open();
-    sockets[0].message({
+    defined(sockets[0]).open();
+    defined(sockets[0]).message({
       version: 2,
       type: 'subscribed',
       client: 'tab',
@@ -300,13 +317,20 @@ describe('client build announcement on the change bridge (HS2-KPJWBK)', () => {
       client_build: 'bundle-old',
     });
     // Events never carry it, and an older host's acknowledgement reports nothing.
-    sockets[0].message({ version: 2, type: 'event', client: 'tab', project: 'a', subscription: 1, data: '{}' });
+    defined(sockets[0]).message({
+      version: 2,
+      type: 'event',
+      client: 'tab',
+      project: 'a',
+      subscription: 1,
+      data: '{}',
+    });
     expect(announced).toEqual(['bundle-old']);
-    sockets[0].close();
+    defined(sockets[0]).close();
     const resumed = mux.open('a', 'ws://host/p/a/ws/sync');
     resumed.addEventListener('open', () => opened.push('resumed'));
-    sockets[1].open();
-    sockets[1].message({
+    defined(sockets[1]).open();
+    defined(sockets[1]).message({
       version: 2,
       type: 'subscribed',
       client: 'tab',
@@ -318,7 +342,7 @@ describe('client build announcement on the change bridge (HS2-KPJWBK)', () => {
     expect(opened).toEqual(['first', 'resumed']);
     // A host whose project session is gone still announces on the closed answer.
     const other = mux.open('b', 'ws://host/p/b/ws/sync');
-    sockets[1].message({
+    defined(sockets[1]).message({
       version: 2,
       type: 'closed',
       client: 'tab',

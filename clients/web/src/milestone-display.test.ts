@@ -9,6 +9,7 @@ import {
   splitMilestones,
   uniqueSignalTickets,
 } from './milestone-display';
+import { defined } from './test-defined';
 
 function milestone(id: string, state: MilestoneSummary['state'], due?: string): MilestoneSummary {
   return {
@@ -41,8 +42,10 @@ describe('milestone display (HS2-NSVKGE)', () => {
       open: [input[3], input[1], input[0]],
       closed: [input[2]],
     });
-    expect(milestoneProgressText(input[3].rollup.progress)).toBe('No tickets');
-    expect(milestoneProgressText({ ...input[3].rollup.progress, members: 2, finished: 1 })).toBe('1 of 2 finished');
+    expect(milestoneProgressText(defined(input[3]).rollup.progress)).toBe('No tickets');
+    expect(milestoneProgressText({ ...defined(input[3]).rollup.progress, members: 2, finished: 1 })).toBe(
+      '1 of 2 finished',
+    );
   });
 
   it('counts unique source-qualified tickets as it reports each signal', () => {
@@ -99,7 +102,7 @@ describe('milestoneMemberLink (HS2-Q4BW16)', () => {
       },
       { key: 'store-b:ticket', codes: ['stale'], detail: 'stale reason', tone: 'warning' },
     ]);
-    expect(signalTickets([flag('feedback_needed')])[0].tone).toBe('neutral');
-    expect(signalTickets([flag('blocked')])[0].tone).toBe('warning');
+    expect(signalTickets([flag('feedback_needed')])[0]?.tone).toBe('neutral');
+    expect(signalTickets([flag('blocked')])[0]?.tone).toBe('warning');
   });
 });

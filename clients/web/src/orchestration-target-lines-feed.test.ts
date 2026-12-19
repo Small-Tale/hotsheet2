@@ -5,6 +5,7 @@ import type { OrchestrationTargetLines } from './orchestration-timeline';
 import { findTimelineItem } from './orchestration-timeline-board';
 import type { RealtimeSubscriber } from './realtime-channel';
 import { ORCHESTRATION_TARGET_LINES_TOPIC } from './realtime-protocol';
+import { defined } from './test-defined';
 import { demoTimeline } from './ux-demo/orchestration-fixtures';
 
 const item = findTimelineItem(demoTimeline('running'), 'step-6')!.item;
@@ -126,7 +127,7 @@ describe('following one server’s target lines (HS2-PYP3P1)', () => {
     expect(reads.map((entry) => entry.after)).toEqual(['v1']);
     // A value for a topic the host never offered is ignored.
     host.latest({ state: 'ready', lines: lines('v9') });
-    reads[0].resolve(lines('v2'));
+    defined(reads[0]).resolve(lines('v2'));
     await settle();
     expect(seen).toEqual(['v2']);
     expect(reads.map((entry) => entry.after)).toEqual(['v1', 'v2']);
@@ -147,7 +148,7 @@ describe('following one server’s target lines (HS2-PYP3P1)', () => {
     });
     // A polled reconnect cannot reach the channel first: the long poll runs.
     host.offer(false);
-    reads[0].resolve(lines('v2'));
+    defined(reads[0]).resolve(lines('v2'));
     await settle();
     // The host now advertises the topic; the poll keeps running until the channel delivers.
     host.offer(true);
@@ -161,7 +162,7 @@ describe('following one server’s target lines (HS2-PYP3P1)', () => {
     // A malformed push also falls back; the poll already running is kept.
     host.latest({ state: 'ready', lines: { version: 'bad' } });
     expect(open()).toHaveLength(1);
-    open()[0].resolve(lines('v4'));
+    defined(open()[0]).resolve(lines('v4'));
     await settle();
     host.latest({ state: 'ready', lines: lines('v4') });
     expect(open()).toEqual([]);
@@ -182,17 +183,17 @@ describe('following one server’s target lines (HS2-PYP3P1)', () => {
         return Promise.resolve();
       },
     });
-    reads[0].reject(new Error('offline'));
+    defined(reads[0]).reject(new Error('offline'));
     await settle();
     await settle();
     // After a failure the read starts again without a cursor, after the bounded backoff.
     expect(delays).toEqual([1_000]);
     expect(reads.map((entry) => entry.after)).toEqual(['v1', undefined]);
     // The same version again is not reported; the next change is.
-    reads[1].resolve(lines('v1'));
+    defined(reads[1]).resolve(lines('v1'));
     await settle();
     expect(seen).toEqual([]);
-    reads[2].resolve(lines('v2'));
+    defined(reads[2]).resolve(lines('v2'));
     await settle();
     expect(seen).toEqual(['v2']);
     stop();

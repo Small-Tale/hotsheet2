@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseOrchestrationTargetLines, parseOrchestrationTimeline } from './orchestration-timeline';
+import { defined } from './test-defined';
 import { demoTimeline } from './ux-demo/orchestration-fixtures';
 
 describe('orchestration timeline response contract (HS2-J89JC7)', () => {
@@ -27,15 +28,15 @@ describe('orchestration timeline response contract (HS2-J89JC7)', () => {
       return () => parseOrchestrationTimeline(copy);
     };
     const firstItem = (value: Record<string, unknown>) =>
-      ((value.waves as Array<Record<string, unknown>>)[1].items as Array<Record<string, unknown>>)[0];
+      (defined((value.waves as Array<Record<string, unknown>>)[1]).items as Array<Record<string, unknown>>)[0];
     expect(drifted((value) => delete value.declared)).toThrow(/orchestration timeline/);
     expect(drifted((value) => (value.phase = 'launching'))).toThrow();
     expect(drifted((value) => (value.running_since_ms = null))).toThrow();
-    expect(drifted((value) => ((value.waves as Array<Record<string, unknown>>)[0].kind = 'soon'))).toThrow();
-    expect(drifted((value) => (firstItem(value).state = 'sleeping'))).toThrow();
-    expect(drifted((value) => (firstItem(value).title = null))).toThrow();
+    expect(drifted((value) => (defined((value.waves as Array<Record<string, unknown>>)[0]).kind = 'soon'))).toThrow();
+    expect(drifted((value) => (defined(firstItem(value)).state = 'sleeping'))).toThrow();
+    expect(drifted((value) => (defined(firstItem(value)).title = null))).toThrow();
     expect(
-      drifted((value) => (firstItem(value).permission = { kind: 'approval', request_id: 'x', action: 'y' })),
+      drifted((value) => (defined(firstItem(value)).permission = { kind: 'approval', request_id: 'x', action: 'y' })),
     ).toThrow();
     expect(drifted((value) => ((value.kick_off as Record<string, unknown>).can_start = 'yes'))).toThrow();
     expect(() => parseOrchestrationTimeline([])).toThrow();
@@ -57,19 +58,21 @@ describe('orchestration timeline response contract (HS2-J89JC7)', () => {
     // HS2-2CR7H3: a milestone wait names its rule, reason and member count.
     const milestoneWait = (value: Record<string, unknown>) =>
       (
-        ((value.waves as Array<Record<string, unknown>>)[4].items as Array<Record<string, unknown>>)[0]
-          .waits_on_milestones as Array<Record<string, unknown>>
+        defined(
+          (defined((value.waves as Array<Record<string, unknown>>)[4]).items as Array<Record<string, unknown>>)[0],
+        ).waits_on_milestones as Array<Record<string, unknown>>
       )[0];
-    expect(milestoneWait(valid).rule).toBe('members_finished');
-    expect(drifted((value) => (milestoneWait(value).rule = 'soon'))).toThrow();
-    expect(drifted((value) => delete milestoneWait(value).member_count)).toThrow();
-    expect(drifted((value) => (milestoneWait(value).due_on = 123))).toThrow();
-    expect(drifted((value) => (milestoneWait(value).members = [{ native_id: 'x' }]))).toThrow();
+    expect(milestoneWait(valid)?.rule).toBe('members_finished');
+    expect(drifted((value) => (defined(milestoneWait(value)).rule = 'soon'))).toThrow();
+    expect(drifted((value) => delete defined(milestoneWait(value)).member_count)).toThrow();
+    expect(drifted((value) => (defined(milestoneWait(value)).due_on = 123))).toThrow();
+    expect(drifted((value) => (defined(milestoneWait(value)).members = [{ native_id: 'x' }]))).toThrow();
   });
 });
 
 describe('orchestration target lines response contract (HS2-S3FKJ7)', () => {
-  const item = () => JSON.parse(JSON.stringify(demoTimeline('running').waves[1].items[0])) as Record<string, unknown>;
+  const item = () =>
+    JSON.parse(JSON.stringify(defined(demoTimeline('running').waves[1]).items[0])) as Record<string, unknown>;
   const valid = () => ({
     version: 'v1',
     orchestrated: true,
@@ -82,11 +85,11 @@ describe('orchestration target lines response contract (HS2-S3FKJ7)', () => {
     expect(parseOrchestrationTargetLines({ version: 'v', orchestrated: false, lines: [] }).orchestrated).toBe(false);
     const counted = valid();
     (counted.lines[0] as Record<string, unknown>).also_planned = 2;
-    expect(parseOrchestrationTargetLines(counted).lines[0].also_planned).toBe(2);
+    expect(parseOrchestrationTargetLines(counted).lines[0]?.also_planned).toBe(2);
     // HS2-KB2Y51: a line another machine pushed names that machine.
     const pushed = valid();
     (pushed.lines[0] as Record<string, unknown>).observed_from = '01ARZ3NDEKTSV4RRFFQ69G5FA0';
-    expect(parseOrchestrationTargetLines(pushed).lines[0].observed_from).toBe('01ARZ3NDEKTSV4RRFFQ69G5FA0');
+    expect(parseOrchestrationTargetLines(pushed).lines[0]?.observed_from).toBe('01ARZ3NDEKTSV4RRFFQ69G5FA0');
   });
 
   it('refuses a drifted response', () => {
@@ -100,13 +103,13 @@ describe('orchestration target lines response contract (HS2-S3FKJ7)', () => {
     expect(drifted((value) => ((value.lines[0] as Record<string, unknown>).owner_label = null))).toThrow();
     expect(drifted((value) => ((value.lines[0] as Record<string, unknown>).also_planned = -1))).toThrow();
     expect(drifted((value) => ((value.lines[0] as Record<string, unknown>).observed_from = 7))).toThrow();
-    expect(drifted((value) => (value.lines[0].item.state = 'sleeping'))).toThrow();
+    expect(drifted((value) => (defined(value.lines[0]).item.state = 'sleeping'))).toThrow();
     expect(() => parseOrchestrationTargetLines({ version: 'v', orchestrated: true })).toThrow();
   });
 
   it('checks the full ticket identity and a present run (HS2-D3SXNB)', () => {
     const view = valid();
-    const line = view.lines[0];
+    const line = defined(view.lines[0]);
     const parseWith = (item: Record<string, unknown>) =>
       parseOrchestrationTargetLines({ ...view, lines: [{ ...line, item }] });
     expect(() => parseWith({ ...line.item, goal: { native_id: 'fixture' } })).toThrow(/orchestration timeline/);

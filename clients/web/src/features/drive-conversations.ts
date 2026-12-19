@@ -66,6 +66,7 @@ import {
   SIDEBAR_DRIVE_PROMPT,
   sidebarDriveConnectionId,
 } from '../project-drive';
+import { entryOf } from '../record-entry';
 import { responseDateMs, type ServerClocks, serverClocks } from '../server-clock';
 import { trackReactiveRead } from '../track-reactive-read';
 import { createTurnClock } from '../turn-clock';
@@ -216,7 +217,6 @@ export function createDriveConversationsController(dependencies: DriveConversati
       if (startGeneration === conversationStartGeneration && projects.value.some((item) => item.id === current.id)) {
         for (const connection of connections)
           if (
-            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Persisted per-connection state may be missing at this runtime boundary. (HS2-AZVE3P)
             conversationStates.peek()[connection.id]?.activeAssistantId &&
             !pendingAtRequest.has(connection.id) &&
             !pendingConversationStarts.has(connection.id)
@@ -329,7 +329,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
   /** Whether a conversation already has a message, so its next turn is not its first (HS2-E0QB55). */
   function conversationHasMessages(connectionId: string) {
     const states = conversationStates.peek();
-    return Object.hasOwn(states, connectionId) && states[connectionId].messages.length > 0;
+    return (entryOf(states, connectionId)?.messages.length ?? 0) > 0;
   }
   /** Begin a local turn; returns its correlation id (sent with the request) and a finisher. */
   function beginConversation(connectionId: string, content: string) {
@@ -726,7 +726,6 @@ export function createDriveConversationsController(dependencies: DriveConversati
   ) {
     if (!connectionId) return;
     const step = stepConversationHistory(
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Persisted per-connection state may be missing at this runtime boundary. (HS2-AZVE3P)
       conversationSentHistory(conversationStates.peek()[connectionId]?.messages ?? []),
       conversationHistoryCursors.get(connectionId),
       direction,
@@ -745,7 +744,6 @@ export function createDriveConversationsController(dependencies: DriveConversati
    */
   async function sendConversationTurn(connectionId = conversationConnectionId.value) {
     const current = project(),
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
       draft = connectionId ? conversationDrafts.value[connectionId]?.trim() : '';
     if (!current || !connectionId || !draft) return;
     const connection = (driveConnectionsByProject.value[current.id] ?? []).find((item) => item.id === connectionId),

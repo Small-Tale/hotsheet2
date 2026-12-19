@@ -13,6 +13,7 @@ import { parseGitSetup } from './local-bridge-client';
 import { createLocalGitTicketStore, listServerCheckouts, openLocalProject, toolBinary } from './project-bridge';
 import { parseRegisteredProjects, REGISTERED_PROJECTS_PATH } from './registered-projects-model';
 import { parseProviderAccount } from './server-response-parsers';
+import { defined } from './test-defined';
 
 /**
  * Opt-in real-server integration coverage for the cross-device remote project picker
@@ -231,10 +232,14 @@ it.skipIf(process.platform === 'win32')(
           ['ticket_store_sync.ask_ai', 'session'],
           ['ai.defaults.tool', JSON.stringify([primary])],
         ]) {
-          await execFileAsync(cli, ['-C', store, 'settings', 'set', setting, value, '--scope', 'shared'], {
-            cwd: root,
-            env,
-          });
+          await execFileAsync(
+            cli,
+            ['-C', store, 'settings', 'set', defined(setting), defined(value), '--scope', 'shared'],
+            {
+              cwd: root,
+              env,
+            },
+          );
         }
 
         const home = env.HOTSHEET_HOME;
@@ -249,7 +254,7 @@ it.skipIf(process.platform === 'win32')(
           [primary, 'older'],
           [backup, 'younger'],
         ]) {
-          const plugin = join(home, 'plugins', id);
+          const plugin = join(home, 'plugins', defined(id));
           await mkdir(plugin, { recursive: true });
           await writeFile(join(plugin, 'instructions.md'), 'Synthetic sync fixture\n');
           await writeFile(
@@ -595,7 +600,7 @@ describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)
       }),
     );
     // The bridge scopes the project's create to its checkout: record and link in one request.
-    const created = await api(owner.id, '/provider-connections', {
+    const created = await api(defined(owner).id, '/provider-connections', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -611,17 +616,19 @@ describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)
     expect(created.status).toBe(201);
     const connection = (await created.json()) as ProviderConnection;
     expect(connection.id).toBe('github-acme-procurement');
-    expect(connection.projects?.map((project) => project.id)).toEqual([owner.id]);
+    expect(connection.projects?.map((project) => project.id)).toEqual([defined(owner).id]);
     // The same client bridge path runs when a remembered project opens after a restart.
-    const reopened = await openLocalProject(owner.root, owner.stores[0]);
-    expect(reopened.id).toBe(owner.id);
-    const reopenedSources = (await (await api(owner.id, '/provider-connections')).json()) as ProviderConnection[];
+    const reopened = await openLocalProject(defined(owner).root, defined(owner).stores[0]);
+    expect(reopened.id).toBe(defined(owner).id);
+    const reopenedSources = (await (
+      await api(defined(owner).id, '/provider-connections')
+    ).json()) as ProviderConnection[];
     expect(reopenedSources.map((item) => item.id)).toEqual([connection.id]);
     // Only the owner sees it; the other project gets neither the record nor a catalog to attach from.
-    const own = (await (await api(owner.id, '/provider-connections')).json()) as ProviderConnection[];
+    const own = (await (await api(defined(owner).id, '/provider-connections')).json()) as ProviderConnection[];
     expect(own.map((item) => item.id)).toEqual([connection.id]);
-    expect(await (await api(other.id, '/provider-connections')).json()).toEqual([]);
-    const hijack = await api(other.id, `/provider-connections/${connection.id}/disabled`, {
+    expect(await (await api(defined(other).id, '/provider-connections')).json()).toEqual([]);
+    const hijack = await api(defined(other).id, `/provider-connections/${connection.id}/disabled`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ disabled: true }),
@@ -629,7 +636,7 @@ describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)
     expect(hijack.status).toBe(404);
     // Accounts are machine-wide and name the owning project.
     // HS2-FE0HBN: the client parser accepts the real response (base_url and identity omitted).
-    const accounts = parseProviderAccount.list(await (await api(other.id, '/accounts')).json());
+    const accounts = parseProviderAccount.list(await (await api(defined(other).id, '/accounts')).json());
     expect(accounts[0]).not.toHaveProperty('base_url');
     expect(accounts[0]).not.toHaveProperty('identity');
     expect(accounts).toEqual([
@@ -637,18 +644,20 @@ describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)
         id: 'github-app-01live',
         host: 'github.com',
         managed: true,
-        projects: [expect.objectContaining({ id: owner.id })],
+        projects: [expect.objectContaining({ id: defined(owner).id })],
       }),
     ]);
-    const refused = await api(other.id, '/accounts/github-app-01live', { method: 'DELETE' });
+    const refused = await api(defined(other).id, '/accounts/github-app-01live', { method: 'DELETE' });
     expect(refused.status).toBe(409);
     // Removing it from its only project deletes the connection; the account outlives it.
-    const removed = await api(owner.id, `/checkouts/${owner.id}/sources/${connection.id}`, { method: 'DELETE' });
+    const removed = await api(defined(owner).id, `/checkouts/${defined(owner).id}/sources/${connection.id}`, {
+      method: 'DELETE',
+    });
     expect(removed.status).toBe(200);
     expect(((await removed.json()) as SourceDetach).removed_connection).toBe(true);
-    expect(await (await api(owner.id, '/provider-connections')).json()).toEqual([]);
+    expect(await (await api(defined(owner).id, '/provider-connections')).json()).toEqual([]);
     // The recorded sign-in stays listed as an unused account (HS2-16MYXN).
-    expect(parseProviderAccount.list(await (await api(owner.id, '/accounts')).json())).toEqual([
+    expect(parseProviderAccount.list(await (await api(defined(owner).id, '/accounts')).json())).toEqual([
       expect.objectContaining({ id: 'github-app-01live', host: 'github.com', sources: [], projects: [] }),
     ]);
     await writeFile(join(home, 'keys.json'), '{}');
@@ -758,7 +767,7 @@ describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)
       [first, second] = await Promise.all(
         roots.map(async (root) => openLocalProject(root, await createLocalGitTicketStore(root))),
       );
-    expect(first.changeMuxPath).toBe('/__hotsheet/change-mux/poll');
+    expect(first?.changeMuxPath).toBe('/__hotsheet/change-mux/poll');
     const mux = async (polls: Array<{ project: string; since?: number; timeout_ms: number }>) => {
       const response = await app.request('/__hotsheet/change-mux/poll', {
         method: 'POST',
@@ -773,25 +782,25 @@ describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)
     };
     // Handshakes return at once with each project's replay cursor.
     const handshake = await mux([
-      { project: first.id, timeout_ms: 0 },
-      { project: second.id, timeout_ms: 0 },
+      { project: defined(first).id, timeout_ms: 0 },
+      { project: defined(second).id, timeout_ms: 0 },
     ]);
     expect(handshake.results.map((result) => [result.project, result.status]).sort()).toEqual(
       [
-        [first.id, 200],
-        [second.id, 200],
+        [defined(first).id, 200],
+        [defined(second).id, 200],
       ].sort(),
     );
     const cursorOf = (id: string) => handshake.results.find((result) => result.project === id)!.body.cursor;
     // A held poll for both wakes on a real write instead of waiting out its timeout.
     const started = Date.now();
     const held = mux([
-      { project: first.id, since: cursorOf(first.id), timeout_ms: 20_000 },
-      { project: second.id, since: cursorOf(second.id), timeout_ms: 20_000 },
+      { project: defined(first).id, since: cursorOf(defined(first).id), timeout_ms: 20_000 },
+      { project: defined(second).id, since: cursorOf(defined(second).id), timeout_ms: 20_000 },
     ]);
     await new Promise((resolve) => setTimeout(resolve, 300));
     const created = await app.request(
-      `/__hotsheet/project-api/${encodeURIComponent(first.id)}/checkouts/${encodeURIComponent(first.id)}/tickets`,
+      `/__hotsheet/project-api/${encodeURIComponent(defined(first).id)}/checkouts/${encodeURIComponent(defined(first).id)}/tickets`,
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -836,23 +845,27 @@ describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)
           body: JSON.stringify(body),
         });
     // The client reads the project's commands before running one.
-    expect(((await (await api(owner.id, '/commands')).json()) as Array<{ id: string }>).map((item) => item.id)).toEqual(
-      ['git-status', 'everything'],
-    );
-    const shell = await launch(owner.id, 'git-status', {
+    expect(
+      ((await (await api(defined(owner).id, '/commands')).json()) as Array<{ id: string }>).map((item) => item.id),
+    ).toEqual(['git-status', 'everything']);
+    const shell = await launch(defined(owner).id, 'git-status', {
         kind: 'shell',
         terminal_id: 'terminal-1',
         terminal_label: 'Git Status',
       }),
-      ai = await launch(owner.id, 'everything', { kind: 'ai', ticket_id: 'ticket-1', ticket_slug: 'HS2-AAAAAA' });
+      ai = await launch(defined(owner).id, 'everything', {
+        kind: 'ai',
+        ticket_id: 'ticket-1',
+        ticket_slug: 'HS2-AAAAAA',
+      });
     expect([shell.status, ai.status]).toEqual([201, 201]);
     // The history the long-press dialog reads lists both launches, newest first.
-    const runs = (await (await api(owner.id, '/command-runs')).json()) as Array<{
+    const runs = (await (await api(defined(owner).id, '/command-runs')).json()) as Array<{
       command_id: string;
       launch?: { kind: string };
     }>;
     expect(runs.map((run) => `${run.command_id}:${run.launch?.kind}`)).toEqual(['everything:ai', 'git-status:shell']);
     // Another open project's history stays its own.
-    expect(await (await api(other.id, '/command-runs')).json()).toEqual([]);
+    expect(await (await api(defined(other).id, '/command-runs')).json()).toEqual([]);
   }, 120_000);
 });

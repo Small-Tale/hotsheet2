@@ -143,7 +143,7 @@ export function MilestoneDialog({
             </>
           )}
           {moving &&
-            (destinations.length ? (
+            (destinations[0] ? (
               <Select
                 name="to"
                 label="Destination Milestone"

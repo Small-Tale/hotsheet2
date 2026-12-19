@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { defined } from '../src/test-defined';
+
 /**
  * HS2-8KV14Y: a loopback GitHub Actions REST fake for browser tests, so a real `job watch ci` (and the Job
  * monitor it starts) judges a commit's CI gate through the real HTTP client, as
@@ -47,7 +49,7 @@ export async function fakeGithubActions() {
       return;
     }
     if (request.method === 'GET' && list) {
-      const repo = list[1];
+      const repo = defined(list[1]);
       const branch = url.searchParams.get('branch') ?? 'main';
       const found = (runs.get(repo) ?? []).map((run) => ({
         id: run.id,
@@ -67,9 +69,9 @@ export async function fakeGithubActions() {
       return;
     }
     if (request.method === 'GET' && jobs) {
-      const run = (runs.get(jobs[1]) ?? []).find((candidate) => String(candidate.id) === jobs[2]);
+      const run = (runs.get(defined(jobs[1])) ?? []).find((candidate) => String(candidate.id) === jobs[2]);
       if (run) {
-        answer(request, response, jobs[1], {
+        answer(request, response, defined(jobs[1]), {
           total_count: 1,
           jobs: [
             {

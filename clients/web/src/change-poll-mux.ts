@@ -499,10 +499,11 @@ export class ChangePollMultiplexer {
 /** Split a bridge project API URL or path into its multiplex endpoint and project id. */
 export function changeMuxTarget(apiPath: string, muxPath: string): { endpoint: string; project: string } | undefined {
   const match = /^(.*)\/__hotsheet\/project-api\/([^/?#]+)\/?$/u.exec(apiPath);
-  if (!match) return undefined;
+  const encoded = match?.[2];
+  if (!match || encoded === undefined) return undefined;
   let project: string;
   try {
-    project = decodeURIComponent(match[2]);
+    project = decodeURIComponent(encoded);
   } catch {
     return undefined;
   }

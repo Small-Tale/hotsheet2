@@ -178,7 +178,7 @@ test('HS2-DX9X13 a background read that raced a save does not restore the pre-sa
   const priority = page.locator(loadedInspector('inspector-priority'));
   await choose(page, 'inspector-priority', 'high');
   await expect.poll(() => mock.patches.length).toBe(1);
-  expect(mock.patches[0].expected_token).toBe('T0');
+  expect(mock.patches[0]?.expected_token).toBe('T0');
   const heldAnswer = page.waitForResponse(
     (response) =>
       response.request().method() === 'GET' && /\/tickets\/git-local%3A01$/i.test(new URL(response.url()).pathname),
@@ -191,7 +191,7 @@ test('HS2-DX9X13 a background read that raced a save does not restore the pre-sa
   // The next edit is based on the saved token, so it is not refused as stale.
   await choose(page, 'inspector-category', 'bug');
   await expect.poll(() => mock.patches.length).toBe(2);
-  expect(mock.patches[1].expected_token).toBe('T1');
+  expect(mock.patches[1]?.expected_token).toBe('T1');
   await expect(priority).toHaveJSProperty('value', 'high');
   await expect(page.locator(loadedInspector('inspector-category'))).toHaveJSProperty('value', 'bug');
   await expect(page.locator('[data-component="ticket-field-conflict"]')).toHaveCount(0);

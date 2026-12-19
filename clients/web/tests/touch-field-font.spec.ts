@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openDemoProject } from './mobile-project-fixture';
 import { openTicketOnPhone } from './phone-stack';
 import { waitForSettledMotion } from './settled-motion';
@@ -412,7 +413,7 @@ async function auditPopulatedSurfaces(page: Page, label: 'phone' | 'tablet') {
         }
         // Let the form's slide-in transition settle so the screenshot shows the finished state.
         await waitForSettledMotion(page);
-        await shot(`${provider.split(' ')[0].toLowerCase()}-form`);
+        await shot(`${defined(provider.split(' ')[0]).toLowerCase()}-form`);
         await closeDialog(page);
       }
     }

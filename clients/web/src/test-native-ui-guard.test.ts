@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDevApp } from './dev-server';
+import { defined } from './test-defined';
 import {
   NATIVE_UI_BRIDGE_ROUTES,
   NATIVE_UI_REFUSED_CODE,
@@ -68,7 +69,7 @@ describe('HS2-Z5S49Z: the dev bridge refuses native UI routes under Playwright',
   });
 
   it('reads the action without consuming the body the proxy forwards', async () => {
-    const request = post(nativePaths[8], { action: 'path' });
+    const request = post(defined(nativePaths[8]), { action: 'path' });
     await nativeUiRefusalUnderTest(request, underTest);
     await expect(request.json()).resolves.toEqual({ action: 'path' });
   });
@@ -186,7 +187,7 @@ describe('HS2-Z5S49Z policy: native UI routes are classified', () => {
       )) {
         let path = match.slice(3).find(Boolean) ?? '';
         for (const [from, to] of Object.entries(substitutions)) path = path.replace(from, to);
-        routes.push(`${match[1].toUpperCase()} ${path}`);
+        routes.push(`${defined(match[1]).toUpperCase()} ${path}`);
       }
     }
     return routes;
@@ -221,7 +222,8 @@ describe('HS2-Z5S49Z policy: native UI routes are classified', () => {
         else if (name.endsWith('.rs')) {
           const production = read(path).split('#[cfg(test)]')[0] ?? '';
           for (const handler of production.split('pub(crate) async fn ').slice(1))
-            if (launchers.some((launcher) => handler.includes(launcher))) handlers.add(handler.split('(')[0].trim());
+            if (launchers.some((launcher) => handler.includes(defined(launcher))))
+              handlers.add(defined(handler.split('(')[0]).trim());
         }
       }
     }
@@ -231,7 +233,8 @@ describe('HS2-Z5S49Z policy: native UI routes are classified', () => {
     const launching = new Set<string>();
     for (const match of lib.matchAll(/\.route\(\s*"([^"]+)",([\s\S]*?)\)\s*\n\s*(?=\.|;)/g)) {
       const [, path, methods] = match;
-      if ([...handlers].some((handler) => new RegExp(`\\b${handler}\\b`).test(methods))) launching.add(path);
+      if ([...handlers].some((handler) => new RegExp(`\\b${handler}\\b`).test(defined(methods))))
+        launching.add(defined(path));
     }
     expect([...launching].sort(), 'add the route to NATIVE_UI_SERVER_ROUTES (HS2-Z5S49Z)').toEqual(
       NATIVE_UI_SERVER_ROUTES.map(({ route }) => route).sort(),

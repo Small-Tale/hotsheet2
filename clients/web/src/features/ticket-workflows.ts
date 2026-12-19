@@ -822,7 +822,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
                 reconcileRefreshedSelected(base, remote);
             } else showSettled(rebasedView);
             const conflict = reconciled.conflicts[0];
-            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+
             if (conflict) {
               showSettled(editOverlay.reject(key, editId, { reported: false }));
               showFieldConflict(conflict);
@@ -1279,7 +1279,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       const draftBases = linkedReaderDraftBases(frame, patch);
       if (Object.keys(draftBases).length > 0) {
         const reconciled = reconcileTicketPatch(base, base, patch, draftBases);
-        if (reconciled.conflicts.length) return reportConflict(base, reconciled.conflicts[0]);
+        const [conflict] = reconciled.conflicts;
+        if (conflict) return reportConflict(base, conflict);
         pending = reconciled.retry;
       }
       // Same field-aware rebase-and-retry as the workspace editor: unrelated remote writes and disjoint
@@ -1321,7 +1322,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             flushDraftInputs();
             replaceLinkedReaderFrame(frameId, (current) => reconcileTicketReaderFrame(current, remote));
           }
-          if (reconciled.conflicts.length) return reportConflict(remote, reconciled.conflicts[0]);
+          const [conflict] = reconciled.conflicts;
+          if (conflict) return reportConflict(remote, conflict);
           if (
             isStaleFeedbackDismissal(dismissedRequestId, pending, remote.notes) ||
             isStaleDescriptionFeedbackDismissal(dismissedRequestId, pending, remote)
@@ -1849,8 +1851,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           pruneSelectionForCurrentView();
         }
       });
-      const failure = failures.length
-        ? `Updated ${updated.length} of ${operations.length} tickets. ${failures.length} failed; ${failures[0].slug}: ${failures[0].message}`
+      const [firstFailure] = failures;
+      const failure = firstFailure
+        ? `Updated ${updated.length} of ${operations.length} tickets. ${failures.length} failed; ${firstFailure.slug}: ${firstFailure.message}`
         : '';
       if (failure) reportBulkFailure(current, failure);
       else if (project()?.id === current.id) error.value = '';
@@ -2393,7 +2396,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         ),
       cacheKey = JSON.stringify([sourceProjectId, ticket.duplicate_of]),
       target = match ? duplicateTarget(match.project, match.row) : resolvedDuplicateTargets.value[cacheKey];
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+
     return target
       ? { id: ticket.duplicate_of, projectName: target.projectName, slug: target.slug, title: target.title }
       : undefined;
@@ -2401,7 +2404,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   async function resolveDuplicateTargetFor(ticket: FullTicket, sourceProjectId = project()?.id) {
     const value = ticket.duplicate_of,
       cacheKey = JSON.stringify([sourceProjectId, value]);
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+
     if (!value || resolvedDuplicateTargets.value[cacheKey]) return;
     const target = await resolveDuplicateReferenceTarget(
       value,
@@ -2704,8 +2707,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     });
     scheduleProjectSessionPersistence();
     finishTiming();
-    if (selected.length !== 1) return Promise.resolve(undefined);
-    const ticket = tickets.value.find((item) => item.qualified_id === selected[0]) ?? workerDetails.value[selected[0]],
+    const [onlyKey] = selected;
+    if (selected.length !== 1 || onlyKey === undefined) return Promise.resolve(undefined);
+    const ticket = tickets.value.find((item) => item.qualified_id === onlyKey) ?? workerDetails.value[onlyKey],
       current = project();
     if (!ticket || !current) return Promise.resolve(undefined);
     latestQualifiedSelection = ticket.qualified_id;
@@ -3047,7 +3051,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       ticketLinkChoice.value = { kind: 'choose', reference: { raw: id, slug: id }, matches: [...unique.values()] };
       return;
     }
-    await openTicketLinkMatch([...unique.values()][0]);
+    const [match] = unique.values();
+    if (match) await openTicketLinkMatch(match);
   }
   async function addNotWorkingFiles(files: FileList | File[]) {
     const target = notWorkingTarget.value,

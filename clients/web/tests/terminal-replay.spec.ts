@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { expect, type Page, test, webkit } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { slotted } from './browser-slot';
 import { realTicketServer } from './real-ticket-server';
 
@@ -183,7 +184,7 @@ for (const viewport of [
       await expect(surface).toHaveAttribute('data-connection', 'connected');
       await expect(surface.locator('.xterm-rows')).toContainText('REPLAY-READY');
 
-      const url = new URL((await page.evaluate(() => window.__replayUrls ?? []))[0]);
+      const url = new URL(defined((await page.evaluate(() => window.__replayUrls ?? []))[0]));
       const scrollback = Number(await surface.getAttribute('data-scrollback-limit'));
       expect(url.searchParams.get('replay_protocol')).toBe('2');
       expect(url.searchParams.get('replay_encoding')).toBe('deflate-raw');
@@ -191,13 +192,13 @@ for (const viewport of [
       expect(maxBytes).toBeGreaterThanOrEqual(scrollback * 192);
 
       const frames = await page.evaluate(() => window.__replayFrames ?? []);
-      const header = JSON.parse(frames[0].text ?? '{}') as {
+      const header = JSON.parse(defined(frames[0]).text ?? '{}') as {
         terminal_frame?: { kind: string; encoding: string; bytes: number };
       };
       expect(header.terminal_frame?.kind).toBe('replay');
       expect(header.terminal_frame?.encoding).toBe('deflate-raw');
       expect(header.terminal_frame?.bytes).toBeLessThanOrEqual(maxBytes);
-      expect(frames[1].bytes).toBeLessThan((header.terminal_frame?.bytes ?? 0) / 3);
+      expect(frames[1]?.bytes).toBeLessThan((header.terminal_frame?.bytes ?? 0) / 3);
 
       // Live output after the decoded replay arrives in order, and typing still reaches the PTY.
       await surface.locator('.xterm-helper-textarea').focus();
@@ -264,9 +265,9 @@ test('a reconnect resumes with only the output it missed (HS2-K93QHA)', async ({
 
     const urls = await page.evaluate(() => window.__replayUrls ?? []);
     expect(urls).toHaveLength(2);
-    expect(new URL(urls[1]).searchParams.get('resume_from')).toMatch(/^[0-9a-f]{16}:[1-9]\d*$/);
+    expect(new URL(defined(urls[1])).searchParams.get('resume_from')).toMatch(/^[0-9a-f]{16}:[1-9]\d*$/);
     const frames = await page.evaluate(() => window.__replayFrames ?? []);
-    const header = JSON.parse(frames[0].text ?? '{}') as { terminal_frame?: { kind: string; bytes: number } };
+    const header = JSON.parse(defined(frames[0]).text ?? '{}') as { terminal_frame?: { kind: string; bytes: number } };
     expect(header.terminal_frame?.kind).toBe('resume');
     expect(header.terminal_frame?.bytes).toBeLessThan(200);
     // Appended, not replaced: the earlier history is still there and nothing repeats.
@@ -354,9 +355,11 @@ async function paintTailThenWholeReplay(page: Page, cpuThrottle?: number) {
     );
     const rows = surface.locator('.xterm-rows');
     await expect(rows).toContainText('REPLAY-READY');
-    const url = new URL((await page.evaluate(() => window.__replayUrls ?? []))[0]);
+    const url = new URL(defined((await page.evaluate(() => window.__replayUrls ?? []))[0]));
     expect(url.searchParams.get('replay_tail_bytes')).toBe('32768');
-    const tailHeader = JSON.parse((await page.evaluate(() => window.__replayFrames ?? []))[0].text ?? '{}') as {
+    const tailHeader = JSON.parse(
+      defined((await page.evaluate(() => window.__replayFrames ?? []))[0]).text ?? '{}',
+    ) as {
       terminal_frame?: { kind: string; bytes: number };
     };
     expect(tailHeader.terminal_frame?.kind).toBe('tail');

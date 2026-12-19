@@ -6,6 +6,7 @@ import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { LaunchAvailability } from '../continue-offer';
 import type { Project } from '../interactions/types';
 import { type DrawerAIChat, sidebarDriveConnectionId } from '../project-drive';
+import { defined } from '../test-defined';
 import { createDriveConversationsController } from './drive-conversations';
 
 /**
@@ -51,7 +52,8 @@ beforeEach(() => {
     if (init?.method === 'POST') posted.push({ path, body });
     if (path.endsWith('/ai/launch-availability')) return Promise.resolve(Response.json(availability));
     const turn = /^\/drive\/connections\/([^/]+)\/turns$/.exec(path);
-    if (turn) return Promise.resolve(Response.json(connection(decodeURIComponent(turn[1]), 'x', { busy: true })));
+    if (turn)
+      return Promise.resolve(Response.json(connection(decodeURIComponent(defined(turn[1])), 'x', { busy: true })));
     if (/^\/connections\/[^/]+\/message$/.test(path))
       return Promise.resolve(Response.json({ delivered: true, mechanism: 'synthetic', confirmed: true }));
     return Promise.reject(new Error(`unexpected request ${path}`));
@@ -101,10 +103,10 @@ function setup(options: { usesDefaults?: boolean; connections?: ToolConnection[]
           tool: selection.tool,
           name: label(selection.tool),
         };
-      chats.value = { ...chats.value, p: [...chats.value.p, tab] };
+      chats.value = { ...chats.value, p: [...defined(chats.value.p), tab] };
       controller.driveConnectionsByProject.value = {
         ...controller.driveConnectionsByProject.value,
-        p: [...controller.driveConnectionsByProject.value.p, connection(id, selection.tool)],
+        p: [...defined(controller.driveConnectionsByProject.value.p), connection(id, selection.tool)],
       };
       return Promise.resolve(tab);
     },
@@ -151,9 +153,9 @@ describe('Drive with no provider override (HS2-E0QB55, CHOICE 3)', () => {
     const { controller, created, toasts } = setup();
     await controller.toggleSidebarDrive();
     expect(created).toHaveLength(1);
-    expect(created[0].selection).toEqual({ tool: 'codex', model: 'codex-saved' });
-    expect(created[0].options?.connectionId).toBe(sidebarDriveConnectionId('p', 'codex'));
-    expect(turns()[0].body.model).toBe('codex-saved');
+    expect(created[0]?.selection).toEqual({ tool: 'codex', model: 'codex-saved' });
+    expect(created[0]?.options?.connectionId).toBe(sidebarDriveConnectionId('p', 'codex'));
+    expect(turns()[0]?.body.model).toBe('codex-saved');
     expect(toasts).toHaveLength(1);
     expect(toasts[0]).toMatch(/^Started on Codex\. Claude Code is at its usage limit until .+\.$/);
   });
@@ -233,7 +235,7 @@ describe('a refused first turn moves to the next provider (HS2-E0QB55, CHOICE 2)
     const setupResult = setup({ connections: [connection(original, 'claude')], chats });
     setupResult.controller.setConversationDraft('Summarize the synthetic plan.', original);
     await setupResult.controller.sendConversationTurn(original);
-    const turnId = String(turns()[0].body.turn_id);
+    const turnId = String(defined(turns()[0]).body.turn_id);
     return { ...setupResult, turnId };
   }
 
@@ -250,10 +252,10 @@ describe('a refused first turn moves to the next provider (HS2-E0QB55, CHOICE 2)
       expect(turns()).toHaveLength(2);
     });
     expect(created.map((item) => item.selection.tool)).toEqual(['codex']);
-    expect(turns()[1].path).toBe('/drive/connections/hotsheet-drawer-chat-codex/turns');
-    expect(turns()[1].body.content).toBe('Summarize the synthetic plan.');
+    expect(turns()[1]?.path).toBe('/drive/connections/hotsheet-drawer-chat-codex/turns');
+    expect(turns()[1]?.body.content).toBe('Summarize the synthetic plan.');
     await vi.waitFor(() => {
-      expect(chats.value.p.map((chat) => chat.connectionId)).toEqual(['hotsheet-drawer-chat-codex']);
+      expect(chats.value.p?.map((chat) => chat.connectionId)).toEqual(['hotsheet-drawer-chat-codex']);
     });
     expect(toasts).toEqual(['Started on Codex. Claude Code is at its usage limit.']);
     // The original's transcript, which only held the moved message, leaves with its tab.
@@ -270,7 +272,7 @@ describe('a refused first turn moves to the next provider (HS2-E0QB55, CHOICE 2)
     const { controller, chats, created, toasts, turnId } = await sendFirstTurn();
     expect(controller.claimTurnEvent(refused(turnId))).toBe(true);
     await vi.waitFor(() => {
-      expect(controller.conversationStates.value[original].activeAssistantId).toBeUndefined();
+      expect(controller.conversationStates.value[original]?.activeAssistantId).toBeUndefined();
     });
     expect(created).toEqual([]);
     expect(chats.value.p).toEqual([defaultChat]);

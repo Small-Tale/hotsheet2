@@ -199,7 +199,7 @@ export function createChangeStreamWorkerHost(options: ChangeStreamWorkerHostOpti
     stopWorker();
     const at = now();
     crashes.push(at);
-    while (crashes.length && at - crashes[0] > restartWindowMs) crashes.shift();
+    while (at - (crashes[0] ?? at) > restartWindowMs) crashes.shift();
     if (crashes.length > maxRestarts) {
       fallBack(`Change-stream worker crashed ${crashes.length} times: ${reason}`);
       return;

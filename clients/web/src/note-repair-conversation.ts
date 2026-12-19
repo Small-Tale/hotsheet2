@@ -47,5 +47,5 @@ export function noteRepairTurn({
       return { show: true, issue: errorText(reason) };
     }
   });
-  return attempts.find((attempt) => attempt.show && attempt.proposal) ?? attempts[0];
+  return attempts.find((attempt) => attempt.show && attempt.proposal) ?? attempts[0] ?? { show: false };
 }

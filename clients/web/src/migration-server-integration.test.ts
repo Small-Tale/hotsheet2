@@ -233,7 +233,7 @@ describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration 
         mcpServers: Record<string, { args: string[] }>;
       };
       expect(Object.keys(repairedMcp.mcpServers)).toEqual(['hotsheet']);
-      expect(repairedMcp.mcpServers.hotsheet.args).toEqual(hs2Entry.args);
+      expect(repairedMcp.mcpServers.hotsheet?.args).toEqual(hs2Entry.args);
       // Restoring the old app from its saved project list no longer opens this project.
       expect(JSON.parse(await readFile(resolve(legacyHome, 'projects.json'), 'utf8')) as string[]).not.toContain(
         resolve(root, '.hotsheet'),
@@ -276,7 +276,7 @@ describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration 
         mcpServers: Record<string, { args: string[] }>;
       };
       expect(Object.keys(afterRepairMcp.mcpServers)).toEqual(['hotsheet']);
-      expect(afterRepairMcp.mcpServers.hotsheet.args).toEqual(hs2Entry.args);
+      expect(afterRepairMcp.mcpServers.hotsheet?.args).toEqual(hs2Entry.args);
       const repairedOpen = await app.request('/__hotsheet/projects/open', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -328,7 +328,7 @@ describe.skipIf(process.env.HOTSHEET_LIVE_SERVER !== '1')('background migration 
         const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,args=']);
         for (const line of stdout.split('\n')) {
           const match = line.trim().match(/^(\d+)\s+(.+)$/);
-          if (match?.[2].includes(`--terminal-broker-process ${resolve(home, 'broker')}/`)) {
+          if (match?.[2]?.includes(`--terminal-broker-process ${resolve(home, 'broker')}/`)) {
             try {
               process.kill(Number(match[1]), 'SIGTERM');
               stopping.push(Number(match[1]));

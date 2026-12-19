@@ -29,7 +29,7 @@ function gpuPercent(readings: HostGaugeReadings): number | undefined {
  */
 export function singleGpuName(readings: HostGaugeReadings): string | undefined {
   const devices = readings.hardware?.find((row) => row.kind === 'gpu')?.devices;
-  const name = devices?.length === 1 ? devices[0].name.trim() : undefined;
+  const name = devices?.length === 1 ? devices[0]?.name.trim() : undefined;
   return name && !/^GPU \d+$/u.test(name) ? name : undefined;
 }
 

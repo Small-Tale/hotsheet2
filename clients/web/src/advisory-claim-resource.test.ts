@@ -64,7 +64,7 @@ describe('HS2-2MZWZT advisory claim resource', () => {
     await writing;
     await Promise.resolve();
     expect(read).toHaveBeenCalledTimes(2);
-    expect(resource.state.value.status?.projection.claims[0].worker).toBe('other-worker');
+    expect(resource.state.value.status?.projection.claims[0]?.worker).toBe('other-worker');
   });
   it('caps v2 renewal at the operation horizon and refuses an elapsed horizon', () => {
     const now = 2_000_000_000_000;
@@ -100,7 +100,7 @@ describe('HS2-2MZWZT advisory claim resource', () => {
     expect(send).toHaveBeenCalledTimes(1);
     finish(status('worker-a'));
     await writing;
-    expect(resource.state.value.status?.projection.claims[0].worker).toBe('worker-a');
+    expect(resource.state.value.status?.projection.claims[0]?.worker).toBe('worker-a');
     expect(resource.state.value.busy).toBe(false);
   });
   it('discards a late response for a different selected ticket', async () => {
@@ -119,7 +119,7 @@ describe('HS2-2MZWZT advisory claim resource', () => {
     finish(status('worker-a'));
     await Promise.resolve();
     expect(resource.state.value.target?.nativeId).toBe('ENG-2');
-    expect(resource.state.value.status?.projection.claims[0].worker).toBe('worker-b');
+    expect(resource.state.value.status?.projection.claims[0]?.worker).toBe('worker-b');
   });
 
   it('re-reads the same ticket when the project API path changes on reconnect', async () => {
@@ -133,7 +133,7 @@ describe('HS2-2MZWZT advisory claim resource', () => {
     resource.select({ checkout: 'code', connection: 'jira', nativeId: 'ENG-1', apiPath: '/new' });
     await Promise.resolve();
     expect(read).toHaveBeenCalledTimes(2);
-    expect(resource.state.value.status?.projection.claims[0].worker).toBe('worker-b');
+    expect(resource.state.value.status?.projection.claims[0]?.worker).toBe('worker-b');
   });
 
   it('clears stale status on a failed reconnect read and recovers on the next event', async () => {
@@ -148,12 +148,12 @@ describe('HS2-2MZWZT advisory claim resource', () => {
     }));
     resource.select({ checkout: 'code', connection: 'jira', nativeId: 'ENG-1' });
     await Promise.resolve();
-    expect(resource.state.value.status?.projection.claims[0].worker).toBe('worker-a');
+    expect(resource.state.value.status?.projection.claims[0]?.worker).toBe('worker-a');
     await resource.refresh();
     expect(resource.state.value.status).toBeUndefined();
     expect(resource.state.value.error).toContain('invalid remote marker');
     await resource.refresh();
-    expect(resource.state.value.status?.projection.claims[0].worker).toBe('worker-b');
+    expect(resource.state.value.status?.projection.claims[0]?.worker).toBe('worker-b');
     expect(resource.state.value.error).toBeUndefined();
     expect(read).toHaveBeenCalledTimes(3);
   });

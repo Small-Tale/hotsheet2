@@ -23,6 +23,7 @@ import {
   tokenQuery,
   toTokenSearchToken,
 } from './inline-search';
+import { defined } from './test-defined';
 
 describe('inline advanced-search tokens', () => {
   it('supports quoted tags and attachment wildcards', () => {
@@ -351,7 +352,7 @@ describe('milestone and due search terms (HS2-SV5CM3)', () => {
     const tokens = ['milestone:beta', 'due:<=7d', 'is:overdue'].map((raw) => tokenFromRaw(raw)!);
     expect(effectiveSearch('login', tokens).text).toBe('login due:<=7d is:overdue');
     expect(usesAdvancedSearchExpression('login due:<=7d')).toBe(true);
-    expect(toTokenSearchToken(tokens[0]).accessibleLabel).toBe('milestone beta');
+    expect(toTokenSearchToken(defined(tokens[0])).accessibleLabel).toBe('milestone beta');
   });
 });
 

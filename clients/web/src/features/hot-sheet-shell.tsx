@@ -150,7 +150,7 @@ export interface HotSheetShellDependencies {
   /** The open announcer's placements (HS2-BS0XFK). */
   announcerPanel: () => AnnouncerPlacements | undefined;
   appRegionSize: (id: AppRegionId) => number;
-  capabilitiesFor: (connectionId: string) => Capabilities;
+  capabilitiesFor: (connectionId: string) => Capabilities | undefined;
   /** A connection's ticket source display name, for the Up Next disabled reason (HS2-Y32T8A). */
   sourceNameFor?: (connectionId: string) => string | undefined;
   conversationOpen: Signal<boolean>;
@@ -550,11 +550,12 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
       // A Restore Project row carries its tab's computed status, so the menu draws the tab's own
       // location icon, counts, and alerts (HS2-R64JXA).
       // `projectTabs` maps `projects` one to one, so each index names the same project.
-      minimizedProjects = projectTabs.flatMap((tab, index) =>
-        hidden.has(tab.id)
-          ? [{ ...tab, description: minimizedProjectDescription(projects.value[index], projects.value) }]
-          : [],
-      );
+      minimizedProjects = projectTabs.flatMap((tab, index) => {
+        const tabProject = projects.value[index];
+        return tabProject && hidden.has(tab.id)
+          ? [{ ...tab, description: minimizedProjectDescription(tabProject, projects.value) }]
+          : [];
+      });
     const tabs = [
       ...rankedProjectTabs.filter((tab) => !hidden.has(tab.id)),
       ...projectRestoreFailures.value.map((item) => ({

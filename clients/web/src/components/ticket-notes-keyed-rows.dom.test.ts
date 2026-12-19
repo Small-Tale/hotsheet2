@@ -2,6 +2,7 @@ import { mount, signal } from 'kerfjs';
 import { html } from 'kerfjs/html';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import { scopedTicketNoteKey, TicketNoteWindows, wireTicketNoteWindows } from '../ticket-note-window';
 import type { NoteCardProps } from './note-card';
 import { TicketFieldConflict } from './ticket-field-conflict';
@@ -230,7 +231,7 @@ it('HS2-0BGD46 retains the edited row, focused caret and neighboring notes acros
   );
   const before = ['one', 'two', 'three'].map((id) => row(root, id));
   editing.value = 'two';
-  const editor = before[1].querySelector<HTMLTextAreaElement>('textarea[name="note-body"]')!;
+  const editor = defined(before[1]).querySelector<HTMLTextAreaElement>('textarea[name="note-body"]')!;
   expect(editor.value).toBe('A local draft');
   editor.focus();
   editor.value = 'A longer local draft';
@@ -238,7 +239,7 @@ it('HS2-0BGD46 retains the edited row, focused caret and neighboring notes acros
   draft.value = editor.value;
   conflict.value = 'Draft merge';
   const card = root.querySelector('[data-conflict-field="note:two"]');
-  expect(before[1].nextElementSibling).toBe(card);
+  expect(before[1]?.nextElementSibling).toBe(card);
   expect(card?.nextElementSibling).toBe(before[2]);
   conflict.value = 'Revised merge';
   expect(root.querySelector('[data-conflict-field="note:two"]')).toBe(card);
@@ -250,7 +251,7 @@ it('HS2-0BGD46 retains the edited row, focused caret and neighboring notes acros
   conflict.value = undefined;
   editing.value = undefined;
   expect(root.querySelector('[data-conflict-field]')).toBeNull();
-  expect(before[1].nextElementSibling).toBe(before[2]);
+  expect(before[1]?.nextElementSibling).toBe(before[2]);
   expect(row(root, 'two')).toBe(before[1]);
   notes.value = [];
   expect(root.querySelector('.ticket-notes__empty')?.textContent).toBe('No notes added.');

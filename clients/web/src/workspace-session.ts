@@ -271,8 +271,10 @@ export async function loadDraftFiles(
   const files: StoredDraftFile[] = [],
     failed: StoredPendingAttachment[] = [];
   results.forEach((result, index) => {
-    if (result.status === 'rejected') failed.push(items[index]);
-    else if (result.value) files.push(result.value);
+    if (result.status === 'rejected') {
+      const item = items[index];
+      if (item) failed.push(item);
+    } else if (result.value) files.push(result.value);
   });
   return { files, failed };
 }

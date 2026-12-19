@@ -5,6 +5,7 @@ import type { HostCpuFrame } from '../src/host-cpu-feed';
 import { isRecord, tryParseJson } from '../src/json-value';
 import { REALTIME_PROTOCOL } from '../src/realtime-protocol';
 import { TERMINAL_DRAWER_RESIZE_END_EVENT } from '../src/terminal-viewport';
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { activateKeepingFocus, appCommandModifier, focusTabKey } from './engine-input';
 import { routeAllFeaturesOn } from './feature-areas-route';
@@ -676,10 +677,10 @@ test('mobile pages the columns view one snapped column at a time and keeps the b
     return { board: bounds, first: cells[0], second: cells[1], overflow: element.scrollWidth - element.clientWidth };
   });
   // One column nearly fills the board while the next one peeks in at the trailing edge.
-  expect(geometry.first.width).toBeGreaterThan(geometry.board.width * 0.85);
-  expect(geometry.first.width).toBeLessThan(geometry.board.width);
-  expect(geometry.second.left).toBeLessThan(geometry.board.right);
-  expect(geometry.overflow).toBeGreaterThan(geometry.first.width);
+  expect(geometry.first?.width).toBeGreaterThan(geometry.board.width * 0.85);
+  expect(geometry.first?.width).toBeLessThan(geometry.board.width);
+  expect(geometry.second?.left).toBeLessThan(geometry.board.right);
+  expect(geometry.overflow).toBeGreaterThan(defined(geometry.first).width);
   await page.screenshot({ path: 'target/visual-captures/hs2-j62968-board-phone.png', fullPage: true });
 
   // A partial horizontal scroll settles on the nearest column start once it is released: that column's
@@ -688,25 +689,25 @@ test('mobile pages the columns view one snapped column at a time and keeps the b
     track.evaluate(
       (element, target) =>
         Math.round(
-          element.querySelectorAll('[data-component="ticket-board-column"]')[target].getBoundingClientRect().left -
+          element.querySelectorAll('[data-component="ticket-board-column"]')[target]!.getBoundingClientRect().left -
             element.getBoundingClientRect().left,
         ),
       index,
     );
   const scrollLeft = () => track.evaluate((element) => Math.round(element.scrollLeft));
   await track.hover();
-  await page.mouse.wheel(Math.round(geometry.first.width * 0.7), 0);
+  await page.mouse.wheel(Math.round(defined(geometry.first).width * 0.7), 0);
   await expect.poll(() => columnInset(1), { timeout: 5000 }).toBe(8);
   const second = await scrollLeft();
   expect(second).toBeGreaterThan(0);
   // A short scroll back still rests on a column start, never between columns. Chromium returns to the
   // nearest start (this column); WebKit snaps a discrete wheel tick onward in its direction (the first
   // column), so the spec asserts the snap both engines share (HS2-Y8KKWR).
-  await page.mouse.wheel(-Math.round(geometry.first.width * 0.3), 0);
+  await page.mouse.wheel(-Math.round(defined(geometry.first).width * 0.3), 0);
   await expect
     .poll(async () => (await columnInset(0)) === 8 || (await columnInset(1)) === 8, { timeout: 5000 })
     .toBe(true);
-  await page.mouse.wheel(-Math.round(geometry.first.width * 0.8), 0);
+  await page.mouse.wheel(-Math.round(defined(geometry.first).width * 0.8), 0);
   await expect.poll(scrollLeft, { timeout: 5000 }).toBe(0);
   await expect.poll(() => columnInset(0), { timeout: 5000 }).toBe(8);
   await expect(columns.first()).toBeInViewport({ ratio: 0.95 });

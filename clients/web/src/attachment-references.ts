@@ -157,9 +157,10 @@ export function attachmentReferences(source: string, context?: AttachmentReferen
       references.push(reference);
     }
   };
-  for (const match of source.matchAll(/(?<!`)(?:^|\s)(attachment:(?:\[[^\]]+\])?[A-Za-z0-9_.@+()-]+)/gm)) add(match[1]);
+  for (const [, value] of source.matchAll(/(?<!`)(?:^|\s)(attachment:(?:\[[^\]]+\])?[A-Za-z0-9_.@+()-]+)/gm))
+    if (value) add(value);
   for (const match of source.matchAll(/(?<!`)(`+)( ?)(attachment:(?:\[[^\]]+\])?[^\n]*?)\2\1(?!`)/g))
-    add(match[3].trim());
-  for (const match of source.matchAll(/!?\[[^\]]*\]\((attachment:(?:\[[^\]]+\])?[^)]+)\)/g)) add(match[1]);
+    if (match[3]) add(match[3].trim());
+  for (const [, value] of source.matchAll(/!?\[[^\]]*\]\((attachment:(?:\[[^\]]+\])?[^)]+)\)/g)) if (value) add(value);
   return references;
 }

@@ -7,6 +7,7 @@ import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { JobView } from '../src/api';
 import { isMobileViewport } from '../src/mobile-layout';
 import { remoteProjectId } from '../src/remote-projects/identity';
+import { defined } from '../src/test-defined';
 import { openMockedProject, ticketListLoaded } from './open-mocked-project';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import {
@@ -98,7 +99,7 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
     let opened = 0;
     await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) => {
       const index = opened++;
-      const server = servers[index];
+      const server = defined(servers[index]);
       return route.fulfill({
         status: 201,
         json: {
@@ -142,19 +143,19 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
     await remote.getByRole('option').click();
     await expect(remote.getByRole('option')).toHaveAttribute('aria-selected', 'true');
     await expect(local.getByRole('option')).toHaveAttribute('aria-selected', 'false');
-    const inspector = page.locator(`[data-job-inspector="${jobs[1].id}"]`);
+    const inspector = page.locator(`[data-job-inspector="${defined(jobs[1]).id}"]`);
     await expect(inspector).toBeVisible();
     await second.request(`/checkouts/${second.checkoutId}/jobs/report`, 'POST', {
       action: 'progress',
-      id: jobs[1].id,
-      producer_token: jobs[1].producer_token,
+      id: defined(jobs[1]).id,
+      producer_token: defined(jobs[1]).producer_token,
       step: 'checks',
       done: 8,
     });
     await second.request(`/checkouts/${second.checkoutId}/jobs/report`, 'POST', {
       action: 'feed',
-      id: jobs[1].id,
-      producer_token: jobs[1].producer_token,
+      id: defined(jobs[1]).id,
+      producer_token: defined(jobs[1]).producer_token,
       stream: 'out',
       text: 'Synthetic remote output',
     });
@@ -169,8 +170,8 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
     await expect.poll(() => remoteSockets.length).toBeGreaterThan(priorConnections);
     await second.request(`/checkouts/${second.checkoutId}/jobs/report`, 'POST', {
       action: 'progress',
-      id: jobs[1].id,
-      producer_token: jobs[1].producer_token,
+      id: defined(jobs[1]).id,
+      producer_token: defined(jobs[1]).producer_token,
       step: 'checks',
       done: 9,
     });

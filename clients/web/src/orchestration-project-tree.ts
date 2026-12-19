@@ -74,7 +74,8 @@ export function groupStatus(rows: readonly OrchestrationProjectRow[]): Connectio
     const count = rows.filter((row) => row.connection.label === worst.label).length;
     return { label: `${String(count)} ${worst.label}`, tone: worst.tone };
   }
-  const first = rows[0].connection;
+  const first = rows[0]?.connection;
+  if (!first) return undefined;
   return rows.every((row) => row.connection.label === first.label)
     ? { label: `All ${first.label}`, tone: first.tone }
     : undefined;

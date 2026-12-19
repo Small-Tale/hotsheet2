@@ -84,8 +84,9 @@ export function parseDarwinProcessTable(stdout: string): ProcessEntry[] {
   const entries: ProcessEntry[] = [];
   for (const line of stdout.split('\n')) {
     const match = /^\s*(\d+)\s+(\S+\s+\S+\s+\d+\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.+?)\s*$/u.exec(line);
-    if (!match) continue;
-    entries.push({ pid: Number(match[1]), birth: match[2].replace(/\s+/gu, ' '), executable: match[3] });
+    const [, pid, birth, executable] = match ?? [];
+    if (pid === undefined || birth === undefined || executable === undefined) continue;
+    entries.push({ pid: Number(pid), birth: birth.replace(/\s+/gu, ' '), executable });
   }
   return entries;
 }

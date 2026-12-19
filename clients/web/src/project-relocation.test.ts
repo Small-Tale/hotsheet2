@@ -10,7 +10,8 @@ const missing = (path: string) =>
 function lookup(existing: Record<string, string>, moved: Record<string, string> = {}) {
   return {
     realpath: vi.fn(async (path: string) => {
-      if (path in existing) return existing[path];
+      const real = existing[path];
+      if (real !== undefined) return real;
       throw missing(path);
     }),
     followRelocation: vi.fn(async (root: string) => moved[root]),

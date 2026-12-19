@@ -27,6 +27,7 @@ import {
   claimBackendWriteResultSchema,
 } from './claim-backends-response-schema';
 import { parseClaimBackendList, ServerResponseShapeError } from './server-response-parsers';
+import { defined } from './test-defined';
 
 const contract = parse(readFileSync(new URL('../../../docs/contracts/v1/openapi.yaml', import.meta.url), 'utf8')) as {
   components: { schemas: Record<string, { required?: string[]; properties: Record<string, unknown> }> };
@@ -85,7 +86,7 @@ describe('HS2-VXGJTD claim backend wire schemas match the OpenAPI contract', () 
     { name: 'ClaimBackendChange', schema: claimBackendChangeSchema },
     { name: 'ClaimBackendWriteResult', schema: claimBackendWriteResultSchema },
   ] as { name: string; schema: z.AnyZodObject }[])('$name properties and required fields', ({ name, schema }) => {
-    const documented = contract.components.schemas[name];
+    const documented = defined(contract.components.schemas[name]);
     const required = Object.entries(schema.shape as Record<string, z.ZodTypeAny>)
       .filter(([, field]) => !field.safeParse(undefined).success)
       .map(([key]) => key);
@@ -102,10 +103,10 @@ describe('HS2-VXGJTD claim backend wire schemas match the OpenAPI contract', () 
 describe('HS2-VXGJTD claim backend model', () => {
   it('summarizes a configuration without any key material', () => {
     const [team] = claimBackendScope(LIST, 'project').configurations;
-    expect(claimBackendSummary(team)).toBe(
+    expect(claimBackendSummary(defined(team))).toBe(
       'Git Ref · remote origin · provisional when offline · key in resource-claims.team · not bound',
     );
-    expect(claimBackendSummary(claimBackendScope(LIST, 'machine').configurations[0])).toBe(
+    expect(claimBackendSummary(defined(claimBackendScope(LIST, 'machine').configurations[0]))).toBe(
       'Local · bound to namespace builds',
     );
   });

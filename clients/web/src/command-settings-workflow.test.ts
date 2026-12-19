@@ -15,6 +15,7 @@ import {
 } from './command-settings-workflow';
 import { createCommandsController } from './features/commands';
 import type { Project } from './interactions/types';
+import { defined } from './test-defined';
 
 const shell = (id: string, group?: string): CommandDefinition => ({
   id,
@@ -134,8 +135,8 @@ describe('command settings workflow (HS2-1M05KF)', () => {
     selectedProjectId.value = 'b';
     owner.commandDefinitions.value = [shell('two')];
     owner.updateCommandSetting('b', 'two', 'title', 'Second project');
-    expect(owner.commandSettingsDefinitions('a')[0].title).toBe('First project');
-    expect(owner.commandSettingsDefinitions('b')[0].title).toBe('Second project');
+    expect(owner.commandSettingsDefinitions('a')[0]?.title).toBe('First project');
+    expect(owner.commandSettingsDefinitions('b')[0]?.title).toBe('Second project');
     expect(owner.commandSelection('a')).toEqual(['one']);
     expect(owner.commandSelection('b')).toEqual([]);
   });
@@ -148,17 +149,17 @@ describe('command settings workflow (HS2-1M05KF)', () => {
       { id: 'two', title: 'Two' },
     ]);
     expect(nextCommandDefinition([shell('command-1'), shell('command-2')]).id).toBe('command-3');
-    const program = editCommandDefinition([shell('one')], 'one', 'kind', 'program')[0];
+    const program = defined(editCommandDefinition([shell('one')], 'one', 'kind', 'program')[0]);
     expect(program.command).toBeUndefined();
     expect(validateCommandDefinitions([program])).toBe('one needs a program.');
-    const complete = editCommandDefinition([program], 'one', 'program', 'git')[0];
+    const complete = defined(editCommandDefinition([program], 'one', 'program', 'git')[0]);
     expect(validateCommandDefinitions([complete])).toBeUndefined();
-    const ai = editCommandDefinition([complete], 'one', 'kind', 'ai')[0];
+    const ai = defined(editCommandDefinition([complete], 'one', 'kind', 'ai')[0]);
     expect(ai.program).toBeUndefined();
     expect(validateCommandDefinitions([ai])).toBe('one needs an AI prompt.');
     const selected = editCommandAiSelection([ai], 'one', { tool: 'codex', model: 'model', effort: 'high' });
     expect(selected[0]).toMatchObject({ tool: 'codex', model: 'model', effort: 'high' });
-    expect(editCommandAiSelection(selected, 'one', {})[0].tool).toBeUndefined();
+    expect(editCommandAiSelection(selected, 'one', {})[0]?.tool).toBeUndefined();
     expect(validateCommandDefinitions([shell('duplicate'), shell('duplicate')])).toBe(
       'Command identifiers must be unique: duplicate.',
     );
@@ -166,50 +167,52 @@ describe('command settings workflow (HS2-1M05KF)', () => {
 
   it('edits an AI command run action and clears it with the default or a type change (HS2-17Y2EC)', () => {
     const ai: CommandDefinition = { id: 'one', title: 'Review', kind: 'ai', prompt: 'Review' };
-    const session = editCommandDefinition([ai], 'one', 'action', 'new_ai_session')[0];
+    const session = defined(editCommandDefinition([ai], 'one', 'action', 'new_ai_session')[0]);
     expect(session.action).toBe('new_ai_session');
-    const reuse = editCommandDefinition([session], 'one', 'action', 'reuse_or_new_ai_session')[0];
+    const reuse = defined(editCommandDefinition([session], 'one', 'action', 'reuse_or_new_ai_session')[0]);
     expect(reuse.action).toBe('reuse_or_new_ai_session');
     // The editor's default choice stores no action, so the command keeps the legacy click.
-    const legacy = editCommandDefinition([reuse], 'one', 'action', 'default')[0];
+    const legacy = defined(editCommandDefinition([reuse], 'one', 'action', 'default')[0]);
     expect(legacy).not.toHaveProperty('action');
-    expect(editCommandDefinition([legacy], 'one', 'action', 'create_ticket')[0].action).toBe('create_ticket');
+    expect(editCommandDefinition([legacy], 'one', 'action', 'create_ticket')[0]?.action).toBe('create_ticket');
     expect(editCommandDefinition([session], 'one', 'kind', 'shell')[0]).not.toHaveProperty('action');
     expect(editCommandDefinition([session], 'one', 'kind', 'program')[0]).not.toHaveProperty('action');
-    expect(editCommandDefinition([session], 'one', 'kind', 'ai')[0].action).toBe('new_ai_session');
+    expect(editCommandDefinition([session], 'one', 'kind', 'ai')[0]?.action).toBe('new_ai_session');
   });
 
   it('toggles the show-while-scheduled option, storing nothing when off (HS2-MA31ZN)', () => {
     const ai: CommandDefinition = { id: 'one', title: 'Review', kind: 'ai', prompt: 'Review' };
-    const shown = editCommandDefinition([ai], 'one', 'show_when_scheduled', 'true')[0];
+    const shown = defined(editCommandDefinition([ai], 'one', 'show_when_scheduled', 'true')[0]);
     expect(shown.show_when_scheduled).toBe(true);
-    const hidden = editCommandDefinition([shown], 'one', 'show_when_scheduled', 'false')[0];
+    const hidden = defined(editCommandDefinition([shown], 'one', 'show_when_scheduled', 'false')[0]);
     expect(hidden).not.toHaveProperty('show_when_scheduled');
     // On again after off, then a type change away from AI drops it.
-    const again = editCommandDefinition([hidden], 'one', 'show_when_scheduled', 'true')[0];
+    const again = defined(editCommandDefinition([hidden], 'one', 'show_when_scheduled', 'true')[0]);
     expect(again.show_when_scheduled).toBe(true);
     expect(editCommandDefinition([again], 'one', 'kind', 'shell')[0]).not.toHaveProperty('show_when_scheduled');
     expect(editCommandDefinition([again], 'one', 'kind', 'program')[0]).not.toHaveProperty('show_when_scheduled');
-    expect(editCommandDefinition([again], 'one', 'kind', 'ai')[0].show_when_scheduled).toBe(true);
+    expect(editCommandDefinition([again], 'one', 'kind', 'ai')[0]?.show_when_scheduled).toBe(true);
   });
 
   it('edits auto-cleanup, storing nothing for None, and drops it off AI (HS2-27C161)', () => {
     const ai: CommandDefinition = { id: 'one', title: 'Review', kind: 'ai', prompt: 'Review' };
-    const archive = editCommandDefinition([ai], 'one', 'cleanup', 'archive')[0];
+    const archive = defined(editCommandDefinition([ai], 'one', 'cleanup', 'archive')[0]);
     expect(archive.cleanup).toBe('archive');
-    const remove = editCommandDefinition([archive], 'one', 'cleanup', 'delete')[0];
+    const remove = defined(editCommandDefinition([archive], 'one', 'cleanup', 'delete')[0]);
     expect(remove.cleanup).toBe('delete');
     const stamped = { ...remove, cleanup_since: '2026-11-26T08:00:00Z' };
-    expect(editCommandDefinition([stamped], 'one', 'cleanup', 'archive')[0].cleanup_since).toBe('2026-11-26T08:00:00Z');
-    const none = editCommandDefinition([stamped], 'one', 'cleanup', 'none')[0];
+    expect(editCommandDefinition([stamped], 'one', 'cleanup', 'archive')[0]?.cleanup_since).toBe(
+      '2026-11-26T08:00:00Z',
+    );
+    const none = defined(editCommandDefinition([stamped], 'one', 'cleanup', 'none')[0]);
     expect(none).not.toHaveProperty('cleanup');
     expect(none).not.toHaveProperty('cleanup_since');
     expect(editCommandDefinition([none], 'one', 'cleanup', 'purge')[0]).not.toHaveProperty('cleanup');
-    const again = editCommandDefinition([none], 'one', 'cleanup', 'archive')[0];
+    const again = defined(editCommandDefinition([none], 'one', 'cleanup', 'archive')[0]);
     expect(again.cleanup).toBe('archive');
     expect(editCommandDefinition([again], 'one', 'kind', 'shell')[0]).not.toHaveProperty('cleanup');
     expect(editCommandDefinition([again], 'one', 'kind', 'program')[0]).not.toHaveProperty('cleanup');
-    expect(editCommandDefinition([again], 'one', 'kind', 'ai')[0].cleanup).toBe('archive');
+    expect(editCommandDefinition([again], 'one', 'kind', 'ai')[0]?.cleanup).toBe('archive');
   });
 
   it('retains emptied groups through reorder, deletion, and later reuse', () => {
@@ -220,7 +223,7 @@ describe('command settings workflow (HS2-1M05KF)', () => {
       ['a', 'Other'],
     ]);
     expect(moved.groups).toEqual(['Keep']);
-    expect(commandGroupsAfterEdit(moved.definitions, [moved.definitions[0]], moved.groups)).toEqual(['Keep']);
+    expect(commandGroupsAfterEdit(moved.definitions, [defined(moved.definitions[0])], moved.groups)).toEqual(['Keep']);
     expect(addCommandGroupName(' New ', moved.definitions, moved.groups).groups).toEqual(['Keep', 'New']);
     expect(addCommandGroupName('Other', moved.definitions, moved.groups).message).toBe(
       'A group named "Other" already exists.',
@@ -293,7 +296,7 @@ describe('command settings workflow (HS2-1M05KF)', () => {
           messages.push(message);
         },
         commandSaved: (_id, items) => {
-          saved.push(items[0].title);
+          saved.push(defined(items[0]).title);
         },
         groupsLoaded: () => undefined,
         saveCommands: () => {
@@ -305,20 +308,20 @@ describe('command settings workflow (HS2-1M05KF)', () => {
       });
     const first = saves.save('a');
     saves.schedule('a'); // A new draft invalidates the first response before the debounce fires.
-    requests[0].resolve([{ ...shell('a'), title: 'stale' }]);
+    defined(requests[0]).resolve([{ ...shell('a'), title: 'stale' }]);
     await first;
     expect(saved).toEqual([]);
     const second = saves.save('a'),
       third = saves.save('a');
-    requests[2].resolve([{ ...shell('a'), title: 'latest' }]);
+    defined(requests[2]).resolve([{ ...shell('a'), title: 'latest' }]);
     await third;
-    requests[1].reject(new Error('old error'));
+    defined(requests[1]).reject(new Error('old error'));
     await second;
     expect(saved).toEqual(['latest']);
     expect(messages.at(-1)).toBe('');
     const fourth = saves.save('a');
     paths.set('a', '/api/reopened');
-    requests[3].resolve([{ ...shell('a'), title: 'old project' }]);
+    defined(requests[3]).resolve([{ ...shell('a'), title: 'old project' }]);
     await fourth;
     expect(saved).toEqual(['latest']);
   });

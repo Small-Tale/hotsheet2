@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openDemoProject } from './mobile-project-fixture';
 import { openMockedProject } from './open-mocked-project';
 import { expectProjectSidebarLayout, setLeftRail } from './project-sidebar-layout';
@@ -879,10 +880,10 @@ test('Project guidance reviews a changed source revision before refreshing its p
       const action = route.request().postDataJSON() as Record<string, unknown>;
       actions.push(action);
       if (action.action === 'register') {
-        overview.sources[0].commit = observed;
-        overview.sources[0].rules[0].version = 2;
+        defined(overview.sources[0]).commit = observed;
+        defined(defined(overview.sources[0]).rules[0]).version = 2;
       }
-      if (action.action === 'apply') overview.sources[0].rules[0].installed_version = 2;
+      if (action.action === 'apply') defined(defined(overview.sources[0]).rules[0]).installed_version = 2;
     }
     return route.fulfill({ json: overview });
   });
@@ -894,9 +895,9 @@ test('Project guidance reviews a changed source revision before refreshing its p
         {
           id: 'ai-playbook',
           requested_ref: 'main',
-          pinned_commit: overview.sources[0].commit,
+          pinned_commit: defined(overview.sources[0]).commit,
           observed_commit: observed,
-          state: overview.sources[0].commit === pinned ? 'revision_changed' : 'current',
+          state: defined(overview.sources[0]).commit === pinned ? 'revision_changed' : 'current',
           other_refs: [{ reference: 'refs/tags/v2', commit: observed }],
           other_refs_truncated: false,
         },
@@ -909,14 +910,14 @@ test('Project guidance reviews a changed source revision before refreshing its p
         update: {
           id: 'ai-playbook',
           requested_ref: 'main',
-          pinned_commit: overview.sources[0].commit,
+          pinned_commit: defined(overview.sources[0]).commit,
           observed_commit: observed,
-          state: overview.sources[0].commit === pinned ? 'revision_changed' : 'current',
+          state: defined(overview.sources[0]).commit === pinned ? 'revision_changed' : 'current',
           other_refs: [{ reference: 'refs/tags/v2', commit: observed }],
           other_refs_truncated: false,
         },
         changes:
-          overview.sources[0].commit === pinned
+          defined(overview.sources[0]).commit === pinned
             ? [
                 {
                   name: 'example',
@@ -1096,15 +1097,15 @@ test('project guidance picker searches, selects, applies, and reports versions a
       actions.push(action);
       if (action.action === 'select') {
         overview.explicit_selection = true;
-        overview.sources[0].rules.forEach((rule) => {
+        defined(overview.sources[0]).rules.forEach((rule) => {
           rule.selected = (action.rules as string[]).includes(rule.name);
         });
-        overview.sources[0].skills.forEach((skill) => {
+        defined(overview.sources[0]).skills.forEach((skill) => {
           skill.selected = (action.skills as string[]).includes(skill.name);
         });
       }
       if (action.action === 'owner') overview.owner = action.owner as string;
-      if (action.action === 'apply') overview.sources[0].rules[0].installed_version = 1;
+      if (action.action === 'apply') defined(defined(overview.sources[0]).rules[0]).installed_version = 1;
     }
     await route.fulfill({ json: overview });
   });

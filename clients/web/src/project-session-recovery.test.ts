@@ -11,6 +11,7 @@ import {
   reopenProjectSession,
 } from './project-session-recovery';
 import { remoteProjectId } from './remote-projects/identity';
+import { defined } from './test-defined';
 
 const project = { id: 'proj-1a2b3c4d5e6f', root: '/Users/synthetic/proj', name: 'proj' };
 
@@ -41,7 +42,7 @@ describe('lost project session detection (HS2-6DPA11)', () => {
 describe('project session recovery (HS2-6DPA11)', () => {
   it('reopens once per episode, wakes the stream, and reopens again after a later restart', async () => {
     const pending = [deferred(), deferred()];
-    const reopen = vi.fn(() => pending[reopen.mock.calls.length - 1].promise);
+    const reopen = vi.fn(() => defined(pending[reopen.mock.calls.length - 1]).promise);
     const recovered = vi.fn(),
       failed = vi.fn();
     const recovery = createProjectSessionRecovery({ reopen, recovered, failed });
@@ -51,14 +52,14 @@ describe('project session recovery (HS2-6DPA11)', () => {
     recovery.lost(project);
     expect(reopen).toHaveBeenCalledTimes(1);
     expect(recovered).not.toHaveBeenCalled();
-    pending[0].resolve({ ok: true, id: project.id });
+    defined(pending[0]).resolve({ ok: true, id: project.id });
     await settle();
     expect(recovered).toHaveBeenCalledExactlyOnceWith(project);
     // The stream comes back live, then the host restarts again later: a new episode reopens again.
     recovery.confirmed(project.id);
     recovery.lost(project);
     expect(reopen).toHaveBeenCalledTimes(2);
-    pending[1].resolve({ ok: true, id: project.id });
+    defined(pending[1]).resolve({ ok: true, id: project.id });
     await settle();
     expect(recovered).toHaveBeenCalledTimes(2);
     expect(failed).not.toHaveBeenCalled();
@@ -71,7 +72,7 @@ describe('project session recovery (HS2-6DPA11)', () => {
       { ok: true, id: project.id },
       { ok: false, error: 'The folder is gone.' },
     ];
-    const reopen = vi.fn(() => Promise.resolve(answers[reopen.mock.calls.length - 1]));
+    const reopen = vi.fn(() => Promise.resolve(defined(answers[reopen.mock.calls.length - 1])));
     const recovered = vi.fn(),
       failed = vi.fn();
     const recovery = createProjectSessionRecovery({ reopen, recovered, failed });
@@ -214,7 +215,7 @@ describe('futile reopen backoff (HS2-QKYMNJ)', () => {
       { ok: true, id: project.id },
       { ok: true, id: project.id },
     ];
-    const reopen = vi.fn(() => Promise.resolve(answers[reopen.mock.calls.length - 1]));
+    const reopen = vi.fn(() => Promise.resolve(defined(answers[reopen.mock.calls.length - 1])));
     const recovered = vi.fn(),
       failed = vi.fn();
     const recovery = createProjectSessionRecovery({ reopen, recovered, failed, now: () => clock });

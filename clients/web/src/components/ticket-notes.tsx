@@ -127,7 +127,7 @@ export function nestAiFeedback(notes: readonly NoteCardProps[]): NoteCardProps[]
       ? { parent: structuredParent, rating: match?.[2], first: match ? first : undefined }
       : note.feedbackFor
         ? { parent: note.feedbackFor, rating: match?.[2], first: match ? first : undefined }
-        : match
+        : match?.[1] !== undefined
           ? { parent: match[1], rating: match[2], first }
           : undefined;
   };

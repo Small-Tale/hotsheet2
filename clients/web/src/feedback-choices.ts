@@ -103,6 +103,9 @@ function choiceDetails(lines: readonly SourceLine[], choice: PendingChoice): str
   return body.length ? body.join('\n') : undefined;
 }
 
+/** The text of line `index`; past the end it reads as a blank line, which ends every scan below. */
+const lineText = (lines: readonly SourceLine[], index: number) => lines[index]?.text ?? '';
+
 interface ScannedGroup {
   choices: PendingChoice[];
   lastLine: number;
@@ -116,13 +119,13 @@ interface ScannedGroup {
  * two or more columns past the line stays that legacy block's details.
  */
 function numberedGroupHeader(lines: readonly SourceLine[], index: number): { question?: string } | undefined {
-  const candidate = numberedChoiceHeader(lines[index].text);
+  const candidate = numberedChoiceHeader(lineText(lines, index));
   if (!candidate) return undefined;
   const header = candidate.question ? { question: candidate.question } : {};
   let next = index + 1;
-  while (next < lines.length && isBlank(lines[next].text)) next += 1;
+  while (next < lines.length && isBlank(lineText(lines, next))) next += 1;
   if (next >= lines.length) return undefined;
-  const text = lines[next].text,
+  const text = lineText(lines, next),
     item = listItem(text);
   if (item) return item.indent <= 3 && !(candidate.dashed && item.indent >= candidate.indent + 2) ? header : undefined;
   const lettered = letteredHeader(text);
@@ -136,13 +139,13 @@ function numberedGroupHeader(lines: readonly SourceLine[], index: number): { que
  * line, ends the list.
  */
 function scanList(lines: readonly SourceLine[], first: number): ScannedGroup {
-  const firstItem = listItem(lines[first].text)!,
+  const firstItem = listItem(lineText(lines, first))!,
     choices: PendingChoice[] = [];
   let current: (PendingChoice & { indent: number }) | undefined,
     lastLine = first,
     blankBefore = false;
   for (let index = first; index < lines.length; index += 1) {
-    const text = lines[index].text;
+    const text = lineText(lines, index);
     if (isBlank(text)) {
       blankBefore = true;
       continue;
@@ -174,10 +177,10 @@ function scanList(lines: readonly SourceLine[], first: number): ScannedGroup {
 
 /** End of the fenced block that opens at `index` (the closing line, or the last line). */
 function fenceEnd(lines: readonly SourceLine[], index: number): number {
-  const open = FENCE.exec(lines[index].text)![1];
+  const open = FENCE.exec(lineText(lines, index))![1] ?? '';
   for (let next = index + 1; next < lines.length; next += 1) {
-    const close = FENCE.exec(lines[next].text);
-    if (close && close[1][0] === open[0] && close[1].length >= open.length) return next;
+    const close = FENCE.exec(lineText(lines, next))?.[1];
+    if (close && close[0] === open[0] && close.length >= open.length) return next;
   }
   return lines.length - 1;
 }
@@ -189,16 +192,16 @@ function fenceEnd(lines: readonly SourceLine[], index: number): number {
  * trailing prose (a recommendation, say) stays prose. Headings and `CHOICE` headers end the run.
  */
 function scanLettered(lines: readonly SourceLine[], first: number): ScannedGroup {
-  const header = letteredHeader(lines[first].text)!,
+  const header = letteredHeader(lineText(lines, first))!,
     choices: PendingChoice[] = [];
   // A numbered group header starts its own group even when its number continues the run (HS2-4RPP0G).
   const isNext = (index: number) => {
-    const next = letteredHeader(lines[index].text);
+    const next = letteredHeader(lineText(lines, index));
     return next?.style === header.style && next.ordinal === choices.length + 1 && !numberedGroupHeader(lines, index);
   };
   let index = first;
   while (index < lines.length && isNext(index)) {
-    const block = letteredHeader(lines[index].text)!,
+    const block = letteredHeader(lineText(lines, index))!,
       current: PendingChoice = {
         line: index,
         label: block.label,
@@ -210,9 +213,9 @@ function scanLettered(lines: readonly SourceLine[], first: number): ScannedGroup
     // The header's own paragraph.
     while (
       index < lines.length &&
-      !isBlank(lines[index].text) &&
-      !interruptsParagraph(lines[index].text) &&
-      letteredHeader(lines[index].text) === undefined
+      !isBlank(lineText(lines, index)) &&
+      !interruptsParagraph(lineText(lines, index)) &&
+      letteredHeader(lineText(lines, index)) === undefined
     ) {
       current.lastLine = index;
       index += 1;
@@ -224,23 +227,23 @@ function scanLettered(lines: readonly SourceLine[], first: number): ScannedGroup
       firstUnitEnd: number | undefined,
       foundNext = false;
     for (;;) {
-      while (probe < lines.length && isBlank(lines[probe].text)) probe += 1;
+      while (probe < lines.length && isBlank(lineText(lines, probe))) probe += 1;
       if (probe >= lines.length) break;
       if (isNext(probe)) {
         if (pendingEnd !== undefined) current.lastLine = pendingEnd;
         foundNext = true;
         break;
       }
-      const text = lines[probe].text;
+      const text = lineText(lines, probe);
       if (HEADING.test(text) || choiceHeader(text) !== undefined || letteredHeader(text) !== undefined) break;
       let unitEnd = probe;
       if (FENCE.test(text)) unitEnd = fenceEnd(lines, probe);
       else
         while (
           unitEnd + 1 < lines.length &&
-          !isBlank(lines[unitEnd + 1].text) &&
-          !interruptsParagraph(lines[unitEnd + 1].text) &&
-          letteredHeader(lines[unitEnd + 1].text) === undefined
+          !isBlank(lineText(lines, unitEnd + 1)) &&
+          !interruptsParagraph(lineText(lines, unitEnd + 1)) &&
+          letteredHeader(lineText(lines, unitEnd + 1)) === undefined
         )
           unitEnd += 1;
       if (pendingEnd === undefined && indentOf(text) >= block.indent + 2) current.lastLine = unitEnd;
@@ -266,10 +269,10 @@ function scanLettered(lines: readonly SourceLine[], first: number): ScannedGroup
 /** The group a header (or a headerless lettered run) opens at `first`, if any. */
 function scanGroup(lines: readonly SourceLine[], first: number, explicitHeader: boolean): ScannedGroup | undefined {
   if (first >= lines.length) return undefined;
-  if (explicitHeader && listItem(lines[first].text)) return scanList(lines, first);
+  if (explicitHeader && listItem(lineText(lines, first))) return scanList(lines, first);
   // An empty header followed by a numbered group header yields to it (HS2-4RPP0G).
   if (numberedGroupHeader(lines, first)) return undefined;
-  if (letteredHeader(lines[first].text)?.ordinal !== 1) return undefined;
+  if (letteredHeader(lineText(lines, first))?.ordinal !== 1) return undefined;
   const group = scanLettered(lines, first);
   // Without a CHOICE header, one lettered paragraph is ordinary prose.
   return explicitHeader || group.choices.length >= 2 ? group : undefined;
@@ -288,27 +291,29 @@ export function parseFeedbackChoices(source: string): FeedbackChoiceDocument | u
   let fence: string | undefined,
     proseStart = 0;
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-    const text = lines[lineIndex].text,
-      fenceMatch = FENCE.exec(text);
+    const text = lineText(lines, lineIndex),
+      fenceMarker = FENCE.exec(text)?.[1];
     if (fence) {
-      if (fenceMatch && fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length) fence = undefined;
+      if (fenceMarker && fenceMarker[0] === fence[0] && fenceMarker.length >= fence.length) fence = undefined;
       continue;
     }
-    if (fenceMatch) {
-      fence = fenceMatch[1];
+    if (fenceMarker) {
+      fence = fenceMarker;
       continue;
     }
     const header = choiceHeader(text) ?? numberedGroupHeader(lines, lineIndex);
     let scanned: ScannedGroup | undefined;
     if (header) {
       let first = lineIndex + 1;
-      while (first < lines.length && isBlank(lines[first].text)) first += 1;
+      while (first < lines.length && isBlank(lineText(lines, first))) first += 1;
       scanned = scanGroup(lines, first, true);
     } else scanned = scanGroup(lines, lineIndex, false);
-    if (!scanned?.choices.length) continue;
+    const startLine = lines[lineIndex],
+      endLine = scanned ? lines[scanned.lastLine] : undefined;
+    if (!scanned?.choices.length || !startLine || !endLine) continue;
     const groupIndex = groups.length + 1,
-      start = lines[lineIndex].start,
-      end = lines[scanned.lastLine].end,
+      start = startLine.start,
+      end = endLine.end,
       before = region(source, proseStart, start);
     regions.push(before);
     groups.push({
@@ -382,7 +387,9 @@ export function updateFeedbackChoiceSelection(
 ): FeedbackChoiceSelection {
   if (!choiceIds.includes(clicked)) return { selected: [...current], anchor };
   if (modifiers.range && anchor && choiceIds.includes(anchor)) {
-    const [start, end] = [choiceIds.indexOf(anchor), choiceIds.indexOf(clicked)].sort((left, right) => left - right);
+    const [start = 0, end = 0] = [choiceIds.indexOf(anchor), choiceIds.indexOf(clicked)].sort(
+      (left, right) => left - right,
+    );
     const selected = new Set(current);
     for (const id of choiceIds.slice(start, end + 1)) selected.add(id);
     return { selected: choiceIds.filter((id) => selected.has(id)), anchor };
@@ -418,7 +425,8 @@ export function selectedFeedbackGroupMarkdown(
 export function selectedFeedbackChoicesMarkdown(source: string, selectedChoiceIds: readonly string[]): string {
   const document = parseFeedbackChoices(source);
   if (!document) return '';
-  if (document.groups.length === 1) return selectedFeedbackGroupMarkdown(document.groups[0], selectedChoiceIds);
+  const [only] = document.groups;
+  if (only && document.groups.length === 1) return selectedFeedbackGroupMarkdown(only, selectedChoiceIds);
   const selected = new Set(selectedChoiceIds);
   return document.groups
     .map((group) => {

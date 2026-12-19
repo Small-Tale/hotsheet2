@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
@@ -131,7 +132,7 @@ test('HS2-ZXRWEP searches connected GitHub list fields through the real checkout
             const badge = views
               .getByRole('button', { name: new RegExp(`^${view}`) })
               .locator('[data-search-count="true"]');
-            await expect(badge).toHaveText(count);
+            await expect(badge).toHaveText(defined(count));
           }
           await page.emulateMedia({ colorScheme: 'dark' });
           await page.screenshot({

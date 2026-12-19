@@ -10,6 +10,7 @@ import YAML from 'yaml';
 
 import type { CompatibilityAssessment } from '../src/compatibility';
 import { releaseBinaryEnvironment } from '../src/local-host';
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import {
@@ -35,7 +36,7 @@ test('selects current local server, CLI, and migrator binaries from the real che
       ['HOTSHEET_CLI_BIN', 'hotsheet-cli'],
       ['HOTSHEET_MIGRATE_BIN', 'hotsheet-migrate'],
     ] as const) {
-      const binary = selected[variable].replaceAll('\\', '/');
+      const binary = defined(selected[variable]).replaceAll('\\', '/');
       expect(binary).toMatch(/\/target\/(?:debug|release)\/hotsheet-(?:server|cli|migrate)(?:\.exe)?$/);
       expect(binary.endsWith(`${name}${suffix}`)).toBe(true);
     }
@@ -82,7 +83,7 @@ test('HS2-RYHPJB answers each project initialization read with its OpenAPI respo
     ['/ws/poll', '/ws/poll'],
     ['/host-health/cpu', '/host-health/cpu'],
   ])
-    expect(answerFor(answers, serverPathOf('skew', browserPath))?.contract).toBe(contract);
+    expect(answerFor(answers, serverPathOf('skew', defined(browserPath)))?.contract).toBe(contract);
   expect(answerFor(answers, serverPathOf('skew', '/checkouts/skew/not-an-initialization-route'))).toBeUndefined();
 });
 
@@ -367,7 +368,7 @@ test('keeps dismissed source differences quiet across project tabs (HS2-P54NS2)'
     });
   }
   // A genuinely new source/build pair is announced once after reopening that project.
-  projects[1].compatibility = staleOnly('build-two', 'source-three');
+  defined(projects[1]).compatibility = staleOnly('build-two', 'source-three');
   await page.reload();
   await second.click();
   await expect(notice).toContainText('Newer local source is available');

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { ticketChangeEvent } from './server-event-fixtures';
@@ -157,7 +158,7 @@ async function mockProject(page: Page) {
       if (body.up_next !== undefined)
         server.items = server.items.map((item) => (item.id === ticket ? { ...item, up_next: body.up_next! } : item));
       if (body.note_id !== undefined && body.note !== undefined)
-        server.notes[ticket] = server.notes[ticket].map((item) =>
+        server.notes[ticket] = defined(server.notes[ticket]).map((item) =>
           item.id === body.note_id ? { ...item, text: body.note ?? item.text } : item,
         );
       tokenSeq += 1;
@@ -436,7 +437,7 @@ test('page hide saves an open details edit; typing on after returning saves once
   await setPageVisibility(page, 'hidden');
   await expect.poll(() => server.details['01']).toBe('Intro\n- before hiding');
   expect(server.patches).toHaveLength(1);
-  expect(server.patches[0].expected_token).toBe('T0');
+  expect(server.patches[0]?.expected_token).toBe('T0');
   await expect.poll(() => storedDrafts(page)).toEqual([]);
 
   // The user comes back to the still-open editor and keeps typing; nothing is sent until blur.
@@ -450,7 +451,7 @@ test('page hide saves an open details edit; typing on after returning saves once
   await editor.blur();
   await expect.poll(() => server.details['01']).toBe('Intro\n- before hiding\n- after returning');
   expect(server.patches).toHaveLength(2);
-  expect(server.patches[1].expected_token).not.toBe('T0');
+  expect(server.patches[1]?.expected_token).not.toBe('T0');
   expect(server.conflicts).toBe(0);
   await expect(page.locator('[data-component="ticket-field-conflict"]')).toHaveCount(0);
 });
@@ -740,7 +741,7 @@ const otherEditors = [
         .click({ position: { x: 4, y: 4 } });
       return inspector.getByRole('textbox', { name: 'Note body' });
     },
-    saved: (server: Awaited<ReturnType<typeof mockProject>>) => server.notes['01'][0]?.text,
+    saved: (server: Awaited<ReturnType<typeof mockProject>>) => defined(server.notes['01'])[0]?.text,
     sent: (patch: Patch) => patch.note,
   },
   {
@@ -846,7 +847,7 @@ for (const editorCase of otherEditors)
     await editor.focus();
     await editor.blur();
     await expect.poll(() => server.patches.length).toBe(2);
-    expect(editorCase.sent(server.patches[1])).toBe(editorCase.typed);
+    expect(editorCase.sent(defined(server.patches[1]))).toBe(editorCase.typed);
     await expect(appError).toContainText('The ticket store is unavailable.');
     await expect(editor).toBeVisible();
     await expect(editor).toHaveValue(editorCase.typed);
@@ -1025,7 +1026,7 @@ test('a reload after the merged save committed restores nothing and clears the c
   server.details['01'] = 'Intro, mine\n\nEnd, theirs';
   await page.evaluate(
     ([key, value]) => {
-      localStorage.setItem(key, value);
+      localStorage.setItem(key!, value!);
     },
     [draftKey, JSON.stringify({ base: 'Intro\n\nEnd', draft: 'Intro, mine\n\nEnd', at: 1 })],
   );
@@ -1045,7 +1046,7 @@ test('a recovery copy without a merge base falls back to the conflict card (HS2-
   await openProject(page);
   await page.evaluate(
     ([key, value]) => {
-      localStorage.setItem(key, value);
+      localStorage.setItem(key!, value!);
     },
     [draftKey, JSON.stringify({ draft: 'Intro from an older copy', at: 1 })],
   );

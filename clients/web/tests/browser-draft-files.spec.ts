@@ -67,9 +67,9 @@ for (const browserName of ['WebKit', 'Chromium'] as const) {
           const retried = await storage.loadDraftFiles(scope, [{ id: 'retry', name: 'retry.txt' }]);
           return {
             afterCancel: afterCancel.files.length,
-            replaced: await replaced.files[0].file.text(),
+            replaced: await replaced.files[0]!.file.text(),
             failedIds,
-            retried: await retried.files[0].file.text(),
+            retried: await retried.files[0]!.file.text(),
             pendingAfterRetry: recovery.unsavedCount(scope),
           };
         }),
@@ -257,8 +257,8 @@ for (const browserName of ['WebKit', 'Chromium'] as const) {
             stillFailed: unchanged.failed.length,
             isolated: isolated.files.length,
             removed: removed.files.length,
-            edited: await edited.files[0].file.text(),
-            metadata: [edited.files[0].file.name, edited.files[0].file.type, edited.files[0].file.lastModified],
+            edited: await edited.files[0]!.file.text(),
+            metadata: [edited.files[0]!.file.name, edited.files[0]!.file.type, edited.files[0]!.file.lastModified],
           };
         }),
       ).toEqual({

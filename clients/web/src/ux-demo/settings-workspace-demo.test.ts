@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { SETTINGS_CATEGORY_ORDER } from '../components/settings-navigation';
+import { defined } from '../test-defined';
 import { SettingsWorkspaceDemo } from './settings-workspace-catalog-demo';
 import {
   resetSettingsWorkspaceDemo,
@@ -53,7 +54,7 @@ describe('SettingsWorkspace demo settings (HS2-PS9BQV)', () => {
     const root = {
       querySelector: (selector: string) => {
         const match = /\[name="([^"]+)"\]/.exec(selector);
-        return match ? (controls[match[1]] ?? null) : null;
+        return match ? (controls[defined(match[1])] ?? null) : null;
       },
     } as unknown as ParentNode;
     resetSettingsWorkspaceDemo(root);
@@ -61,10 +62,10 @@ describe('SettingsWorkspace demo settings (HS2-PS9BQV)', () => {
     expect(settingsWorkspaceSettings.permissionAction.value).toBe('off');
     expect(settingsWorkspaceSettings.guidanceSource.value).toBe('empty');
     expect(settingsWorkspaceSettings.switchScenario.value).toBe('available');
-    expect(controls['workspace-category'].value).toBe('sources');
-    expect(controls['workspace-permission-action'].value).toBe('off');
-    expect(controls['workspace-guidance-source'].value).toBe('empty');
-    expect(controls['workspace-switch-scenario'].value).toBe('available');
+    expect(controls['workspace-category']?.value).toBe('sources');
+    expect(controls['workspace-permission-action']?.value).toBe('off');
+    expect(controls['workspace-guidance-source']?.value).toBe('empty');
+    expect(controls['workspace-switch-scenario']?.value).toBe('available');
   });
 
   it('HS2-0DST65: renders the Keyboard category from its own editor state and resets it', () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiHttpError, type FullTicket } from './api';
 import { beginFeedbackPromptEdit, endFeedbackPromptEdit } from './feedback-prompt-edits';
+import { defined } from './test-defined';
 import {
   conflictedEditorQueue,
   INVALID_RESPONSE_TARGET_CODE,
@@ -92,7 +93,7 @@ describe('field-aware ticket reconciliation', () => {
       reconcileTicketPatch(ticket(), ticket({ notes: [...ticket().notes, extra] }), { note_id: 'N1', note: 'Mine' }),
     ).toEqual({ retry: { note: 'Mine', note_id: 'N1' }, conflicts: [], merged: [] });
     expect(
-      reconcileTicketPatch(ticket(), ticket({ notes: [{ ...ticket().notes[0], text: 'Theirs' }] }), {
+      reconcileTicketPatch(ticket(), ticket({ notes: [{ ...defined(ticket().notes[0]), text: 'Theirs' }] }), {
         note_id: 'N1',
         note: 'Mine',
       }).conflicts[0],
@@ -116,7 +117,7 @@ describe('field-aware ticket reconciliation', () => {
     });
     // An explicitly opened prompt keeps its flag only for the ticket that holds that prompt.
     const withPrompt = ticket({
-      notes: [{ ...ticket().notes[0], id: 'P1', kind: 'feedback_needed', text: 'Which token?' }],
+      notes: [{ ...defined(ticket().notes[0]), id: 'P1', kind: 'feedback_needed', text: 'Which token?' }],
     });
     beginFeedbackPromptEdit('P1');
     try {
@@ -142,7 +143,10 @@ describe('field-aware ticket reconciliation', () => {
 
   it('marks only an explicitly opened FEEDBACK NEEDED prompt edit and keeps the mark on retry (HS2-ZXGEFE)', () => {
     const withPrompt = ticket({
-      notes: [{ ...ticket().notes[0], id: 'P1', kind: 'feedback_needed', text: 'Which token?' }, ...ticket().notes],
+      notes: [
+        { ...defined(ticket().notes[0]), id: 'P1', kind: 'feedback_needed', text: 'Which token?' },
+        ...ticket().notes,
+      ],
     });
     // A prompt that was not opened through Edit Note gets no flag, so the server keeps refusing it.
     expect(noteEditPatch(withPrompt, 'P1', 'Mine')).toEqual({ note_id: 'P1', note: 'Mine' });
@@ -156,7 +160,7 @@ describe('field-aware ticket reconciliation', () => {
       // Regular notes never carry the flag, even while a prompt edit is open.
       expect(noteEditPatch(withPrompt, 'N1', 'Mine')).toEqual({ note_id: 'N1', note: 'Mine' });
       const remote = ticket({
-        notes: [...withPrompt.notes, { ...ticket().notes[0], id: 'N2', text: 'Remote extra' }],
+        notes: [...withPrompt.notes, { ...defined(ticket().notes[0]), id: 'N2', text: 'Remote extra' }],
       });
       expect(reconcileTicketPatch(withPrompt, remote, noteEditPatch(withPrompt, 'P1', 'Mine'))).toEqual({
         retry: { note: 'Mine', note_id: 'P1', edit_feedback_prompt: true },
@@ -198,7 +202,7 @@ describe('field-aware ticket reconciliation', () => {
   });
 
   it('resends a note-metadata-only edit after unrelated token drift instead of dropping it (HS2-WZSFHK)', () => {
-    const activity = { ...ticket().notes[0], kind: 'activity' as const, summary: 'Headline', confidence: 80 };
+    const activity = { ...defined(ticket().notes[0]), kind: 'activity' as const, summary: 'Headline', confidence: 80 };
     const base = ticket({ notes: [activity] }),
       drifted = ticket({
         notes: [activity, { ...activity, id: 'N2', text: 'Unrelated AI note' }],
@@ -264,7 +268,11 @@ describe('field-aware ticket reconciliation', () => {
   });
 
   it('keeps a feedback reply through repeated refreshes while still detecting real reader note edits', () => {
-    const request = { ...ticket().notes[0], kind: 'feedback_needed' as const, text: 'Please review this phase' },
+    const request = {
+        ...defined(ticket().notes[0]),
+        kind: 'feedback_needed' as const,
+        text: 'Please review this phase',
+      },
       before = ticket({ notes: [request] }),
       refreshed = ticket({ notes: [{ ...request }] });
     expect(reconcileReaderNoteDraft(before, refreshed, 'N1', '', 'I checked it')).toBeUndefined();
@@ -282,7 +290,7 @@ describe('field-aware ticket reconciliation', () => {
     expect(
       reconcileReaderNoteDraft(
         edit,
-        ticket({ notes: [{ ...edit.notes[0], text: 'Other edit' }] }),
+        ticket({ notes: [{ ...defined(edit.notes[0]), text: 'Other edit' }] }),
         'N1',
         'Original draft',
         'My edit',
@@ -298,7 +306,7 @@ describe('field-aware ticket reconciliation', () => {
       conflicts: [],
       merged: ['details'],
     });
-    const note = { ...base.notes[0], text: 'Line one\nLine two' },
+    const note = { ...defined(base.notes[0]), text: 'Line one\nLine two' },
       noteRemote = ticket({ notes: [{ ...note, text: 'Line one\nLine two, theirs' }] });
     expect(
       reconcileTicketPatch(ticket({ notes: [note] }), noteRemote, { note_id: 'N1', note: 'Line one, mine\nLine two' }),

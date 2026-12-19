@@ -98,7 +98,8 @@ function proposalFor(
   const normalized = normalizeTicketGroupName(name ?? ''),
     named = groups.filter((group) => ticketGroupNameKey(group.name) === ticketGroupNameKey(normalized));
   if (named.length > 1) return undefined;
-  if (named.length === 1) return { kind: 'existing', id: named[0].id, name: named[0].name };
+  const [only] = named;
+  if (named.length === 1 && only) return { kind: 'existing', id: only.id, name: only.name };
   return { kind: 'new', name: normalized };
 }
 

@@ -18,25 +18,31 @@ import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
 import { syncSettingsControls } from './settings-controls';
 
+const BUILT_IN_BUG: TicketGuidanceEntry = {
+  type: 'category',
+  key: 'bug',
+  text: 'Reproduce the bug first, then fix the root cause.',
+};
 /** Synthetic built-in guidance, shortened from the server's `auto_context::defaults()` (HS2-6HNKGA). */
 const BUILT_IN: TicketGuidanceEntry[] = [
   { type: 'category', key: 'task', text: 'Make sure you understand the surrounding context before starting.' },
   { type: 'category', key: 'feature', text: 'Understand the existing architecture before implementing.' },
-  { type: 'category', key: 'bug', text: 'Reproduce the bug first, then fix the root cause.' },
+  BUILT_IN_BUG,
   { type: 'category', key: 'investigation', text: 'Investigate and write up your findings.' },
   { type: 'category', key: 'requirement_change', text: 'Update the requirements docs in the same change.' },
   { type: 'category', key: 'issue', text: 'Clarify the problem and its impact before acting.' },
   { type: 'category', key: 'concept', text: 'Explore multiple directions before converging.' },
 ];
+const SHARED_BUG: TicketGuidanceEntry = {
+  type: 'category',
+  key: 'bug',
+  text: 'Reproduce with synthetic data first. Add a regression test at the layer where the defect lives.',
+};
 /** Synthetic layers: a shared Bug override, a local Task, Investigation off, and two tags. */
 const LAYERS: Record<SettingScope, TicketGuidanceEntry[] | null> = {
   global: [{ type: 'tag', key: 'migration', text: 'Keep old files readable and make the migration idempotent.' }],
   shared: [
-    {
-      type: 'category',
-      key: 'bug',
-      text: 'Reproduce with synthetic data first. Add a regression test at the layer where the defect lives.',
-    },
+    SHARED_BUG,
     { type: 'category', key: 'investigation', text: '' },
     { type: 'tag', key: 'security', text: 'Name the trust boundary the change touches.' },
   ],
@@ -115,8 +121,8 @@ export const TICKET_GUIDANCE_DEMO_DIALOGS = {
         kind: 'category',
         key: 'bug',
         label: 'Bug',
-        draft: { tag: 'bug', text: LAYERS.shared![0].text, scope: 'shared' },
-        builtIn: BUILT_IN[2].text,
+        draft: { tag: 'bug', text: SHARED_BUG.text, scope: 'shared' },
+        builtIn: BUILT_IN_BUG.text,
         resetTo: 'Built-in',
       }),
   },

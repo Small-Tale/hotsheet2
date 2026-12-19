@@ -86,8 +86,11 @@ export function wireAttachmentGalleryControls(
   let pinchSource: 'touch' | 'gesture' | undefined;
   const overStage = (event: Event) =>
     Boolean((event.target as Element | null)?.closest('[data-gallery-zoom-stage="true"]'));
-  const distance = (touches: TouchList) =>
-    Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+  const distance = (touches: TouchList): number | undefined => {
+    const first = touches[0],
+      second = touches[1];
+    return first && second ? Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY) : undefined;
+  };
   const step = (value: number, anchor: number): number => {
     if (value >= anchor * 1.18) {
       bindings.zoom('in');
@@ -117,7 +120,8 @@ export function wireAttachmentGalleryControls(
       if (event.cancelable) event.preventDefault();
       if (pinchSource !== 'gesture') {
         pinchSource = 'touch';
-        touchDistance = step(distance(event.touches), touchDistance);
+        const next = distance(event.touches);
+        if (next !== undefined) touchDistance = step(next, touchDistance);
       }
     },
     { passive: false, signal: lifetime.signal },

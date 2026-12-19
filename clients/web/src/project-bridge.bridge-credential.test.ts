@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { projectSessionRegistry, proxyProjectRequest } from './project-bridge';
 import { remoteProjectId } from './remote-projects/identity';
 import { remoteRequest } from './remote-projects/transport';
+import { defined } from './test-defined';
 
 vi.mock('./remote-projects/host', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./remote-projects/host')>()),
@@ -31,7 +32,7 @@ describe('HS2-5NH6E4 bridge credential header', () => {
     const fetched = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
     await proxyProjectRequest(local, '/remotes/01ARZ3NDEKTSV4RRFFQ69G5FAV/bridge-connection', asking('/x'));
     expect(fetched).toHaveBeenCalledOnce();
-    const headers = new Headers(fetched.mock.calls[0][1]?.headers);
+    const headers = new Headers(defined(fetched.mock.calls[0])[1]?.headers);
     expect(headers.has('x-hotsheet-bridge-credential')).toBe(false);
   });
 
@@ -54,7 +55,7 @@ describe('HS2-5NH6E4 bridge credential header', () => {
     vi.mocked(remoteRequest).mockResolvedValue(Response.json({}));
     await proxyProjectRequest(remote, '/tickets', asking('/tickets'));
     expect(remoteRequest).toHaveBeenCalledOnce();
-    const headers = new Headers(vi.mocked(remoteRequest).mock.calls[0][1].headers);
+    const headers = new Headers(defined(vi.mocked(remoteRequest).mock.calls[0])[1].headers);
     expect(headers.has('x-hotsheet-bridge-credential')).toBe(false);
   });
 });

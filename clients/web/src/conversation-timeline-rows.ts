@@ -27,7 +27,7 @@ export function conversationTimelineRows(
   let latestStart = timeline.length;
   while (latestStart > 0) {
     const preceding = timeline[latestStart - 1];
-    if (preceding.kind === 'message' && preceding.message.role === 'user') break;
+    if (preceding?.kind === 'message' && preceding.message.role === 'user') break;
     latestStart -= 1;
   }
 

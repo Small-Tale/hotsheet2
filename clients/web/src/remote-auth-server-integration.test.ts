@@ -17,6 +17,7 @@ import { createDevApp } from './dev-server';
 import { createLocalHostApp, startLocalHost } from './local-host';
 import { createLocalGitTicketStore, openLocalProject } from './project-bridge';
 import { beginRemotePairing } from './remote-projects/host';
+import { defined } from './test-defined';
 
 // Built CLI/server binaries run against a private, synthetic machine home and store.
 // Run with HOTSHEET_LIVE_SERVER=1 after building both binaries from this checkout.
@@ -155,7 +156,7 @@ describe.skipIf(!live)('HS2-7DBJMS isolated remote-auth HTTP cases', () => {
     const cookies = redeemed.headers.getSetCookie();
     expect(cookies).toHaveLength(2);
     const cookie = cookies.map((line) => line.split(';')[0]).join('; ');
-    const csrf = cookies[1].split('=')[1].split(';')[0];
+    const csrf = defined(defined(defined(cookies[1]).split('=')[1]).split(';')[0]);
     const device = (await redeemed.json()) as { id: string; role: string };
     expect(device.role).toBe('read_only');
     expect((await post('/remote-auth/redeem', { id, challenge })).status).toBe(401);
@@ -208,7 +209,7 @@ describe.skipIf(!live)('HS2-7DBJMS isolated remote-auth HTTP cases', () => {
       body: JSON.stringify({ version: 1, client: 'synthetic-tab', polls: [{ project: checkoutId, timeout_ms: 0 }] }),
     });
     expect(muxed.status).toBe(200);
-    expect(((await muxed.json()) as { results: Array<{ status: number }> }).results[0].status).toBe(200);
+    expect(((await muxed.json()) as { results: Array<{ status: number }> }).results[0]?.status).toBe(200);
     // HS2-9FWETT: migration status for a registered checkout, refused for anything else.
     const status = (root: string) =>
       bridge.request(url(`/remote/projects/migration-jobs?root=${encodeURIComponent(root)}`), { headers });
@@ -415,8 +416,8 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       const device = (await redeemed.json()) as { id: string; admin: boolean; local: boolean };
       return {
         cookie: cookies.join('; '),
-        session: cookies[0].split('=')[1],
-        csrf: cookies[1].split('=')[1],
+        session: defined(defined(cookies[0]).split('=')[1]),
+        csrf: defined(defined(cookies[1]).split('=')[1]),
         id: device.id,
         device,
       };
@@ -694,7 +695,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       // records the kind of each change event the host sent this session.
       const record = (text: string) => {
         // An event may arrive nested (and escaped) inside a multiplexed envelope.
-        for (const match of text.matchAll(/\\?"kind\\?":\\?"([a-z_]+)/g)) kinds.push(match[1]);
+        for (const match of text.matchAll(/\\?"kind\\?":\\?"([a-z_]+)/g)) kinds.push(defined(match[1]));
       };
       await context.routeWebSocket(/.*/, (socket) => {
         channels += 1;

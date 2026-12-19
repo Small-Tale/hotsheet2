@@ -37,6 +37,7 @@ import {
   targetLimitsDraftFrom,
   usablePolicyTools,
 } from './orchestration-settings-model';
+import { defined } from './test-defined';
 
 const REMOTE = '01JSYNTHREMTE0000000000001';
 const local = (checkout: string): OrchestrationBinding => ({
@@ -110,7 +111,7 @@ describe('orchestration settings model (HS2-W27N1D)', () => {
       connection: { label: 'Bound' },
     });
     expect(rows[1]).toMatchObject({ location: 'unbound', where: 'Not bound on this computer' });
-    expect(rows[2].connection).toEqual({ label: 'Unreachable', tone: 'danger' });
+    expect(rows[2]?.connection).toEqual({ label: 'Unreachable', tone: 'danger' });
     expect(projectRows(undefined, {}, {})).toEqual([]);
   });
 
@@ -122,7 +123,7 @@ describe('orchestration settings model (HS2-W27N1D)', () => {
       ['Unbound', 'Not bound on build.example'],
       ['Web', ''],
     ]);
-    expect(rows[0].place).toBe('On build.example');
+    expect(rows[0]?.place).toBe('On build.example');
     // Its icon is the remote one + Add Project's Open on <server> choices use.
     expect(rows.map((row) => row.location)).toEqual(['remote', 'unbound', 'remote']);
     expect(rows.map((row) => row.where).join()).not.toContain('This Computer');
@@ -174,8 +175,8 @@ describe('orchestration settings model (HS2-W27N1D)', () => {
       ['Widgets laptop', 'W1', 'Site of Widgets'],
       ['Widgets on the build host', 'W1', 'Site of Widgets · Remote on Build host'],
     ]);
-    expect(rows[4].connection).toEqual({ label: 'Unreachable', tone: 'danger' });
-    expect(rows[4].location).toBe('remote');
+    expect(rows[4]?.connection).toEqual({ label: 'Unreachable', tone: 'danger' });
+    expect(rows[4]?.location).toBe('remote');
   });
 
   it('shows the OS of each site of a project with several sites (HS2-D4G81Q)', () => {
@@ -239,7 +240,7 @@ describe('orchestration settings model (HS2-W27N1D)', () => {
     const binding = local('a');
     expect(connectionStatus(undefined)).toEqual({ label: 'Checking', tone: 'neutral' });
     const resolution = {
-      declaration: manifest.targets[0],
+      declaration: defined(manifest.targets[0]),
       binding,
       state: 'reachable' as const,
       reason: null,
@@ -506,7 +507,7 @@ describe('tool accounts and daily budgets (HS2-7WF6JD)', () => {
 
   it('round-trips accounts, and adds, edits and removes rows in any order', () => {
     let draft = policyDraftFrom(stored, ['codex']);
-    expect(draft.tools[0].accounts).toEqual([{ account: 'team', max_sessions: '2', budget: '12.50' }]);
+    expect(draft.tools[0]?.accounts).toEqual([{ account: 'team', max_sessions: '2', budget: '12.50' }]);
     // Unchanged: stored exactly as it was.
     const same = policyFromDraft(stored, draft);
     expect('policy' in same && same.policy.tools).toEqual(stored.policy!.tools);
@@ -517,7 +518,7 @@ describe('tool accounts and daily budgets (HS2-7WF6JD)', () => {
     draft = removePolicyAccount(draft, 'codex', 0);
     // The empty row (index 0 now) is dropped when stored; the budget is in cents.
     const built = policyFromDraft(stored, draft);
-    expect('policy' in built && built.policy.tools?.[0].accounts).toEqual([
+    expect('policy' in built && built.policy.tools?.[0]?.accounts).toEqual([
       { account: 'night', max_sessions: 1, budget_cents_per_day: 300 },
     ]);
     // Removing every row stores the tool without accounts; adding one back refills it.
@@ -526,7 +527,9 @@ describe('tool accounts and daily budgets (HS2-7WF6JD)', () => {
     expect('policy' in none && none.policy.tools?.[0]).toEqual({ tool: 'codex', max_sessions: 3, weight: 60 });
     emptied = changePolicyDraft(addPolicyAccount(emptied, 'codex'), 'account.codex.0.account', 'team');
     const refilled = policyFromDraft(stored, emptied);
-    expect('policy' in refilled && refilled.policy.tools?.[0].accounts).toEqual([{ account: 'team', max_sessions: 1 }]);
+    expect('policy' in refilled && refilled.policy.tools?.[0]?.accounts).toEqual([
+      { account: 'team', max_sessions: 1 },
+    ]);
     // Unknown tools or rows change nothing.
     expect(addPolicyAccount(draft, 'nope')).toEqual(draft);
     expect(changePolicyDraft(draft, 'account.codex.9.account', 'x')).toEqual(draft);
@@ -607,7 +610,7 @@ describe("one project's limits (HS2-7WF6JD)", () => {
     ]);
     expect(built.policy.placement).toEqual({ automatic: true });
     expect(built.policy.tools).toEqual(stored.policy!.tools);
-    expect(stored.policy!.targets![0].actions).toEqual(['tickets_read']);
+    expect(stored.policy!.targets![0]?.actions).toEqual(['tickets_read']);
     // A project the policy does not list is appended.
     const added = policyWithTargetLimits(
       stored,
@@ -641,7 +644,7 @@ describe("one project's limits (HS2-7WF6JD)", () => {
     draft = changeTargetLimits(draft, 'limits.machine_override', true);
     draft = changeTargetLimits(draft, 'limits.machine.max_sessions', '4');
     let built = policyWithTargetLimits(stored, draft);
-    expect('policy' in built && built.policy.targets?.[0].machine).toEqual({
+    expect('policy' in built && built.policy.targets?.[0]?.machine).toEqual({
       max_sessions: 4,
       min_free_ram_mb: 2048,
       max_cpu_percent: 90,
@@ -649,13 +652,13 @@ describe("one project's limits (HS2-7WF6JD)", () => {
     });
     draft = changeTargetLimits(draft, 'limits.machine_override', false);
     built = policyWithTargetLimits(stored, draft);
-    expect('policy' in built && 'machine' in built.policy.targets![0]).toBe(false);
+    expect('policy' in built && 'machine' in defined(built.policy.targets![0])).toBe(false);
     draft = changeTargetLimits(draft, 'limits.machine_override', true);
     expect(draft.machine.max_sessions).toBe('4');
     // Build ahead back to the policy default drops the override.
     draft = changeTargetLimits(changeTargetLimits(draft, 'limits.build_ahead', 'on'), 'limits.build_ahead', 'default');
     built = policyWithTargetLimits(stored, draft);
-    expect('policy' in built && 'speculation' in built.policy.targets![0]).toBe(false);
+    expect('policy' in built && 'speculation' in defined(built.policy.targets![0])).toBe(false);
     // Unknown fields and values change nothing.
     expect(changeTargetLimits(draft, 'limits.build_ahead', 'maybe')).toBe(draft);
     expect(changeTargetLimits(draft, 'limits.unknown', '1')).toBe(draft);
@@ -724,7 +727,7 @@ describe("a project's models and required resources (HS2-YSY7AR)", () => {
     expect(draft.models).toEqual({ codex: 'gpt-x, gpt-y' });
     expect(draft.resources).toBe('vm/macos-vm');
     const policy = build(draft);
-    expect(policy.targets?.[0].tools).toEqual(stored.policy!.targets![0].tools);
+    expect(policy.targets?.[0]?.tools).toEqual(defined(stored.policy!.targets![0]).tools);
     expect(policy.placement).toEqual(stored.policy!.placement);
   });
 
@@ -733,7 +736,7 @@ describe("a project's models and required resources (HS2-YSY7AR)", () => {
     draft = changeTargetLimits(draft, 'limits.models.codex', ' gpt-z ,, gpt-x ');
     draft = changeTargetLimits(draft, 'limits.resources', 'vm/macos-vm, sim/iphone-16');
     const policy = build(draft);
-    expect(policy.targets?.[0].tools).toEqual([{ tool: 'codex', models: ['gpt-z', 'gpt-x'] }]);
+    expect(policy.targets?.[0]?.tools).toEqual([{ tool: 'codex', models: ['gpt-z', 'gpt-x'] }]);
     expect(policy.placement).toEqual({
       automatic: true,
       aging_minutes: 30,
@@ -751,7 +754,7 @@ describe("a project's models and required resources (HS2-YSY7AR)", () => {
     // Emptied: any model, and no resources entry for this project; others stay.
     draft = changeTargetLimits(changeTargetLimits(draft, 'limits.models.codex', ''), 'limits.resources', ' ');
     const emptied = build(draft);
-    expect(emptied.targets?.[0].tools).toEqual([{ tool: 'codex' }]);
+    expect(emptied.targets?.[0]?.tools).toEqual([{ tool: 'codex' }]);
     expect(emptied.placement?.resources).toEqual([stored.policy!.placement!.resources![0]]);
     // A project with no resources before gets an entry appended; a policy with none gets none.
     const appended = build(changeTargetLimits(targetLimitsDraftFrom(stored, 'T3'), 'limits.resources', 'vm/linux'));
@@ -772,10 +775,10 @@ describe("a project's models and required resources (HS2-YSY7AR)", () => {
     for (const checked of [false, false, true, true])
       draft = changeTargetLimits(draft, 'limits.tools', 'codex', checked);
     expect(draft.models).toEqual({});
-    expect(build(draft).targets?.[0].tools).toEqual([{ tool: 'codex' }]);
+    expect(build(draft).targets?.[0]?.tools).toEqual([{ tool: 'codex' }]);
     draft = changeTargetLimits(draft, 'limits.tools', 'claude', true);
     draft = changeTargetLimits(draft, 'limits.models.claude', 'opus');
-    expect(build(draft).targets?.[0].tools).toEqual([{ tool: 'codex' }, { tool: 'claude', models: ['opus'] }]);
+    expect(build(draft).targets?.[0]?.tools).toEqual([{ tool: 'codex' }, { tool: 'claude', models: ['opus'] }]);
   });
 
   it('refuses models and resources the server would refuse', () => {
@@ -988,7 +991,7 @@ describe('Add a Site and the duplicate check (HS2-E9VVQF)', () => {
     const byProject = siteChoicesByProject(rows, choices, stores, grouped, bindings, false);
     // Only project rows get choices; a site row separates instead.
     expect(Object.keys(byProject).sort()).toEqual(['D', 'U', 'W']);
-    expect(byProject.W.map((choice) => choice.name)).toEqual(['Widgets clone']);
+    expect(byProject.W?.map((choice) => choice.name)).toEqual(['Widgets clone']);
     expect(byProject.D).toEqual([]);
   });
 
@@ -1032,7 +1035,7 @@ describe("a project's Auto limits (HS2-N5BDE4)", () => {
     expect(draft.max_sessions).toBe('2');
     draft = changeTargetLimits(draft, 'limits.max_sessions', '0');
     const off = policyWithTargetLimits(stored, draft);
-    expect('policy' in off && off.policy.targets?.[0].max_sessions).toBe(0);
+    expect('policy' in off && off.policy.targets?.[0]?.max_sessions).toBe(0);
     draft = changeTargetLimits(changeTargetLimits(draft, 'limits.max_sessions', ''), 'limits.tools', 'codex', false);
     const auto = policyWithTargetLimits(stored, draft);
     expect('policy' in auto && auto.policy.targets?.[0]).toEqual({ target_id: 'T1', enabled: true });

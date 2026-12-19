@@ -1,5 +1,6 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { ticketChangeEvent } from './server-event-fixtures';
@@ -210,7 +211,7 @@ async function open(page: Page, rows: string[]) {
   const fixture = await installList(page, rows);
   await page.goto('/');
   await openMockedProject(page);
-  await expect(rowLocator(page, rows[0])).toBeVisible();
+  await expect(rowLocator(page, defined(rows[0]))).toBeVisible();
   await waitForSettledMotion(page);
   return fixture;
 }

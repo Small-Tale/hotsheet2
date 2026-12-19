@@ -6,6 +6,7 @@ import {
   TERMINAL_LONG_PRESS_MS,
   TERMINAL_LONG_PRESS_TOLERANCE,
 } from './terminal-long-press';
+import { defined } from './test-defined';
 
 function harness() {
   const timers: Array<{ callback: () => void; delay: number; cancelled: boolean }> = [],
@@ -33,7 +34,7 @@ describe('terminal long-press controller (HS2-KKP8YJ)', () => {
     const { controller, timers, presses, elapse } = harness();
     expect(controller.origin).toBeUndefined();
     controller.start({ x: 40, y: 80 });
-    expect(timers[0].delay).toBe(TERMINAL_LONG_PRESS_MS);
+    expect(timers[0]?.delay).toBe(TERMINAL_LONG_PRESS_MS);
     expect(controller.active).toBe(true);
     // The runtime reads the touch-down point at the lift to place the edit menu (HS2-EYR96N).
     expect(controller.origin).toEqual({ x: 40, y: 80 });
@@ -58,7 +59,7 @@ describe('terminal long-press controller (HS2-KKP8YJ)', () => {
     const { controller, timers, presses, elapse } = harness();
     controller.start({ x: 1, y: 1 });
     expect(controller.end()).toBe(false);
-    expect(timers[0].cancelled).toBe(true);
+    expect(timers[0]?.cancelled).toBe(true);
     elapse();
     expect(presses).toEqual([]);
   });
@@ -71,7 +72,7 @@ describe('terminal long-press controller (HS2-KKP8YJ)', () => {
       const { controller, timers, presses, elapse } = harness();
       controller.start({ x: 50, y: 50 });
       controller.move({ x: 50 + drift.x, y: 50 + drift.y });
-      expect(timers[0].cancelled).toBe(true);
+      expect(timers[0]?.cancelled).toBe(true);
       expect(controller.active).toBe(false);
       // Coming back does not resurrect it; only a new touch starts a press.
       controller.move({ x: 50, y: 50 });
@@ -85,7 +86,7 @@ describe('terminal long-press controller (HS2-KKP8YJ)', () => {
     const { controller, timers, presses, elapse } = harness();
     controller.start({ x: 5, y: 5 });
     controller.cancel();
-    expect(timers[0].cancelled).toBe(true);
+    expect(timers[0]?.cancelled).toBe(true);
     expect(controller.end()).toBe(false);
     // Cancelling after a fire clears the fired lift too.
     controller.start({ x: 6, y: 6 });
@@ -107,9 +108,9 @@ describe('terminal long-press controller (HS2-KKP8YJ)', () => {
     const { controller, timers, presses } = harness();
     controller.start({ x: 1, y: 1 });
     controller.start({ x: 9, y: 9 });
-    expect(timers[0].cancelled).toBe(true);
-    expect(timers[1].cancelled).toBe(false);
-    timers[1].callback();
+    expect(timers[0]?.cancelled).toBe(true);
+    expect(timers[1]?.cancelled).toBe(false);
+    defined(timers[1]).callback();
     expect(presses).toEqual([{ x: 9, y: 9 }]);
     expect(controller.end()).toBe(true);
   });

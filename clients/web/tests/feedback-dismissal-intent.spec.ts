@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
+import { defined } from '../src/test-defined';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -498,7 +499,7 @@ test('HS2-VBFSZJ preserves the real description response append and a further re
       await expect(response).toHaveValue(text);
       await details.getByRole('button', { name: 'Respond', exact: true }).click();
       await expect.poll(() => opened.writes.length).toBe(index + 1);
-      const write = opened.writes[index];
+      const write = defined(opened.writes[index]);
       expect(write.status).toBe(200);
       expect(write.project).toBe(server.checkoutId);
       expect(write.path).toBe(`/checkouts/${server.checkoutId}/tickets/${ticket.qualified_id}`);

@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { LiveStoreState } from '../src/api';
 import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
 import type { HostCpuFrame } from '../src/host-cpu-feed';
+import { defined } from '../src/test-defined';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { appRequests } from './app-requests';
 import { mockHostChannel } from './host-channel-fixture';
@@ -340,7 +341,7 @@ test('HS2-JEFJAC the Gauges page host readout holds its columns still while CPU 
       const before = await columns();
       expect(before, label).toHaveLength(4);
       for (let index = 0; index < readings.length; index++) {
-        const busy = readings[turn++ % readings.length];
+        const busy = defined(readings[turn++ % readings.length]);
         publish(busy);
         await expect(host.getByRole('region', { name: `CPU: ${busy}%` })).toBeVisible();
         expect(await columns(), `${label} CPU ${busy}%`).toEqual(before);
@@ -741,7 +742,7 @@ test('HS2-JTN08X uses standard heading typography for the three marked Host Stat
         standardFontSize = await viewsHeading.evaluateAll((matches) => {
           if (matches.length !== 1) return '';
           const [text] = matches;
-          return text.isConnected && text.getClientRects().length > 0 ? getComputedStyle(text).fontSize : '';
+          return text!.isConnected && text!.getClientRects().length > 0 ? getComputedStyle(text!).fontSize : '';
         });
         return Number.parseFloat(standardFontSize);
       },

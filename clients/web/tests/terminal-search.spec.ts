@@ -475,10 +475,10 @@ test('HS2-TDWK2Q phone terminal focus controls keep contrast on light and dark o
         }
         const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
         const [r, g, b] = [red, green, blue].map((value) => {
-          const srgb = value / 255;
+          const srgb = value! / 255;
           return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
         });
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
       };
       return buttons.map((button) => {
         const group = button.closest('[data-component="toolbar-control-group"]'),
@@ -655,7 +655,7 @@ test('HS2-1930X3 inverse-video text inside a search match keeps AA contrast in b
           const srgb = value / 255;
           return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
         });
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
       };
       return cells.map((cell) => {
         const style = getComputedStyle(cell),

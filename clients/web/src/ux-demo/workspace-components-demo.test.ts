@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { focusQuickTicketComposerTitle } from '../components/quick-ticket-composer';
+import { defined } from '../test-defined';
 import {
   clampProjectSidebarHeight,
   PROJECT_SIDEBAR_MAX_HEIGHT,
@@ -58,7 +59,7 @@ describe('connected workspace demo state', () => {
     const eligible = collectionTickets.value.filter((ticket) => ticket.status === 'started').slice(0, 2);
     collectionTickets.value = collectionTickets.value.map((ticket) => ({
       ...ticket,
-      upNext: ticket.slug === eligible[0].slug,
+      upNext: ticket.slug === defined(eligible[0]).slug,
     }));
     select(eligible.map((ticket) => ticket.slug));
     expect(workspaceDemoSelection().selectedTicketsUpNext).toBe('mixed');
@@ -74,7 +75,7 @@ describe('connected workspace demo state', () => {
     expect(workspaceDemoSelection().selectedTicketsUpNext).toBe('none');
     select([]);
     expect(workspaceDemoSelection().selectedTicketCount).toBe(0);
-    select([eligible[1].slug]);
+    select([defined(eligible[1]).slug]);
     toggleWorkspaceDemoUpNext();
     expect(workspaceDemoSelection().selectedTicketsUpNext).toBe('all');
   });
@@ -91,7 +92,7 @@ describe('connected workspace demo state', () => {
       expect(markup.includes('aria-label="Workspace tickets"')).toBe(mode === 'list');
     }
     expect(ignoreWorkspaceDemoPermission('workspace-demo:1')).toBe(true);
-    expect(workspaceDemoNotifications.value.pending[0].ignored).toBe(true);
+    expect(workspaceDemoNotifications.value.pending[0]?.ignored).toBe(true);
     expect(workspaceDemoNotifications.value.pending).toHaveLength(2);
     expect(resolveWorkspaceDemoPermission('workspace-demo:1', 'allow', 'always')).toBe(false);
     expect(resolveWorkspaceDemoPermission('missing', 'allow', 'once')).toBe(false);
@@ -207,13 +208,13 @@ describe('connected workspace demo state', () => {
   });
 
   it('sorts the visible ticket projection without mutating source order', () => {
-    const sourceFirst = collectionTickets.value[0].slug;
+    const sourceFirst = defined(collectionTickets.value[0]).slug;
     workspaceSort.value = 'title';
     workspaceSortDirection.value = 'ascending';
     expect(filteredWorkspaceTickets().map((ticket) => ticket.title)).toEqual(
       [...collectionTickets.value].map((ticket) => ticket.title).sort(),
     );
-    expect(collectionTickets.value[0].slug).toBe(sourceFirst);
+    expect(collectionTickets.value[0]?.slug).toBe(sourceFirst);
     workspaceSortDirection.value = 'descending';
     expect(filteredWorkspaceTickets().map((ticket) => ticket.title)).toEqual(
       [...collectionTickets.value]

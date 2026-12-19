@@ -24,6 +24,7 @@ import {
   VisiblePermissionTimer,
 } from './permission-notifications';
 import { remoteProjectId } from './remote-projects/identity';
+import { defined } from './test-defined';
 
 const project = { id: 'p', name: 'Project', root: '/p', apiPath: '/p' };
 const request = { id: 1, connection: 'c', tool: 'Bash', action: 'npm test', always_allow_supported: true };
@@ -307,13 +308,19 @@ describe('permission notifications', () => {
       ['machine:local:2', THIS_MACHINE_LABEL, undefined, 'machine:local'],
     ]);
     const [own, onMachine] = inbox.pending();
-    expect([permissionBadgesProjectTab(own, 'p'), permissionBadgesProjectTab(onMachine, 'p')]).toEqual([true, false]);
-    expect([permissionShownInProject(onMachine, 'p'), permissionShownInProject(onMachine, 'q')]).toEqual([true, true]);
-    expect([permissionShownInProject(own, 'q'), automationDecides(onMachine), automationDecides(own)]).toEqual([
-      false,
-      false,
-      true,
-    ]);
+    expect([
+      permissionBadgesProjectTab(defined(own), 'p'),
+      permissionBadgesProjectTab(defined(onMachine), 'p'),
+    ]).toEqual([true, false]);
+    expect([
+      permissionShownInProject(defined(onMachine), 'p'),
+      permissionShownInProject(defined(onMachine), 'q'),
+    ]).toEqual([true, true]);
+    expect([
+      permissionShownInProject(defined(own), 'q'),
+      automationDecides(defined(onMachine)),
+      automationDecides(defined(own)),
+    ]).toEqual([false, false, true]);
     // A project's reconcile never retires the machine requests it carries, and vice versa.
     expect(inbox.reconcile(project, [], [], 3)).toBe(true);
     expect(inbox.pending().map((item) => item.key)).toEqual(['machine:local:2']);

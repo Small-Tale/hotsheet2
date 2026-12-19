@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { sourceTokens } from './source-format-matchers';
+import { defined } from './test-defined';
 
 const groups = [
   ['project-lifecycle', 'wireProjectLifecycleInteractions'],
@@ -62,7 +63,7 @@ const attrTables = Object.assign(
 const registrationArgument = (text: string) => {
   const spec = /^(\w+)\.(\w+)\.selector$/.exec(text);
   if (!spec) return text;
-  const selector = attrTables[spec[1]]?.[spec[2]]?.selector;
+  const selector = attrTables[defined(spec[1])]?.[defined(spec[2])]?.selector;
   expect(selector, text).toBeDefined();
   return `'${selector!}'`;
 };
@@ -139,7 +140,7 @@ describe('feature-owned interaction wiring (HS2-YWF98M)', () => {
     for (const [, group] of groups) expect(interactionBindings).toContain(`${group}(dependencies)`);
     for (const [file, group] of groups) {
       const source = read(`./interactions/${file}.ts`);
-      const module = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+      const module = ts.createSourceFile(defined(file), source, ts.ScriptTarget.Latest, true);
       expect(module.statements.some(ts.isExpressionStatement), file).toBe(false);
       expect(source, file).toContain(`export function ${group}(`);
       expect(source, file).not.toMatch(/from ['"].*main/);
@@ -150,7 +151,7 @@ describe('feature-owned interaction wiring (HS2-YWF98M)', () => {
   it('preserves every ordered event/root/selector and capture registration from the pre-extraction baseline', () => {
     const actual: string[] = [];
     for (const [file, group] of groups) {
-      const tree = ts.createSourceFile(file, read(`./interactions/${file}.ts`), ts.ScriptTarget.Latest, true);
+      const tree = ts.createSourceFile(defined(file), read(`./interactions/${file}.ts`), ts.ScriptTarget.Latest, true);
       const declaration = tree.statements.find(
         (node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === group,
       )!;

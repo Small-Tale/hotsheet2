@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
 import type { DesktopCloseHost } from '../src/desktop-close-contract';
+import { defined } from '../src/test-defined';
 import { ticketDraftKey } from '../src/ticket-draft-store';
 import { desktopApp, dialog, openNewTicket } from './desktop-draft-files-fixture';
 
@@ -50,7 +51,7 @@ for (const field of ['details', 'note'] as const) {
       const open = async () => {
         if (field === 'details') return openDetails(page, ticket);
         await page.locator(`[data-component="summary-row"][data-ticket-slug="${ticket.slug}"]`).click();
-        const card = page.locator(`#app-right-rail article[data-note-id="${ticket.notes[0].id}"]`);
+        const card = page.locator(`#app-right-rail article[data-note-id="${defined(ticket.notes[0]).id}"]`);
         await card.click({ position: { x: 12, y: 12 } });
         const editor = card.getByRole('textbox', { name: 'Note body', exact: true });
         await expect(editor).toBeFocused();

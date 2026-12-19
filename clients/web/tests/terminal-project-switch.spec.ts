@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { routeAllFeaturesOn } from './feature-areas-route';
@@ -38,7 +39,7 @@ async function installWorkspace(page: Page, movedShell = false, projectAAttach?:
   await page.addInitScript(
     ({ roots, ids, projectAAttach }) => {
       localStorage.setItem('hotsheet.open-projects', JSON.stringify(roots));
-      localStorage.setItem('hotsheet.workspace.active-project-root.v1', roots[0]);
+      localStorage.setItem('hotsheet.workspace.active-project-root.v1', roots[0]!);
       localStorage.setItem('hotsheet.terminals.drawer-open', 'true');
       for (const id of ids) localStorage.setItem(`hotsheet.project.${id}.terminal-drawer-selection`, 'shell');
       const sockets: SocketState[] = [];
@@ -128,8 +129,8 @@ async function installWorkspace(page: Page, movedShell = false, projectAAttach?:
     }
     const [, id, rest] = api,
       project = projects.find((item) => item.id === id)!;
-    if (rest.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-    if (rest.endsWith('/providers'))
+    if (defined(rest).endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
+    if (defined(rest).endsWith('/providers'))
       return route.fulfill({
         json: [
           {
@@ -142,12 +143,13 @@ async function installWorkspace(page: Page, movedShell = false, projectAAttach?:
           },
         ],
       });
-    if (rest.endsWith('/repository/status'))
+    if (defined(rest).endsWith('/repository/status'))
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (rest.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (rest.endsWith('/terminals') && request.method() === 'GET')
+    if (defined(rest).endsWith('/terminal-settings'))
+      return route.fulfill({ json: { inherit_global_shell_history: false } });
+    if (defined(rest).endsWith('/terminals') && request.method() === 'GET')
       return route.fulfill({
         json: [
           {
@@ -159,7 +161,7 @@ async function installWorkspace(page: Page, movedShell = false, projectAAttach?:
           },
         ],
       });
-    if (rest.endsWith('/tickets') && request.method() === 'GET')
+    if (defined(rest).endsWith('/tickets') && request.method() === 'GET')
       return route.fulfill({
         json: {
           items: [],
@@ -266,7 +268,7 @@ test('a hidden drawer terminal detaches and resumes real PTY output once (HS2-3Z
       await expect
         .poll(async () => (await server.request<{ scrollback?: string }>(path)).scrollback ?? '')
         .toContain(`OUTPUT:${marker}:`);
-      await page.setViewportSize({ width, height });
+      await page.setViewportSize({ width: defined(width), height: defined(height) });
       await expectActive(page, 'b');
       await expect(parked.locator('.xterm-rows')).not.toContainText(`OUTPUT:${marker}:`);
       expect(await attachSockets(page, 'a')).toHaveLength(visibleSocketCount);

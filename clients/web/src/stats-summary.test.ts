@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CheckoutAnalytics } from './api';
 import { formatCost, recentThroughput, summarizeAnalytics } from './stats-summary';
+import { defined } from './test-defined';
 
 const report: CheckoutAnalytics = {
   stores: [
@@ -46,7 +47,10 @@ describe('HS2-38RJMK checkout analytics summary', () => {
   });
 
   it('fills missing UTC throughput dates without inventing completions', () => {
-    const points = recentThroughput(report.stores[0].ticket_flow.throughput_by_day, new Date('2026-11-01T20:00:00Z'));
+    const points = recentThroughput(
+      defined(report.stores[0]).ticket_flow.throughput_by_day,
+      new Date('2026-11-01T20:00:00Z'),
+    );
     expect(points).toHaveLength(14);
     expect(points.at(-1)).toEqual({ day: '2026-11-01', count: 2 });
     expect(points.at(-2)?.count).toBe(0);
@@ -56,10 +60,10 @@ describe('HS2-38RJMK checkout analytics summary', () => {
     const second: CheckoutAnalytics = {
       stores: [
         {
-          ...report.stores[0],
+          ...defined(report.stores[0]),
           store_id: 'second',
           ticket_flow: {
-            ...report.stores[0].ticket_flow,
+            ...defined(report.stores[0]).ticket_flow,
             cycle_time_seconds: { samples: 1, average: 7200, p50: 7200, p95: 7200 },
           },
         },

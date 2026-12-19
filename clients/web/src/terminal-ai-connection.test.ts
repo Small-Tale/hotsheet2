@@ -9,6 +9,7 @@ import {
   deriveAiConnectionStates,
   toolWaiting,
 } from './terminal-ai-connection';
+import { defined } from './test-defined';
 
 const connection = { agent: 'codex', at: '2026-10-05T08:00:00Z' };
 
@@ -37,7 +38,7 @@ describe('terminal AI connection state (HS2-EV1XK3)', () => {
 
     // First sight starts the grace period; the caller re-checks when it ends.
     let result = deriveAiConnectionStates(group([ai, shell]), firstSeen, 1000);
-    expect(result.groups[0].sessions.map((session) => (session as { aiConnection?: string }).aiConnection)).toEqual([
+    expect(result.groups[0]?.sessions.map((session) => (session as { aiConnection?: string }).aiConnection)).toEqual([
       undefined,
       undefined,
     ]);
@@ -49,20 +50,20 @@ describe('terminal AI connection state (HS2-EV1XK3)', () => {
 
     // The grace ends without a report: missing, and nothing left to re-check.
     result = deriveAiConnectionStates(result.groups, firstSeen, 1000 + AI_CONNECTION_GRACE_MS);
-    expect((result.groups[0].sessions[0] as { aiConnection?: string }).aiConnection).toBe('missing');
+    expect((defined(result.groups[0]).sessions[0] as { aiConnection?: string }).aiConnection).toBe('missing');
     expect(result.nextCheckInMs).toBeUndefined();
 
     // The hook reports in: connected; then the session ends: missing again, with no new grace.
     result = deriveAiConnectionStates(group([{ ...ai, ai_connection: connection }]), firstSeen, 20_000);
-    expect((result.groups[0].sessions[0] as { aiConnection?: string }).aiConnection).toBe('connected');
+    expect((defined(result.groups[0]).sessions[0] as { aiConnection?: string }).aiConnection).toBe('connected');
     result = deriveAiConnectionStates(group([ai]), firstSeen, 21_000);
-    expect((result.groups[0].sessions[0] as { aiConnection?: string }).aiConnection).toBe('missing');
+    expect((defined(result.groups[0]).sessions[0] as { aiConnection?: string }).aiConnection).toBe('missing');
 
     // A removed terminal is forgotten, so the same id re-added gets a fresh grace period.
     deriveAiConnectionStates(group([]), firstSeen, 22_000);
     expect(firstSeen.size).toBe(0);
     result = deriveAiConnectionStates(group([ai]), firstSeen, 23_000);
-    expect((result.groups[0].sessions[0] as { aiConnection?: string }).aiConnection).toBeUndefined();
+    expect((defined(result.groups[0]).sessions[0] as { aiConnection?: string }).aiConnection).toBeUndefined();
     expect(result.nextCheckInMs).toBe(AI_CONNECTION_GRACE_MS);
   });
 
@@ -152,11 +153,13 @@ describe('terminal AI connection state (HS2-EV1XK3)', () => {
     const firstSeen = new Map<string, number>(),
       state = (session: object, now: number) =>
         (
-          deriveAiConnectionStates(
-            [{ projectId: 'p', sessions: [{ id: 'a', kind: 'ai' as const, alive: true, ...session }] }],
-            firstSeen,
-            now,
-          ).groups[0].sessions[0] as { aiConnection?: string }
+          defined(
+            deriveAiConnectionStates(
+              [{ projectId: 'p', sessions: [{ id: 'a', kind: 'ai' as const, alive: true, ...session }] }],
+              firstSeen,
+              now,
+            ).groups[0],
+          ).sessions[0] as { aiConnection?: string }
         ).aiConnection;
     expect(state({ ai_connection: connection, mcp_connected: false }, 0)).toBeUndefined();
     expect(state({ ai_connection: connection, mcp_connected: false }, AI_CONNECTION_GRACE_MS)).toBe('mcp_missing');
@@ -171,25 +174,27 @@ describe('terminal AI connection state (HS2-EV1XK3)', () => {
   it('keeps two terminals independent through hook and MCP attribution changes (HS2-HBA9Z8)', () => {
     const firstSeen = new Map<string, number>();
     const states = (hook: boolean, targetMcp: boolean, otherMcp: boolean, now: number) =>
-      deriveAiConnectionStates(
-        [
-          {
-            projectId: 'synthetic-project',
-            sessions: [
-              {
-                id: 'target',
-                kind: 'ai' as const,
-                alive: true,
-                mcp_connected: targetMcp,
-                ...(hook ? { ai_connection: { ...connection, source: 'permission_request' as const } } : {}),
-              },
-              { id: 'other', kind: 'ai' as const, alive: true, mcp_connected: otherMcp },
-            ],
-          },
-        ],
-        firstSeen,
-        now,
-      ).groups[0].sessions.map((session) => (session as { aiConnection?: string }).aiConnection);
+      defined(
+        deriveAiConnectionStates(
+          [
+            {
+              projectId: 'synthetic-project',
+              sessions: [
+                {
+                  id: 'target',
+                  kind: 'ai' as const,
+                  alive: true,
+                  mcp_connected: targetMcp,
+                  ...(hook ? { ai_connection: { ...connection, source: 'permission_request' as const } } : {}),
+                },
+                { id: 'other', kind: 'ai' as const, alive: true, mcp_connected: otherMcp },
+              ],
+            },
+          ],
+          firstSeen,
+          now,
+        ).groups[0],
+      ).sessions.map((session) => (session as { aiConnection?: string }).aiConnection);
     expect(states(false, false, false, 0)).toEqual([undefined, undefined]);
     expect(states(false, false, false, AI_CONNECTION_GRACE_MS)).toEqual(['missing', 'missing']);
     expect(states(true, false, false, 16_000)).toEqual(['mcp_missing', 'missing']);

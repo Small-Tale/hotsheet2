@@ -12,6 +12,7 @@ import {
   type MinimizedReader,
   parseMinimizedReaders,
 } from '../minimized-readers';
+import { defined } from '../test-defined';
 import { ticketDraftKey } from '../ticket-draft-store';
 import { type TicketReaderEditState, ticketReaderEditState, type TicketReaderFrame } from '../ticket-reader-stack';
 import { createMinimizedReaders, WORKSPACE_READER_ID } from './minimized-readers';
@@ -133,7 +134,7 @@ function harness(
   const fetchTicket = vi.fn(
     options.fetch ??
       ((_owner: Project, qualifiedId: string) =>
-        Promise.resolve(ticket(qualifiedId.split(':')[1], { title: 'Fresh title' }))),
+        Promise.resolve(ticket(defined(qualifiedId.split(':')[1]), { title: 'Fresh title' }))),
   );
   const controller = createMinimizedReaders({
     minimizedReaders,
@@ -238,7 +239,7 @@ describe('minimizing a linked reader (HS2-Q8WF64)', () => {
       minimizedAt: 42,
       drafts: { composingNote: true, newNoteDraft: 'Half a note' },
     });
-    expect(minimized.frame).toEqual({ ...top, open: false });
+    expect(minimized?.frame).toEqual({ ...top, open: false });
     expect(h.stored().map((item) => item.id)).toEqual([top.id]);
     // Summaries are minimized dialog items (HS2-3JR0ZH): a reader's label is its slug, and its
     // title is the description the menu shows as a second line (HS2-E7AR4S).
@@ -251,7 +252,7 @@ describe('minimizing a linked reader (HS2-Q8WF64)', () => {
         shortLabel: 'HS2-B',
         icon: { icon: Sparkles, name: 'sparkles' },
         draft: MINIMIZED_DRAFT_LABELS.unsentNote,
-        minimizedAt: minimized.minimizedAt,
+        minimizedAt: defined(minimized).minimizedAt,
       },
     ]);
     expect(h.calls.minimizeMotion).toBe(1);
@@ -261,8 +262,8 @@ describe('minimizing a linked reader (HS2-Q8WF64)', () => {
     const top = linkedFrame('b', 'alpha', { detailsMode: 'write', detailsDraft: 'Offline edit' });
     const h = harness({ stack: [top], flushOk: false });
     expect(await h.controller.minimize(top.id)).toBe(true);
-    expect(h.minimizedReaders.value[0].drafts.unsavedFields).toEqual(['details']);
-    expect(h.controller.summaries()[0].draft).toBe(MINIMIZED_DRAFT_LABELS.unsavedEdit);
+    expect(h.minimizedReaders.value[0]?.drafts.unsavedFields).toEqual(['details']);
+    expect(h.controller.summaries()[0]?.draft).toBe(MINIMIZED_DRAFT_LABELS.unsavedEdit);
     expect(JSON.parse(h.storage.values.get(ticketDraftKey('alpha', 'git-local:b', 'details'))!)).toMatchObject({
       base: 'Original details',
       draft: 'Offline edit',
@@ -300,8 +301,8 @@ describe('minimizing the workspace reader (HS2-Q8WF64)', () => {
     expect(h.calls.reset).toBe(1);
     expect(h.readerOpen.value).toBe(false);
     const [minimized] = h.minimizedReaders.value;
-    expect(minimized.id).toBe('new-1');
-    expect(minimized.frame).toMatchObject({
+    expect(minimized?.id).toBe('new-1');
+    expect(minimized?.frame).toMatchObject({
       id: 'new-1',
       open: false,
       projectId: 'alpha',
@@ -315,7 +316,7 @@ describe('minimizing the workspace reader (HS2-Q8WF64)', () => {
         feedbackChoiceSelections: { [request.id]: ['C'] },
       },
     });
-    expect(minimized.drafts.response?.draft).toBe('Reply in progress');
+    expect(minimized?.drafts.response?.draft).toBe('Reply in progress');
     // The response moved from the workspace surface to the frame's own surface.
     expect(h.feedbackResponseDrafts.get(workspaceScope)).toBeUndefined();
     expect(h.feedbackResponseDrafts.get({ ...workspaceScope, surface: 'new-1' })?.draft).toBe('Reply in progress');

@@ -509,8 +509,12 @@ export function movePart(draft: TemplateDraft, part: EditorPart, by: -1 | 1): Te
     const from = items.findIndex((item) => item.id === id),
       to = from + by;
     if (from < 0 || to < 0 || to >= items.length) return items;
-    const copy = [...items];
-    [copy[from], copy[to]] = [copy[to], copy[from]];
+    const copy = [...items],
+      moving = copy[from],
+      displaced = copy[to];
+    if (moving === undefined || displaced === undefined) return items;
+    copy[from] = displaced;
+    copy[to] = moving;
     return copy;
   };
   if (part.startsWith('input:')) return { ...draft, inputs: move(draft.inputs, part.slice('input:'.length)) };

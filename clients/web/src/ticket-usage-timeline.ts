@@ -110,8 +110,14 @@ export function timelineUsageLabels(
   const events = [...usage.events].sort((left, right) => compareTimestamps(left.ts, right.ts));
   let index = 0;
   for (const event of events) {
-    while (index + 1 < entries.length && compareTimestamps(entries[index + 1].timestamp, event.ts) <= 0) index += 1;
-    if (buckets.length) add(buckets[index], event);
+    for (
+      let next = entries[index + 1];
+      next && compareTimestamps(next.timestamp, event.ts) <= 0;
+      next = entries[index + 1]
+    )
+      index += 1;
+    const bucket = buckets[index];
+    if (bucket) add(bucket, event);
     add(total, event);
   }
   const cost = ticketUsageCost(usage),

@@ -84,10 +84,10 @@ describe('createLinkedReaderSubjects (HS2-NXSMC7)', () => {
     const { resolve, stack } = setup([frame('reader-1', 'alpha', 'one'), frame('reader-2', 'beta', 'two')]);
     const subject = resolve('reader-1')!;
     subject.adopt(ticket('one', { blocked_by: ['two'] }));
-    expect(stack()[0].ticket.blocked_by).toEqual(['two']);
-    expect(stack()[1].ticket.blocked_by).toEqual([]);
+    expect(stack()[0]?.ticket.blocked_by).toEqual(['two']);
+    expect(stack()[1]?.ticket.blocked_by).toEqual([]);
     subject.adopt(ticket('other', { blocked_by: ['x'] }));
-    expect(stack()[0].ticket.qualified_id).toBe('git:one');
+    expect(stack()[0]?.ticket.qualified_id).toBe('git:one');
   });
 });
 

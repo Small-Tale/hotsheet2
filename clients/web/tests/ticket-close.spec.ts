@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
@@ -239,7 +240,7 @@ test('closes a duplicate within its project and opens a historical cross-project
       });
     }
     if ((path.endsWith('/tickets/git-source:source') || path.endsWith('/tickets/source')) && request.method() === 'GET')
-      return route.fulfill({ json: { store: 'git-source', ...full(sourceRows[0]) } });
+      return route.fulfill({ json: { store: 'git-source', ...full(defined(sourceRows[0])) } });
     if (path.endsWith('/tickets/git-source:historical') && request.method() === 'GET')
       return route.fulfill({
         json: {

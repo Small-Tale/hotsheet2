@@ -17,6 +17,7 @@ import {
 } from './project-change-poll';
 import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import { remoteProjectId } from './remote-projects/identity';
+import { defined } from './test-defined';
 
 const response = (cursor: number, kind?: ChangeEventKind, overflow = false): PollResponse => ({
   cursor,
@@ -63,7 +64,7 @@ describe('project change long polling', () => {
 
   it('scopes repository invalidations to their checkout without treating them as ticket changes', () => {
     const changed = response(2, 'repository_changed');
-    changed.events[0].id = 'checkout-one';
+    defined(changed.events[0]).id = 'checkout-one';
     expect(containsRepositoryChange(changed, 'checkout-one')).toBe(true);
     expect(containsRepositoryChange(changed, 'checkout-two')).toBe(false);
     expect(containsTicketChange(changed)).toBe(false);
@@ -71,7 +72,7 @@ describe('project change long polling', () => {
 
   it('scopes repository size-limit crossings to their checkout (HS2-KKFEY5)', () => {
     const crossed = response(3, 'repository_size');
-    crossed.events[0].id = 'checkout-one';
+    defined(crossed.events[0]).id = 'checkout-one';
     expect(containsRepositorySizeChange(crossed, 'checkout-one')).toBe(true);
     expect(containsRepositorySizeChange(crossed, 'checkout-two')).toBe(false);
     expect(containsRepositoryChange(crossed, 'checkout-one')).toBe(false);
@@ -80,7 +81,7 @@ describe('project change long polling', () => {
 
   it('scopes ticket-store sync state changes to their checkout (HS2-ADHFKZ)', () => {
     const changed = response(4, 'ticket_store_sync');
-    changed.events[0].id = 'checkout-one';
+    defined(changed.events[0]).id = 'checkout-one';
     expect(containsTicketStoreSyncChange(changed, 'checkout-one')).toBe(true);
     expect(containsTicketStoreSyncChange(changed, 'checkout-two')).toBe(false);
     expect(containsRepositorySizeChange(changed, 'checkout-one')).toBe(false);
@@ -89,7 +90,7 @@ describe('project change long polling', () => {
 
   it('scopes group registry publication changes to their checkout (HS2-1CWD0H)', () => {
     const changed = response(5, 'group_registry_sync');
-    changed.events[0].id = 'checkout-one';
+    defined(changed.events[0]).id = 'checkout-one';
     expect(containsGroupRegistrySyncChange(changed, 'checkout-one')).toBe(true);
     expect(containsGroupRegistrySyncChange(changed, 'checkout-two')).toBe(false);
     expect(containsTicketStoreSyncChange(changed, 'checkout-one')).toBe(false);
@@ -99,7 +100,7 @@ describe('project change long polling', () => {
 
   it('scopes milestone publication changes without invalidating ticket or group reads (HS2-BXKWB4)', () => {
     const changed = response(6, 'milestone_registry_sync');
-    changed.events[0].id = 'checkout-one';
+    defined(changed.events[0]).id = 'checkout-one';
     expect(containsMilestoneRegistrySyncChange(changed, 'checkout-one')).toBe(true);
     expect(containsMilestoneRegistrySyncChange(changed, 'checkout-two')).toBe(false);
     const remote = (checkoutId: string) => remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', checkoutId);
@@ -112,7 +113,7 @@ describe('project change long polling', () => {
 
   it('rereads groups when the registry entries change, scoped to their checkout (HS2-70JS8B)', () => {
     const renamed = response(7, 'group_registry_changed');
-    renamed.events[0].id = 'checkout-one';
+    defined(renamed.events[0]).id = 'checkout-one';
     expect(containsGroupRegistrySyncChange(renamed, 'checkout-one')).toBe(true);
     expect(containsGroupRegistrySyncChange(renamed, 'checkout-two')).toBe(false);
     expect(containsTicketChange(renamed)).toBe(false);
@@ -120,7 +121,7 @@ describe('project change long polling', () => {
 
   it('scopes milestone and time-zone invalidations to local and remote checkouts (HS2-S39PG2)', () => {
     const changed = response(8, 'milestones_changed');
-    changed.events[0].id = 'checkout-one';
+    defined(changed.events[0]).id = 'checkout-one';
     const remote = (checkoutId: string) => remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', checkoutId);
     expect(containsMilestonesChange(changed, 'checkout-one')).toBe(true);
     expect(containsMilestonesChange(changed, remote('checkout-one'))).toBe(true);
@@ -132,7 +133,7 @@ describe('project change long polling', () => {
 
   it('scopes automation setting changes to local and remote checkouts (HS2-PV2F9H)', () => {
     const changed = response(8, 'automation_changed');
-    changed.events[0].id = 'checkout-one';
+    defined(changed.events[0]).id = 'checkout-one';
     const remote = (checkoutId: string) => remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', checkoutId);
     expect(containsAutomationChange(changed, 'checkout-one')).toBe(true);
     expect(containsAutomationChange(changed, remote('checkout-one'))).toBe(true);
@@ -145,7 +146,7 @@ describe('project change long polling', () => {
 
   it('scopes a milestone gate wake without triggering settings or ticket refresh (HS2-FVRRQ4)', () => {
     const changed = response(9, 'milestone_risk_changed');
-    changed.events[0].id = 'checkout-one';
+    defined(changed.events[0]).id = 'checkout-one';
     const remote = (checkoutId: string) => remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', checkoutId);
     expect(containsMilestoneRiskChange(changed, 'checkout-one')).toBe(true);
     expect(containsMilestoneRiskChange(changed, remote('checkout-one'))).toBe(true);
@@ -373,7 +374,7 @@ describe('project change WebSocket stream', () => {
         await vi.waitFor(() => {
           expect(pollEvents).toHaveBeenCalledTimes((index + 1) * 2);
         });
-        const socket = sockets[index];
+        const socket = defined(sockets[index]);
         // A short-lived socket can deliver a valid event before it falls behind again.
         cursor += 1;
         socket.message({ ...response(cursor, 'activity').events[0], cursor });
@@ -459,9 +460,9 @@ describe('project change WebSocket stream', () => {
         await vi.waitFor(() => {
           expect(pollEvents).toHaveBeenCalledTimes(2);
         });
-        sockets[0].message({ cursor: 5, store: 'local', kind: 'updated', id: '01', slug: 'HS2-ONE' });
-        sockets[0].message('overflow');
-        sockets[0].close();
+        defined(sockets[0]).message({ cursor: 5, store: 'local', kind: 'updated', id: '01', slug: 'HS2-ONE' });
+        defined(sockets[0]).message('overflow');
+        defined(sockets[0]).close();
         catchup.resolve({ ...response(5, 'updated'), epoch });
 
         await vi.waitFor(() => {
@@ -480,7 +481,7 @@ describe('project change WebSocket stream', () => {
         expect(sockets).toHaveLength(2);
 
         const updated = { cursor: 21, store: 'local', kind: 'updated', id: '02', slug: 'HS2-TWO' };
-        sockets[1].message(updated);
+        defined(sockets[1]).message(updated);
         await vi.waitFor(() => {
           expect(onEvents).toHaveBeenCalledExactlyOnceWith({ cursor: 21, events: [updated], overflow: false, epoch });
         });
@@ -524,23 +525,23 @@ describe('project change WebSocket stream', () => {
       await vi.waitFor(() => {
         expect(sockets).toHaveLength(1);
       });
-      sockets[0].open();
-      if (onOpen) sockets[0].message({ ...change, slug: 'HS2-OLD' });
+      defined(sockets[0]).open();
+      if (onOpen) defined(sockets[0]).message({ ...change, slug: 'HS2-OLD' });
       else {
         await vi.waitFor(() => {
           expect(pollEvents).toHaveBeenCalledTimes(2);
         });
-        sockets[0].close();
+        defined(sockets[0]).close();
       }
       await vi.waitFor(() => {
         expect(sockets).toHaveLength(2);
       });
-      expect(sockets[0].readyState).toBe(3);
-      sockets[1].open();
+      expect(sockets[0]?.readyState).toBe(3);
+      defined(sockets[1]).open();
       await vi.waitFor(() => {
         expect(pollEvents).toHaveBeenCalledTimes(4);
       });
-      sockets[1].message(change);
+      defined(sockets[1]).message(change);
       await vi.waitFor(() => {
         expect(onEvents).toHaveBeenCalledTimes(1);
       });
@@ -579,7 +580,7 @@ describe('project change WebSocket stream', () => {
     await vi.waitFor(() => {
       expect(pollEvents).toHaveBeenCalledTimes(2);
     });
-    sockets[0].message({ cursor: 5, store: 'local', kind: 'updated', id: '01', slug: 'HS2-ONE' });
+    defined(sockets[0]).message({ cursor: 5, store: 'local', kind: 'updated', id: '01', slug: 'HS2-ONE' });
     await vi.waitFor(() => {
       expect(refresh).toHaveBeenCalledTimes(1);
     });
@@ -631,16 +632,16 @@ describe('project change WebSocket stream', () => {
     await vi.waitFor(() => {
       expect(pollEvents).toHaveBeenCalledTimes(2);
     });
-    sockets[0].close();
+    defined(sockets[0]).close();
     await vi.waitFor(() => {
       expect(sockets).toHaveLength(2);
     });
     expect(onEvents).toHaveBeenCalledWith(replay);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(wait).toHaveBeenCalledWith(expect.any(Number), expect.any(AbortSignal));
-    expect(wait.mock.calls[0][0]).toBeGreaterThan(0);
-    expect(wait.mock.calls[0][0]).toBeLessThanOrEqual(500);
-    sockets[1].message({ cursor: 6, store: 'local', kind: 'activity', id: '02', slug: 'HS2-TWO' });
+    expect(defined(wait.mock.calls[0])[0]).toBeGreaterThan(0);
+    expect(defined(wait.mock.calls[0])[0]).toBeLessThanOrEqual(500);
+    defined(sockets[1]).message({ cursor: 6, store: 'local', kind: 'activity', id: '02', slug: 'HS2-TWO' });
     await Promise.resolve();
     expect(onEvents).toHaveBeenCalledTimes(1);
     stop();
@@ -675,7 +676,7 @@ describe('project change WebSocket stream', () => {
       await vi.waitFor(() => {
         expect(pollEvents).toHaveBeenCalledTimes(2);
       });
-      sockets[0].close();
+      defined(sockets[0]).close();
       catchup.resolve(undefined);
       await vi.waitFor(() => {
         expect(sockets).toHaveLength(2);
@@ -717,12 +718,12 @@ describe('project change WebSocket stream', () => {
     await vi.waitFor(() => {
       expect(pollEvents).toHaveBeenCalledTimes(2);
     });
-    sockets[0].message({ store: 'local', kind: 'updated', id: '01', slug: 'HS2-ONE' });
+    defined(sockets[0]).message({ store: 'local', kind: 'updated', id: '01', slug: 'HS2-ONE' });
     await vi.waitFor(() => {
       expect(wait).toHaveBeenCalledWith(expect.any(Number), expect.any(AbortSignal));
     });
-    expect(wait.mock.calls[0][0]).toBeGreaterThan(0);
-    expect(wait.mock.calls[0][0]).toBeLessThanOrEqual(500);
+    expect(defined(wait.mock.calls[0])[0]).toBeGreaterThan(0);
+    expect(defined(wait.mock.calls[0])[0]).toBeLessThanOrEqual(500);
     expect(onError.mock.calls.some(([reason]) => String(reason).includes('not replayable'))).toBe(true);
     expect(refresh).not.toHaveBeenCalled();
     stop();
@@ -863,7 +864,7 @@ describe('project change WebSocket stream', () => {
     expect(timeouts[0]).toBe(5_000);
     for (const [index, timeout] of timeouts.entries()) {
       expect(timeout).toBeGreaterThan(0);
-      if (index > 0) expect(timeout).toBeLessThanOrEqual(timeouts[index - 1]);
+      if (index > 0) expect(timeout).toBeLessThanOrEqual(defined(timeouts[index - 1]));
     }
     // Only the empty page ends the window early, and it still sleeps out the remainder.
     expect((wait.mock.calls[0] as unknown[])[0]).toBeGreaterThan(0);
@@ -996,7 +997,7 @@ describe('project change resync (HS2-NKCXW4)', () => {
     // An idle open socket does not resync or poll again.
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(pollEvents).toHaveBeenCalledTimes(2);
-    sockets[0].close();
+    defined(sockets[0]).close();
     await vi.waitFor(() => {
       expect(onResync.mock.calls.map((call) => call[0])).toEqual(['initial', 'reconnect']);
     });

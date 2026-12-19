@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import {
   ProjectCloseDialog,
   type ProjectCloseResource,
@@ -143,11 +144,13 @@ describe('ProjectCloseDialog', () => {
   });
 
   it('preserves identity, fallback selection, summary, and owned asymmetric preview geometry', () => {
-    expect(projectCloseResourceKey(resources[2])).toBe('ai-chat:chat-one');
+    expect(projectCloseResourceKey(defined(resources[2]))).toBe('ai-chat:chat-one');
     expect(selectedProjectCloseResource(resources, 'terminal:term-two')).toBe(resources[1]);
     expect(selectedProjectCloseResource(resources, 'unknown')).toBe(resources[0]);
     expect(selectedProjectCloseResource([], 'unknown')).toBeUndefined();
-    expect(projectCloseRunningSummary([resources[2]])).toBe('1 AI chat will stay active unless you close them first.');
+    expect(projectCloseRunningSummary([defined(resources[2])])).toBe(
+      '1 AI chat will stay active unless you close them first.',
+    );
     const css = readFileSync(resolve(import.meta.dirname, 'project-close-dialog.css'), 'utf8');
     expect(css).toMatchSource(/grid-template-columns:minmax\(remify\(224px\),remify\(288px\)\) minmax\(0,1fr\)/);
     expect(css).toMatchSource(/@media \(max-width:remify\(672px\)\)[\s\S]*grid-template-columns:1fr/);

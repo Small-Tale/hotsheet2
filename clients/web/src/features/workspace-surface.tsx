@@ -33,6 +33,7 @@ import {
 } from '../milestone-focus';
 import type { PermissionHistoryItem, PermissionItem } from '../permission-notifications';
 import { BOARD_COLUMN_PAGE_SIZE } from '../project-ticket-refresh';
+import { entryOf } from '../record-entry';
 import type { SystemJobColumn } from '../system-jobs';
 import { ticketBoardGroups, ticketBoardGroupTotal } from '../ticket-board-layout';
 import { columnTicketDropKey, isTicketDropTarget } from '../ticket-drop-target';
@@ -308,15 +309,13 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
       const columns = groups.map((group) => {
         const total = ticketBoardGroupTotal(group.id, group.tickets.length, scope, counts, hideVerified),
           status = boardColumnStatus(group.id),
-          visible = Object.hasOwn(boardColumnPages.value, group.id)
-            ? (boardColumnPages.value[group.id].visible ?? BOARD_COLUMN_PAGE_SIZE)
-            : BOARD_COLUMN_PAGE_SIZE,
+          visible = entryOf(boardColumnPages.value, group.id)?.visible ?? BOARD_COLUMN_PAGE_SIZE,
           hasCachedRows = group.tickets.length > visible;
         const continuation =
           perColumn && status
             ? hasCachedRows ||
               (counts && boardColumnHasMore(total, group.tickets.length, boardColumnPages.value[group.id]))
-              ? { loading: boardColumnLoading.value[group.id] }
+              ? { loading: entryOf(boardColumnLoading.value, group.id) ?? false }
               : undefined
             : !collectionLoading && hasMore && globalColumnId === group.id
               ? { loading: ticketPageLoading.value }

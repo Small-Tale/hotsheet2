@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { backOnPhone, openTicketOnPhone, phoneReaderViews, ticketReader } from './phone-stack';
@@ -331,7 +332,7 @@ const NUMBERED_PROMPT = [
   ...NUMBERED_QUESTIONS.flatMap((question, index) => [
     '',
     `CHOICE ${index + 1}: ${question}`,
-    ...NUMBERED_OPTIONS[index].map((option) => `- ${option}`),
+    ...defined(NUMBERED_OPTIONS[index]).map((option) => `- ${option}`),
   ]),
 ].join('\n');
 
@@ -345,7 +346,7 @@ test('answers numbered CHOICE N: question headers as separate groups (HS2-WX8BE6
   const options = (index: number) => grids.nth(index).locator('[data-component="content-item"]');
   for (const [index, question] of NUMBERED_QUESTIONS.entries()) {
     await expect(grids.nth(index)).toHaveAccessibleName(`Feedback Choices ${index + 1}: ${question}`);
-    await expect(options(index)).toHaveCount(NUMBERED_OPTIONS[index].length);
+    await expect(options(index)).toHaveCount(defined(NUMBERED_OPTIONS[index]).length);
     await expect(options(index).nth(0)).toContainText('A (recommended):');
   }
   // No numbered header survives as an option or as a literal CHOICE paragraph.
@@ -354,16 +355,16 @@ test('answers numbered CHOICE N: question headers as separate groups (HS2-WX8BE6
   const picks = NUMBERED_OPTIONS.map((group, index) => (index % 2 ? group.length - 1 : 0));
   for (const [index, pick] of picks.entries()) await options(index).nth(pick).click();
   for (const [index, pick] of picks.entries())
-    for (let option = 0; option < NUMBERED_OPTIONS[index].length; option += 1)
+    for (let option = 0; option < defined(NUMBERED_OPTIONS[index]).length; option += 1)
       await expect(options(index).nth(option)).toHaveAttribute('aria-selected', String(option === pick));
   await note.screenshot({ path: 'target/visual-captures/hs2-wx8be6-numbered-choices-1280.png' });
   await note.getByRole('button', { name: 'Respond' }).click();
   await expect
     .poll(() => writes.find((write) => write.note_kind === 'regular')?.note)
     .toBe(
-      NUMBERED_QUESTIONS.map((question, index) => `**${question}**\n- ${NUMBERED_OPTIONS[index][picks[index]]}`).join(
-        '\n\n',
-      ),
+      NUMBERED_QUESTIONS.map(
+        (question, index) => `**${question}**\n- ${defined(NUMBERED_OPTIONS[index])[defined(picks[index])]}`,
+      ).join('\n\n'),
     );
 });
 

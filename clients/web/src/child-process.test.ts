@@ -8,6 +8,7 @@ import { GIT_REPOSITORY_ENV_VARS as SCRIPT_GIT_REPOSITORY_ENV_VARS } from '../sc
 import { execFileAsync, GIT_REPOSITORY_ENV_VARS, spawn, spawnSync, withoutGitRepositoryEnv } from './child-process';
 import { backupGit } from './hs1-backup';
 import { runGitCommand } from './project-bridge';
+import { defined } from './test-defined';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -94,7 +95,9 @@ describe('child-process git environment isolation (HS2-T1H6NP)', { timeout: 30_0
     // The (command, options) form, with a shell resolving the args.
     expect(
       await collect(
-        spawn(`"${process.execPath}" ${REPORT_ENV[0]} "${REPORT_ENV[1].replaceAll('"', '\\"')}"`, { shell: true }),
+        spawn(`"${process.execPath}" ${REPORT_ENV[0]} "${defined(REPORT_ENV[1]).replaceAll('"', '\\"')}"`, {
+          shell: true,
+        }),
       ),
     ).toEqual({ HS_MARKER: 'inherited' });
     const sync = spawnSync(process.execPath, REPORT_ENV, { encoding: 'utf8' });

@@ -33,7 +33,7 @@ import { withContextRows } from './milestone-member-rows';
 /** Live application bindings createTicketViewSurface reads (HS2-K0VC2C). */
 export interface TicketViewSurfaceDependencies {
   canStageNewTicketAttachments: () => boolean;
-  capabilitiesFor: (connectionId: string) => Capabilities;
+  capabilitiesFor: (connectionId: string) => Capabilities | undefined;
   isGitSource: (connectionId: string) => boolean;
   /** A connection's ticket source display name, for the Up Next disabled reason (HS2-Y32T8A). */
   sourceNameFor?: (connectionId: string) => string | undefined;

@@ -12,6 +12,7 @@ import {
   CHANGE_STREAM_HEARTBEAT_TYPE,
   changePollPath,
 } from './change-stream-protocol';
+import { defined } from './test-defined';
 
 const contracts = new URL('../../../docs/contracts/v1/', import.meta.url);
 const schema = JSON.parse(readFileSync(new URL('change-event.schema.json', contracts), 'utf8')) as {
@@ -31,7 +32,9 @@ describe('HS2-BMG3CP change-stream contract', () => {
   });
 
   it('uses the OpenAPI /ws/poll default and ceiling', () => {
-    const timeout = openapi.paths['/ws/poll'].get.parameters.find((parameter) => parameter.name === 'timeout_ms');
+    const timeout = defined(openapi.paths['/ws/poll']).get.parameters.find(
+      (parameter) => parameter.name === 'timeout_ms',
+    );
     expect(timeout?.schema.default).toBe(CHANGE_POLL_DEFAULT_TIMEOUT_MS);
     expect(timeout?.schema.maximum).toBe(CHANGE_POLL_MAX_TIMEOUT_MS);
   });

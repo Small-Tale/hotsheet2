@@ -10,6 +10,7 @@ import type {
 } from '../api';
 import type { HostCpuFrame } from '../host-cpu-feed';
 import type { HostHealthResourceState } from '../host-health-resource';
+import { defined } from '../test-defined';
 import { hostHealthFixture } from '../ux-demo/host-health-fixtures';
 import { systemsDemoCapacity, systemsDemoCpu } from '../ux-demo/systems-fixtures';
 import { createSystemsController, type SystemsApi, type SystemsMachineApi } from './systems';
@@ -206,12 +207,12 @@ describe('HS2-DR0ZSQ Systems controller', () => {
     const h = harness();
     h.showing.value = true;
     await settle();
-    h.cpuReads[0].resolve(systemsDemoCpu('local'));
+    defined(h.cpuReads[0]).resolve(systemsDemoCpu('local'));
     await settle();
-    expect(h.cpuReads[1].after).toBe(7);
+    expect(h.cpuReads[1]?.after).toBe(7);
     h.controller.select(`remote:${BINDING}`);
     await settle();
-    expect(h.cpuReads[1].signal.aborted).toBe(true);
+    expect(h.cpuReads[1]?.signal.aborted).toBe(true);
     const remote = h.cpuReads.at(-1)!;
     expect([remote.projectId, remote.after]).toEqual([REMOTE_TAB, undefined]);
     h.controller.select('local');
@@ -235,9 +236,9 @@ describe('HS2-DR0ZSQ Systems controller', () => {
     const h = harness();
     h.showing.value = true;
     await settle();
-    h.capacityReads[0].resolve(systemsDemoCapacity('local'));
-    h.cpuReads[0].resolve(systemsDemoCpu('local'));
-    h.toolReads[0].resolve({
+    defined(h.capacityReads[0]).resolve(systemsDemoCapacity('local'));
+    defined(h.cpuReads[0]).resolve(systemsDemoCpu('local'));
+    defined(h.toolReads[0]).resolve({
       enabled: true,
       now_ms: 0,
       tools: [{ tool: 'claude', state: 'available', verified: true, max_sessions: 2, weight: 1 }],
@@ -276,7 +277,7 @@ describe('HS2-DR0ZSQ Systems controller', () => {
     failing.showing.value = true;
     await settle();
     expect(failing.controller.view().sidebar.toolCapacity).toEqual({ status: 'loading' });
-    failing.toolReads[0].reject(new Error('refused'));
+    defined(failing.toolReads[0]).reject(new Error('refused'));
     await settle();
     expect(failing.controller.view().sidebar.toolCapacity).toEqual({ status: 'error', message: 'refused' });
     failing.controller.dispose();
@@ -323,8 +324,8 @@ describe('HS2-DR0ZSQ Systems controller', () => {
       admitted,
       reason,
     });
-    h.admissionReads[0].resolve({ ...answer('accepted', 1), tool: 'codex' });
-    h.admissionReads[1].resolve({ ...answer('refused', 0, 'tool_not_installed'), tool: 'claude' });
+    defined(h.admissionReads[0]).resolve({ ...answer('accepted', 1), tool: 'codex' });
+    defined(h.admissionReads[1]).resolve({ ...answer('refused', 0, 'tool_not_installed'), tool: 'claude' });
     await settle();
     expect(h.controller.view().inspector.admission).toEqual([
       {
@@ -336,7 +337,11 @@ describe('HS2-DR0ZSQ Systems controller', () => {
     ]);
     expect(h.controller.view().inspector.orchestrating).toBe(true);
     // The capacity stream's first answer gives a version: admission is asked again once.
-    h.capacityReads[0].resolve({ ...systemsDemoCapacity('local'), version: 'v1', owner_limits: { max_sessions: 3 } });
+    defined(h.capacityReads[0]).resolve({
+      ...systemsDemoCapacity('local'),
+      version: 'v1',
+      owner_limits: { max_sessions: 3 },
+    });
     await settle();
     await settle();
     expect(h.admissionReads).toHaveLength(4);
@@ -349,8 +354,8 @@ describe('HS2-DR0ZSQ Systems controller', () => {
     await settle();
     expect(h.admissionReads).toHaveLength(4);
     // A failed answer keeps the row and says why.
-    h.admissionReads[2].reject(new Error('refused by the gate'));
-    h.admissionReads[3].resolve({ ...answer('accepted', 1), tool: 'claude' });
+    defined(h.admissionReads[2]).reject(new Error('refused by the gate'));
+    defined(h.admissionReads[3]).resolve({ ...answer('accepted', 1), tool: 'claude' });
     await settle();
     expect(h.controller.view().inspector.admission?.[0]).toMatchObject({
       status: { label: 'Unknown' },
@@ -422,7 +427,7 @@ describe('HS2-DR0ZSQ Systems controller', () => {
     const row = () => h.controller.view().sidebar.machines.find((entry) => entry.machine.id === `remote:${OFF}`)!;
     expect(row().machine).toMatchObject({ direct: true, bindingId: OFF });
     expect(row().description).toBe('Paired Remote');
-    h.healthAnswers[0]({
+    defined(h.healthAnswers[0])({
       ...hostHealthFixture('crossed'),
       host: { ...hostHealthFixture('crossed').host, name: 'Off Host' },
     });

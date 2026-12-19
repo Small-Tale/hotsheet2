@@ -8,6 +8,7 @@ import {
   SharedDirectoryWatch,
   type WatchDirectory,
 } from './shared-directory-watch';
+import { defined } from './test-defined';
 
 /** An in-process directory stream the test drives; no OS watcher is involved. */
 function inProcessStream() {
@@ -86,7 +87,7 @@ describe('shared directory watch (HS2-R1KHPN)', () => {
     const later = subscriber();
     const unsubscribe = stream.shared.subscribe('a.json', later);
     expect(stream.watchDirectory).toHaveBeenCalledTimes(2);
-    stream.watchers[0].deliver('a.json');
+    defined(stream.watchers[0]).deliver('a.json');
     expect(later.changed).not.toHaveBeenCalled();
     stream.current().deliver('a.json');
     expect(later.changed).toHaveBeenCalledTimes(1);
@@ -116,8 +117,8 @@ describe('shared directory watch (HS2-R1KHPN)', () => {
     stream.shared.subscribe('b.json', b);
     expect(stream.shared.live).toBe(false);
     expect(stream.written).toHaveLength(1);
-    expect(stream.written[0].startsWith(DIRECTORY_PROBE_PREFIX)).toBe(true);
-    stream.current().deliver(stream.written[0]);
+    expect(stream.written[0]?.startsWith(DIRECTORY_PROBE_PREFIX)).toBe(true);
+    stream.current().deliver(defined(stream.written[0]));
     expect(stream.shared.live).toBe(true);
     expect(a.recheck).toHaveBeenCalledTimes(1);
     expect(b.recheck).toHaveBeenCalledTimes(1);
@@ -205,7 +206,7 @@ describe('shared directory watch (HS2-R1KHPN)', () => {
     const stream = inProcessStream();
     const a = subscriber();
     stream.shared.subscribe('a.json', a);
-    stream.current().deliver(stream.written[0]);
+    stream.current().deliver(defined(stream.written[0]));
     stream.current().deliver(null);
     expect(a.recheck).toHaveBeenCalledTimes(2);
     expect(a.changed).not.toHaveBeenCalled();
@@ -275,7 +276,7 @@ describe('shared directory watch (HS2-R1KHPN)', () => {
     const first = {
       ...subscriber(),
       changed: vi.fn(() => {
-        unsubscribers[0]();
+        defined(unsubscribers[0])();
       }),
     };
     const second = subscriber();
@@ -330,7 +331,7 @@ describe('shared directory watch (HS2-R1KHPN)', () => {
       const stream = inProcessStream();
       const a = subscriber();
       const unsubscribe = stream.shared.subscribe('a.json', a);
-      stream.current().deliver(stream.written[0]);
+      stream.current().deliver(defined(stream.written[0]));
       expect(a.recheck).toHaveBeenCalledTimes(1);
       return { ...stream, a, unsubscribe };
     }
@@ -440,7 +441,7 @@ describe('shared directory watch (HS2-R1KHPN)', () => {
         }),
       };
       stream.shared.subscribe('a.json', first);
-      stream.current().deliver(stream.written[0]);
+      stream.current().deliver(defined(stream.written[0]));
       expect(late.recheck).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1_000);
       expect(first.recheck).toHaveBeenCalledTimes(2);
@@ -460,7 +461,7 @@ describe('shared directory watch (HS2-R1KHPN)', () => {
         }),
       };
       leave = stream.shared.subscribe('a.json', leaving);
-      stream.current().deliver(stream.written[0]);
+      stream.current().deliver(defined(stream.written[0]));
       expect(stream.shared.subscriberCount).toBe(0);
       vi.advanceTimersByTime(900);
       expect(leaving.recheck).toHaveBeenCalledTimes(1);

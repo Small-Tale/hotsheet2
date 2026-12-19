@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { remoteRouteKind } from '../dev-server';
+import { defined } from '../test-defined';
 import type { PrivateRemoteConnection, RemoteDiscoveryView } from './host';
 import {
   createRemoteMachineBridge,
@@ -107,12 +108,12 @@ describe('HS2-CMXKK2 remote machine bridge', () => {
     expect(await response.json()).toEqual({ ok: true });
     // Only the content type comes back: no remote cookie reaches the browser.
     expect(response.headers.get('set-cookie')).toBeNull();
-    expect(h.calls[0].url).toBe('https://build.example.test/checkouts/c1/target-capacity?after=v1&wait_ms=8000');
-    expect(h.calls[0].init.headers).toEqual({
+    expect(h.calls[0]?.url).toBe('https://build.example.test/checkouts/c1/target-capacity?after=v1&wait_ms=8000');
+    expect(h.calls[0]?.init.headers).toEqual({
       accept: 'application/json',
       cookie: 'hs2_remote_session=synthetic-session',
     });
-    expect(h.dependencies.request.mock.calls[0][2]).toMatchObject({ ca_pem: 'synthetic-ca' });
+    expect(defined(h.dependencies.request.mock.calls[0])[2]).toMatchObject({ ca_pem: 'synthetic-ca' });
     await h.bridge.proxy(BINDING, 'GET', '/host-health');
     await h.bridge.proxy(BINDING, 'GET', '/host-health/cpu?after=3');
     expect(h.calls.map((call) => new URL(call.url).pathname)).toEqual([

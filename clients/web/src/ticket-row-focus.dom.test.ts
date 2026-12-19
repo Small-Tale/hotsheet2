@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { defined } from './test-defined';
 import {
   createTicketRowFocusContinuity,
   nextFollowedTicketRow,
@@ -71,7 +72,7 @@ describe('nextFollowedTicketRow (HS2-Z974RD)', () => {
     expect(nextFollowedTicketRow(followed, window)).toBe(followed);
     expect(nextFollowedTicketRow(followed, other)).toEqual({ key: 'b', row: other });
     expect(nextFollowedTicketRow(followed, outside)).toBeUndefined();
-    expect(nextFollowedTicketRow(undefined, surfaces[0])).toBeUndefined();
+    expect(nextFollowedTicketRow(undefined, defined(surfaces[0]))).toBeUndefined();
   });
 
   it('keys a row drawn without a selection key by its slug', () => {

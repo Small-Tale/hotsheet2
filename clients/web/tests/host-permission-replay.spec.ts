@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test, type TestInfo } from '@playwright/test';
 import WebSocket from 'ws';
 
+import { defined } from '../src/test-defined';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openUpstreamSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -115,7 +116,7 @@ test('HS2-5K3XFW replays the checkout permission prompt while hidden and refresh
     releaseReconnect();
     await expect.poll(() => welcomes).toBeGreaterThan(1);
     await expect.poll(() => received.filter((event) => event.kind === 'permission_asked').length).toBe(1);
-    expect(Object.keys(received[0]).sort()).toEqual(['cursor', 'id', 'kind']);
+    expect(Object.keys(defined(received[0])).sort()).toEqual(['cursor', 'id', 'kind']);
 
     await setVisibility('visible');
     const popup = page.locator('[data-component="permission-request-popup"]');

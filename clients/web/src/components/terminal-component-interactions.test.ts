@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import {
   type TerminalDashboardMenuRequest,
   wireTerminalClipboardActions,
@@ -61,7 +62,9 @@ describe('terminal component wiring (HS2-XE048K)', () => {
     handler('click', action('copy-terminal-text'))(new Event('click'), target);
     handler('click', action('paste-terminal-text'))(new Event('click'), target);
     expect(
-      [bindings.copySelection, bindings.copyText, bindings.paste].every((spy) => spy.mock.calls[0][0] === target),
+      [bindings.copySelection, bindings.copyText, bindings.paste].every(
+        (spy) => defined(spy.mock.calls[0])[0] === target,
+      ),
     ).toBe(true);
   });
 

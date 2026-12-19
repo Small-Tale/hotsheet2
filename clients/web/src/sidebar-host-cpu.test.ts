@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createHostCpuFeed, type HostCpuFrame } from './host-cpu-feed';
 import { createSidebarHostCpu, sidebarCpuHostKey } from './sidebar-host-cpu';
+import { defined } from './test-defined';
 
 describe('HS2-A7E4H1 per-host core layout memory', () => {
   const frame = (cores: number[], status: HostCpuFrame['status'] = 'live'): HostCpuFrame => ({
@@ -33,8 +34,8 @@ describe('HS2-A7E4H1 per-host core layout memory', () => {
     const polls: Record<string, ReturnType<typeof vi.fn<Poll>>> = {};
     const cpu = createSidebarHostCpu(
       (path) => {
-        polls[path] = vi.fn<Poll>(() => new Promise(() => {})).mockResolvedValueOnce(answers[path]);
-        return createHostCpuFeed(() => ({ hostCpu: polls[path] }));
+        polls[path] = vi.fn<Poll>(() => new Promise(() => {})).mockResolvedValueOnce(defined(answers[path]));
+        return createHostCpuFeed(() => ({ hostCpu: defined(polls[path]) }));
       },
       () => Promise.resolve(),
     );
@@ -92,12 +93,12 @@ describe('sidebar CPU subscription (HS2-EQFKM2)', () => {
     expect(cpu.reading('local')?.frame?.busy_percent).toBe(8);
     expect(cpu.reading('remote')).toBeUndefined();
     cpu.select('remote');
-    expect(local.mock.calls[1][1].aborted).toBe(true);
+    expect(defined(local.mock.calls[1])[1].aborted).toBe(true);
     expect(cpu.reading('local')).toBeUndefined();
     await Promise.resolve();
-    expect(remote.mock.calls[0][0]).toBeUndefined();
+    expect(defined(remote.mock.calls[0])[0]).toBeUndefined();
     cpu.dispose();
-    expect(remote.mock.calls[0][1].aborted).toBe(true);
+    expect(defined(remote.mock.calls[0])[1].aborted).toBe(true);
     expect(cpu.reading('remote')).toBeUndefined();
     await Promise.resolve();
     expect(remote).toHaveBeenCalledTimes(1);
@@ -118,17 +119,17 @@ describe('sidebar CPU subscription (HS2-EQFKM2)', () => {
     cpu.select('remote');
     cpu.select('local');
     expect(hostCpu).not.toHaveBeenCalled();
-    pendingPaints[0]();
-    pendingPaints[1]();
+    defined(pendingPaints[0])();
+    defined(pendingPaints[1])();
     await Promise.resolve();
     expect(hostCpu).not.toHaveBeenCalled();
-    pendingPaints[2]();
+    defined(pendingPaints[2])();
     await Promise.resolve();
     expect(hostCpu).toHaveBeenCalledTimes(1);
 
     cpu.select('remote');
     cpu.dispose();
-    pendingPaints[3]();
+    defined(pendingPaints[3])();
     await Promise.resolve();
     expect(hostCpu).toHaveBeenCalledTimes(1);
   });

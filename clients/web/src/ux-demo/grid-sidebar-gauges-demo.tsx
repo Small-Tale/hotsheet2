@@ -9,6 +9,7 @@ const MINUTE = 60_000;
 
 /** One gauge body per state, plus the aggregate without a glyph and the no-live-state rest. */
 export function GridSidebarGaugesDemo() {
+  const first = GRID_SIDEBAR_DEMO_PROJECTS[0];
   return (
     <>
       {GRID_SIDEBAR_DEMO_PROJECTS.map((project) => (
@@ -43,17 +44,19 @@ export function GridSidebarGaugesDemo() {
       <CatalogExample label="All Projects (No Glyph)" viewport={{ width: 'sidebar' }}>
         <GridSidebarGauges projectId="all" name="All projects" live={GRID_SIDEBAR_DEMO_ALL} showState={false} />
       </CatalogExample>
-      <CatalogExample label="On the All Projects Scale" viewport={{ width: 'sidebar' }}>
-        <GridSidebarGauges
-          projectId={GRID_SIDEBAR_DEMO_PROJECTS[0].id}
-          name={GRID_SIDEBAR_DEMO_PROJECTS[0].name}
-          live={GRID_SIDEBAR_DEMO_PROJECTS[0].live}
-          scale={{
-            tokensPeakPerMinute: GRID_SIDEBAR_DEMO_ALL.tokensPeakPerMinute,
-            ticketsPeakPerHour: GRID_SIDEBAR_DEMO_ALL.ticketsPeakPerHour,
-          }}
-        />
-      </CatalogExample>
+      {first ? (
+        <CatalogExample label="On the All Projects Scale" viewport={{ width: 'sidebar' }}>
+          <GridSidebarGauges
+            projectId={first.id}
+            name={first.name}
+            live={first.live}
+            scale={{
+              tokensPeakPerMinute: GRID_SIDEBAR_DEMO_ALL.tokensPeakPerMinute,
+              ticketsPeakPerHour: GRID_SIDEBAR_DEMO_ALL.ticketsPeakPerHour,
+            }}
+          />
+        </CatalogExample>
+      ) : null}
       <CatalogExample label="No Live State" viewport={{ width: 'sidebar' }}>
         <GridSidebarGauges projectId="legacy" name="Legacy Archive" />
       </CatalogExample>

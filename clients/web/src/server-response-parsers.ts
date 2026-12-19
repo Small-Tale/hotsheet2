@@ -291,7 +291,7 @@ export const parseGuidanceSourceUpdates: ResponseParser<GuidanceSourceUpdate[]> 
 export const parseGuidanceSourceReview: ResponseParser<GuidanceSourceReview> = (value) => {
   const result = guidanceSourceReviewSchema.safeParse(value);
   if (!result.success) {
-    invalid(result.error.issues[0].path[0] === 'update' ? 'guidance source update' : 'guidance source review');
+    invalid(result.error.issues[0]?.path[0] === 'update' ? 'guidance source update' : 'guidance source review');
   }
   const { update, changes } = value as GuidanceSourceReview;
   return { update, changes };
@@ -335,7 +335,7 @@ export const parseServerCompatibility: ResponseParser<ServerCompatibility> = (va
 export const parseCheckout: ResponseParser<Checkout> = (value) => {
   const result = checkoutReplySchema.safeParse(value);
   if (!result.success) {
-    const [field, index] = result.error.issues[0].path;
+    const [field, index] = result.error.issues[0]?.path ?? [];
     invalid(field === 'sources' && typeof index === 'number' ? 'checkout source' : 'checkout');
   }
   return value as Checkout;

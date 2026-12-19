@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -211,11 +212,11 @@ test('HS2-59B0Z3 keeps a stopped worker’s closed handoff visible until it reac
       await pool(
         'register',
         '--role',
-        role,
+        defined(role),
         '--id',
-        id,
+        defined(id),
         '--session',
-        session,
+        defined(session),
         '--route',
         'human',
         '--lease-seconds',

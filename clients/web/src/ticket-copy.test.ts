@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { TransferOutcome } from './api';
+import { defined } from './test-defined';
 import { copyTicketsInto, type TicketCopyApi } from './ticket-copy';
 import type { ClipboardTicket } from './ticket-operations';
 
@@ -60,7 +61,7 @@ function fakeApi(existingTitles: string[], sourceErrors: string[] = []) {
         value: Record<string, unknown>,
       ) => Promise<{ ticket: { qualified_id: string; connection_id: string; native_id: string } }>
     >(async (_checkout, id) => ({
-      ticket: { qualified_id: id, connection_id: 'dest-git', native_id: id.split(':')[1] },
+      ticket: { qualified_id: id, connection_id: 'dest-git', native_id: defined(id.split(':')[1]) },
     })),
     copyAttachment: vi.fn(async (_from: unknown, to: { connection_id: string; native_id: string }) => ({
       qualified_id: `${to.connection_id}:${to.native_id}`,

@@ -275,14 +275,15 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
       responseDraft: note.id === responseOwner?.request.id,
     }));
     if (responseOwner && !ticket.notes.some((note) => note.id === responseOwner.request.id)) {
-      const local = notes({ ...ticket, notes: [responseOwner.request] })[0];
-      renderedNotes.push({
-        ...local,
-        kind: 'regular',
-        title: 'Unsent response to removed request',
-        responseDraft: true,
-        responseRemoved: true,
-      });
+      const [local] = notes({ ...ticket, notes: [responseOwner.request] });
+      if (local)
+        renderedNotes.push({
+          ...local,
+          kind: 'regular',
+          title: 'Unsent response to removed request',
+          responseDraft: true,
+          responseRemoved: true,
+        });
     }
     return {
       slug: ticket.slug,

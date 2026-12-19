@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import {
   adjacentTicketSlug,
   collectionTicketSlugs,
@@ -331,7 +332,9 @@ describe('HS2-K2RBQK selection keys tell same-slug tickets from two sources apar
     { qualified_id: 'markdown-a:01ONLY', slug: 'HS2-ONLY', title: 'Only one source' },
   ];
   const keys = ticketSelectionKeys(rows);
-  const [markdown, github, only] = keys;
+  const markdown = defined(keys[0]),
+    github = defined(keys[1]),
+    only = defined(keys[2]);
 
   it('keys every row by its qualified id, so same-slug rows stay distinct', () => {
     expect(keys).toEqual(['markdown-a:01SAMEA', 'github-b:42', 'markdown-a:01ONLY']);
@@ -400,6 +403,6 @@ describe('HS2-K2RBQK selection keys tell same-slug tickets from two sources apar
     expect(restoreTicketSelection(rows, [])).toEqual([]);
     expect(restoreTicketSelection([], [markdown, 'HS2-ONLY'])).toEqual([]);
     // With the sibling source unlinked, the legacy slug names one ticket again.
-    expect(restoreTicketSelection([rows[1]], ['HS2-SAME'])).toEqual([github]);
+    expect(restoreTicketSelection([defined(rows[1])], ['HS2-SAME'])).toEqual([github]);
   });
 });

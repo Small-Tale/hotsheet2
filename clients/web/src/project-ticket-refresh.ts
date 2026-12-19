@@ -80,7 +80,8 @@ export async function loadBoardColumnRefresh(
     let rows: TicketRow[] = [],
       page: BoardColumnPage | undefined;
     for (const [index, status] of column.statuses.entries()) {
-      const previousExhausted = index === 0 || page?.streams?.[column.statuses[index - 1]]?.exhausted === true,
+      const previous = column.statuses[index - 1],
+        previousExhausted = previous === undefined || page?.streams?.[previous]?.exhausted === true,
         remaining = (column.id === 'completed' ? COMPLETED_COLUMN_INITIAL_ROWS : BOARD_COLUMN_PAGE_SIZE) - rows.length,
         target = Math.max(wants[status] ?? 0, previousExhausted ? remaining : 0);
       if (target <= 0) continue;

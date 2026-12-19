@@ -120,7 +120,7 @@ function lexSearchExpression(query: string): Lexeme[] {
   const result: Lexeme[] = [];
   let index = 0;
   while (index < query.length) {
-    if (/\s/.test(query[index])) {
+    if (/\s/.test(query[index] ?? '')) {
       index += 1;
       continue;
     }
@@ -139,9 +139,9 @@ function lexSearchExpression(query: string): Lexeme[] {
         closed = false;
       index += 1;
       while (index < query.length) {
-        const character = query[index++];
+        const character = query.charAt(index++);
         if (character === '\\' && index < query.length) {
-          value += query[index++];
+          value += query.charAt(index++);
           continue;
         }
         if (character === '"') {
@@ -156,7 +156,7 @@ function lexSearchExpression(query: string): Lexeme[] {
     const start = index;
     let quoted = false;
     while (index < query.length) {
-      const character = query[index];
+      const character = query[index] ?? '';
       if (character === '\\' && quoted && index + 1 < query.length) {
         index += 2;
         continue;
@@ -203,8 +203,8 @@ function parseSearchExpression(query: string): SearchExpression | undefined {
   const and = (): SearchExpression | undefined => {
     let left = not();
     if (!left) return undefined;
-    while (cursor < lexemes.length && lexemes[cursor].kind !== 'right' && lexemes[cursor].kind !== 'or') {
-      if (lexemes[cursor].kind === 'and') cursor += 1;
+    for (let next = lexemes[cursor]; next && next.kind !== 'right' && next.kind !== 'or'; next = lexemes[cursor]) {
+      if (next.kind === 'and') cursor += 1;
       const right = not();
       if (!right) return undefined;
       left = { kind: 'and', left, right };
@@ -244,14 +244,14 @@ function ticketContains(ticket: TicketRow, value: string) {
 function matchesTerm(ticket: TicketRow, value: string, now: number, context?: SearchMilestoneContext) {
   const tag = value.match(/^tag:("(?:\\.|[^"])*"|\S+)$/i);
   if (tag) {
-    const raw = tag[1],
+    const raw = tag[1] ?? '',
       name = raw.startsWith('"') ? raw.slice(1, -1).replaceAll('\\"', '"') : raw;
     return ticket.tags.some((item) => normalized(item) === normalized(name));
   }
   // HS2-44W3TP: group terms read the row itself, so they need no provider lookup.
   const group = value.match(/^group:("(?:\\.|[^"])*"|\S+)$/i);
   if (group) {
-    const raw = group[1],
+    const raw = group[1] ?? '',
       name = raw.startsWith('"') ? raw.slice(1, -1).replaceAll('\\"', '"') : raw;
     // HS2-9KZSD4: a group term names the group's display name through the registry, or its id.
     return ticketGroupMatchesSearch(ticketGroupValue(ticket), name);
@@ -267,7 +267,7 @@ function matchesTerm(ticket: TicketRow, value: string, now: number, context?: Se
   if (token?.kind === 'due') return dueMatches(ticket, token.bound, now, context);
   if (token?.kind === 'overdue') return isOverdue(ticket, now, context);
   if (!/^is:./i.test(value)) return ticketContains(ticket, value);
-  const state = lifecyclePattern.exec(value)?.[1].toLowerCase() as SearchLifecycle | undefined;
+  const state = lifecyclePattern.exec(value)?.[1]?.toLowerCase() as SearchLifecycle | undefined;
   return state ? lifecyclePredicates[state](ticket, now) : false;
 }
 type StructuredTerm = Extract<InlineSearchToken, { kind: 'has' | 'attachment' | 'date' | 'is' }>;
@@ -367,13 +367,13 @@ export function needsLocalSearchEvaluation(query: string) {
 export function storeSearchText(query: string): string | undefined {
   if (usesBooleanSearchExpression(query) || usesCreatorSearch(query)) return undefined;
   const terms = /(^|\s)is:(\S+)(?=\s|$)/gi,
-    states = [...query.matchAll(terms)].map((match) => match[2].toLowerCase());
+    states = [...query.matchAll(terms)].map((match) => (match[2] ?? '').toLowerCase());
   // A known value the store cannot evaluate needs the local evaluator; an unknown one is plain text.
   if (states.some((state) => lifecyclePattern.test(`is:${state}`) && !isStoreLifecycle(state))) return undefined;
   // HS2-SV5CM3: `is:overdue` and a `due:` bound the index cannot take (`due_before` is inclusive) stay local.
   if (/(^|\s)is:overdue(?=\s|$)/i.test(query)) return undefined;
   const dues = /(^|\s)due:(\S+)(?=\s|$)/gi,
-    bounds = [...query.matchAll(dues)].map((match) => parseDueBound(match[2]));
+    bounds = [...query.matchAll(dues)].map((match) => parseDueBound(match[2] ?? ''));
   if (bounds.some((bound) => bound && storeDueBefore(bound) === undefined)) return undefined;
   return query
     .replace(terms, (match, lead: string, value: string) => (isStoreLifecycle(value.toLowerCase()) ? lead : match))

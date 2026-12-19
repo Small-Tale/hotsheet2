@@ -22,6 +22,7 @@ import {
   type MigrationProgress,
 } from './migration-progress';
 import { lineDecoder, parseGitProgress, parseMigrationProgress } from './migration-stream';
+import { defined } from './test-defined';
 
 function memoryLocks() {
   const held = new Set<string>();
@@ -563,8 +564,11 @@ describe('migration ownership adversaries', () => {
         durable = await a.snapshot(owner.root);
       }
       expect(watchers).toHaveLength(1);
-      watchers[0].emit('error', Object.assign(new Error('EMFILE: too many open files, watch'), { code: 'EMFILE' }));
-      expect(watchers[0].close).toHaveBeenCalled();
+      defined(watchers[0]).emit(
+        'error',
+        Object.assign(new Error('EMFILE: too many open files, watch'), { code: 'EMFILE' }),
+      );
+      expect(watchers[0]?.close).toHaveBeenCalled();
     });
   });
 

@@ -2910,8 +2910,10 @@ checkout name>`, where the host is the machine name the peer last reported on th
   The `kerf-ui-design-mock` skill is mirrored under `clients/web/.agents/skills`. Setup
   records the conflict resolutions in `clients/web/.kerf-ai-setup.json`. The `keep`
   rules preserve authored scripts, ESLint config, dependency ranges, and catalog paths.
-  The `skip` rules omit Kerf's `check` and `kerf:*` scripts, `@typescript-eslint/parser`,
-  and `noUncheckedIndexedAccess`.
+  The `skip` rules omit Kerf's `check` and `kerf:*` scripts and `@typescript-eslint/parser`.
+  The web client and the Kerf spike compile with `strict` and `noUncheckedIndexedAccess`
+  (HS2-SZ8J5G): product code guards indexed reads, and tests assert them through
+  `defined()` in `src/test-defined.ts` instead of non-null assertions.
   The root `.prettierrc.json` owns formatting, so the `prettier.config.mjs` that setup
   proposes is not committed (KF-G54HNG).
   Since beta.124 (KF-JPE38T, `KUI-L303`) the client renders no raw `<form>`: forms are Kerf `Form`, and

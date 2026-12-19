@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -433,7 +434,7 @@ test('HS2-KGAA88 Project Settings scope chips show where each value comes from, 
     await autoGroup.uncheck();
     await expect(chip).toHaveAccessibleName('Group new tickets Storage: Shared with project');
     await expect(page.getByText(/Teammates get it after you commit and push/).first()).toBeVisible();
-    expect((await layers()).layers).toMatchObject({ shared: false, local: null });
+    expect((await layers())?.layers).toMatchObject({ shared: false, local: null });
 
     // Choose this machine by keyboard. Shared remains, overridden here.
     await chip.focus();
@@ -450,19 +451,19 @@ test('HS2-KGAA88 Project Settings scope chips show where each value comes from, 
     await expect(menu).toHaveCount(0);
     await expect(chip).toHaveAccessibleName(/Storage: Only on /);
     await expect(project).toContainText('Overrides Shared with project (Off)');
-    expect((await layers()).layers).toMatchObject({ shared: false, local: false });
+    expect((await layers())?.layers).toMatchObject({ shared: false, local: false });
     await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-automation-override-1280.png') });
 
     // Editing now writes the override, not the shared value.
     await autoGroup.check();
-    await expect.poll(async () => (await layers()).layers).toMatchObject({ shared: false, local: true });
+    await expect.poll(async () => defined(await layers()).layers).toMatchObject({ shared: false, local: true });
     await expect(autoGroup).toBeChecked();
 
     // Reset removes the override; the shared value applies again.
     await project.getByRole('button', { name: 'Reset Group new tickets to Shared with project' }).click();
     await expect(chip).toHaveAccessibleName('Group new tickets Storage: Shared with project');
     await expect(autoGroup).not.toBeChecked();
-    expect((await layers()).source).toBe('shared');
+    expect((await layers())?.source).toBe('shared');
 
     // Lifecycle: the trash retention shows its scope too.
     await page
@@ -536,12 +537,12 @@ test('HS2-BDW1BN Terminals and Permissions scope chips move, override, reset and
     // From the built-in default, the chosen scope stores the shown value (Off).
     await menu.getByRole('menuitemradio', { name: /^All projects on / }).click();
     await expect(chip).toHaveAccessibleName(/Storage: From All projects on /);
-    expect((await layers(key)).layers).toMatchObject({ global: false, local: null });
+    expect((await layers(key))?.layers).toMatchObject({ global: false, local: null });
     await expect(history).not.toBeChecked();
 
     // An edit writes to the scope that supplies the value, so every project on this machine gets it.
     await history.check();
-    await expect.poll(async () => (await layers(key)).layers).toMatchObject({ global: true, local: null });
+    await expect.poll(async () => defined(await layers(key)).layers).toMatchObject({ global: true, local: null });
     await expect(chip).toHaveAccessibleName(/Storage: From All projects on /);
     await expect(page.getByText(/Teammates get it after you commit and push/)).toHaveCount(0);
     const route = async () =>
@@ -559,7 +560,7 @@ test('HS2-BDW1BN Terminals and Permissions scope chips move, override, reset and
     await expect(chip).toHaveAccessibleName(/Storage: Only on /);
     await expect(terminals).toContainText(/Overrides All projects on .* \(On\)/);
     await history.uncheck();
-    await expect.poll(async () => (await layers(key)).layers).toMatchObject({ global: true, local: false });
+    await expect.poll(async () => defined(await layers(key)).layers).toMatchObject({ global: true, local: false });
     expect(await route()).toBe(false);
     await page.screenshot({ path: join(shots, `terminals-override-1440-${browserName}.png`) });
 
@@ -569,7 +570,7 @@ test('HS2-BDW1BN Terminals and Permissions scope chips move, override, reset and
     await expect(history).toBeChecked();
     expect(await route()).toBe(true);
     await history.uncheck();
-    await expect.poll(async () => (await layers(key)).layers).toMatchObject({ global: false, local: null });
+    await expect.poll(async () => defined(await layers(key)).layers).toMatchObject({ global: false, local: null });
 
     // Project › Permissions: stored only on this machine; Reset returns to the built-in Off.
     await projectNav.getByRole('button', { name: 'Permissions', exact: true }).click();

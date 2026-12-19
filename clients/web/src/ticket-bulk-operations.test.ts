@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Capabilities, CheckoutTicketCounts, TicketRow } from './api';
+import { defined } from './test-defined';
 import {
   bulkTagChoices,
   BulkTicketMutationSequencer,
@@ -48,13 +49,13 @@ describe('bulk ticket operations', () => {
       archived = verified.map((item) => ({ ...item, status: 'archive' }));
     const afterVerify = projectBulkTicketCounts(
       counts,
-      completed.map((before, index) => ({ before, after: verified[index] })),
+      completed.map((before, index) => ({ before, after: defined(verified[index]) })),
     );
     expect(afterVerify).toMatchObject({ queued: 309, archive: 0, verified: 100 });
     expect(afterVerify.queued - afterVerify.open - (afterVerify.verified ?? 0)).toBe(209);
     const afterArchive = projectBulkTicketCounts(
       afterVerify,
-      verified.map((before, index) => ({ before, after: archived[index] })),
+      verified.map((before, index) => ({ before, after: defined(archived[index]) })),
     );
     expect(afterArchive).toMatchObject({ queued: 209, archive: 100, verified: 0 });
     expect(afterArchive.queued - afterArchive.open - (afterArchive.verified ?? 0)).toBe(209);

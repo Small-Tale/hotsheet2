@@ -12,6 +12,7 @@ import {
 } from './ai-provider-defaults';
 import type { AiToolDefaults } from './api';
 import type { AiToolDescriptor } from './components/drive-options-menu';
+import { defined } from './test-defined';
 
 const tools: AiToolDescriptor[] = [
   {
@@ -113,7 +114,7 @@ describe('per-provider AI defaults (HS2-EK24KF)', () => {
 describe('per-provider permission modes (HS2-NHRDMW)', () => {
   const moded: AiToolDescriptor[] = [
     {
-      ...tools[0],
+      ...defined(tools[0]),
       permission_modes: [
         { id: 'acceptEdits', label: 'Accept edits' },
         { id: 'auto', label: 'Auto' },
@@ -122,7 +123,7 @@ describe('per-provider permission modes (HS2-NHRDMW)', () => {
       default_permission_mode: 'acceptEdits',
     },
     {
-      ...tools[1],
+      ...defined(tools[1]),
       permission_modes: [
         { id: 'never', label: 'Never ask' },
         { id: 'on-request', label: 'Ask when needed' },
@@ -158,23 +159,23 @@ describe('per-provider permission modes (HS2-NHRDMW)', () => {
     let defaults: AiToolDefaults = { tool: 'claude', model: 'sonnet', effort: 'low' };
     defaults = withProviderSelection(defaults, 'claude', { model: 'sonnet', effort: 'low', permission_mode: 'auto' });
     expect(defaults.permission_mode).toBe('auto');
-    expect(defaults.providers?.claude.permission_mode).toBe('auto');
+    expect(defaults.providers?.claude?.permission_mode).toBe('auto');
     // A model change without a mode keeps the saved mode (default and non-default providers).
     defaults = withProviderSelection(defaults, 'claude', { model: 'opus', effort: 'high' });
     expect(defaults.permission_mode).toBe('auto');
     defaults = withProviderSelection(defaults, 'codex', { model: 'gpt', permission_mode: 'on-request' });
     defaults = withProviderSelection(defaults, 'codex', { model: 'gpt', effort: 'xhigh' });
-    expect(defaults.providers?.codex.permission_mode).toBe('on-request');
+    expect(defaults.providers?.codex?.permission_mode).toBe('on-request');
     // Switching the default provider carries each provider's own mode, never the outgoing one's.
     const switched = withDefaultProvider(defaults, moded, 'codex');
     expect(switched.permission_mode).toBe('on-request');
-    expect(switched.providers?.claude.permission_mode).toBe('auto');
+    expect(switched.providers?.claude?.permission_mode).toBe('auto');
     const back = withDefaultProvider(switched, moded, 'claude');
     expect(back.permission_mode).toBe('auto');
     // A provider that never picked a mode stays implicit, so a later plugin default still applies.
     const fresh = withDefaultProvider({ tool: 'claude', permission_mode: 'auto' }, moded, 'codex');
     expect(fresh.permission_mode).toBeUndefined();
-    expect(fresh.providers?.claude.permission_mode).toBe('auto');
+    expect(fresh.providers?.claude?.permission_mode).toBe('auto');
   });
 });
 

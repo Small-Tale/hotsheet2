@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 
@@ -110,8 +111,8 @@ async function mockTwoProjects(page: import('@playwright/test').Page) {
     }
     const api = path.match(/\/__hotsheet\/project-api\/([^/]+)(\/.*)$/);
     if (api) {
-      const project = byId.get(api[1]),
-        rest = api[2];
+      const project = byId.get(defined(api[1])),
+        rest = defined(api[2]);
       if (project) {
         if (rest.endsWith('/providers'))
           return route.fulfill({

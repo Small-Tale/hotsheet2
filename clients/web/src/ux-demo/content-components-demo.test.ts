@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import { markdownAppearance, markdownInset, markdownMode, resetMarkdownEditorDemo } from './content-components-demo';
 import { MarkdownEditorDemo, MarkdownEditorSettings } from './markdown-editor-demo';
 
@@ -11,7 +12,7 @@ function fakeRoot() {
   const root = {
     querySelector: (selector: string) => {
       const match = /\[data-settings="markdown-editor"\] \[name="([^"]+)"\]/.exec(selector);
-      return match ? (controls[match[1]] ?? null) : null;
+      return match ? (controls[defined(match[1])] ?? null) : null;
     },
   } as unknown as ParentNode;
   return { root, controls };
@@ -63,8 +64,8 @@ describe('MarkdownEditor demo settings (HS2-QBR5HC)', () => {
     resetMarkdownEditorDemo(root);
     expect(markdownAppearance.value).toBe('standalone');
     expect(markdownInset.value).toBe('padded');
-    expect(controls['markdown-appearance'].value).toBe('standalone');
-    expect(controls['markdown-inset'].value).toBe('padded');
+    expect(controls['markdown-appearance']?.value).toBe('standalone');
+    expect(controls['markdown-inset']?.value).toBe('padded');
     const reset = String(MarkdownEditorDemo());
     expect(reset).toContain('data-appearance="standalone"');
     expect(reset).not.toContain('markdown-editor--flush');

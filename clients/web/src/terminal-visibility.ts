@@ -22,13 +22,14 @@ export interface TerminalVisibilityState {
 }
 
 export const terminalProjectVisibilityScope = (projectId: string) => `project:${projectId}`;
+const defaultTerminalVisibilityGroup = (): TerminalVisibilityGroup => ({
+  id: DEFAULT_TERMINAL_VISIBILITY_GROUP_ID,
+  name: DEFAULT_TERMINAL_VISIBILITY_GROUP_NAME,
+  hiddenKeys: [],
+});
+
 export function initialTerminalVisibilityState(): TerminalVisibilityState {
-  return {
-    groups: [
-      { id: DEFAULT_TERMINAL_VISIBILITY_GROUP_ID, name: DEFAULT_TERMINAL_VISIBILITY_GROUP_NAME, hiddenKeys: [] },
-    ],
-    activeByScope: {},
-  };
+  return { groups: [defaultTerminalVisibilityGroup()], activeByScope: {} };
 }
 
 export function parseTerminalVisibilityState(raw: string | null): TerminalVisibilityState {
@@ -87,7 +88,7 @@ export function activeTerminalVisibilityGroup(state: TerminalVisibilityState, sc
   return (
     state.groups.find((group) => group.id === id) ??
     state.groups.find((group) => group.id === DEFAULT_TERMINAL_VISIBILITY_GROUP_ID) ??
-    initialTerminalVisibilityState().groups[0]
+    defaultTerminalVisibilityGroup()
   );
 }
 
@@ -211,7 +212,8 @@ const TYPE_NOUNS: Readonly<Record<TerminalVisibilityType, string>> = {
 /** The title-style noun for the listed item types: one type's name, or Items for several (HS2-HC67SP). */
 export function terminalVisibilityItemsNoun(kinds: readonly TerminalVisibilityType[]): string {
   const distinct = [...new Set(kinds)];
-  return distinct.length === 1 ? TYPE_NOUNS[distinct[0]] : 'Items';
+  const [only] = distinct;
+  return distinct.length === 1 && only !== undefined ? TYPE_NOUNS[only] : 'Items';
 }
 
 export function hideNewTerminalInNamedGroups(state: TerminalVisibilityState, key: string): TerminalVisibilityState {
@@ -253,7 +255,8 @@ export function effectiveTerminalVisibleTypes(
 ): TerminalVisibilityType[] {
   const shown = visibleTerminalTypes(group),
     effective = shown.filter((kind) => available.includes(kind));
-  return effective.length === 0 && shown.length > 0 && available.length > 0 ? [available[0]] : effective;
+  const [fallback] = available;
+  return effective.length === 0 && shown.length > 0 && fallback !== undefined ? [fallback] : effective;
 }
 
 /**

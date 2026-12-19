@@ -107,7 +107,7 @@ test('HS2-BS0XFK docks the announcer under a resizable separator in the sidebar 
   // The separator stays on top of the section it resizes (a press at its line reaches the handle).
   expect(
     await page.evaluate(
-      ([x, y]) => document.elementFromPoint(x, y)?.getAttribute('aria-label'),
+      ([x, y]) => document.elementFromPoint(x!, y!)?.getAttribute('aria-label'),
       [grip.x + grip.width / 2, grip.y + grip.height / 2],
     ),
   ).toBe('Resize Announcer Dock');

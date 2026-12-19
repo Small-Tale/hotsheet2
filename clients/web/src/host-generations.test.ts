@@ -35,6 +35,7 @@ import {
   systemProcessTable,
   withGenerationLock,
 } from './host-generations';
+import { defined } from './test-defined';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -87,7 +88,7 @@ describe('binary generation publication and reuse (HS2-AAG6JM)', () => {
     expect(readFileSync(server, 'utf8')).toBe('server one');
     if (process.platform !== 'win32') expect(statSync(server).mode & 0o777).toBe(0o755);
     expect(readFileSync(resolve(dirname(server), '.stable-hook-cli'), 'utf8')).toBe(stable);
-    expect(first.digests['hotsheet-server']).toBe(fileDigest(sources[0].source));
+    expect(first.digests['hotsheet-server']).toBe(fileDigest(defined(sources[0]).source));
 
     const second = acquireGeneration(snapshots, sources, { sign, stableHookCli: stable });
     expect(second.published).toBe(false);
@@ -113,9 +114,9 @@ describe('binary generation publication and reuse (HS2-AAG6JM)', () => {
     const base = [{ name: 'hotsheet-server', digest: 'a', mode: 0o755 }];
     const key = generationKey(base, 'darwin', 'none');
     expect(generationKey([...base], 'darwin', 'none')).toBe(key);
-    expect(generationKey([{ ...base[0], digest: 'b' }], 'darwin', 'none')).not.toBe(key);
-    expect(generationKey([{ ...base[0], mode: 0o700 }], 'darwin', 'none')).not.toBe(key);
-    expect(generationKey([{ ...base[0], name: 'hotsheet-cli' }], 'darwin', 'none')).not.toBe(key);
+    expect(generationKey([{ ...defined(base[0]), digest: 'b' }], 'darwin', 'none')).not.toBe(key);
+    expect(generationKey([{ ...defined(base[0]), mode: 0o700 }], 'darwin', 'none')).not.toBe(key);
+    expect(generationKey([{ ...defined(base[0]), name: 'hotsheet-cli' }], 'darwin', 'none')).not.toBe(key);
     expect(generationKey(base, 'linux', 'none')).not.toBe(key);
     expect(generationKey(base, 'darwin', 'identity:abc')).not.toBe(key);
   });
@@ -195,14 +196,15 @@ describe('binary generation lifetime (HS2-ZCP4QG)', () => {
     // Host 101 died (perhaps between spawn and its child's exec): its reference is dropped and the
     // grace window restarts from now, so a child that is about to exec still finds its file.
     expect(prune(snapshots, time, alive(102, 103))).toEqual([]);
-    expect(generationReferences(oldest.root)).toEqual([]);
+    expect(generationReferences(defined(oldest).root)).toEqual([]);
     time.advance(GENERATION_GRACE_MS - 1);
     expect(prune(snapshots, time, alive(102, 103))).toEqual([]);
     time.advance(2);
-    expect(prune(snapshots, time, alive(102, 103), [], stable)).toEqual([oldest.root]);
+    expect(prune(snapshots, time, alive(102, 103), [], stable)).toEqual([defined(oldest).root]);
     // The evicted generation's CLI name now leads to the stable hook CLI.
-    if (process.platform !== 'win32') expect(readFileSync(oldest.path('hotsheet-cli'), 'utf8')).toBe('stable cli');
-    expect(existsSync(oldest.path('hotsheet-server'))).toBe(false);
+    if (process.platform !== 'win32')
+      expect(readFileSync(defined(oldest).path('hotsheet-cli'), 'utf8')).toBe('stable cli');
+    expect(existsSync(defined(oldest).path('hotsheet-server'))).toBe(false);
     expect(generationsOf(snapshots)).toHaveLength(process.platform === 'win32' ? 2 : 3);
     expect(readdirSync(resolve(snapshots, GENERATIONS_DIR)).filter((name) => name.startsWith('.'))).toEqual([]);
   });
@@ -211,42 +213,42 @@ describe('binary generation lifetime (HS2-ZCP4QG)', () => {
     const { snapshots, time, leases } = threeBuilds();
     for (const lease of leases) lease.release();
     time.advance(GENERATION_GRACE_MS * 2);
-    expect(prune(snapshots, time, [])).toEqual([leases[0].root]);
+    expect(prune(snapshots, time, [])).toEqual([defined(leases[0]).root]);
     time.advance(GENERATION_GRACE_MS * 2);
     expect(prune(snapshots, time, [])).toEqual([]);
-    expect(existsSync(leases[1].path('hotsheet-server'))).toBe(true);
-    expect(existsSync(leases[2].path('hotsheet-server'))).toBe(true);
+    expect(existsSync(defined(leases[1]).path('hotsheet-server'))).toBe(true);
+    expect(existsSync(defined(leases[2]).path('hotsheet-server'))).toBe(true);
   });
 
   it('keeps a generation a detached server or broker still runs after its host and a rebuild', () => {
     const { snapshots, time, oldest } = threeBuilds();
-    oldest.release();
+    defined(oldest).release();
     time.advance(GENERATION_GRACE_MS * 2);
     // The host exited and two newer builds started, but its detached server and the broker that
     // re-executed the server's own path still run.
-    const server = { pid: 900, birth: 'b', executable: oldest.path('hotsheet-server') };
+    const server = { pid: 900, birth: 'b', executable: defined(oldest).path('hotsheet-server') };
     expect(prune(snapshots, time, [...alive(102, 103), server])).toEqual([]);
-    expect(existsSync(oldest.path('hotsheet-server'))).toBe(true);
+    expect(existsSync(defined(oldest).path('hotsheet-server'))).toBe(true);
     // A detached migration from the generation counts the same way.
-    const migration = { pid: 901, birth: 'b', executable: resolve(oldest.root, 'bin/hotsheet-migrate') };
+    const migration = { pid: 901, birth: 'b', executable: resolve(defined(oldest).root, 'bin/hotsheet-migrate') };
     expect(prune(snapshots, time, [...alive(102, 103), migration])).toEqual([]);
     // An unreadable process table keeps everything.
     expect(prune(snapshots, time, undefined)).toEqual([]);
-    expect(prune(snapshots, time, alive(102, 103))).toEqual([oldest.root]);
+    expect(prune(snapshots, time, alive(102, 103))).toEqual([defined(oldest).root]);
   });
 
   it('keeps a generation a persisted relay LaunchAgent can relaunch after every process exits', () => {
     const { snapshots, time, oldest } = threeBuilds();
-    oldest.release();
+    defined(oldest).release();
     time.advance(GENERATION_GRACE_MS * 2);
-    const plist = `<array><string>${oldest.path('hotsheet-server')}</string><string>--terminal-launch-relay</string></array>`;
+    const plist = `<array><string>${defined(oldest).path('hotsheet-server')}</string><string>--terminal-launch-relay</string></array>`;
     expect(prune(snapshots, time, alive(102, 103), [plist])).toEqual([]);
     // An agent that cannot be read counts as naming every generation.
     expect(prune(snapshots, time, alive(102, 103), 'unreadable')).toEqual([]);
-    expect(existsSync(oldest.path('hotsheet-server'))).toBe(true);
+    expect(existsSync(defined(oldest).path('hotsheet-server'))).toBe(true);
     // The agent now names a newer build: the old generation is free.
-    const updated = plist.replace(oldest.root, 'elsewhere');
-    expect(prune(snapshots, time, alive(102, 103), [updated])).toEqual([oldest.root]);
+    const updated = plist.replace(defined(oldest).root, 'elsewhere');
+    expect(prune(snapshots, time, alive(102, 103), [updated])).toEqual([defined(oldest).root]);
   });
 
   it('treats the same pid with another birth as a gone owner, and an unreadable reference as live', () => {
@@ -254,23 +256,23 @@ describe('binary generation lifetime (HS2-ZCP4QG)', () => {
     time.advance(GENERATION_GRACE_MS * 2);
     const reused = [{ pid: 101, birth: 'reborn', executable: '/bin/other' }, ...alive(102, 103)];
     expect(prune(snapshots, time, reused)).toEqual([]);
-    expect(generationReferences(oldest.root)).toEqual([]);
+    expect(generationReferences(defined(oldest).root)).toEqual([]);
     // A reference that cannot be parsed is preserved.
-    writeFileSync(resolve(oldest.root, 'refs/corrupt.json'), '{');
+    writeFileSync(resolve(defined(oldest).root, 'refs/corrupt.json'), '{');
     time.advance(GENERATION_GRACE_MS * 2);
     expect(prune(snapshots, time, reused)).toEqual([]);
-    rmSync(resolve(oldest.root, 'refs/corrupt.json'));
-    expect(prune(snapshots, time, reused)).toEqual([oldest.root]);
+    rmSync(resolve(defined(oldest).root, 'refs/corrupt.json'));
+    expect(prune(snapshots, time, reused)).toEqual([defined(oldest).root]);
   });
 
   it('a start racing an eviction either keeps the generation referenced or republishes it', () => {
     const { snapshots, time, oldest, sources, write } = threeBuilds();
-    oldest.release();
+    defined(oldest).release();
     time.advance(GENERATION_GRACE_MS * 2);
     // A start that references the generation first wins: the prune finds its live reference.
     write('hotsheet-server', 'server 1');
     const again = acquireGeneration(snapshots, sources, { owner: host(104), now: time.now });
-    expect(again.root).toBe(oldest.root);
+    expect(again.root).toBe(defined(oldest).root);
     expect(again.published).toBe(false);
     time.advance(GENERATION_GRACE_MS * 2);
     expect(prune(snapshots, time, alive(102, 103, 104))).toEqual([]);
@@ -279,7 +281,7 @@ describe('binary generation lifetime (HS2-ZCP4QG)', () => {
     again.release();
     time.advance(GENERATION_GRACE_MS * 2);
     expect(prune(snapshots, time, alive(102, 103), [], resolve(dirname(snapshots), 'bin/hotsheet-cli'))).toEqual([
-      oldest.root,
+      defined(oldest).root,
     ]);
     const republished = acquireGeneration(snapshots, sources, { owner: host(105), now: time.now });
     expect(republished.published).toBe(true);
@@ -320,17 +322,17 @@ describe('binary generation lifetime (HS2-ZCP4QG)', () => {
 
   it('drops an evicted generation alias after its retention', () => {
     const { snapshots, time, oldest, stable } = threeBuilds();
-    oldest.release();
+    defined(oldest).release();
     time.advance(GENERATION_GRACE_MS * 2);
-    expect(prune(snapshots, time, alive(102, 103), [], stable)).toEqual([oldest.root]);
+    expect(prune(snapshots, time, alive(102, 103), [], stable)).toEqual([defined(oldest).root]);
     if (process.platform === 'win32') return;
-    expect(existsSync(resolve(oldest.root, '.alias'))).toBe(true);
+    expect(existsSync(resolve(defined(oldest).root, '.alias'))).toBe(true);
     time.advance(13 * 24 * 60 * 60 * 1000);
     prune(snapshots, time, alive(102, 103));
-    expect(existsSync(oldest.root)).toBe(true);
+    expect(existsSync(defined(oldest).root)).toBe(true);
     time.advance(2 * 24 * 60 * 60 * 1000);
     prune(snapshots, time, alive(102, 103));
-    expect(existsSync(oldest.root)).toBe(false);
+    expect(existsSync(defined(oldest).root)).toBe(false);
   });
 });
 

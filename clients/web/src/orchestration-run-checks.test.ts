@@ -81,7 +81,7 @@ describe('a run’s last reconciliation in words (HS2-XM692S)', () => {
         },
         clock,
       );
-      expect(row.value).not.toContain('_');
+      expect(row?.value).not.toContain('_');
     }
   });
 
@@ -171,7 +171,7 @@ describe('Link Again on an unknown CI gate (HS2-A7YCB2)', () => {
         },
         clock,
       );
-      expect(row.value).not.toContain('_');
+      expect(row?.value).not.toContain('_');
     }
   });
 });

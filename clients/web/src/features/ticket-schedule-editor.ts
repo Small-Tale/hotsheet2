@@ -52,7 +52,7 @@ export function createTicketScheduleEditor(deps: TicketScheduleEditorDependencie
     const selected = deps.bulkTargets(keys);
     if (!selected?.tickets.length || draft.peek()?.busy) return;
     if (milestoneSelectionDisabledReason(selected.tickets, deps.capabilitiesFor)) return;
-    const value = selected.tickets[0].milestone ?? '';
+    const value = selected.tickets[0]?.milestone ?? '';
     draft.value = {
       kind: 'schedule',
       field: 'milestone',

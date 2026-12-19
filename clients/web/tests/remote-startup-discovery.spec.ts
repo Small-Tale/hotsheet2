@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { proxyProjectRequest } from '../src/project-bridge';
 import { remoteProjectId } from '../src/remote-projects/identity';
+import { defined } from '../src/test-defined';
 import { routeProjectChangeSocket } from './real-ticket-server';
 import { pairedStartupFixture } from './remote-startup-fixture';
 import { waitForSettledMotion } from './settled-motion';
@@ -35,7 +36,7 @@ test('HS2-XYNRBG restores five saved tabs on one paired host', async ({ page }) 
     await page.route('**/__hotsheet/project-api/**', async (route) => {
       const url = new URL(route.request().url());
       const parts = url.pathname.split('/');
-      const id = decodeURIComponent(parts[3]);
+      const id = decodeURIComponent(defined(parts[3]));
       const path = `/${parts.slice(4).join('/')}${url.search}`;
       const response = await proxyProjectRequest(
         id,

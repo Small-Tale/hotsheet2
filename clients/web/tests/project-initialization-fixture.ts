@@ -2,6 +2,7 @@ import type { Request, Route } from '@playwright/test';
 
 import { allFeaturesOn } from '../src/feature-areas';
 import { projectScopedServerPath } from '../src/project-bridge';
+import { defined } from '../src/test-defined';
 import { ticketsJson } from './ticket-page-fixture';
 
 /**
@@ -234,7 +235,7 @@ export function answerFor(answers: readonly InitializationAnswer[], serverPath: 
 
 /** The server path the bridge forwards a project-api request to, without its query. */
 export function serverPathOf(projectId: string, apiRelativePath: string): string {
-  return projectScopedServerPath(projectId, apiRelativePath).split('?')[0];
+  return projectScopedServerPath(projectId, apiRelativePath).split('?')[0] ?? '';
 }
 
 /**
@@ -257,7 +258,10 @@ export function projectInitializationRoutes(options: { tickets?: (request: Reque
       const [, id, rest] = match,
         answer =
           request.method() === 'GET'
-            ? answerFor(projectInitializationAnswers(id, `/work/${id}`, options.tickets), serverPathOf(id, rest))
+            ? answerFor(
+                projectInitializationAnswers(defined(id), `/work/${id}`, options.tickets),
+                serverPathOf(defined(id), defined(rest)),
+              )
             : undefined;
       if (!answer) {
         unanswered.push(`${request.method()} ${rest}`);

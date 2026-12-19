@@ -10,6 +10,7 @@ import {
   type FeatureSettingsView,
   resetFeatureSettings,
 } from '../feature-areas';
+import { defined } from '../test-defined';
 import { createFeatureAreasController, type FeatureAreasApi } from './feature-areas';
 
 const view = (effective: Record<string, boolean>): FeatureSettingsView => ({
@@ -61,16 +62,16 @@ describe('feature areas controller (HS2-3GJZGG)', () => {
   it('coalesces events that arrive during a read into one more read', async () => {
     const reads = [deferred<FeatureSettingsView>(), deferred<FeatureSettingsView>()];
     let call = 0;
-    const read = vi.fn(() => reads[call++].promise);
+    const read = vi.fn(() => defined(reads[call++]).promise);
     const api: FeatureAreasApi = { featureSettings: read, saveFeatureSettings: vi.fn() };
     const controller = createFeatureAreasController({ api: () => api });
     const first = controller.applyEvents([event(1)]);
     void controller.applyEvents([event(2)]);
     void controller.applyEvents([event(3)]);
-    reads[0].resolve(view({ drive: false }));
+    defined(reads[0]).resolve(view({ drive: false }));
     await Promise.resolve();
     await Promise.resolve();
-    reads[1].resolve(view({ drive: true }));
+    defined(reads[1]).resolve(view({ drive: true }));
     await first;
     expect(read).toHaveBeenCalledTimes(2);
     expect(featureOn('drive')).toBe(true);

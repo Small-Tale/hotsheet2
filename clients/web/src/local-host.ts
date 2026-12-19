@@ -231,7 +231,8 @@ export function mcpBinaryEnvironment(
  * and FSEvents registration machine-wide. The copy may be re-signed, so its own bytes differ from
  * the source; the source's digest is recorded beside it instead.
  */
-function stableHookCliCurrent(stable: string, sourceDigest: string): boolean {
+function stableHookCliCurrent(stable: string, sourceDigest: string | undefined): boolean {
+  if (sourceDigest === undefined) return false;
   try {
     return existsSync(stable) && readFileSync(`${stable}.source-sha256`, 'utf8').trim() === sourceDigest;
   } catch {

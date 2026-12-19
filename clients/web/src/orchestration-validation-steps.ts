@@ -96,8 +96,8 @@ export function validationOperation(planStep: string, stepId: string, nonce: str
 }
 
 export function parseValidationOperation(operation: string): { planStep: string; stepId: string } | undefined {
-  const match = /^validate-([^-]+)-(.+)-([0-9a-f]{12})$/.exec(operation);
-  return match ? { planStep: match[1], stepId: match[2] } : undefined;
+  const [, planStep, stepId] = /^validate-([^-]+)-(.+)-([0-9a-f]{12})$/.exec(operation) ?? [];
+  return planStep !== undefined && stepId !== undefined ? { planStep, stepId } : undefined;
 }
 
 /** One orchestrator permission request the browser shows as pending, as much as recovery needs. */

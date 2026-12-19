@@ -78,11 +78,13 @@ export function stepConversationHistory(
   if (direction === 'previous') {
     if (!cursor) return { cursor: { index: history.length - 1, draft: currentValue }, value: history.at(-1)! };
     const index = Math.min(cursor.index, history.length) - 1;
-    if (index < 0) return;
-    return { cursor: { index, draft: cursor.draft }, value: history[index] };
+    const value = history[index];
+    if (index < 0 || value === undefined) return;
+    return { cursor: { index, draft: cursor.draft }, value };
   }
   if (!cursor) return;
   const index = cursor.index + 1;
-  if (index >= history.length) return { cursor: undefined, value: cursor.draft };
-  return { cursor: { index, draft: cursor.draft }, value: history[index] };
+  const value = history[index];
+  if (value === undefined) return { cursor: undefined, value: cursor.draft };
+  return { cursor: { index, draft: cursor.draft }, value };
 }

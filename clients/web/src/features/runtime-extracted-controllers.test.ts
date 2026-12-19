@@ -5,6 +5,7 @@ import type { CheckoutTicketCounts, CorruptTicket, TicketRow } from '../api';
 import { corruptTicketKey } from '../components/corrupt-ticket-row';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { Project } from '../interactions/types';
+import { defined } from '../test-defined';
 import { createClaimClockController } from './claim-clock';
 import { createCorruptTicketRecoveryController } from './corrupt-ticket-recovery';
 import { createTerminalNamesController } from './terminal-names';
@@ -68,7 +69,7 @@ describe('runtime-extracted feature owners (HS2-K7SYHQ)', () => {
     expect(clock.liveClaimNotice(claimed)).toMatchObject({ agentName: 'w' });
     await vi.advanceTimersByTimeAsync(5_100);
     expect(refreshProjectTab).toHaveBeenCalledTimes(1);
-    expect(refreshProjectTab.mock.calls[0][0].id).toBe('a');
+    expect(defined(refreshProjectTab.mock.calls[0])[0].id).toBe('a');
     expect(activeTicketCount.value).toBe(0);
     expect(clock.liveClaimNotice(claimed)).toBeUndefined();
     // Nothing is claimed any more, so no further wake-up is armed.
@@ -183,7 +184,7 @@ describe('runtime-extracted feature owners (HS2-K7SYHQ)', () => {
     await owner.repairCorruptAttachmentNames(key);
     await first;
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = defined(fetchMock.mock.calls[0]);
     expect(url).toBe('/api/a/checkouts/a/corrupt-tickets/repair-attachment-names');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(init?.body as string)).toEqual({ path: 'tickets/unsafe.md' });

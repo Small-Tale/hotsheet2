@@ -13,28 +13,22 @@ import { milestonesDemo } from './milestones-demo';
 const { event, installer, listing, workspace } = milestonesDemo;
 
 /** The inspector's member rows, as the ticket list endpoint returns them (HS2-TB9YAR). */
-const memberRows: Record<string, WireTicketRow> = {
-  [`${installer.connection_id}:${installer.id}`]: {
-    connection_id: installer.connection_id,
-    id: installer.id,
-    native_id: installer.id,
-    qualified_id: `${installer.connection_id}:${installer.id}`,
-    slug: installer.slug,
-    title: installer.title,
-    status: 'started',
-    priority: 'high',
-    category: 'task',
-    tags: ['release'],
-  } as WireTicketRow,
-};
+const installerRow = {
+  connection_id: installer.connection_id,
+  id: installer.id,
+  native_id: installer.id,
+  qualified_id: `${installer.connection_id}:${installer.id}`,
+  slug: installer.slug,
+  title: installer.title,
+  status: 'started',
+  priority: 'high',
+  category: 'task',
+  tags: ['release'],
+} as WireTicketRow;
+const memberRows: Record<string, WireTicketRow> = { [installerRow.qualified_id]: installerRow };
 
 /** Synthetic members for the signal-columns specimen (HS2-MSQQVP); the last one's row is never read. */
-const columnMembers = [
-  { slug: 'LP-2', title: 'Write the upgrade guide', status: 'not_started', priority: 'default' },
-  { slug: 'LP-3', title: 'Record the launch video', status: 'started', priority: 'high' },
-  { slug: 'LP-4', title: 'Translate the release notes', status: 'not_started', priority: 'low' },
-  { slug: 'LP-5', title: 'Archive the beta feedback board', status: 'not_started', priority: 'default' },
-].map(({ slug, title, status, priority }) => ({
+const columnMember = (slug: string, title: string, status: string, priority: string) => ({
   member: { connection_id: installer.connection_id, id: slug.toLowerCase(), slug, title },
   row: {
     connection_id: installer.connection_id,
@@ -48,12 +42,13 @@ const columnMembers = [
     category: 'task',
     tags: [],
   } as unknown as WireTicketRow,
-}));
-const [guide, video, translate, archive] = columnMembers;
+});
+const guide = columnMember('LP-2', 'Write the upgrade guide', 'not_started', 'default'),
+  video = columnMember('LP-3', 'Record the launch video', 'started', 'high'),
+  translate = columnMember('LP-4', 'Translate the release notes', 'not_started', 'low'),
+  archive = columnMember('LP-5', 'Archive the beta feedback board', 'not_started', 'default');
 const columnRows: Record<string, WireTicketRow> = Object.fromEntries(
-  [...columnMembers.slice(0, 3).map(({ row }) => row), memberRows[`${installer.connection_id}:${installer.id}`]].map(
-    (row) => [row.qualified_id, row],
-  ),
+  [guide.row, video.row, translate.row, installerRow].map((row) => [row.qualified_id, row]),
 );
 
 /** A milestone with Blocked, At Risk and Needs Answers signals, one of them on an unreadable ticket. */
@@ -105,7 +100,7 @@ function MilestoneInspectorDemo() {
       >
         <SidebarPane
           side="right"
-          parts={milestoneInspectorPanel(columnsMilestone(inspected), { rows: columnRows, row: demoRow })}
+          parts={milestoneInspectorPanel(inspected && columnsMilestone(inspected), { rows: columnRows, row: demoRow })}
         />
       </CatalogExample>
       <CatalogExample

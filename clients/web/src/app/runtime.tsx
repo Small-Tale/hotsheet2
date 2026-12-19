@@ -772,7 +772,7 @@ export async function startHotSheetWebClient(
   async function previewRepositoryCompaction(source: string) {
     const target = projects.peek().find((item) => item.id === statsProjectId.peek());
     if (!target) return;
-    const previous = compactionByProject.peek()[target.id] as CompactionPreviewState | undefined;
+    const previous = compactionByProject.peek()[target.id];
     if (previous?.status === 'ready' && previous.execution?.status === 'running') return;
     const generation = (compactionRequests.get(target.id) ?? 0) + 1;
     compactionRequests.set(target.id, generation);
@@ -794,7 +794,7 @@ export async function startHotSheetWebClient(
     const target = projects.peek().find((item) => item.id === statsProjectId.peek());
     const source = form.dataset.source;
     if (!target || !source) return;
-    const current = compactionByProject.peek()[target.id] as CompactionPreviewState | undefined;
+    const current = compactionByProject.peek()[target.id];
     if (current?.status !== 'ready' || current.source !== source || current.execution?.status === 'running') return;
     const fields = new FormData(form);
     const backupValue = fields.get('backup');
@@ -839,7 +839,7 @@ export async function startHotSheetWebClient(
   }
   /** Load a project's calibration report, keeping the last report visible while refreshing. */
   async function loadConfidenceReport(target: Project) {
-    const previous = confidenceReportByProject.peek()[target.id] as ConfidenceCalibrationState | undefined;
+    const previous = confidenceReportByProject.peek()[target.id];
     if (previous?.status !== 'ready')
       confidenceReportByProject.value = { ...confidenceReportByProject.peek(), [target.id]: { status: 'loading' } };
     let next: ConfidenceCalibrationState;
@@ -856,7 +856,7 @@ export async function startHotSheetWebClient(
    * same range reloads; a new range shows loading. Only the newest request per project lands.
    */
   async function loadPhaseReport(target: Project, range?: PhaseReportRange) {
-    const previous = phaseReportByProject.peek()[target.id] as PhaseReportState | undefined,
+    const previous = phaseReportByProject.peek()[target.id],
       wanted = range ?? previous?.range ?? {},
       sameRange = previous?.range.from === wanted.from && previous?.range.to === wanted.to,
       generation = (phaseReportGeneration.get(target.id) ?? 0) + 1;
@@ -877,7 +877,7 @@ export async function startHotSheetWebClient(
     phaseReportByProject.value = { ...phaseReportByProject.peek(), [target.id]: next };
   }
   async function loadAnalytics(target: Project) {
-    const previous = analyticsByProject.peek()[target.id] as StatsDashboardState | undefined;
+    const previous = analyticsByProject.peek()[target.id];
     if (previous?.status !== 'ready')
       analyticsByProject.value = { ...analyticsByProject.peek(), [target.id]: { status: 'loading' } };
     try {
@@ -892,7 +892,7 @@ export async function startHotSheetWebClient(
   }
   /** Measure a project's repositories, keeping the last report visible while it refreshes. */
   async function loadRepositorySize(target: Project) {
-    const previous = repositorySizeByProject.peek()[target.id] as RepositorySizeState | undefined;
+    const previous = repositorySizeByProject.peek()[target.id];
     if (previous?.status !== 'ready')
       repositorySizeByProject.value = { ...repositorySizeByProject.peek(), [target.id]: { status: 'loading' } };
     let next: RepositorySizeState;
@@ -1512,9 +1512,8 @@ export async function startHotSheetWebClient(
     error,
     attachmentsEditable: (ticket) =>
       attachmentsEditableFor(ticket.connection_id) ||
-      (providerCapabilities.value[ticket.connection_id] as Capabilities | undefined)?.attachment_crop === true,
-    attachmentsCroppable: (ticket) =>
-      (providerCapabilities.value[ticket.connection_id] as Capabilities | undefined)?.attachment_crop === true,
+      providerCapabilities.value[ticket.connection_id]?.attachment_crop === true,
+    attachmentsCroppable: (ticket) => providerCapabilities.value[ticket.connection_id]?.attachment_crop === true,
     apiFor: (owner) => new Api(owner.apiPath),
   });
   const {
@@ -2414,7 +2413,7 @@ export async function startHotSheetWebClient(
         if (generation !== workerStreamGeneration) return;
         pending.delete(source);
         workerLoading.value = pending.size > 0;
-        const previous = workerViews.value[source] as WorkerView | undefined,
+        const previous = workerViews.value[source],
           changed = refreshed.delete(source) || previous?.cursor !== snapshot.cursor;
         batch(() => {
           workerErrors.value = Object.fromEntries(Object.entries(workerErrors.value).filter(([id]) => id !== source));
@@ -2680,7 +2679,7 @@ export async function startHotSheetWebClient(
     });
   });
   const repositorySizeReport = (projectId: string) => {
-    const state = repositorySizeByProject.value[projectId] as RepositorySizeState | undefined;
+    const state = repositorySizeByProject.value[projectId];
     return state?.status === 'ready' ? state.report : undefined;
   };
   // Ticket-store sync health for the shell's publication-failure strip (HS2-ADHFKZ): loaded when
@@ -3069,7 +3068,7 @@ export async function startHotSheetWebClient(
   // An append-only provider (GitHub's assets repository) adds and serves files but cannot edit
   // existing ones; servers that predate the capability edit whatever they can attach (HS2-HSA64D).
   const attachmentsEditableFor = (connectionId: string) => {
-    const capabilities = providerCapabilities.value[connectionId] as Capabilities | undefined;
+    const capabilities = providerCapabilities.value[connectionId];
     return capabilities?.attachment_edit ?? capabilities?.attachments ?? true;
   };
   const canEditAttachments = () =>
@@ -3077,7 +3076,7 @@ export async function startHotSheetWebClient(
   // A delete-only provider (Jira) removes attachments it cannot rename (HS2-51ADSG); servers that
   // predate the capability delete exactly what they can edit.
   const attachmentsRemovableFor = (connectionId: string) => {
-    const capabilities = providerCapabilities.value[connectionId] as Capabilities | undefined;
+    const capabilities = providerCapabilities.value[connectionId];
     return capabilities?.attachment_delete ?? attachmentsEditableFor(connectionId);
   };
   const canRemoveAttachments = () =>
@@ -3321,8 +3320,7 @@ export async function startHotSheetWebClient(
   effect(() => {
     const current = project(),
       ticket = selectedTicket.value;
-    const supported =
-      ticket && (providerCapabilities.value[ticket.connection_id] as Capabilities | undefined)?.advisory_claims;
+    const supported = ticket && providerCapabilities.value[ticket.connection_id]?.advisory_claims;
     advisoryClaimResource.select(
       current && ticket && supported
         ? {
@@ -3339,7 +3337,7 @@ export async function startHotSheetWebClient(
       state = advisoryClaimResource.state.value;
     if (
       !current ||
-      !(providerCapabilities.value[ticket.connection_id] as Capabilities | undefined)?.advisory_claims ||
+      !providerCapabilities.value[ticket.connection_id]?.advisory_claims ||
       state.target?.checkout !== current.id ||
       state.target.apiPath !== current.apiPath ||
       state.target.connection !== ticket.connection_id ||
@@ -4260,9 +4258,10 @@ export async function startHotSheetWebClient(
         hidden,
       );
     if (!selected || !hidden.includes(selected)) return;
-    if (visible[0])
+    const [firstVisible] = visible;
+    if (firstVisible)
       queueMicrotask(() => {
-        if (minimizedProjectIds.peek().includes(selectedProjectId.peek())) selectProjectTab(visible[0]);
+        if (minimizedProjectIds.peek().includes(selectedProjectId.peek())) selectProjectTab(firstVisible);
       });
     else if (featureOn('workspace-grid'))
       queueMicrotask(() => {
@@ -6033,8 +6032,8 @@ export async function startHotSheetWebClient(
     // reactivated (its remembered view) without driving the busy indicator (HS2-AZZ9TF).
     loadBackground: async (target) => {
       const view = loadProjectWorkspaceSession(localStorage, target.id)?.selectedView ?? 'all',
-        rows = ticketRowsByProject.value[target.id] as WireTicketRow[] | undefined,
-        pages = boardPagesByProject.value[target.id] as Record<string, BoardColumnPage> | undefined;
+        rows = ticketRowsByProject.value[target.id],
+        pages = boardPagesByProject.value[target.id];
       const query = sortedTicketQuery(ticketViewQuery(view)),
         board = boardRefreshSpec(view, target.id, rows && pages ? { rows, pages } : undefined),
         // A warm background tab keeps the rows it had paged (HS2-9DF0DA).
@@ -7844,7 +7843,7 @@ export async function startHotSheetWebClient(
       return;
     }
     if (
-      !capabilities.note_edit ||
+      !capabilities?.note_edit ||
       (mode === 'confidence' ? !capabilities.note_confidence : !capabilities.note_kind_edit)
     )
       return;
@@ -7940,7 +7939,7 @@ export async function startHotSheetWebClient(
       const connectionId = conversationConnectionId.peek();
       if (!conversationOpen.peek() || !connectionId) throw new Error('The configured AI conversation could not open.');
       const firstResponseIndex = Object.hasOwn(conversationStates.peek(), connectionId)
-        ? conversationStates.peek()[connectionId].messages.length
+        ? (conversationStates.peek()[connectionId]?.messages.length ?? 0)
         : 0;
       noteRepairSession.value = {
         note,

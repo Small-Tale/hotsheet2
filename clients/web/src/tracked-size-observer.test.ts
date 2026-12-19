@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { defined } from './test-defined';
 import { createTrackedSizeObserver } from './tracked-size-observer';
 
 type FakeElement = HTMLElement & { isConnected: boolean; name: string };
@@ -57,7 +58,7 @@ describe('tracked size observer (HS2-0PF13V)', () => {
     h.tracked.sync();
     expect(h.tracked.target()).toBe(drawer);
     expect(h.live()).toHaveLength(1);
-    expect(h.live()[0].observed).toEqual([drawer]);
+    expect(h.live()[0]?.observed).toEqual([drawer]);
     h.report(drawer, 816.7, 262.4);
     expect(h.sizes).toEqual([{ width: 816, height: 262, target: 'drawer-1' }]);
   });
@@ -77,7 +78,7 @@ describe('tracked size observer (HS2-0PF13V)', () => {
       second = element('drawer-2');
     h.render(first);
     h.tracked.sync();
-    const stale = h.live()[0];
+    const stale = defined(h.live()[0]);
     // A view switch unmounts the drawer: the old node is detached and reports 0x0.
     first.isConnected = false;
     h.render(undefined);
@@ -102,8 +103,8 @@ describe('tracked size observer (HS2-0PF13V)', () => {
     first.isConnected = false;
     h.render(second);
     h.tracked.sync();
-    expect(h.observers[0].disconnected).toBe(true);
-    expect(h.live()[0].observed).toEqual([second]);
+    expect(h.observers[0]?.disconnected).toBe(true);
+    expect(h.live()[0]?.observed).toEqual([second]);
   });
 
   it('ignores zero-size reports from a hidden or detached element instead of recording them', () => {
@@ -170,7 +171,7 @@ describe('tracked size observer (HS2-0PF13V)', () => {
     expect(h.tracked.target()).toBeUndefined();
     h.tracked.sync();
     expect(h.observers).toHaveLength(2);
-    expect(h.live()[0].observed).toEqual([drawer]);
+    expect(h.live()[0]?.observed).toEqual([drawer]);
   });
 
   it('does not bind a detached element', () => {
@@ -189,20 +190,20 @@ describe('tracked size observer (HS2-0PF13V)', () => {
       nodes = [element('drawer-1'), element('drawer-2'), element('drawer-3')];
     h.render(nodes[0]);
     h.tracked.sync();
-    h.report(nodes[0], 816, 262);
+    h.report(defined(nodes[0]), 816, 262);
     open = false; // drawer hidden
     h.tracked.sync();
     open = true;
     h.render(nodes[1]); // reopened: a fresh node
     h.tracked.sync();
-    h.report(nodes[1], 816, 262);
-    h.report(nodes[1], 616, 262); // the window narrowed
-    nodes[1].isConnected = false;
+    h.report(defined(nodes[1]), 816, 262);
+    h.report(defined(nodes[1]), 616, 262); // the window narrowed
+    defined(nodes[1]).isConnected = false;
     h.render(undefined); // Settings view
     h.tracked.sync();
     h.render(nodes[2]); // back to the list
     h.tracked.sync();
-    h.report(nodes[2], 616, 262);
+    h.report(defined(nodes[2]), 616, 262);
     expect(h.sizes.map((size) => `${size.target}:${size.width}x${size.height}`)).toEqual([
       'drawer-1:816x262',
       'drawer-2:816x262',

@@ -34,7 +34,7 @@ export function sourceOffsetForVisibleOffset(source: string, visibleText: string
   if (visibleOffset <= 0) return 0;
   let sourceOffset = 0;
   for (let index = 0; index < Math.min(visibleOffset, visibleText.length); index += 1) {
-    const match = source.indexOf(visibleText[index], sourceOffset);
+    const match = source.indexOf(visibleText.charAt(index), sourceOffset);
     if (match >= 0) sourceOffset = match + 1;
   }
   return sourceOffset;
@@ -72,12 +72,13 @@ export function combineFeedbackReply(
   if (choices) {
     // Each group's selection follows the quoted prose (and question) that precedes it.
     choices.groups.forEach((group, index) => {
-      appendRegion(choices.regions[index].source, choices.regions[index].sourceStart);
+      const before = choices.regions[index];
+      if (before) appendRegion(before.source, before.sourceStart);
       const groupSelection = selectedFeedbackGroupMarkdown(group, selectedChoiceIds);
       if (groupSelection) pieces.push(groupSelection);
     });
     const trailing = choices.regions[choices.groups.length];
-    appendRegion(trailing.source, trailing.sourceStart);
+    if (trailing) appendRegion(trailing.source, trailing.sourceStart);
   } else appendRegion(prompt, 0);
   if (general) pieces.push(general);
   return pieces.join('\n\n');

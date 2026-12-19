@@ -59,8 +59,8 @@ describe('KeyboardSettings demo (HS2-60YA8A)', () => {
     expect(keyboardSettingsDemo.overrides.value).toEqual({});
     expect(keyboardSettingsDemo.platform.value).toBe('apple');
     expect(keyboardSettingsDemo.event.value).toBe('');
-    expect(controls.platform.value).toBe('apple');
-    expect(controls.preset.value).toBe('defaults');
+    expect(controls.platform?.value).toBe('apple');
+    expect(controls.preset?.value).toBe('defaults');
   });
 
   it('describes every editor gesture with the platform chord and no-save wording', () => {

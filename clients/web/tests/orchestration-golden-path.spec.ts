@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import { defined } from '../src/test-defined';
 import { fakeGithubActions } from './fake-github-actions';
 import {
   capture,
@@ -108,7 +109,7 @@ async function proposePlan(server: Server, base: string, target: string, gates: 
     steps.push(
       await server.request<{ id: string; slug: string; connection_id: string }>('/tickets', 'POST', { title }),
     );
-  const connection = steps[0].connection_id;
+  const connection = defined(steps[0]).connection_id;
   for (const [index, step] of steps.entries())
     await server.request(`${base}/readiness/define`, 'POST', {
       ticket: { native_id: goal.id },
@@ -123,7 +124,7 @@ async function proposePlan(server: Server, base: string, target: string, gates: 
                 kind: 'ticket',
                 target_id: target,
                 connection_id: connection,
-                native_id: steps[index - 1].id,
+                native_id: defined(steps[index - 1]).id,
                 gates,
               },
             ],
@@ -237,11 +238,11 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
     const start = page.getByRole('button', { name: 'Start Orchestration' });
     await expect(start).toBeEnabled();
     await expect(start).toHaveAttribute('title', 'Save the default policy and place sessions automatically within it');
-    const firstCard = view.locator(`[data-ticket-slug="${first.slug}"]`);
+    const firstCard = view.locator(`[data-ticket-slug="${defined(first).slug}"]`);
     await expect(firstCard.locator('[data-context-line-part="state"]')).toHaveText('Ready');
-    await expect(view.locator(`[data-ticket-slug="${second.slug}"] [data-context-line-part="state"]`)).toHaveText(
-      `After ${first.slug}`,
-    );
+    await expect(
+      view.locator(`[data-ticket-slug="${defined(second).slug}"] [data-context-line-part="state"]`),
+    ).toHaveText(`After ${defined(first).slug}`);
 
     // Why It Is Not Running says it in words (HS2-2Y535C).
     await firstCard.click();
@@ -267,8 +268,8 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
     const run = await server.request<{ run_id: string }>(`${base}/runs`, 'POST', {
       ticket: { native_id: plan.goal.id },
       target_id: web,
-      connection_id: first.connection_id,
-      native_id: first.id,
+      connection_id: defined(first).connection_id,
+      native_id: defined(first).id,
       operation_id: 'op-golden',
       worker_id: WORKER,
       actor: scheduler,
@@ -281,13 +282,13 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
     await expect(toolbar).not.toContainText('Paused');
     await expect(dryRun).toBeVisible();
     await widths(page, 'not-started', 'hs2-38r8j2');
-    await expect(view.locator('[aria-label="Working Now Column"]')).toContainText(first.slug);
+    await expect(view.locator('[aria-label="Working Now Column"]')).toContainText(defined(first).slug);
     await firstCard.click();
     const runSection = inspector.locator('[data-orchestration-section="Run"]');
     await expect(runSection).toContainText('Dispatched to a worker');
 
     // 6. The worker goes away: its card says no worker holds it, and what a person can do (HS2-FXY5QM).
-    await server.request(`/tickets/${first.id}/release`, 'POST', { worker: WORKER });
+    await server.request(`/tickets/${defined(first).id}/release`, 'POST', { worker: WORKER });
     await server.request(`${base}/runs/${run.run_id}/sync`, 'POST', { actor: { role: 'human', id: 'maintainer' } });
     const line = firstCard.locator('[data-context-line-part="state"]');
     await expect(line).toHaveText('No worker holds it', { timeout: 30_000 });
@@ -295,15 +296,15 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
     await widths(page, 'worker-gone');
 
     // It comes back and finishes: Done, and the next step is ready.
-    await server.request(`/tickets/${first.id}/claim`, 'POST', { worker: WORKER });
+    await server.request(`/tickets/${defined(first).id}/claim`, 'POST', { worker: WORKER });
     await server.request(`${base}/runs/${run.run_id}/sync`, 'POST', { actor: { role: 'human', id: 'maintainer' } });
     await expect(line).toHaveCount(0, { timeout: 30_000 });
-    await server.request(`/tickets/${first.id}`, 'PATCH', { status: 'completed' });
+    await server.request(`/tickets/${defined(first).id}`, 'PATCH', { status: 'completed' });
     await server.request(`${base}/runs/${run.run_id}/sync`, 'POST', { actor: { role: 'human', id: 'maintainer' } });
-    await expect(view.locator('[aria-label="Done Column"]')).toContainText(first.slug, { timeout: 30_000 });
-    await expect(view.locator(`[data-ticket-slug="${second.slug}"] [data-context-line-part="state"]`)).toHaveText(
-      'Ready',
-    );
+    await expect(view.locator('[aria-label="Done Column"]')).toContainText(defined(first).slug, { timeout: 30_000 });
+    await expect(
+      view.locator(`[data-ticket-slug="${defined(second).slug}"] [data-context-line-part="state"]`),
+    ).toHaveText('Ready');
 
     // 7. Start with no policy saved: one press saves the default policy with placement on (HS2-D9KP86).
     await start.click();
@@ -332,8 +333,8 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
       const explained = await server
         .request(`${base}/scheduler/explain`, 'POST', {
           target_id: web,
-          connection_id: second.connection_id,
-          native_id: second.id,
+          connection_id: defined(second).connection_id,
+          native_id: defined(second).id,
           actor: { role: 'human', id: 'maintainer' },
         })
         .catch((reason: unknown) => String(reason));
@@ -447,8 +448,8 @@ test('HS2-2751D6 a handoff waits on the integrator, its CI goes red and the fix 
     const run = await server.request<{ run_id: string }>(`${base}/runs`, 'POST', {
       ticket: { native_id: plan.goal.id },
       target_id: WEB_TARGET,
-      connection_id: first.connection_id,
-      native_id: first.id,
+      connection_id: defined(first).connection_id,
+      native_id: defined(first).id,
       operation_id: 'op-golden-ci',
       worker_id: 'synthetic-worker',
       actor: scheduler,
@@ -461,9 +462,9 @@ test('HS2-2751D6 a handoff waits on the integrator, its CI goes red and the fix 
     await page.getByRole('group', { name: 'View mode' }).getByRole('button', { name: 'Orchestration View' }).click();
     const view = page.locator('[data-orchestration-view="true"]');
     const inspector = page.locator('[data-orchestration-inspector]');
-    const firstCard = view.locator(`[data-ticket-slug="${first.slug}"]`);
+    const firstCard = view.locator(`[data-ticket-slug="${defined(first).slug}"]`);
     const firstLine = firstCard.locator('[data-context-line-part="state"]');
-    const secondLine = view.locator(`[data-ticket-slug="${second.slug}"] [data-context-line-part="state"]`);
+    const secondLine = view.locator(`[data-ticket-slug="${defined(second).slug}"] [data-context-line-part="state"]`);
     const runSection = inspector.locator('[data-orchestration-section="Run"]');
     const gates = inspector.locator('[data-orchestration-section="Gates"]');
     const integration = inspector.locator('[data-orchestration-section="Integration"]');
@@ -472,7 +473,9 @@ test('HS2-2751D6 a handoff waits on the integrator, its CI goes red and the fix 
         .locator('dl > div')
         .filter({ has: page.locator('dt', { hasText: label }) })
         .locator('dd');
-    await expect(view.locator('[aria-label="Working Now Column"]')).toContainText(first.slug, { timeout: 30_000 });
+    await expect(view.locator('[aria-label="Working Now Column"]')).toContainText(defined(first).slug, {
+      timeout: 30_000,
+    });
     await firstCard.click();
     await expect(runSection).toContainText('Dispatched to a worker');
     await expect(gates).toContainText('No gate is linked to this run yet.');
@@ -482,8 +485,8 @@ test('HS2-2751D6 a handoff waits on the integrator, its CI goes red and the fix 
     // start on the next pass, since placement is off.
     // The pool assigns only a worker with no live claim, so the dispatch's claim is given back to be taken again
     // under the pool's assignment.
-    await server.request(`/tickets/${first.id}/release`, 'POST', { worker: 'synthetic-worker' });
-    const handoff = await handOffInPool(server, first, server.webRoot);
+    await server.request(`/tickets/${defined(first).id}/release`, 'POST', { worker: 'synthetic-worker' });
+    const handoff = await handOffInPool(server, defined(first), server.webRoot);
     await sync();
     await expect(firstLine).toHaveText('No worker holds it', { timeout: 30_000 });
     await expect(runSection).toContainText('Its handoff may be in review or back for corrections');
@@ -508,7 +511,7 @@ test('HS2-2751D6 a handoff waits on the integrator, its CI goes red and the fix 
     await expect(row(integration, 'Integrator')).toHaveText('Would start on the next pass (dry run)');
     await expect(row(integration, 'Why')).toHaveText('An integrated commit waits on its CI gate', { timeout: 30_000 });
     await widths(page, 'ci-waits', 'hs2-gj690n', integration);
-    await expect(secondLine).toHaveText(`Waits on ${first.slug}`);
+    await expect(secondLine).toHaveText(`Waits on ${defined(first).slug}`);
     await expect(row(gates, 'What to do')).toHaveCount(0);
 
     // 3. CI fails. The next step says its prerequisite's CI failed, and the run's Gates say what to do.
@@ -517,23 +520,23 @@ test('HS2-2751D6 a handoff waits on the integrator, its CI goes red and the fix 
     await expect(row(gates, 'What to do')).toHaveText(
       'Fix the work and push the fix; link the new commit’s CI gate, which replaces this one. Work that needs this ticket’s CI waits until it passes.',
     );
-    await expect(secondLine).toHaveText(`Waits on ${first.slug} · CI failed`, { timeout: 30_000 });
+    await expect(secondLine).toHaveText(`Waits on ${defined(first).slug} · CI failed`, { timeout: 30_000 });
     await expect(secondLine).toHaveAttribute('data-tone', 'warning');
     await widths(page, 'ci-red', 'hs2-2751d6', gates);
 
     // HS2-89578K: the integrator completes the ticket on push, before anyone repairs the red CI. The card is
     // Done but says its CI failed, with a warning, and its Run section says what to do next.
     const doneColumn = view.locator('[aria-label="Done Column"]');
-    await server.request(`/tickets/${first.id}`, 'PATCH', { status: 'completed' });
+    await server.request(`/tickets/${defined(first).id}`, 'PATCH', { status: 'completed' });
     await sync();
-    await expect(doneColumn).toContainText(first.slug, { timeout: 30_000 });
+    await expect(doneColumn).toContainText(defined(first).slug, { timeout: 30_000 });
     await expect(firstLine).toHaveText('CI failed', { timeout: 30_000 });
     await expect(firstLine).toHaveAttribute('data-tone', 'warning');
     await expect(inspector).toContainText('Done · CI failed');
     await expect(row(runSection, 'Next')).toHaveText(
       'Its ticket is completed, but its CI failed, so the work needs a fix: repair it as the Gates section says.',
     );
-    await expect(secondLine).toHaveText(`Waits on ${first.slug} · CI failed`);
+    await expect(secondLine).toHaveText(`Waits on ${defined(first).slug} · CI failed`);
     await widths(page, 'done-ci-red', 'hs2-89578k', runSection);
 
     // 4. The fix is pushed and its gate linked: it replaces the failed one, passes, and the ticket is completed.
@@ -548,14 +551,14 @@ test('HS2-2751D6 a handoff waits on the integrator, its CI goes red and the fix 
     });
     await expect(row(gates, `CI · ${fix.slice(0, 7)}`)).toHaveText('Pending', { timeout: 30_000 });
     await expect(row(gates, `CI · ${handoff.commit.slice(0, 7)}`)).toHaveCount(0);
-    await expect(secondLine).toHaveText(`Waits on ${first.slug}`, { timeout: 30_000 });
+    await expect(secondLine).toHaveText(`Waits on ${defined(first).slug}`, { timeout: 30_000 });
     // The repair is on its way: the Done card no longer reads CI failed.
     await expect(firstLine).toHaveCount(0);
     await expect(inspector).not.toContainText('CI failed');
     provider.run(REPO, { id: 22, sha: fix, status: 'completed', conclusion: 'success' });
     await expect(row(gates, `CI · ${fix.slice(0, 7)}`)).toHaveText('Passed', { timeout: 60_000 });
     await expect(row(gates, 'What to do')).toHaveCount(0);
-    await expect(doneColumn).toContainText(first.slug);
+    await expect(doneColumn).toContainText(defined(first).slug);
     await expect(inspector).toContainText('Done');
     await expect(secondLine).toHaveText('Ready', { timeout: 30_000 });
     await widths(page, 'ci-green-done', 'hs2-2751d6', gates);

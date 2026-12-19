@@ -149,7 +149,7 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
       return;
     }
     const primary = hostTargets.value[0];
-    const apiPath = primary.kind === 'remote' ? primary.apiPath : source.apiPath();
+    const apiPath = primary?.kind === 'remote' ? primary.apiPath : source.apiPath();
     if (current?.apiPath === apiPath) {
       current.feed.start();
       return;
@@ -386,7 +386,8 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
 
   /** The first host section: the scoped project's machine, or this server for all projects. */
   function thisMac(): StatsThisMacProps | undefined {
-    return hostProps(hostTargets.value[0], true);
+    const [primary] = hostTargets.value;
+    return primary ? hostProps(primary, true) : undefined;
   }
 
   function dispose() {

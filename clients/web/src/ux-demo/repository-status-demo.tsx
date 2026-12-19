@@ -184,7 +184,7 @@ export function RepositoryStatusPopoverSettings() {
         value={repositoryDemoScenario.value}
         choices={(['clean', 'dirty', 'ahead', 'behind', 'diverged', 'conflicted', 'error'] as const).map((value) => ({
           value,
-          label: value[0].toUpperCase() + value.slice(1),
+          label: value.charAt(0).toUpperCase() + value.slice(1),
         }))}
       />
       <DeviceSetting value={repositoryDemoClient.value} />
@@ -239,7 +239,7 @@ function wireRepositoryStatusDemo(root: HTMLElement): () => void {
         repositoryDemoMilestone.value = id;
       },
       onViewSelected: (view) => {
-        repositoryDemoEvent.value = `${view[0].toUpperCase()}${view.slice(1)} selected.`;
+        repositoryDemoEvent.value = `${view.charAt(0).toUpperCase()}${view.slice(1)} selected.`;
       },
       onComparisonStarted: () => undefined,
       canDiff: () => true,

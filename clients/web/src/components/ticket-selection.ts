@@ -204,7 +204,7 @@ export function restoreTicketSelection(rows: readonly QualifiedTicketRow[], stor
     if (keys.has(entry)) restored.add(entry);
     else {
       const matches = bySlug.get(entry);
-      if (matches?.length === 1) restored.add(matches[0]);
+      if (matches?.length === 1 && matches[0] !== undefined) restored.add(matches[0]);
     }
   }
   return [...restored];

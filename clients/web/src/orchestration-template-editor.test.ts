@@ -28,22 +28,23 @@ import {
   templateFromDraft,
   templateSummary,
 } from './orchestration-template-editor';
+import { defined } from './test-defined';
 
 it('HS2-QPY06D keeps milestone projects, rules and gates through edit and reopen', () => {
   const opened = draftFromTemplate(CHECKED_IN);
-  const id = opened.steps[0].id;
+  const id = defined(opened.steps[0]).id;
   const at = (field: string) => `step.${id}.milestones.0.${field}`;
   let draft = addMilestone(opened, id);
   draft = editDraft(draft, at('milestone_id'), 'API stable');
   draft = editDraft(draft, at('target'), '{{api}}');
   draft = editDraft(draft, at('gates'), 'review');
-  expect(draftFromTemplate(templateFromDraft(draft)).steps[0].milestones).toEqual([
+  expect(draftFromTemplate(templateFromDraft(draft)).steps[0]?.milestones).toEqual([
     { target: '{{api}}', milestone_id: 'API stable', rule: 'members_finished', gates: 'review' },
   ]);
-  draft = editDraft(draft, `input.${draft.inputs[4].id}.key`, 'upstream');
+  draft = editDraft(draft, `input.${defined(draft.inputs[4]).id}.key`, 'upstream');
   draft = editDraft(draft, at('rule'), 'closed');
   const reopened = draftFromTemplate(templateFromDraft(draft));
-  expect(reopened.steps[0].milestones).toEqual([
+  expect(reopened.steps[0]?.milestones).toEqual([
     { target: '{{upstream}}', milestone_id: 'API stable', rule: 'closed', gates: '' },
   ]);
   expect(
@@ -97,10 +98,10 @@ describe('HS2-1XCW6N template editor model', () => {
     expect(draft.inputs.map((input) => input.id)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5']);
     expect(draft.steps.map((step) => step.id)).toEqual(['s6', 's7']);
     expect(draft.next).toBe(8);
-    expect(draft.inputs[2].default).toBe('true');
-    expect(draft.inputs[1].default).toBe('2');
-    expect(draft.inputs[3].choices).toBe('small\nlarge');
-    expect(draft.steps[0].validation).toBe('contract-check, smoke');
+    expect(draft.inputs[2]?.default).toBe('true');
+    expect(draft.inputs[1]?.default).toBe('2');
+    expect(draft.inputs[3]?.choices).toBe('small\nlarge');
+    expect(draft.steps[0]?.validation).toBe('contract-check, smoke');
     const wire = templateFromDraft(draft);
     const definition: Record<string, unknown> = { ...CHECKED_IN };
     delete definition.created_at_ms;
@@ -136,18 +137,18 @@ describe('HS2-1XCW6N template editor model', () => {
       steps: [{ key: 'step-1', target: 'api', title: '' }],
     });
     draft = addInput(draft).draft;
-    draft = editDraft(draft, `input.${draft.inputs[0].id}.kind`, 'number');
-    draft = editDraft(draft, `input.${draft.inputs[0].id}.default`, 'twelve');
-    draft = editDraft(draft, `input.${draft.inputs[0].id}.maxLen`, '40');
+    draft = editDraft(draft, `input.${defined(draft.inputs[0]).id}.kind`, 'number');
+    draft = editDraft(draft, `input.${defined(draft.inputs[0]).id}.default`, 'twelve');
+    draft = editDraft(draft, `input.${defined(draft.inputs[0]).id}.maxLen`, '40');
     const input = (templateFromDraft(draft).inputs as Array<Record<string, unknown>>)[0];
     // A longest value belongs to a text input only; a number that does not parse is left for the validator.
     expect(input).toEqual({ key: 'input-1', label: '', kind: 'number', required: true, default: 'twelve' });
     expect(localProblems(draft)).toEqual([{ code: 'input_max_len_invalid', at: 'inputs[0].max_len' }]);
-    draft = editDraft(draft, `input.${draft.inputs[0].id}.kind`, 'text');
+    draft = editDraft(draft, `input.${defined(draft.inputs[0]).id}.kind`, 'text');
     expect(localProblems(draft)).toEqual([]);
-    draft = editDraft(draft, `input.${draft.inputs[0].id}.maxLen`, '0');
+    draft = editDraft(draft, `input.${defined(draft.inputs[0]).id}.maxLen`, '0');
     expect(localProblems(draft)).toHaveLength(1);
-    draft = editDraft(draft, `input.${draft.inputs[0].id}.maxLen`, '');
+    draft = editDraft(draft, `input.${defined(draft.inputs[0]).id}.maxLen`, '');
     expect(localProblems(draft)).toEqual([]);
   });
 
@@ -181,11 +182,11 @@ describe('HS2-1XCW6N template editor model', () => {
     expect(wire.inputs[0]).toMatchObject({ required: false });
     expect(wire.inputs[0]).not.toHaveProperty('hint');
     expect(wire.steps[1]).not.toHaveProperty('ticket');
-    expect(wire.steps[1].after).toEqual([{ step: 'api', gates: 'deployment' }]);
+    expect(wire.steps[1]?.after).toEqual([{ step: 'api', gates: 'deployment' }]);
     expect(wire.steps[0]).not.toHaveProperty('validation');
     // A changed kind starts its default over; the same kind keeps it.
-    expect(editDraft(start, 'input.i4.kind', 'choice').inputs[3].default).toBe('small');
-    expect(editDraft(start, 'input.i4.kind', 'text').inputs[3].default).toBe('');
+    expect(editDraft(start, 'input.i4.kind', 'choice').inputs[3]?.default).toBe('small');
+    expect(editDraft(start, 'input.i4.kind', 'text').inputs[3]?.default).toBe('');
     // Unknown fields, parts and indexes change nothing.
     for (const field of [
       'nope',
@@ -204,27 +205,27 @@ describe('HS2-1XCW6N template editor model', () => {
   it('follows a renamed input key and step key into whole references and prerequisites', () => {
     let draft = draftFromTemplate(CHECKED_IN);
     draft = editDraft(draft, 'input.i5.key', 'backend');
-    expect(draft.steps[0].target).toBe('{{backend}}');
+    expect(draft.steps[0]?.target).toBe('{{backend}}');
     draft = editDraft(draft, 'input.i3.key', 'contract_check');
-    expect(draft.steps[1].when).toBe('{{contract_check}}');
+    expect(draft.steps[1]?.when).toBe('{{contract_check}}');
     draft = editDraft(draft, 'step.s6.key', 'headers');
-    expect(draft.steps[1].after).toEqual([{ step: 'headers', gates: 'ci' }]);
+    expect(draft.steps[1]?.after).toEqual([{ step: 'headers', gates: 'ci' }]);
     // A placeholder inside text is left for the validator to name.
-    expect(draft.steps[0].title).toBe('Add {{feature}} headers');
+    expect(draft.steps[0]?.title).toBe('Add {{feature}} headers');
     // Renaming a key that was empty references nothing.
     const fresh = addInput(newTemplateDraft()).draft;
-    const emptied = editDraft(fresh, `input.${fresh.inputs[0].id}.key`, '');
-    expect(editDraft(emptied, `input.${fresh.inputs[0].id}.key`, 'x').steps).toEqual(emptied.steps);
+    const emptied = editDraft(fresh, `input.${defined(fresh.inputs[0]).id}.key`, '');
+    expect(editDraft(emptied, `input.${defined(fresh.inputs[0]).id}.key`, 'x').steps).toEqual(emptied.steps);
   });
 
   it('adds, removes and moves inputs and steps, keeping references sound (empty, then refilled)', () => {
     let draft = newTemplateDraft('api');
     const first = addInput(draft);
-    expect(first.part).toBe(`input:${first.draft.inputs[0].id}`);
+    expect(first.part).toBe(`input:${defined(first.draft.inputs[0]).id}`);
     draft = addInput(first.draft).draft;
     expect(draft.inputs.map((input) => input.key)).toEqual(['input-1', 'input-2']);
-    draft = editDraft(draft, `input.${draft.inputs[0].id}.kind`, 'target');
-    draft = editDraft(draft, `step.${draft.steps[0].id}.target`, '{{input-1}}');
+    draft = editDraft(draft, `input.${defined(draft.inputs[0]).id}.kind`, 'target');
+    draft = editDraft(draft, `step.${defined(draft.steps[0]).id}.target`, '{{input-1}}');
     const second = addStep(draft);
     draft = second.draft;
     expect(draft.steps[1]).toMatchObject({
@@ -232,43 +233,43 @@ describe('HS2-1XCW6N template editor model', () => {
       target: '{{input-1}}',
       after: [{ step: 'step-1', gates: '' }],
     });
-    expect(second.part).toBe(`step:${draft.steps[1].id}`);
+    expect(second.part).toBe(`step:${defined(draft.steps[1]).id}`);
     // Removing the input clears what named it; the neighbour is shown next.
-    const removed = removeInput(draft, draft.inputs[0].id);
+    const removed = removeInput(draft, defined(draft.inputs[0]).id);
     expect(removed.draft.steps.map((step) => step.target)).toEqual(['', '']);
-    expect(removed.part).toBe(`input:${draft.inputs[1].id}`);
-    expect(removeInput(removed.draft, draft.inputs[1].id).part).toBe('template');
+    expect(removed.part).toBe(`input:${defined(draft.inputs[1]).id}`);
+    expect(removeInput(removed.draft, defined(draft.inputs[1]).id).part).toBe('template');
     expect(removeInput(draft, 'missing')).toEqual({ draft, part: 'template' });
     // Moving: up and down, nothing at the ends.
-    const moved = movePart(draft, `step:${draft.steps[1].id}`, -1);
+    const moved = movePart(draft, `step:${defined(draft.steps[1]).id}`, -1);
     expect(moved.steps.map((step) => step.key)).toEqual(['step-2', 'step-1']);
-    expect(movePart(moved, `step:${draft.steps[1].id}`, -1)).toEqual(moved);
-    expect(movePart(draft, `input:${draft.inputs[0].id}`, 1).inputs.map((input) => input.key)).toEqual([
+    expect(movePart(moved, `step:${defined(draft.steps[1]).id}`, -1)).toEqual(moved);
+    expect(movePart(draft, `input:${defined(draft.inputs[0]).id}`, 1).inputs.map((input) => input.key)).toEqual([
       'input-2',
       'input-1',
     ]);
     expect(movePart(draft, 'goal', 1)).toBe(draft);
     // Prerequisites: add the nearest earlier step, then any other, then none is left but an empty one.
     let steps = addStep(addStep(newTemplateDraft()).draft).draft;
-    const third = steps.steps[2].id;
+    const third = defined(steps.steps[2]).id;
     steps = removeAfter(steps, third, 0);
     steps = addAfter(steps, third);
-    expect(steps.steps[2].after).toEqual([{ step: 'step-2', gates: '' }]);
+    expect(steps.steps[2]?.after).toEqual([{ step: 'step-2', gates: '' }]);
     steps = addAfter(steps, third);
-    expect(steps.steps[2].after.map((after) => after.step)).toEqual(['step-2', 'step-1']);
+    expect(steps.steps[2]?.after.map((after) => after.step)).toEqual(['step-2', 'step-1']);
     steps = addAfter(steps, third);
-    expect(steps.steps[2].after.at(-1)).toEqual({ step: '', gates: '' });
+    expect(steps.steps[2]?.after.at(-1)).toEqual({ step: '', gates: '' });
     expect(addAfter(steps, 'missing')).toBe(steps);
     // Removing a step drops the prerequisites on it; the last step removed shows the goal.
-    const without = removeStep(steps, steps.steps[1].id);
-    expect(without.draft.steps[1].after.map((after) => after.step)).toEqual(['step-1', '']);
-    expect(without.part).toBe(`step:${steps.steps[2].id}`);
+    const without = removeStep(steps, defined(steps.steps[1]).id);
+    expect(without.draft.steps[1]?.after.map((after) => after.step)).toEqual(['step-1', '']);
+    expect(without.part).toBe(`step:${defined(steps.steps[2]).id}`);
     const only = newTemplateDraft();
-    expect(removeStep(only, only.steps[0].id)).toMatchObject({ part: 'goal', draft: { steps: [] } });
+    expect(removeStep(only, defined(only.steps[0]).id)).toMatchObject({ part: 'goal', draft: { steps: [] } });
     expect(removeStep(only, 'missing').part).toBe('template');
     // A free key skips one already taken.
     const taken = editDraft(newTemplateDraft(), 'step.s1.key', 'step-2');
-    expect(addStep(taken).draft.steps[1].key).toBe('step-3');
+    expect(addStep(taken).draft.steps[1]?.key).toBe('step-3');
   });
 
   it('places the validator problems on parts and fields by stable id, and words them', () => {
@@ -305,7 +306,7 @@ describe('HS2-1XCW6N template editor model', () => {
     ]);
     // Moving a step keeps its problems with it: the draft's order decides, the id stays.
     const moved = movePart(draft, 'step:s7', -1);
-    expect(placeProblems(moved, [{ code: 'step_duplicate', at: 'steps[0].key' }])[0].part).toBe('step:s7');
+    expect(placeProblems(moved, [{ code: 'step_duplicate', at: 'steps[0].key' }])[0]?.part).toBe('step:s7');
     expect(fieldError(placed, 'input.i2.key')).toBe('Another input already uses this key.');
     expect(fieldError(placed, 'input.i3.key')).toBeUndefined();
     const stepProblems = placed.filter((problem) => problem.part === 'step:s7');
@@ -327,7 +328,7 @@ describe('HS2-1XCW6N template editor model', () => {
 
   it('HS2-324VN2 shows a select problem under its select and keeps only unshown problems in the banner', () => {
     const draft = draftFromTemplate(CHECKED_IN);
-    const step = draft.steps[1];
+    const step = defined(draft.steps[1]);
     expect(step.after.length).toBe(1);
     const placed = placeProblems(draft, [
       { code: 'step_target_invalid', at: 'steps[1].target' },
@@ -371,10 +372,10 @@ describe('HS2-1XCW6N template editor model', () => {
     // An input's kind and default show their own problems whatever the kind; choices and longest value only
     // for the kinds that show them.
     const byKind = (kind: string) => {
-      const input = editDraft(draft, `input.${draft.inputs[0].id}.kind`, kind);
-      return new Set(shownFields(`input:${draft.inputs[0].id}`, input));
+      const input = editDraft(draft, `input.${defined(draft.inputs[0]).id}.kind`, kind);
+      return new Set(shownFields(`input:${defined(draft.inputs[0]).id}`, input));
     };
-    const at = (name: string) => `input.${draft.inputs[0].id}.${name}`;
+    const at = (name: string) => `input.${defined(draft.inputs[0]).id}.${name}`;
     for (const kind of INPUT_KINDS) {
       const fields = byKind(kind);
       expect([at('kind'), at('default'), at('label'), at('key'), at('hint')].every((name) => fields.has(name))).toBe(

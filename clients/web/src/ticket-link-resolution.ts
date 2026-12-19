@@ -46,9 +46,9 @@ export function ticketReferencePattern(): RegExp {
 
 export function parseTicketLinkReference(value: string): TicketLinkReference | undefined {
   const raw = value.trim();
-  const match = TICKET_REFERENCE.exec(raw);
-  if (!match) return undefined;
-  return { raw, slug: match[2], ...(match[1] ? { projectId: match[1] } : {}) };
+  const [, projectId, slug] = TICKET_REFERENCE.exec(raw) ?? [];
+  if (slug === undefined) return undefined;
+  return { raw, slug, ...(projectId ? { projectId } : {}) };
 }
 
 /**
@@ -153,7 +153,8 @@ export function resolveTicketLink(
     }
   }
   const copies = bestTicketCopies(matches);
-  if (copies.length === 1) return { kind: 'open', reference, match: copies[0] };
+  const [only] = copies;
+  if (copies.length === 1 && only) return { kind: 'open', reference, match: only };
   if (copies.length > 1) return { kind: 'choose', reference, matches: copies };
   const projectLabel = reference.projectId ? ` in project ${reference.projectId}` : '';
   const missing = `No exact match for ${reference.slug}${projectLabel}`;

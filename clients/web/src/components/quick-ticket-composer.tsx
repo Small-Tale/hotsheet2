@@ -273,7 +273,7 @@ export function QuickTicketComposer({
   // joins the body's form through its form attribute.
   const footer = showDraft ? (
     <div class="quick-ticket-composer__footer">
-      {sources.length > 1 ? (
+      {sources.length > 1 && sources[0] ? (
         <Row gap="xs" vAlign="middle" className="quick-ticket-composer__source">
           <Text variant="span" tone="quiet" size="compact" border="none" flush aria-hidden="true">
             Creating in

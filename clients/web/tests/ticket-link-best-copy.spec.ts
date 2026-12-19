@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { Capabilities } from '../src/api';
 import type { Project } from '../src/interactions/types';
 import { remoteProjectId } from '../src/remote-projects/identity';
+import { defined } from '../src/test-defined';
 import { ticketsJson } from './ticket-page-fixture';
 
 /**
@@ -171,7 +172,7 @@ async function bestCopyFixture(page: Page, remoteUpdatedAt: string, details = so
       });
     const single = /\/checkouts\/[^/]+\/tickets\/([^/]+)$/.exec(path);
     if (single && request.method() === 'GET') {
-      const id = decodeURIComponent(single[1]);
+      const id = decodeURIComponent(defined(single[1]));
       fullReads.push(`${side}:${id}`);
       const ticket = items.find((item) => [item.id, item.qualified_id, item.native_id, item.slug].includes(id));
       return ticket

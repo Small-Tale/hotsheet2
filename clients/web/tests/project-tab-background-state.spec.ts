@@ -1,5 +1,6 @@
 import { expect, type Page, type Route, test, type WebSocketRoute } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 
@@ -214,7 +215,7 @@ async function installProjects(page: Page) {
       await expect.poll(() => Boolean(heldBetaTickets)).toBe(true);
       const held = heldBetaTickets!;
       heldBetaTickets = undefined;
-      await held.fulfill({ json: ticketPage(rows[projects.beta.id]) });
+      await held.fulfill({ json: ticketPage(defined(rows[projects.beta.id])) });
     },
   };
 }
@@ -271,7 +272,7 @@ test('refreshes non-active project tab counts and live-work state while preservi
   });
   await betaTab.screenshot({ path: 'target/visual-captures/hs2-mv7s1y-background-project-tab-narrow-detail.png' });
 
-  fixture.rows[projects.beta.id] = fixture.rows[projects.beta.id].map((ticket) =>
+  fixture.rows[projects.beta.id] = defined(fixture.rows[projects.beta.id]).map((ticket) =>
     ticket.id === 'BETA01' ? { ...ticket, claim_lease_expires_at: new Date(Date.now() + 500).toISOString() } : ticket,
   );
   await fixture.emit(projects.beta.id, 'renewed');

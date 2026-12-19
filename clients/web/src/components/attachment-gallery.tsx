@@ -134,7 +134,7 @@ export function attachmentGalleryShiftUrl(
   const index = attachmentGalleryImageIndex(images, activeUrl);
   return index < 0 || images.length === 0
     ? undefined
-    : images[(index + (delta % images.length) + images.length) % images.length].url;
+    : images[(index + (delta % images.length) + images.length) % images.length]?.url;
 }
 
 /** Resolves an opened thumbnail by durable identity before consulting potentially shared URL aliases. */
@@ -165,7 +165,10 @@ export function attachmentGalleryZoomStops(geometry: AttachmentGalleryGeometry):
   const cover = Math.max(availableWidth / naturalWidth, availableHeight / naturalHeight);
   const stops = [1, fit, cover]
     .sort((left, right) => left - right)
-    .filter((value, index, all) => index === 0 || !sameScale(value, all[index - 1]));
+    .filter((value, index, all) => {
+      const previous = all[index - 1];
+      return previous === undefined || !sameScale(value, previous);
+    });
   return { stops, fit };
 }
 
@@ -176,14 +179,18 @@ export function attachmentGalleryZoomModel(
   const { stops, fit } = attachmentGalleryZoomStops(geometry);
   const target = validDimension(selectedScale ?? 0) ? selectedScale! : fit;
   let index = 0;
-  for (let candidate = 1; candidate < stops.length; candidate++)
-    if (Math.abs(stops[candidate] - target) < Math.abs(stops[index] - target)) index = candidate;
+  let scale = stops[0] ?? fit;
+  for (const [candidate, value] of stops.entries())
+    if (Math.abs(value - target) < Math.abs(scale - target)) {
+      index = candidate;
+      scale = value;
+    }
   const fitIndex = stops.findIndex((value) => sameScale(value, fit));
   return {
     stops,
     index,
     fitIndex: Math.max(0, fitIndex),
-    scale: stops[index],
+    scale,
     canZoomOut: index > 0,
     canZoomIn: index < stops.length - 1,
   };
@@ -315,7 +322,7 @@ export function attachmentGalleryDisplayBox(annotation: MediaAnnotation): MediaA
     (annotation.width >= ARROW_DISPLAY_MINIMUM && annotation.height >= ARROW_DISPLAY_MINIMUM)
   )
     return annotation;
-  const grow = (start: number, size: number) =>
+  const grow = (start: number, size: number): [number, number] =>
     size >= ARROW_DISPLAY_MINIMUM ? [start, size] : [start - (ARROW_DISPLAY_MINIMUM - size) / 2, ARROW_DISPLAY_MINIMUM];
   const [x, width] = grow(annotation.x, annotation.width),
     [y, height] = grow(annotation.y, annotation.height);
@@ -367,11 +374,15 @@ export function attachmentGalleryArrowEnds(
   mediaWidth: number,
   mediaHeight: number,
 ): ArrowEndGeometry[] {
-  if (annotation.shape?.type !== 'arrow' || annotation.shape.points.length < 2) return [];
+  if (annotation.shape?.type !== 'arrow') return [];
   const points = annotation.shape.points,
-    ends: [AnnotationArrowHead, (typeof points)[number], (typeof points)[number]][] = [
-      [annotation.shape.startHead ?? 'none', points[0], points[1]],
-      [annotation.shape.endHead ?? 'closed', points[points.length - 1], points[points.length - 2]],
+    [first, second] = points,
+    last = points.at(-1),
+    beforeLast = points.at(-2);
+  if (!first || !second || !last || !beforeLast) return [];
+  const ends: [AnnotationArrowHead, (typeof points)[number], (typeof points)[number]][] = [
+      [annotation.shape.startHead ?? 'none', first, second],
+      [annotation.shape.endHead ?? 'closed', last, beforeLast],
     ],
     localX = (pixels: number) => (pixels * ANNOTATION_EXTENT * 1000) / (mediaWidth * annotation.width),
     localY = (pixels: number) => (pixels * ANNOTATION_EXTENT * 1000) / (mediaHeight * annotation.height);
@@ -400,8 +411,9 @@ function attachmentGalleryArrowLine(annotation: MediaAnnotation, mediaWidth: num
   if (points.length < 2) return attachmentGalleryShapePath(annotation);
   const inset = (index: number, neighbor: number) => {
     const tip = points[index],
-      from = points[neighbor],
-      dx = ((from.x - tip.x) * mediaWidth) / ANNOTATION_EXTENT,
+      from = points[neighbor];
+    if (!tip || !from) return;
+    const dx = ((from.x - tip.x) * mediaWidth) / ANNOTATION_EXTENT,
       dy = ((from.y - tip.y) * mediaHeight) / ANNOTATION_EXTENT,
       length = Math.hypot(dx, dy);
     if (!length) return;
@@ -527,10 +539,10 @@ export function AttachmentGallery({
   annotationEnabled?: boolean;
   overlay?: SafeHtml;
 }) {
-  if (images.length === 0) return null;
   const index = Math.max(0, attachmentGalleryImageIndex(images, activeUrl)),
-    image = images[index],
-    video = isVideoAttachment(image.name),
+    image = images[index];
+  if (!image) return null;
+  const video = isVideoAttachment(image.name),
     timed = video || durationMs > 0 || annotations.some((annotation) => annotation.start_ms !== undefined),
     noun = video ? 'video' : 'image',
     zoom = attachmentGalleryZoomModel(geometry, selectedScale);

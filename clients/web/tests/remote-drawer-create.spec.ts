@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { expect, test, type WebSocketRoute } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 // HS2-72HT9Y: the shipped drawer, opened on a read-write remote project. The Rust fixture owns
@@ -227,12 +228,15 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
     await expect.poll(() => turns.length).toBe(1);
     await expect(chat).toContainText('Synthetic answer from remote host.');
     expect(launches.map((entry) => entry.body.cwd)).toEqual([server.root, server.root]);
-    expect(launches.map((entry) => entry.project)).toEqual([checkouts[0].remoteId, checkouts[0].remoteId]);
+    expect(launches.map((entry) => entry.project)).toEqual([
+      defined(checkouts[0]).remoteId,
+      defined(checkouts[0]).remoteId,
+    ]);
     expect(chats).toMatchObject([
       // No provider was picked, so the remote host starts its own saved default (HS2-1D2JED).
-      { project: checkouts[0].remoteId, body: { checkout: server.checkoutId, tool: 'default' } },
+      { project: defined(checkouts[0]).remoteId, body: { checkout: server.checkoutId, tool: 'default' } },
     ]);
-    expect(turns).toEqual([{ project: checkouts[0].remoteId, content: 'Synthetic remote chat turn' }]);
+    expect(turns).toEqual([{ project: defined(checkouts[0]).remoteId, content: 'Synthetic remote chat turn' }]);
     expect(sockets.length).toBeGreaterThanOrEqual(2);
     await page.setViewportSize({ width: 2048, height: 1128 });
     await page.screenshot({
@@ -283,8 +287,8 @@ test('explains read-only and revoked remote access in the drawer (HS2-NHB2XF)', 
       };
     });
     const sessions: Record<string, Array<{ id: string; cwd: string; alive: boolean; busy: boolean }>> = {
-      [tabs[0].remoteId]: [],
-      [tabs[1].remoteId]: [{ id: 'archive-shell', cwd: tabs[1].remoteId, alive: true, busy: false }],
+      [defined(tabs[0]).remoteId]: [],
+      [defined(tabs[1]).remoteId]: [{ id: 'archive-shell', cwd: defined(tabs[1]).remoteId, alive: true, busy: false }],
     };
     const attached: string[] = [];
     const sessionReads: string[] = [];
@@ -353,7 +357,7 @@ test('explains read-only and revoked remote access in the drawer (HS2-NHB2XF)', 
             return route.fulfill({ status: 401, json: { error: 'session revoked', code: 'unauthorized' } });
           const body = request.postDataJSON() as Record<string, unknown>;
           const created = { id: String(body.id), cwd: tab.remoteId, alive: true, busy: false };
-          sessions[tab.remoteId].push(created);
+          defined(sessions[tab.remoteId]).push(created);
           return route.fulfill({ status: 201, json: { ...created, launch_cwd: tab.remoteId } });
         }
         if (path === '/connections' || path === '/drive/sessions') return route.fulfill({ json: [] });
@@ -417,7 +421,7 @@ test('explains read-only and revoked remote access in the drawer (HS2-NHB2XF)', 
     await create();
     await expect(drawer.locator('[data-tab-kind="terminal"]')).toHaveCount(1);
     await expect(drawer.locator('[data-component="terminal-viewport"]')).toContainText('Live remote output');
-    expect(attached.every((url) => url.includes(encodeURIComponent(tabs[0].remoteId)))).toBe(true);
+    expect(attached.every((url) => url.includes(encodeURIComponent(defined(tabs[0]).remoteId)))).toBe(true);
 
     // The server revokes this computer: the refused creation re-reads the session once, and the drawer
     // then explains the revocation and disables starting items.

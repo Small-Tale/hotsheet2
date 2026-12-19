@@ -7,6 +7,7 @@ import { drawerSelectionView, type PendingDrawerTab } from '../drawer-tab-order'
 import type { Project } from '../interactions/types';
 import { handBackOperationId } from '../orchestration-hand-back';
 import type { DrawerAIChat } from '../project-drive';
+import { defined } from '../test-defined';
 import { createTerminalDrawerController, DRAWER_APPEAR_TIMEOUT_MS, DRAWER_CREATE_TIMEOUT_MS } from './terminal-drawer';
 
 const project: Project = {
@@ -509,7 +510,7 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     fetchMock.mockImplementation(() => Promise.resolve(new Response('no pty', { status: 500 })));
     const { views, dispose } = recordViews(bindings);
     await drawer.createProjectTerminal();
-    const failed = bindings.terminalDrawerPendingByProject.value.a[0];
+    const failed = defined(defined(bindings.terminalDrawerPendingByProject.value.a)[0]);
     expect(failed.failure).toBe('a: 500');
     expect(bindings.terminalDrawerSelected.value).toBe(failed.id);
     expect(bindings.terminalDashboardMessage.value).not.toBe('');
@@ -548,15 +549,15 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     await Promise.all([first, second]);
     expect(aborted).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    const failed = bindings.terminalDrawerPendingByProject.value.a[0];
+    const failed = defined(defined(bindings.terminalDrawerPendingByProject.value.a)[0]);
     expect(failed.failure).toContain('15 seconds on a');
     expect(bindings.terminalDashboardLoading.value).toBe(false);
     expect(bindings.terminalDrawerPendingByProject.value.a).toHaveLength(1);
     drawer.retryFailedDrawerTab(failed.id);
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).id).toBe(
-      JSON.parse(fetchMock.mock.calls[2][1]?.body as string).id,
+    expect(JSON.parse(defined(fetchMock.mock.calls[0])[1]?.body as string).id).toBe(
+      JSON.parse(defined(fetchMock.mock.calls[2])[1]?.body as string).id,
     );
     expect(bindings.terminalDrawerPendingByProject.value.a).toEqual([]);
   });
@@ -567,10 +568,10 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     bindings.terminalDrawerSelected.value = 't1';
     fetchMock.mockImplementation(() => Promise.resolve(new Response('unavailable', { status: 503 })));
     await drawer.createProjectTerminal();
-    const first = bindings.terminalDrawerPendingByProject.value.a[0];
+    const first = defined(defined(bindings.terminalDrawerPendingByProject.value.a)[0]);
     drawer.retryFailedDrawerTab(first.id);
     await vi.advanceTimersByTimeAsync(0);
-    const second = bindings.terminalDrawerPendingByProject.value.a[0];
+    const second = defined(defined(bindings.terminalDrawerPendingByProject.value.a)[0]);
     expect(second.failure).toContain('503');
     drawer.closeFailedDrawerTab(second.id);
     expect(bindings.terminalDrawerSelected.value).toBe('t1');
@@ -586,8 +587,8 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     expect(calls.refreshTerminalDashboard).toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(DRAWER_APPEAR_TIMEOUT_MS);
     await run;
-    expect(bindings.terminalDrawerPendingByProject.value.a[0]?.failure).toContain('did not appear');
-    drawer.closeFailedDrawerTab(bindings.terminalDrawerPendingByProject.value.a[0].id);
+    expect(defined(bindings.terminalDrawerPendingByProject.value.a)[0]?.failure).toContain('did not appear');
+    drawer.closeFailedDrawerTab(defined(defined(bindings.terminalDrawerPendingByProject.value.a)[0]).id);
 
     const later = drawer.createProjectTerminal();
     await vi.advanceTimersByTimeAsync(0);
@@ -615,8 +616,8 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(bindings.terminalDrawerPendingByProject.value.a).toHaveLength(2);
-    expect(bindings.terminalDrawerPendingByProject.value.a[0].failure).toContain('did not appear');
-    expect(bindings.terminalDrawerPendingByProject.value.a[1].failure).toContain('503');
+    expect(defined(bindings.terminalDrawerPendingByProject.value.a)[0]?.failure).toContain('did not appear');
+    expect(defined(bindings.terminalDrawerPendingByProject.value.a)[1]?.failure).toContain('503');
     expect(bindings.terminalDashboardLoading.value).toBe(false);
   });
 
@@ -660,7 +661,7 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
 
     fetchMock.mockImplementation(() => Promise.resolve(new Response('down', { status: 502 })));
     await drawer.createDrawerAIChat({ tool: 'claude', model: 'm', effort: 'e' }, { connectionId: 'c3' });
-    const failed = bindings.terminalDrawerPendingByProject.value.a[0];
+    const failed = defined(defined(bindings.terminalDrawerPendingByProject.value.a)[0]);
     expect(bindings.terminalDrawerSelected.value).toBe(failed.id);
     expect(failed.failure).toBe('a: 502');
     expect(bindings.error.value).not.toBe('');
@@ -692,7 +693,10 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
       ),
     );
     await drawer.createProjectTerminal({ tool: 'claude', model: 'm', effort: 'e', fallback: true }, 'sh');
-    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string) as Record<string, unknown>;
+    const body = JSON.parse((defined(fetchMock.mock.calls[0])[1] as RequestInit).body as string) as Record<
+      string,
+      unknown
+    >;
     expect(body).toEqual({ id: 'sh', cwd: '/work/a', connect: 'default' });
     expect(calls.showToast).toHaveBeenCalledWith('Started on codex. claude is at its usage limit.');
   });
@@ -724,7 +728,7 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     // The default's own model and permission mode never go along: each provider uses its own.
     expect(body).toEqual({ tool: 'default', checkout: 'a', connection_id: 'fb' });
     expect(tab).toMatchObject({ tool: 'codex', name: 'codex chat', model: 'codex-saved', effort: 'high' });
-    expect(bindings.terminalDrawerChatsByProject.value.a.at(-1)).toMatchObject({ tool: 'codex' });
+    expect(bindings.terminalDrawerChatsByProject.value.a?.at(-1)).toMatchObject({ tool: 'codex' });
     expect(calls.showToast).toHaveBeenLastCalledWith('Started on codex. claude is at its usage limit.');
 
     // A named provider is sent as is, and a default that started itself says nothing.
@@ -762,7 +766,7 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     await vi.advanceTimersByTimeAsync(DRAWER_CREATE_TIMEOUT_MS);
     await run;
     expect(bindings.drivePendingByProject.value.a).toBe(false);
-    expect(bindings.terminalDrawerPendingByProject.value.a[0].failure).toContain('15 seconds on a');
+    expect(defined(bindings.terminalDrawerPendingByProject.value.a)[0]?.failure).toContain('15 seconds on a');
     expect(bindings.error.value).toContain('15 seconds');
   });
 
@@ -887,7 +891,7 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
       const closing = drawer.closeDrawerTabIds(['t1']);
       order = ['t2'];
       await closing;
-      expect(bindings.terminalGroups.value[0].sessions.map((session) => session.id)).toEqual(['t2']);
+      expect(bindings.terminalGroups.value[0]?.sessions.map((session) => session.id)).toEqual(['t2']);
       // Not the selected tab: the placeholder stays selected while the create is in flight.
       expect(bindings.terminalDrawerSelected.value).toBe(pendingId);
       expect(bindings.terminalDrawerPendingByProject.value.a).toHaveLength(1);
@@ -916,10 +920,10 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
       const closing = drawer.closeDrawerTabIds(['t2']);
       order = ['t1'];
       await closing;
-      expect(bindings.terminalGroups.value[0].sessions.map((session) => session.id)).toEqual(['t1']);
+      expect(bindings.terminalGroups.value[0]?.sessions.map((session) => session.id)).toEqual(['t1']);
       created.release(new Response('no pty', { status: 500 }));
       await run;
-      const failed = bindings.terminalDrawerPendingByProject.value.a[0];
+      const failed = defined(defined(bindings.terminalDrawerPendingByProject.value.a)[0]);
       expect(failed.failure).toBe('a: 500');
       drawer.closeFailedDrawerTab(failed.id);
       // t2, the tab selected before the create, is gone: the drawer moves to the remaining tab.
@@ -943,10 +947,10 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
       const closing = drawer.closeDrawerTabIds(['t1']);
       order = [];
       await closing;
-      expect(bindings.terminalGroups.value[0].sessions).toEqual([]);
+      expect(bindings.terminalGroups.value[0]?.sessions).toEqual([]);
       created.release(new Response('no pty', { status: 500 }));
       await run;
-      drawer.closeFailedDrawerTab(bindings.terminalDrawerPendingByProject.value.a[0].id);
+      drawer.closeFailedDrawerTab(defined(defined(bindings.terminalDrawerPendingByProject.value.a)[0]).id);
       expect(bindings.terminalDrawerSelected.value).toBe('grid');
       expect(views).toEqual(['t1', 'pending:Terminal', 'grid']);
       dispose();
@@ -960,7 +964,9 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
       const first = drawer.createProjectTerminal(),
         second = drawer.createProjectTerminal();
       await Promise.all([first, second]);
-      const [one, two] = bindings.terminalDrawerPendingByProject.value.a;
+      const pendingTabs = defined(bindings.terminalDrawerPendingByProject.value.a);
+      const one = defined(pendingTabs[0]),
+        two = defined(pendingTabs[1]);
       expect(bindings.terminalDrawerSelected.value).toBe(two.id);
       // Closing the unselected failed tab leaves the selected one alone.
       drawer.closeFailedDrawerTab(one.id);

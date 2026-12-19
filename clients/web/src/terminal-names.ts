@@ -205,5 +205,5 @@ export function orchestratorTabNameKeep(name: string): number | undefined {
   const tail = name.slice(at + 2);
   if (tail.trim() === '') return undefined;
   const run = /^run (\S+)$/.exec(tail);
-  return run ? run[1].length : tail.length;
+  return (run?.[1] ?? tail).length;
 }

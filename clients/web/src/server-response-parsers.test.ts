@@ -65,6 +65,7 @@ import {
   type ResponseParser,
   ServerResponseShapeError,
 } from './server-response-parsers';
+import { defined } from './test-defined';
 
 describe('HS2-N0KNHK integration policy response boundary', () => {
   const registry = [
@@ -233,7 +234,7 @@ describe('HS2-2MZWZT advisory status parser', () => {
     pending_operations: [{ operation_id: 'op', state: 'needs_attention' }],
   };
   it('preserves pending state and refuses an unknown replay state', () => {
-    expect(parseAdvisoryClaimStatus(status).pending_operations[0].state).toBe('needs_attention');
+    expect(parseAdvisoryClaimStatus(status).pending_operations[0]?.state).toBe('needs_attention');
     expect(() =>
       parseAdvisoryClaimStatus({ ...status, pending_operations: [{ operation_id: 'op', state: 'lost' }] }),
     ).toThrow();
@@ -433,7 +434,7 @@ describe('server response parsers (HS2-34P6XY)', () => {
       skills: [],
     };
     const overview = { owner: 'builtin', explicit_selection: false, default_repository: '', sources: [source] };
-    expect(parseGuidanceOverview(overview).sources[0].rules[0]).toBe(rule);
+    expect(parseGuidanceOverview(overview).sources[0]?.rules[0]).toBe(rule);
     const malformed = { ...source, rules: [{ ...rule, version: 0.5 }] };
     expect(() => parseGuidanceOverview({ ...overview, sources: [malformed] })).toThrow('guidance');
   });
@@ -1114,7 +1115,9 @@ describe('HS2-ADHFKZ ticket-store sync health parser matches the Rust SyncHealth
       ticket: 'HS-ABC123',
       asked_at: '2026-11-13T08:00:00Z',
     };
-    const health = parseTicketStoreSyncReport(wire({ ...minimal, state: 'conflict', ai_help: ask })).stores[0]?.health;
+    const health = defined(
+      parseTicketStoreSyncReport(wire({ ...minimal, state: 'conflict', ai_help: ask })).stores[0]?.health,
+    );
     expect(health.ai_help?.ticket).toBe('HS-ABC123');
     expect(() => parseTicketStoreSyncReport(wire({ ...minimal, ai_help: { ...ask, outcome: 'pending' } }))).toThrow();
     expect(() => parseTicketStoreSyncReport(wire({ ...minimal, ai_help: { ...ask, mode: 'always' } }))).toThrow();
@@ -1122,7 +1125,7 @@ describe('HS2-ADHFKZ ticket-store sync health parser matches the Rust SyncHealth
 
   it('reads the HS2-9TV6A2 merge driver status and rejects an unknown one', () => {
     const repaired = { ...minimal, merge_driver: 'registered', merge_driver_repaired_at: '2026-11-12T08:00:00Z' };
-    const health = parseTicketStoreSyncReport(wire(repaired)).stores[0]?.health;
+    const health = defined(parseTicketStoreSyncReport(wire(repaired)).stores[0]?.health);
     expect(health.merge_driver).toBe('registered');
     expect(health.merge_driver_repaired_at).toBe('2026-11-12T08:00:00Z');
     expect(() => parseTicketStoreSyncReport(wire({ ...minimal, merge_driver: 'maybe' }))).toThrow();
@@ -1130,7 +1133,9 @@ describe('HS2-ADHFKZ ticket-store sync health parser matches the Rust SyncHealth
 
   it('reads HS2-RDPT34 stranded saved writes and rejects a malformed entry', () => {
     const stranded = [{ backup_ref: 'refs/hotsheet/sync-backup/1-saved-writes', paths: ['tickets/AB/one.md'] }];
-    const health = parseTicketStoreSyncReport(wire({ ...minimal, stranded_saved_writes: stranded })).stores[0]?.health;
+    const health = defined(
+      parseTicketStoreSyncReport(wire({ ...minimal, stranded_saved_writes: stranded })).stores[0]?.health,
+    );
     expect(health.stranded_saved_writes).toEqual(stranded);
     expect(() =>
       parseTicketStoreSyncReport(wire({ ...minimal, stranded_saved_writes: [{ backup_ref: 'x', paths: 'a' }] })),

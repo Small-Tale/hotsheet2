@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { waitForSettledMotion } from './settled-motion';
 import { installTerminalFixture, project } from './terminal-feedback-fixture';
@@ -889,11 +890,13 @@ test('keeps current terminal geometry through the complete drawer dashboard roun
   );
   await doubleClickDrawerRail(page, drawer);
   const maximizeFrames = await finishTerminalFrameSampling(page, maximizeFramesId),
-    firstMaximizedFrame = maximizeFrames.find(
-      (frame) => frame && Math.abs(frame.viewportHeight - maximizeFrames.find(Boolean)!.viewportHeight) > 40,
+    firstMaximizedFrame = defined(maximizeFrames).find(
+      (frame) => frame && Math.abs(frame.viewportHeight - defined(maximizeFrames).find(Boolean)!.viewportHeight) > 40,
     );
   expect(firstMaximizedFrame).toBeDefined();
-  expect(Math.abs(firstMaximizedFrame!.screenHeight - maximizeFrames.find(Boolean)!.screenHeight)).toBeGreaterThan(40);
+  expect(
+    Math.abs(firstMaximizedFrame!.screenHeight - defined(maximizeFrames).find(Boolean)!.screenHeight),
+  ).toBeGreaterThan(40);
   expect(firstMaximizedFrame!.contained).toBe(true);
   await expect(drawer).toHaveAttribute('data-maximized', 'true');
   await assertDedicated(dedicated);
@@ -907,11 +910,11 @@ test('keeps current terminal geometry through the complete drawer dashboard roun
   );
   await page.getByRole('button', { name: 'Workspace Grid' }).click();
   const dashboardFrames = await finishTerminalFrameSampling(page, dashboardFramesId),
-    firstDashboardFrame = dashboardFrames.findIndex(Boolean),
-    readyDashboardFrame = dashboardFrames.findIndex((frame) => frame?.ready === 'true');
+    firstDashboardFrame = defined(dashboardFrames).findIndex(Boolean),
+    readyDashboardFrame = defined(dashboardFrames).findIndex((frame) => frame?.ready === 'true');
   expect(firstDashboardFrame).toBeGreaterThanOrEqual(0);
   expect(readyDashboardFrame - firstDashboardFrame).toBeLessThanOrEqual(4);
-  expect(dashboardFrames.slice(firstDashboardFrame, readyDashboardFrame).every((frame) => frame?.hidden)).toBe(true);
+  expect(dashboardFrames?.slice(firstDashboardFrame, readyDashboardFrame).every((frame) => frame?.hidden)).toBe(true);
   const dashboard = page.getByRole('region', { name: 'Workspace Grid' }),
     tile = dashboard.locator('[data-terminal-key="terminal-feedback:terminal-new"]'),
     // The tile keeps the drawer's own instance (HS2-EYD24K) and claims a scaled 80×24 PTY, so
@@ -960,11 +963,11 @@ test('keeps current terminal geometry through the complete drawer dashboard roun
   );
   await tile.click();
   const magnifiedFrames = await finishTerminalFrameSampling(page, magnifiedFramesId),
-    firstMagnifiedFrame = magnifiedFrames.findIndex(Boolean),
-    readyMagnifiedFrame = magnifiedFrames.findIndex((frame) => frame?.ready === 'true');
+    firstMagnifiedFrame = defined(magnifiedFrames).findIndex(Boolean),
+    readyMagnifiedFrame = defined(magnifiedFrames).findIndex((frame) => frame?.ready === 'true');
   expect(firstMagnifiedFrame).toBeGreaterThanOrEqual(0);
   expect(readyMagnifiedFrame - firstMagnifiedFrame).toBeLessThanOrEqual(3);
-  expect(magnifiedFrames.slice(firstMagnifiedFrame, readyMagnifiedFrame).every((frame) => frame?.hidden)).toBe(true);
+  expect(magnifiedFrames?.slice(firstMagnifiedFrame, readyMagnifiedFrame).every((frame) => frame?.hidden)).toBe(true);
   const magnified = dashboard.getByRole('dialog', { name: 'Magnified Terminal New' });
   await assertFixedMagnified(magnified.locator('[data-display-mode="interactive"]'));
   await magnified.click({ position: { x: 5, y: 5 } });
@@ -1198,7 +1201,7 @@ test('renders dedicated terminal glyphs at 80xM through DOM on Mobile Safari (HS
         const { geometryReady, gridSize, physicalScale } = element.dataset;
         const [columns, rows] = (gridSize ?? '').split('x').map(Number);
         const scale = Number(physicalScale);
-        return geometryReady === 'true' && columns === 80 && rows > 24 && scale > 0 && scale < 1;
+        return geometryReady === 'true' && columns === 80 && rows! > 24 && scale > 0 && scale < 1;
       }),
     )
     .toBe(true);
@@ -1473,7 +1476,7 @@ test('scrolls phone dedicated and magnified terminals with a finger drag (HS2-KF
               target.dispatchEvent(event);
             },
             frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-          let current = touch(points.ys[0]);
+          let current = touch(points.ys[0]!);
           send('touchstart', [current], [current]);
           for (const y of points.ys.slice(1)) {
             await frame();
@@ -2004,7 +2007,7 @@ test('holds drawer terminal geometry through a sidebar drag and refits once on r
   await expect.poll(() => viewport.getAttribute('data-grid-size')).not.toBe(before);
   const [beforeCols] = before!.split('x').map(Number),
     [afterCols] = (await viewport.getAttribute('data-grid-size'))!.split('x').map(Number);
-  expect(afterCols).toBeLessThan(beforeCols);
+  expect(afterCols).toBeLessThan(defined(beforeCols));
   await expect.poll(async () => (await resizes()).slice(claimed)).toEqual([afterCols]);
 
   // A second drag back holds again and refits again, once.
@@ -2017,7 +2020,7 @@ test('holds drawer terminal geometry through a sidebar drag and refits once on r
   await page.mouse.up();
   await expect
     .poll(async () => Number((await viewport.getAttribute('data-grid-size'))!.split('x')[0]))
-    .toBeGreaterThan(afterCols);
+    .toBeGreaterThan(defined(afterCols));
   const widened = Number((await viewport.getAttribute('data-grid-size'))!.split('x')[0]);
   await expect.poll(async () => (await resizes()).slice(claimed)).toEqual([afterCols, widened]);
 });

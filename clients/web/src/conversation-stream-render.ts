@@ -50,6 +50,8 @@ export function streamedContentOnly(
       after = next.messages[index];
     if (before === after) continue;
     if (
+      !before ||
+      !after ||
       changed !== undefined ||
       before.id !== after.id ||
       after.id !== next.activeAssistantId ||

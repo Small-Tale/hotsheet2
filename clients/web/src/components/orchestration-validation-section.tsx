@@ -56,7 +56,7 @@ export function OrchestrationValidationSection({
         >
           Run Validation
         </Button>
-        {pending.length > 0 ? (
+        {pending[0] ? (
           <Button
             size="compact"
             action={ORCHESTRATION_ACTIONS.showOrchestrationRequest.value}

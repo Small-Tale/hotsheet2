@@ -288,7 +288,9 @@ function ConversationActivityGroup({
 }) {
   // Collapsed by default to the latest item; the group keeps its first activity id while items
   // append, so a new item arriving while collapsed replaces the visible line (HS2-Y3SGH3).
-  const groupId = activity[0].id,
+  const first = activity[0];
+  if (!first) return null;
+  const groupId = first.id,
     visible = expanded ? activity : activity.slice(-1),
     listId = `ai-conversation-activity-${connectionId ?? 'conversation'}-${groupId}`,
     count = activity.length;

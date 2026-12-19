@@ -51,7 +51,7 @@ export function terminalTicketLinksForBufferLine(
     const endOffset = startOffset + match[0].length - 1;
     const start = positions[startOffset];
     const end = positions[endOffset];
-    if (bufferLineNumber < start.y || bufferLineNumber > end.y) continue;
+    if (!start || !end || bufferLineNumber < start.y || bufferLineNumber > end.y) continue;
     links.push({
       text: match[0],
       range: { start: { x: start.x, y: start.y }, end: { x: end.x + end.width - 1, y: end.y } },

@@ -16,6 +16,7 @@ import {
 import { createChangeStreamWorkerRuntime, createWorkerChangeClient } from './change-stream-worker-runtime';
 import type { ProjectChangeSink, ProjectChangeTransportOptions } from './project-change-poll';
 import { createProjectChangeWake } from './project-change-poll';
+import { defined } from './test-defined';
 
 const event = (cursor: number | undefined, kind: ChangeEventKind = 'changed', slug = 'HS2-ONE'): ChangeEvent => ({
   store: 'local',
@@ -258,10 +259,11 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     runtime.handle(open('b', 2, { resume: { cursor: 8 } }));
     runtime.handle('garbage');
     expect(runtime.projects()).toEqual(['a', 'b']);
-    expect(runs[1].options.resume).toEqual({ cursor: 8 });
+    expect(runs[1]?.options.resume).toEqual({ cursor: 8 });
     // A burst on project a, never acknowledged, does not block project b.
-    for (let cursor = 1; cursor <= 5; cursor += 1) await runs[0].sink.deliver(page(cursor, [event(cursor)]), false);
-    await runs[1].sink.resync('reconnect', 8);
+    for (let cursor = 1; cursor <= 5; cursor += 1)
+      await defined(runs[0]).sink.deliver(page(cursor, [event(cursor)]), false);
+    await defined(runs[1]).sink.resync('reconnect', 8);
     expect(batches(posted).map((batch) => [batch.project, batch.seq])).toEqual([
       ['a', 1],
       ['b', 1],
@@ -270,7 +272,7 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     const coalesced = batches(posted).at(-1)!;
     expect(coalesced).toMatchObject({ project: 'a', seq: 2, kind: 'deliver' });
     expect(coalesced.kind === 'deliver' && coalesced.response.events.map((item) => item.cursor)).toEqual([2, 3, 4, 5]);
-    runs[0].options.onError?.(new Error('socket gap'));
+    defined(runs[0]).options.onError?.(new Error('socket gap'));
     expect(posted.at(-1)).toEqual({ type: 'error', project: 'a', generation: 1, message: 'socket gap' });
   });
 
@@ -282,22 +284,22 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     runtime.handle(open('a', 2)); // stale reopen
     expect(runs).toHaveLength(1);
     runtime.handle({ type: 'close', project: 'a', generation: 2 }); // stale close
-    expect(runs[0].signal.aborted).toBe(false);
+    expect(runs[0]?.signal.aborted).toBe(false);
     runtime.handle(open('a', 4));
-    expect(runs[0].signal.aborted).toBe(true);
-    await runs[0].sink.deliver(page(1, [event(1)]), false);
-    runs[0].options.onError?.('late');
+    expect(runs[0]?.signal.aborted).toBe(true);
+    await defined(runs[0]).sink.deliver(page(1, [event(1)]), false);
+    defined(runs[0]).options.onError?.('late');
     expect(posted).toEqual([]);
-    await runs[1].sink.deliver(page(1, [event(1)]), false);
+    await defined(runs[1]).sink.deliver(page(1, [event(1)]), false);
     runtime.handle({ type: 'ack', project: 'a', generation: 3, seq: 1 }); // stale ack
-    await runs[1].sink.deliver(page(2, [event(2)]), false);
+    await defined(runs[1]).sink.deliver(page(2, [event(2)]), false);
     expect(batches(posted)).toHaveLength(1);
     runtime.handle({ type: 'close', project: 'a', generation: 4 });
-    expect(runs[1].signal.aborted).toBe(true);
+    expect(runs[1]?.signal.aborted).toBe(true);
     expect(runtime.projects()).toEqual([]);
     runtime.handle(open('b', 5));
     runtime.dispose();
-    expect(runs[2].signal.aborted).toBe(true);
+    expect(runs[2]?.signal.aborted).toBe(true);
   });
 
   it('runs the real transport across repeats, withheld events, genuine cursor gaps and reconnect replay', async () => {
@@ -339,19 +341,19 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     });
     // HS2-EZN3NY: an uncontended direct handshake holds the caller's window, not a 1 s cap.
     expect(polls[0]).toMatch(/^http:\/\/host\/p\/a\/ws\/poll\?timeout_ms=2[45]\d{3}&client=tab-1$/u);
-    sockets[0].open();
+    defined(sockets[0]).open();
     await vi.waitFor(() => {
       expect(polls).toHaveLength(2);
     });
     expect(polls[1]).toContain('timeout_ms=0&since=10');
-    sockets[0].message(event(11)); // live
-    sockets[0].message(event(11)); // repeat
-    sockets[0].message(event(9)); // out of order (already replayed)
-    sockets[0].message(event(undefined, 'announce'));
+    defined(sockets[0]).message(event(11)); // live
+    defined(sockets[0]).message(event(11)); // repeat
+    defined(sockets[0]).message(event(9)); // out of order (already replayed)
+    defined(sockets[0]).message(event(undefined, 'announce'));
     // HS2-SY7XST: a withheld event fills the cursor position without reaching the sink.
-    sockets[0].message({ cursor: 12, kind: 'withheld', store: '', id: '', slug: '' });
-    sockets[0].message(event(13));
-    sockets[0].message(event(15)); // genuine gap: 14 missing
+    defined(sockets[0]).message({ cursor: 12, kind: 'withheld', store: '', id: '', slug: '' });
+    defined(sockets[0]).message(event(13));
+    defined(sockets[0]).message(event(15)); // genuine gap: 14 missing
     await vi.waitFor(() => {
       expect(polls.length).toBeGreaterThanOrEqual(3);
     });
@@ -371,13 +373,13 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     expect(posted.some((message) => message.type === 'error' && message.message.includes('jumped from 13 to 15'))).toBe(
       true,
     );
-    sockets[1].open();
+    defined(sockets[1]).open();
     await vi.waitFor(() => {
       expect(polls).toHaveLength(5);
     });
     expect(polls[4]).toContain('timeout_ms=0&since=15');
     runtime.dispose();
-    expect(sockets[1].readyState).toBe(3);
+    expect(sockets[1]?.readyState).toBe(3);
   });
 
   it('shares one multiplexed long-poll across projects whose bridge advertises it (HS2-6W1NNF)', async () => {
@@ -402,7 +404,7 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     await vi.waitFor(() => {
       expect(batches(posted)).toHaveLength(2);
     }, 3_000);
-    expect(requests[0].body).toMatchObject({ client: 'tab-1', polls: [{ project: 'a' }, { project: 'b' }] });
+    expect(requests[0]?.body).toMatchObject({ client: 'tab-1', polls: [{ project: 'a' }, { project: 'b' }] });
     expect(
       batches(posted).map((batch) => [batch.project, batch.kind, 'cursor' in batch ? batch.cursor : undefined]),
     ).toEqual([
@@ -413,7 +415,7 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     await vi.waitFor(() => {
       expect(requests).toHaveLength(2);
     });
-    expect(requests[1].body.polls.map((poll) => poll.project)).toEqual(['a', 'b']);
+    expect(requests[1]?.body.polls.map((poll) => poll.project)).toEqual(['a', 'b']);
     runtime.dispose();
   });
 
@@ -455,16 +457,16 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     runtime.handle(open('a', 1, { ...mux, webSocketUrl: 'ws://host/p/a/ws/sync', resume: { cursor: 7 } }));
     runtime.handle(open('b', 1, { ...mux, webSocketUrl: 'ws://host/p/b/ws/sync', resume: { cursor: 19 } }));
     expect(runs.map((run) => run.options.resume?.cursor)).toEqual([7, 19]);
-    const a = runs[0].options.openWebSocket!('ws://host/p/a/ws/sync');
-    const b = runs[1].options.openWebSocket!('ws://host/p/b/ws/sync');
+    const a = defined(runs[0]).options.openWebSocket!('ws://host/p/a/ws/sync');
+    const b = defined(runs[1]).options.openWebSocket!('ws://host/p/b/ws/sync');
     expect(sockets.map((socket) => socket.url)).toEqual(['ws://host/__hotsheet/change-mux/ws']);
     const seen: string[] = [];
     a.addEventListener('message', (event) => seen.push(`a:${JSON.parse(event.data as string).cursor}`));
     b.addEventListener('message', (event) => seen.push(`b:${JSON.parse(event.data as string).cursor}`));
-    sockets[0].open();
-    sockets[0].message({ version: 2, type: 'subscribed', client: 'tab-1', project: 'a', subscription: 1 });
-    sockets[0].message({ version: 2, type: 'subscribed', client: 'tab-1', project: 'b', subscription: 2 });
-    sockets[0].message({
+    defined(sockets[0]).open();
+    defined(sockets[0]).message({ version: 2, type: 'subscribed', client: 'tab-1', project: 'a', subscription: 1 });
+    defined(sockets[0]).message({ version: 2, type: 'subscribed', client: 'tab-1', project: 'b', subscription: 2 });
+    defined(sockets[0]).message({
       version: 2,
       type: 'event',
       client: 'tab-1',
@@ -472,7 +474,7 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
       subscription: 2,
       data: '{"cursor":20}',
     });
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'event',
       client: 'tab-1',
@@ -504,11 +506,11 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     const mux = { changeMuxUrl: 'http://host/__hotsheet/change-mux/poll' };
     runtime.handle(open('a', 1, { ...mux, webSocketUrl: 'ws://host/p/a/ws/sync' }));
     runtime.handle(open('b', 1, { ...mux, webSocketUrl: 'ws://host/p/b/ws/sync' }));
-    runs[0].options.openWebSocket!('ws://host/p/a/ws/sync');
-    runs[1].options.openWebSocket!('ws://host/p/b/ws/sync');
-    sockets[0].open();
+    defined(runs[0]).options.openWebSocket!('ws://host/p/a/ws/sync');
+    defined(runs[1]).options.openWebSocket!('ws://host/p/b/ws/sync');
+    defined(sockets[0]).open();
     // Announced before the page's hello: remembered, not yet posted.
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'subscribed',
       client: 'tab-1',
@@ -523,7 +525,7 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
       { type: 'client-build', version: CHANGE_STREAM_CLIENT_BUILD_VERSION, build: 'bundle-1111' },
     ]);
     // The same build on another answer, a `closed` answer, or an event adds nothing.
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'subscribed',
       client: 'tab-1',
@@ -531,10 +533,17 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
       subscription: 2,
       client_build: 'bundle-1111',
     });
-    sockets[0].message({ version: 2, type: 'event', client: 'tab-1', project: 'b', subscription: 2, data: '{}' });
+    defined(sockets[0]).message({
+      version: 2,
+      type: 'event',
+      client: 'tab-1',
+      project: 'b',
+      subscription: 2,
+      data: '{}',
+    });
     expect(relays()).toHaveLength(1);
     // A reconnect onto a newer host build relays the new id; an older host omits it and changes nothing.
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'closed',
       client: 'tab-1',
@@ -542,7 +551,7 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
       subscription: 2,
       client_build: 'bundle-2222',
     });
-    sockets[0].message({ version: 2, type: 'subscribed', client: 'tab-1', project: 'a', subscription: 1 });
+    defined(sockets[0]).message({ version: 2, type: 'subscribed', client: 'tab-1', project: 'a', subscription: 1 });
     expect(relays().map((message) => (message as { build: string }).build)).toEqual(['bundle-1111', 'bundle-2222']);
     // A repeated hello (a restarted page host) hears the current build again, after its ready.
     runtime.handle({ type: 'hello', protocol: CHANGE_STREAM_WORKER_PROTOCOL });
@@ -562,11 +571,11 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     const mux = { changeMuxUrl: 'http://host/__hotsheet/change-mux/poll' };
     runtime.handle(open('a', 1, mux));
     runtime.handle(open('b', 1, mux));
-    await runs[0].sink.deliver(page(1, [event(1)]), false);
-    await runs[0].sink.deliver(page(2, [event(2)]), false);
-    await runs[0].sink.deliver(page(3, [event(3)]), false);
-    await runs[0].sink.deliver(page(4, [event(4)]), false);
-    await runs[1].sink.deliver(page(20, [event(20, 'changed', 'HS2-B')]), false);
+    await defined(runs[0]).sink.deliver(page(1, [event(1)]), false);
+    await defined(runs[0]).sink.deliver(page(2, [event(2)]), false);
+    await defined(runs[0]).sink.deliver(page(3, [event(3)]), false);
+    await defined(runs[0]).sink.deliver(page(4, [event(4)]), false);
+    await defined(runs[1]).sink.deliver(page(20, [event(20, 'changed', 'HS2-B')]), false);
     expect(batches(posted).map((batch) => batch.project)).toEqual(['a', 'b']);
     runtime.handle({ type: 'ack', project: 'a', generation: 1, seq: 1 });
     expect(batches(posted).at(-1)).toMatchObject({
@@ -678,15 +687,15 @@ describe('change-stream worker host (HS2-SH9179)', () => {
     host.start('a', a.options, { apiUrl: 'http://host/p/a', webSocketUrl: 'ws://host/p/a/ws/sync' });
     host.start('b', b.options, { apiUrl: 'http://host/p/b' });
     expect(memory.received.map((message) => message.type)).toEqual(['hello', 'open', 'open']);
-    await transports.runs[0].sink.resync('initial', 4);
-    await transports.runs[0].sink.deliver(page(5, [event(5)]), false);
-    await transports.runs[0].sink.deliver(page(6, [event(6, 'activity')]), false);
-    await transports.runs[1].sink.deliver(page(2, [event(2)], true), false);
+    await defined(transports.runs[0]).sink.resync('initial', 4);
+    await defined(transports.runs[0]).sink.deliver(page(5, [event(5)]), false);
+    await defined(transports.runs[0]).sink.deliver(page(6, [event(6, 'activity')]), false);
+    await defined(transports.runs[1]).sink.deliver(page(2, [event(2)], true), false);
     await vi.waitFor(() => {
       expect(a.log).toEqual(['resync:initial', 'events:5,6', 'refresh']);
     });
     expect(b.log).toEqual(['resync:overflow', 'events:2', 'refresh']);
-    transports.runs[0].options.onError?.(new Error('lost'));
+    defined(transports.runs[0]).options.onError?.(new Error('lost'));
     await vi.waitFor(() => {
       expect(a.options.onError).toHaveBeenCalled();
     });
@@ -729,8 +738,8 @@ describe('change-stream worker host (HS2-SH9179)', () => {
     stop();
     stop();
     expect(memory.received.at(-1)).toMatchObject({ type: 'close', project: 'a' });
-    expect(transports.runs[0].signal.aborted).toBe(true);
-    await transports.runs[0].sink.deliver(page(1, [event(1)]), false);
+    expect(transports.runs[0]?.signal.aborted).toBe(true);
+    await defined(transports.runs[0]).sink.deliver(page(1, [event(1)]), false);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(a.log).toEqual([]);
     host.dispose();
@@ -751,18 +760,18 @@ describe('change-stream worker host (HS2-SH9179)', () => {
       b = consumerOptions();
     host.start('a', a.options, { apiUrl: 'http://host/p/a' });
     host.start('b', b.options, { apiUrl: 'http://host/p/b' });
-    await transports.runs[0].sink.resync('initial', 4);
-    await transports.runs[0].sink.deliver(page(6, [event(5), event(6)]), false);
+    await defined(transports.runs[0]).sink.resync('initial', 4);
+    await defined(transports.runs[0]).sink.deliver(page(6, [event(5), event(6)]), false);
     await vi.waitFor(() => {
       expect(a.log).toContain('events:5,6');
     });
     const generation = host.generation('a');
-    workers[0].crash();
-    expect(workers[0].isTerminated()).toBe(true);
+    defined(workers[0]).crash();
+    expect(workers[0]?.isTerminated()).toBe(true);
     await vi.waitFor(() => {
       expect(workers).toHaveLength(2);
     });
-    const reopened = workers[1].received.filter((message) => message.type === 'open');
+    const reopened = defined(workers[1]).received.filter((message) => message.type === 'open');
     expect(reopened).toEqual([
       expect.objectContaining({ project: 'a', resume: { cursor: 6 } }),
       // b never applied anything: it reconciles with a fresh handshake as a reconnect.
@@ -770,13 +779,13 @@ describe('change-stream worker host (HS2-SH9179)', () => {
     ]);
     expect(host.generation('a')).toBeGreaterThan(generation!);
     // Replay overlaps what was applied before the crash; the repeated events are dropped.
-    await transports.runs[2].sink.deliver(page(7, [event(6), event(7)]), false);
+    await defined(transports.runs[2]).sink.deliver(page(7, [event(6), event(7)]), false);
     await vi.waitFor(() => {
       expect(a.log).toContain('events:7');
     });
     expect(a.log.filter((line) => line.includes('6'))).toEqual(['events:5,6']);
     // A message from the old generation (crashed worker) is ignored.
-    await transports.runs[0].sink.deliver(page(9, [event(9)]), false);
+    await defined(transports.runs[0]).sink.deliver(page(9, [event(9)]), false);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(a.log.some((line) => line.includes('9'))).toBe(false);
     host.dispose();
@@ -799,12 +808,12 @@ describe('change-stream worker host (HS2-SH9179)', () => {
     const a = consumerOptions();
     host.start('a', a.options, { apiUrl: 'http://host/p/a' });
     try {
-      await transports.runs[0].sink.resync('initial', 9, 'old-ring');
-      await transports.runs[0].sink.deliver({ ...page(2, [event(2)], true), epoch: 'new-ring' }, true);
+      await defined(transports.runs[0]).sink.resync('initial', 9, 'old-ring');
+      await defined(transports.runs[0]).sink.deliver({ ...page(2, [event(2)], true), epoch: 'new-ring' }, true);
       await vi.waitFor(() => {
         expect(a.log).toEqual(['resync:initial', 'resync:overflow', 'events:2', 'refresh']);
       });
-      workers[0].crash();
+      defined(workers[0]).crash();
       const resume = { cursor: 2, epoch: 'new-ring' };
       if (maxRestarts === 0) {
         await vi.waitFor(() => {
@@ -840,16 +849,16 @@ describe('change-stream worker host (HS2-SH9179)', () => {
     });
     const a = consumerOptions();
     looping.start('a', a.options, { apiUrl: 'http://host/p/a' });
-    await transports.runs[0].sink.resync('initial', 3);
+    await defined(transports.runs[0]).sink.resync('initial', 3);
     await vi.waitFor(() => {
       expect(a.log).toEqual(['resync:initial']);
     });
-    workers[0].crash();
+    defined(workers[0]).crash();
     await vi.waitFor(() => {
       expect(workers).toHaveLength(2);
     });
     now = 10;
-    workers[1].crash();
+    defined(workers[1]).crash();
     await vi.waitFor(() => {
       expect(startFallback).toHaveBeenCalledTimes(1);
     });
@@ -915,7 +924,7 @@ describe('waking a worker-hosted change stream (HS2-ZTAJ1R)', () => {
     const stop = host.start('a', { ...consumerOptions().options, wake }, { apiUrl: 'http://host/p/a' });
     // The host posts the wake for the project's current generation; the worker's transport receives it.
     const woken = vi.fn();
-    const transportWake = transports.runs[0].options.wake;
+    const transportWake = defined(transports.runs[0]).options.wake;
     expect(transportWake).toBeDefined();
     transportWake?.subscribe(woken);
     wake.wake();

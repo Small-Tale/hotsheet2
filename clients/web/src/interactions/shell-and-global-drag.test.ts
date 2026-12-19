@@ -1,6 +1,7 @@
 import { signal } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import { ticketDropTarget } from '../ticket-drop-target';
 import { type ShellAndGlobalInteractionsDependencies, wireShellAndGlobalInteractions } from './shell-and-global';
 
@@ -91,16 +92,16 @@ describe('ticket drop targets accept on dragenter (HS2-SSD28G)', () => {
   it('accepts an OS file drag onto a project tab on the enter alone (HS2-1CW64N)', () => {
     const [enter] = handlers('dragenter', '[data-ticket-drop-project]'),
       [over] = handlers('dragover', '[data-ticket-drop-project]');
-    expect(enter.handle).toBe(over.handle);
+    expect(enter?.handle).toBe(defined(over).handle);
     const tab = element({ ticketDropProject: 'local' }),
       label = element({}, tab);
     const files = { ...dragEvent('dragenter', label), dataTransfer: { types: ['Files'], dropEffect: 'none' } };
-    enter.handle(files as never, tab as never);
+    defined(enter).handle(files as never, tab as never);
     expect(files.preventDefault).toHaveBeenCalledOnce();
     expect(files.dataTransfer.dropEffect).toBe('copy');
     // A ticket drag or a drag without files is left to the ticket-copy handler.
     const text = { ...dragEvent('dragenter', label), dataTransfer: { types: ['text/plain'], dropEffect: 'none' } };
-    enter.handle(text as never, tab as never);
+    defined(enter).handle(text as never, tab as never);
     expect(text.preventDefault).not.toHaveBeenCalled();
   });
 
@@ -110,19 +111,19 @@ describe('ticket drop targets accept on dragenter (HS2-SSD28G)', () => {
     const [enter] = handlers('dragenter', STATUS_TARGETS);
     // No drag in progress: the enter is not accepted.
     const idle = dragEvent('dragenter', label);
-    enter.handle(idle as never, column as never);
+    defined(enter).handle(idle as never, column as never);
     expect(idle.preventDefault).not.toHaveBeenCalled();
     expect(ticketDropTarget.value).toBeUndefined();
 
     dependencies.draggedTickets = { keys: ['git:a'], source };
     const crossing = dragEvent('dragenter', label);
-    enter.handle(crossing as never, column as never);
+    defined(enter).handle(crossing as never, column as never);
     expect(crossing.preventDefault).toHaveBeenCalledOnce();
     expect(crossing.dataTransfer.dropEffect).toBe('move');
     expect(ticketDropTarget.value).toBe('column:started');
     // The next dragover keeps the same answer.
     const over = dragEvent('dragover', label);
-    handlers('dragover', STATUS_TARGETS)[0].handle(over as never, column as never);
+    defined(handlers('dragover', STATUS_TARGETS)[0]).handle(over as never, column as never);
     expect(over.preventDefault).toHaveBeenCalledOnce();
     expect(ticketDropTarget.value).toBe('column:started');
   });
@@ -132,13 +133,13 @@ describe('ticket drop targets accept on dragenter (HS2-SSD28G)', () => {
       [enter] = handlers('dragenter', UNGROUP_TARGET);
     dependencies.draggedTickets = { keys: ['git:a'], source };
     const entering = dragEvent('dragenter', zone);
-    enter.handle(entering as never, zone as never);
+    defined(enter).handle(entering as never, zone as never);
     expect(entering.preventDefault).toHaveBeenCalledOnce();
     expect(entering.dataTransfer.dropEffect).toBe('move');
     // Over a group inside the zone, the group takes the drop instead.
     const group = element({ ticketDropGroup: 'G2' }, zone),
       overGroup = dragEvent('dragenter', group);
-    enter.handle(overGroup as never, zone as never);
+    defined(enter).handle(overGroup as never, zone as never);
     expect(overGroup.preventDefault).not.toHaveBeenCalled();
   });
 });
@@ -205,11 +206,11 @@ describe('HS2-Z5Y2DS drops on the merged Completed column', () => {
       [enter] = handlers('dragenter', '[data-ticket-drop-group]');
     dependencies.draggedTickets = { keys: ['git:v'], source };
     const verified = dragEvent('dragenter', group);
-    enter.handle(verified as never, group as never);
+    defined(enter).handle(verified as never, group as never);
     expect(verified.preventDefault).toHaveBeenCalledOnce();
     dependencies.draggedTickets = { keys: ['git:s'], source };
     const started = dragEvent('dragenter', group);
-    enter.handle(started as never, group as never);
+    defined(enter).handle(started as never, group as never);
     expect(started.preventDefault).not.toHaveBeenCalled();
   });
 
@@ -217,7 +218,7 @@ describe('HS2-Z5Y2DS drops on the merged Completed column', () => {
     const { column, group } = mergedColumn(),
       [onColumn] = handlers('drop', '[data-ticket-drop-status]');
     dependencies.draggedTickets = { keys: ['git:v'], source };
-    onColumn.handle(drop(group) as never, column as never);
+    defined(onColumn).handle(drop(group) as never, column as never);
     expect(setGroup).toHaveBeenCalledWith(['git:v'], 'G2');
     expect(execute).not.toHaveBeenCalled();
     expect(bulk).not.toHaveBeenCalled();
@@ -231,13 +232,13 @@ describe('HS2-Z5Y2DS drops on the merged Completed column', () => {
       { keys: ['git:v', 'git:c'], source, wholeGroup: true },
     ]) {
       dependencies.draggedTickets = draggedTickets;
-      onColumn.handle(drop(column) as never, column as never);
+      defined(onColumn).handle(drop(column) as never, column as never);
     }
     expect(execute).not.toHaveBeenCalled();
     expect(bulk).not.toHaveBeenCalled();
     // A ticket from another column still takes the column's status.
     dependencies.draggedTickets = { keys: ['git:s'], source };
-    onColumn.handle(drop(column) as never, column as never);
+    defined(onColumn).handle(drop(column) as never, column as never);
     expect(execute).toHaveBeenCalledWith('git:s', { status: 'completed' });
   });
 });

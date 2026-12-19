@@ -107,6 +107,7 @@ export function GuidanceSettingsDemo() {
     source_registration_suggested: false,
     first_accept_replaces_bundled_default: false,
   };
+  const pinnedCommit = '1111111111111111111111111111111111111111';
   const updateOverview: GuidanceOverview = {
     owner: 'builtin',
     explicit_selection: true,
@@ -116,7 +117,7 @@ export function GuidanceSettingsDemo() {
         id: 'playbook',
         repository: 'https://example.test/playbook.git',
         requested_ref: 'main',
-        commit: '1111111111111111111111111111111111111111',
+        commit: pinnedCommit,
         rules: [
           {
             name: 'example',
@@ -135,7 +136,7 @@ export function GuidanceSettingsDemo() {
   const update = {
     id: 'playbook',
     requested_ref: 'main',
-    pinned_commit: updateOverview.sources[0].commit,
+    pinned_commit: pinnedCommit,
     observed_commit: '2222222222222222222222222222222222222222',
     state: 'revision_changed' as const,
     other_refs: [{ reference: 'refs/tags/v2', commit: '3333333333333333333333333333333333333333' }],
@@ -263,7 +264,9 @@ export function GuidanceSettingsDemo() {
           recommendations={{
             ...recommendations,
             changes: [],
-            candidates: [{ ...recommendations.candidates[0], selected: true, state: 'accepted' }],
+            candidates: recommendations.candidates
+              .slice(0, 1)
+              .map((candidate) => ({ ...candidate, selected: true, state: 'accepted' })),
           }}
         />
       </CatalogExample>

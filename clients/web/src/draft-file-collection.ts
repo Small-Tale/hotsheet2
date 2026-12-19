@@ -59,7 +59,8 @@ export type DraftCensus = { ok: true; ids: Set<string> } | { ok: false; reason: 
 export function parseDraftFileKey(key: unknown): { kind: string; project: string; id: string } | undefined {
   if (typeof key !== 'string') return undefined;
   const match = /^(composer|not-working):(.+):([^:]+)$/.exec(key);
-  return match ? { kind: match[1], project: match[2], id: match[3] } : undefined;
+  const [, kind, project, id] = match ?? [];
+  return kind && project && id ? { kind, project, id } : undefined;
 }
 
 function strictReferences(value: unknown, where: string): string[] | string {

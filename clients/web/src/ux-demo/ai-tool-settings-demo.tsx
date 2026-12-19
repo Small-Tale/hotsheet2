@@ -22,8 +22,10 @@ export function AiToolSettingsDemo() {
         <AiToolSettings
           tools={[
             ...demoAiTools,
-            { ...demoAiTools[0], id: 'gemini', display_name: 'Gemini' },
-            { ...demoAiTools[0], id: 'qwen', display_name: 'Qwen' },
+            ...demoAiTools.slice(0, 1).flatMap((tool) => [
+              { ...tool, id: 'gemini', display_name: 'Gemini' },
+              { ...tool, id: 'qwen', display_name: 'Qwen' },
+            ]),
           ]}
           selection={{ tool: 'codex', fallback_tools: ['qwen', 'claude'], model: 'gpt-5.6' }}
         />

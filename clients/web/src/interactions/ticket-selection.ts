@@ -230,8 +230,9 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       ),
       selected = [...next.selected];
     // One ticket is an ordinary single selection, so the inspector shows it.
-    if (selected.length === 1) {
-      void selectTickets(selected[0], undefined, [selected[0]]);
+    const [only] = selected;
+    if (selected.length === 1 && only) {
+      void selectTickets(only, undefined, [only]);
       return;
     }
     selectMany(selected, next.anchor);
@@ -436,12 +437,12 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
   );
   lifetime.add(
     delegate(document.body, 'click', TICKET_SELECTION_ACTIONS.openSelectedTicketActions.selector, (_event, target) => {
-      const selected = selectedRows();
-      if (selected.length === 0) return;
+      const [first] = selectedRows();
+      if (!first) return;
       // The menu anchors to the button, trailing edges aligned, below it when it fits (HS2-52JZA3).
       ticketContextMenu.value = {
         ...menuTriggerAnchor(target as HTMLElement),
-        ticketKey: selected[0].qualified_id,
+        ticketKey: first.qualified_id,
         hideUpNext: true,
       };
     }),

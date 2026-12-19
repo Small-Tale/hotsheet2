@@ -21,7 +21,7 @@ export function parseNoteRepairProposal(source: string, noteId: string): NoteRep
   const fenced = /^```json\s*\n([\s\S]*?)\n```$/u.exec(trimmed);
   let value: unknown;
   try {
-    value = JSON.parse(fenced ? fenced[1] : trimmed);
+    value = JSON.parse(fenced?.[1] ?? trimmed);
   } catch {
     throw new Error('The AI did not return a JSON note repair proposal.');
   }

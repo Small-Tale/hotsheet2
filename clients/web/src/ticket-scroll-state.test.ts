@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defined } from './test-defined';
 import {
   captureTicketScrollState,
   restoreTicketScrollResetToZero,
@@ -96,7 +97,7 @@ describe('ticket scroll state', () => {
       expect(owner.scrollTop).toBe(100 * (index + 1));
       owner.scrollTop += 25;
     }
-    memory.afterRender(memory.beforeRender(scopes[0], root), root, true);
+    memory.afterRender(memory.beforeRender(defined(scopes[0]), root), root, true);
     expect(owner.scrollTop).toBe(125);
     // IDs containing separators must not alias another scope.
     memory.afterRender(memory.beforeRender({ project: 'one:list', mode: '', view: 'queue' }, root), root, true);

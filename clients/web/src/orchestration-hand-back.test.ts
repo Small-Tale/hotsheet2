@@ -7,6 +7,7 @@ import {
   type PendingHandBack,
   recoveredHandBacks,
 } from './orchestration-hand-back';
+import { defined } from './test-defined';
 
 describe('drawer hand-back continuation (HS2-BPTQ5X)', () => {
   it('names a request by a stable digest of its hosted session and a bounded random part', () => {
@@ -30,7 +31,7 @@ describe('drawer hand-back continuation (HS2-BPTQ5X)', () => {
       { request_id: 'r3', operation_id: 'validate-x-y-0123456789ab', owner_checkout_id: 'o' },
     ];
     expect(recoveredHandBacks(asks, sessions)).toEqual([
-      { checkout_id: 'c1', operation_id: 'op-2', handBackOperationId: asks[0].operation_id, requestId: 'r1' },
+      { checkout_id: 'c1', operation_id: 'op-2', handBackOperationId: defined(asks[0]).operation_id, requestId: 'r1' },
     ]);
     expect(recoveredHandBacks([], sessions)).toEqual([]);
     expect(recoveredHandBacks(asks, [])).toEqual([]);

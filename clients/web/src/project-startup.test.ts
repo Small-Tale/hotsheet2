@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Project } from './interactions/types';
 import { openProjectFetch, type ProjectOpenResult, restoreRememberedProjects } from './project-startup';
+import { defined } from './test-defined';
 
 const project = (root: string): Project => ({
   id: root,
@@ -147,7 +148,7 @@ describe('remembered project startup', () => {
     await vi.waitFor(() => {
       expect(activeReady).toHaveBeenCalledTimes(1);
     });
-    expect([state.wire.mock.calls[0][0], state.wire.mock.calls[0][2]]).toEqual(['beta', 1]);
+    expect([defined(state.wire.mock.calls[0])[0], defined(state.wire.mock.calls[0])[2]]).toEqual(['beta', 1]);
     expect(state.activate).toHaveBeenCalledExactlyOnceWith(project('beta'));
     // gamma had already opened, so it registers right behind the active project without waiting for
     // the slow alpha, whose placeholder stays pending (HS2-2BEJXD).
@@ -218,7 +219,7 @@ describe('remembered project startup', () => {
     ]);
     expect(state.activate).toHaveBeenCalledExactlyOnceWith(project('beta'));
     expect(activeReady).toHaveBeenCalledTimes(1);
-    expect(state.activate.mock.invocationCallOrder[0]).toBeLessThan(activeReady.mock.invocationCallOrder[0]);
+    expect(state.activate.mock.invocationCallOrder[0]).toBeLessThan(defined(activeReady.mock.invocationCallOrder[0]));
   });
   it('announces readiness after selecting a failure and after an empty restore', async () => {
     const state = callbacks(),

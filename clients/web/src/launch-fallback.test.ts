@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { launchFallbackToast, parseLaunchOutcome } from './launch-fallback';
+import { defined } from './test-defined';
 
 const LABELS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' };
 const label = (tool: string) => LABELS[tool] ?? tool;
@@ -65,7 +66,7 @@ describe('default launch fallback (HS2-1D2JED)', () => {
     expect(
       launchFallbackToast(
         'gemini',
-        { skipped: [limited[0], { tool: 'codex', reason: 'failed' }], all_limited: false },
+        { skipped: [defined(limited[0]), { tool: 'codex', reason: 'failed' }], all_limited: false },
         label,
       ),
     ).toBe('Started on Gemini CLI. Claude Code and Codex could not be used.');

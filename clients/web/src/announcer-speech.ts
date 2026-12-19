@@ -225,7 +225,7 @@ function commandSegments(text: string): CommandSegment[] | undefined {
     piped = nextPiped;
   };
   for (let index = 0; index < text.length; index++) {
-    const char = text[index];
+    const char = text[index] ?? '';
     const next = text[index + 1];
     if (quote === "'") {
       if (char === "'") quote = undefined;
@@ -234,7 +234,7 @@ function commandSegments(text: string): CommandSegment[] | undefined {
     }
     if (quote === '"') {
       if (char === '"') quote = undefined;
-      else if (char === '\\' && index + 1 < text.length && '"\\$`'.includes(next)) {
+      else if (char === '\\' && next !== undefined && '"\\$`'.includes(next)) {
         word += next;
         index++;
       } else word += char;
@@ -242,7 +242,7 @@ function commandSegments(text: string): CommandSegment[] | undefined {
     }
     if (char === '\\') {
       // A line continuation joins lines; any other escaped character is literal.
-      if (index + 1 < text.length && next !== '\n') word += next;
+      if (next !== undefined && next !== '\n') word += next;
       index++;
     } else if (char === '"' || char === "'") {
       quote = char;
@@ -275,7 +275,7 @@ const shellQuote = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'$
 /** Leading flags (and the values of `valued` flags) dropped from `words`. */
 function skipFlags(words: string[], valued: readonly string[] = []): string[] {
   const rest = [...words];
-  while (rest.length && rest[0].startsWith('-') && rest[0] !== '-') {
+  while (rest[0]?.startsWith('-') && rest[0] !== '-') {
     const flag = rest.shift() ?? '';
     if (flag === '--') break;
     if (valued.includes(flag)) rest.shift();
@@ -302,7 +302,7 @@ function unwrapCommand(input: readonly string[]): { words: string[]; script?: st
     else if (program === 'sudo' || program === 'doas') words = skipFlags(words.slice(1), ['-u', '-g', '-C']);
     else if (program === 'env') {
       words = skipFlags(words.slice(1), ['-u', '-C', '-S']);
-      while (words.length && /^[A-Za-z_]\w*=/.test(words[0])) words = words.slice(1);
+      while (words.length && /^[A-Za-z_]\w*=/.test(words[0] ?? '')) words = words.slice(1);
     } else if (PLAIN_WRAPPERS.has(program)) words = skipFlags(words.slice(1));
     else if (program === 'nice') words = skipFlags(words.slice(1), ['-n']);
     else if (program === 'timeout' || program === 'gtimeout')
@@ -319,18 +319,17 @@ function unwrapCommand(input: readonly string[]): { words: string[]; script?: st
     else if (program === 'eval') return { words: [], script: words.slice(1).join(' ') };
     else if (SHELLS.has(program)) {
       let index = 1;
-      while (index < words.length && /^[-+]/.test(words[index])) {
-        const flag = words[index];
+      for (let flag = words[index]; flag !== undefined && /^[-+]/.test(flag); flag = words[index]) {
         // `-c`, `-lc`, `-ilc`, `-ec`…: the next argument is the script.
         if (/^-[A-Za-z]*c[A-Za-z]*$/.test(flag)) {
           const rest = words.slice(index + 1);
-          return { words: [], script: rest.length === 1 ? rest[0] : rest.map(shellQuote).join(' ') };
+          return { words: [], script: rest.length === 1 ? (rest[0] ?? '') : rest.map(shellQuote).join(' ') };
         }
         index += flag === '-o' || flag === '+o' ? 2 : 1;
       }
       // `bash script.sh` runs that script; a bare shell says nothing.
       words = words.slice(index);
-      if (!words.length || SHELLS.has(basename(words[0]).toLowerCase())) return { words: [] };
+      if (!words.length || SHELLS.has(basename(words[0] ?? '').toLowerCase())) return { words: [] };
       return { words };
     } else return { words };
   }
@@ -415,8 +414,8 @@ const intent = (phrase: string, category: StepCategory, extra: Partial<StepInten
 function gitIntent(args: readonly string[]): StepIntent {
   // `git -C <dir> …` names its directory before the subcommand.
   const rest = [...args];
-  while (rest.length && rest[0].startsWith('-')) rest.splice(0, rest[0] === '-C' || rest[0] === '-c' ? 2 : 1);
-  const [sub, ...more] = rest,
+  while (rest[0]?.startsWith('-')) rest.splice(0, rest[0] === '-C' || rest[0] === '-c' ? 2 : 1);
+  const [sub = '', ...more] = rest,
     targets = positional(more);
   switch (sub) {
     case 'commit':
@@ -470,8 +469,8 @@ function gitIntent(args: readonly string[]): StepIntent {
 function hotSheetIntent(args: readonly string[]): StepIntent {
   const rest = [...args];
   // `-C <store>` comes before the subcommand.
-  while (rest.length && rest[0].startsWith('-')) rest.splice(0, rest[0] === '-C' || rest[0] === '--path' ? 2 : 1);
-  const [sub, ...more] = rest;
+  while (rest[0]?.startsWith('-')) rest.splice(0, rest[0] === '-C' || rest[0] === '--path' ? 2 : 1);
+  const [sub = '', ...more] = rest;
   const status = more.includes('--status') ? more[more.indexOf('--status') + 1] : undefined;
   switch (sub) {
     case 'claim':
@@ -594,7 +593,8 @@ function segmentIntent(segment: CommandSegment, words: readonly string[]): StepI
   const files = args.map(fileName).filter((name): name is string => Boolean(name));
   const redirect = args.findIndex((arg) => arg === '>' || arg === '>>' || /^>>?[^&]/.test(arg));
   if (redirect >= 0 || program === 'tee') {
-    const target = program === 'tee' ? positional(args)[0] : args[redirect].replace(/^>>?/, '') || args[redirect + 1];
+    const target =
+      program === 'tee' ? positional(args)[0] : (args[redirect] ?? '').replace(/^>>?/, '') || args[redirect + 1];
     const name = target ? fileName(target) : undefined;
     return name ? intent(`wrote ${name}`, 'edit', { files: [name] }) : intent('wrote a file', 'edit');
   }
@@ -615,11 +615,11 @@ function segmentIntent(segment: CommandSegment, words: readonly string[]): StepI
   if (program === 'rm')
     return files.length === 1 ? intent(`deleted ${files[0]}`, 'edit', { files }) : intent('deleted files', 'edit');
   if (program === 'mv')
-    return files.length >= 1
+    return files[0] !== undefined
       ? intent(`moved ${files[0]}`, 'edit', { files: [files[0]] })
       : intent('moved files', 'edit');
   if (program === 'cp')
-    return files.length >= 1
+    return files[0] !== undefined
       ? intent(`copied ${files[0]}`, 'edit', { files: [files[0]] })
       : intent('copied files', 'edit');
   if (/^(?:ln|chmod|chown)$/.test(program)) return intent('changed file settings', 'edit');
@@ -671,7 +671,7 @@ export function commandIntent(command: string): StepIntent {
   const term = distinct.find((entry) => entry.term)?.term;
   return {
     phrase: spoken.map((entry) => entry.phrase).join(' and '),
-    category: chosen[0].category,
+    category: chosen[0]?.category ?? 'other',
     ...(files.length ? { files } : {}),
     ...(term ? { term } : {}),
   };
@@ -743,7 +743,7 @@ export function toolCallIntent(name: string): StepIntent {
     const words = toolWords(server);
     return intent(words ? `used ${words} tools` : 'used a tool', 'tool');
   }
-  const builtIn = BUILT_IN_TOOLS[trimmed.toLowerCase()] as [string, StepCategory] | undefined;
+  const builtIn = BUILT_IN_TOOLS[trimmed.toLowerCase()];
   if (builtIn) return intent(builtIn[0], builtIn[1]);
   const words = toolWords(trimmed);
   return intent(words ? `used ${words}` : 'used a tool', 'tool');

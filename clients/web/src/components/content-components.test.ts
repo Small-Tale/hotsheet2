@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { allFeaturesOn, featureSettings, resetFeatureSettings } from '../feature-areas';
+import { defined } from '../test-defined';
 import { MarkdownEditor } from './markdown-editor';
 import { MarkdownPreview } from './markdown-preview';
 import { NoteComposer } from './note-composer';
@@ -29,7 +30,7 @@ describe('content components', () => {
     const activity = note('activity', 'AI feedback for activity:one: Helpful — keep suggestions like this.');
     const grouped = nestAiFeedback([helpful, source, orphan, unhelpful, edited, activity]);
     expect(grouped.map((item) => item.id)).toEqual(['source', 'orphan', 'activity']);
-    expect(grouped[0].aiFeedback?.map((item) => [item.id, item.body])).toEqual([
+    expect(grouped[0]?.aiFeedback?.map((item) => [item.id, item.body])).toEqual([
       ['one', 'Helpful — keep suggestions like this.\n\nClear answer'],
       ['two', 'Not helpful — stop suggestions like this.'],
       ['persisted', 'Edited rating without its old prefix'],
@@ -39,7 +40,7 @@ describe('content components', () => {
     expect(markup).toContain('data-note-ai-feedback');
     expect(markup).toContain('class="note-card__ai-feedback-entry"');
     expect(markup).toContain('3 notes');
-    expect(nestAiFeedback([orphan])[0].id).toBe('orphan');
+    expect(nestAiFeedback([orphan])[0]?.id).toBe('orphan');
   });
   it('renders a controlled note composer with explicit submit and cancel states', () => {
     const empty = String(NoteComposer({ value: '' }));
@@ -113,8 +114,8 @@ describe('content components', () => {
       String(
         TicketNotes({
           notes: [
-            { ...notes[0], kind: 'regular' },
-            { ...notes[1], kind: 'regular' },
+            { ...defined(notes[0]), kind: 'regular' },
+            { ...defined(notes[1]), kind: 'regular' },
             { id: 'answer', kind: 'regular', author: 'You', time: 'Later', body: 'Answered' },
           ],
         }),

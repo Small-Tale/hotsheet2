@@ -19,13 +19,15 @@ import {
   galleryDemoVolume,
   galleryDemoVolumeOpen,
   imageAnnotations,
+  narrowDemoImage,
   shapeShowcaseAnnotations,
+  videoDemoImage,
 } from './ticket-metadata-demo';
 
 export function AttachmentGalleryDemo() {
   const galleryMenu = attachmentDemoMenu.value,
-    video = galleryDemoUrl.value === demoImages[2].url,
-    animatedSvg = galleryDemoUrl.value === demoImages[1].url,
+    video = galleryDemoUrl.value === videoDemoImage.url,
+    animatedSvg = galleryDemoUrl.value === narrowDemoImage.url,
     timed = video || animatedSvg,
     showcase = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('annotation-shapes'),
     annotations = showcase

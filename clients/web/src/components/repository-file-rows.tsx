@@ -84,11 +84,11 @@ export function repositoryFileStatusLetter(change: RepositoryFileChange): string
       ? 'T'
       : change === 'unmerged'
         ? 'U'
-        : change[0].toUpperCase();
+        : change.charAt(0).toUpperCase();
 }
 
 function fileChangeLabel(change: RepositoryFileChange): string {
-  return change === 'type_changed' ? 'Type changed' : change[0].toUpperCase() + change.slice(1);
+  return change === 'type_changed' ? 'Type changed' : change.charAt(0).toUpperCase() + change.slice(1);
 }
 
 /** A path truncated in the middle, keeping its file name visible (Kerf Text, KF-XYA6VR). */

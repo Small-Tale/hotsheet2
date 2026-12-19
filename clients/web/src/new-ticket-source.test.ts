@@ -150,7 +150,7 @@ describe('HS2-Y8GQEW provider behavior from descriptor capabilities', () => {
     const project = projectTicketSources([
       { ...source('store', 'git', { native_store: true }), identity_review_required: true },
     ])!;
-    expect(project.sources[0].capabilities.create).toBe(false);
+    expect(project.sources[0]?.capabilities.create).toBe(false);
     expect(isNativeStoreSource(project.sources[0])).toBe(true);
   });
 

@@ -98,7 +98,7 @@ describe('ticketBoardGroups', () => {
     // Verified appears only while its column is enabled; otherwise it merges into Completed.
     const merged = ticketBoardGroups(everything, 'all-tickets', true);
     expect(merged.map((group) => group.title)).toEqual(['Backlog', 'Not Started', 'Started', 'Completed', 'Archive']);
-    expect(merged[3].tickets.map((item) => item.status)).toEqual(['completed', 'verified']);
+    expect(merged[3]?.tickets.map((item) => item.status)).toEqual(['completed', 'verified']);
     // Searched totals are the loaded matches: All Tickets has no checkout-summary column total.
     expect(ticketBoardGroupTotal('backlog', 2, 'all-tickets', undefined, false)).toBe(2);
   });

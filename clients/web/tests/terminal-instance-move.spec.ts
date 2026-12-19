@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { ticketsJson } from './ticket-page-fixture';
 
@@ -38,7 +39,7 @@ async function openProject(
         setTimeout(() => {
           this.readyState = 1;
           this.dispatchEvent(new Event('open'));
-          const id = decodeURIComponent(url.split('/terminals/')[1].split('/')[0]);
+          const id = decodeURIComponent(url.split('/terminals/')[1]!.split('/')[0]!);
           const lines = Array.from({ length: 30 }, (_, index) => `${id} line ${String(index + 1)}`).join('\r\n');
           this.dispatchEvent(
             new MessageEvent('message', { data: new TextEncoder().encode(`${lines}\r\n${id} READY % `).buffer }),
@@ -241,7 +242,7 @@ for (const width of [1280, 390])
       await expect(tile.locator('[data-presentation="tile"]')).toHaveCount(1);
       await expect(tile.locator('.xterm-rows')).toContainText('demo-one READY');
       expect(await emulatorOf(page, 'demo-one')).toEqual([
-        { tag: opened.tag, inTile: true, inSession: false, presentation: 'tile', mode: 'interactive' },
+        { tag: defined(opened).tag, inTile: true, inSession: false, presentation: 'tile', mode: 'interactive' },
       ]);
       const placement = await tile.locator('[data-presentation="tile"]').evaluate((viewport) => {
         const frame = viewport.parentElement!.getBoundingClientRect(),
@@ -282,7 +283,7 @@ for (const width of [1280, 390])
       await expect(dedicated).toHaveAttribute('data-grid-size', drawerFit);
       await expect.poll(async () => (await latestClaim(page, 'demo-one')) ?? null).toMatchObject(claimOf(drawerFit));
       expect(await emulatorOf(page, 'demo-one')).toEqual([
-        { tag: opened.tag, inTile: false, inSession: true, presentation: 'drawer', mode: 'interactive' },
+        { tag: defined(opened).tag, inTile: false, inSession: true, presentation: 'drawer', mode: 'interactive' },
       ]);
       expect(await socketsFor(page, 'demo-one')).toBe(sockets);
     }
@@ -296,7 +297,7 @@ for (const width of [1280, 390])
     // Every width claims the same scaled 80×24 grid, never the tile's small cell count (HS2-JQCGQF).
     await expectScaled80x24Tile(page, workspaceTile, 'demo-one');
     expect(await emulatorOf(page, 'demo-one')).toEqual([
-      { tag: opened.tag, inTile: true, inSession: false, presentation: 'tile', mode: 'interactive' },
+      { tag: defined(opened).tag, inTile: true, inSession: false, presentation: 'tile', mode: 'interactive' },
     ]);
     expect(await socketsFor(page, 'demo-one')).toBe(sockets);
     await workspaceTile.click();
@@ -305,14 +306,14 @@ for (const width of [1280, 390])
     await expect(magnifiedViewport).toHaveAttribute('data-connection', 'connected');
     await expect(magnifiedViewport).toHaveAttribute('data-geometry-ready', 'true');
     await expect(magnifiedViewport).toHaveAttribute('data-grid-size', '80x24');
-    expect(await magnifiedViewport.locator('.xterm').getAttribute('data-move-tag')).toBe(opened.tag);
+    expect(await magnifiedViewport.locator('.xterm').getAttribute('data-move-tag')).toBe(defined(opened).tag);
     expect(await socketsFor(page, 'demo-one')).toBe(sockets);
     await magnified.screenshot({ path: `target/visual-captures/hs2-sa08xa-workspace-magnified-${String(width)}.png` });
     if (width === 390) await magnified.getByRole('button', { name: 'Close Demo One' }).click();
     else await magnified.click({ position: { x: 2, y: 2 } });
     await expect(magnified).toBeHidden();
     await expect(workspaceTile.locator('[data-presentation="tile"]')).toHaveCount(1);
-    expect((await emulatorOf(page, 'demo-one'))[0].tag).toBe(opened.tag);
+    expect((await emulatorOf(page, 'demo-one'))[0]?.tag).toBe(defined(opened).tag);
     expect(await socketsFor(page, 'demo-one')).toBe(sockets);
     // Grid to magnified to grid: the tile claims its scaled 80×24 again.
     await expectScaled80x24Tile(page, workspaceTile, 'demo-one');
@@ -346,7 +347,7 @@ for (const width of [1280, 390])
     await expect(full).toHaveCount(2);
     expect(await socketsFor(page, 'demo-one')).toBe(1);
     expect(await socketsFor(page, 'demo-three')).toBe(1);
-    const first = (await emulatorOf(page, 'demo-one'))[0];
+    const first = defined((await emulatorOf(page, 'demo-one'))[0]);
     expect(first).toMatchObject({ inTile: true, presentation: 'tile', mode: 'interactive' });
     // A cold-mounted full instance claims the same scaled 80×24 grid as a moved one (HS2-JQCGQF).
     await expectScaled80x24Tile(page, drawer.locator('[data-terminal-key="demo-checkout:demo-one"]'), 'demo-one');
@@ -365,7 +366,7 @@ for (const width of [1280, 390])
     else await magnified.click({ position: { x: 2, y: 2 } });
     await expect(magnified).toBeHidden();
     await expect(firstTile.locator('[data-presentation="tile"]')).toHaveCount(1);
-    expect((await emulatorOf(page, 'demo-one'))[0].tag).toBe(first.tag);
+    expect((await emulatorOf(page, 'demo-one'))[0]?.tag).toBe(first.tag);
     expect(await socketsFor(page, 'demo-one')).toBe(firstSockets);
     await firstTile.click();
     const reopened = page.getByRole('dialog', { name: /Magnified Demo One/i });
@@ -375,7 +376,7 @@ for (const width of [1280, 390])
     } else await reopened.getByRole('button', { name: 'Open Demo One in Project Terminal Drawer' }).click();
     const fromMagnified = drawer.locator('[data-component="terminal-session"] [data-terminal-id="demo-one"]');
     await expect(fromMagnified).toHaveAttribute('data-connection', 'connected');
-    expect((await emulatorOf(page, 'demo-one'))[0].tag).toBe(first.tag);
+    expect((await emulatorOf(page, 'demo-one'))[0]?.tag).toBe(first.tag);
     expect(await socketsFor(page, 'demo-one')).toBe(firstSockets);
     await drawer.getByRole('button', { name: 'Project Grid' }).click();
     await expect(firstTile.locator('[data-presentation="tile"]')).toHaveCount(1);
@@ -426,7 +427,7 @@ for (const width of [1440, 1024, 390])
     await expect.poll(async () => (await latestClaim(page, 'demo-one')) ?? null).toMatchObject(claimOf(drawerFit));
     // The server confirms this viewer as the driver, as the arbiter does after its claim.
     const viewerId = (await latestClaim(page, 'demo-one'))!.viewer_id;
-    await reportSize(page, 'demo-one', claimOf(drawerFit).cols, claimOf(drawerFit).rows, viewerId);
+    await reportSize(page, 'demo-one', defined(claimOf(drawerFit).cols), defined(claimOf(drawerFit).rows), viewerId);
 
     // Drawer to drawer project grid to drawer.
     await drawer.getByRole('button', { name: 'Project Grid' }).click();
@@ -438,7 +439,7 @@ for (const width of [1440, 1024, 390])
     await expect(dedicated).toHaveAttribute('data-grid-size', drawerFit);
     await expect(dedicated).not.toHaveAttribute('data-font-size', '24');
     await expect.poll(async () => (await latestClaim(page, 'demo-one')) ?? null).toMatchObject(claimOf(drawerFit));
-    await reportSize(page, 'demo-one', claimOf(drawerFit).cols, claimOf(drawerFit).rows, viewerId);
+    await reportSize(page, 'demo-one', defined(claimOf(drawerFit).cols), defined(claimOf(drawerFit).rows), viewerId);
 
     // Drawer to Workspace Grid.
     await drawer.getByRole('button', { name: 'Hide Terminal Drawer' }).click();

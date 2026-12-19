@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -90,7 +91,7 @@ async function installWorkspace(page: Page) {
       if (path.startsWith('/__hotsheet/')) return route.fulfill({ json: [] });
       return route.continue();
     }
-    const rest = api[2];
+    const rest = defined(api[2]);
     if (rest.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
     if (rest.endsWith('/providers'))
       return route.fulfill({

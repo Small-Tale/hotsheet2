@@ -10,6 +10,7 @@ import {
   updateFeedbackChoiceSelection,
 } from './feedback-choices';
 import { combineFeedbackReply } from './feedback-replies';
+import { defined } from './test-defined';
 
 interface CorpusCase {
   name: string;
@@ -118,7 +119,7 @@ describe('numbered CHOICE group headers (HS2-WX8BE6)', () => {
     ]);
     expect(document.groups.every((group) => group.inlineQuestion)).toBe(true);
     for (const group of document.groups) {
-      expect(group.choices[0].markdown).toMatch(/^A \(recommended\): /);
+      expect(group.choices[0]?.markdown).toMatch(/^A \(recommended\): /);
       expect(group.choices.slice(1).every((choice) => !choice.markdown.includes('recommended'))).toBe(true);
     }
     expect(document.regions.map((region) => region.source)).toEqual([
@@ -152,7 +153,7 @@ describe('numbered CHOICE group headers (HS2-WX8BE6)', () => {
 
   it('keeps the earlier header and lettered-block formats', () => {
     expect(parseFeedbackChoices('CHOICE\n- a\n- b')?.groups).toHaveLength(1);
-    expect(parseFeedbackChoices('Which?\n\nCHOICE:\n- a\n- b')?.groups[0].question).toBe('Which?');
+    expect(parseFeedbackChoices('Which?\n\nCHOICE:\n- a\n- b')?.groups[0]?.question).toBe('Which?');
     expect(parseFeedbackChoices('CHOICE: Which?\n- a\n- b')?.groups[0]).toMatchObject({
       question: 'Which?',
       inlineQuestion: true,
@@ -162,7 +163,7 @@ describe('numbered CHOICE group headers (HS2-WX8BE6)', () => {
       ['CHOICE A: Memory.', 'CHOICE B: Disk.'],
     ]);
     const options = parseFeedbackChoices('Pick one.\n\nOption A — Memory.\nOption B — Disk.')!;
-    expect(options.groups[0].choices.map((choice) => choice.markdown)).toEqual([
+    expect(options.groups[0]?.choices.map((choice) => choice.markdown)).toEqual([
       'Option A — Memory.',
       'Option B — Disk.',
     ]);
@@ -175,7 +176,7 @@ describe('numbered CHOICE group headers (HS2-WX8BE6)', () => {
     });
     // A lettered block whose details are an indented list stays a lettered block.
     const indented = parseFeedbackChoices('CHOICE A: Script it.\n\n    - pro\n\nCHOICE B: By hand.')!;
-    expect(indented.groups[0].choices.map((choice) => choice.markdown)).toEqual([
+    expect(indented.groups[0]?.choices.map((choice) => choice.markdown)).toEqual([
       'CHOICE A: Script it.',
       'CHOICE B: By hand.',
     ]);
@@ -214,7 +215,7 @@ describe('feedback choices', () => {
     const source = 'Which direction?\n\nCHOICE:\n- **Keep** this\n- `attachment:proof.png`\n\nExplain anything else.';
     const parsed = parseFeedbackChoices(source);
     expect(parsed?.regions.map((region) => region.source)).toEqual(['Which direction?', 'Explain anything else.']);
-    expect(parsed?.regions[1].sourceStart).toBe(source.indexOf('Explain'));
+    expect(parsed?.regions[1]?.sourceStart).toBe(source.indexOf('Explain'));
     expect(parsed?.groups).toMatchObject([
       {
         index: 1,
@@ -225,7 +226,7 @@ describe('feedback choices', () => {
         ],
       },
     ]);
-    expect(parseFeedbackChoices('CHOICE\n1. First\n2. Second')?.groups[0].choices).toHaveLength(2);
+    expect(parseFeedbackChoices('CHOICE\n1. First\n2. Second')?.groups[0]?.choices).toHaveLength(2);
   });
 
   it('reads a question written on the CHOICE: header line, plain or bold (HS2-3MHSBS)', () => {
@@ -247,20 +248,20 @@ describe('feedback choices', () => {
       question: 'How should Domotion handle GC eviction?',
       inlineQuestion: true,
     });
-    expect(parsed.groups[0].choices.map((choice) => choice.markdown)).toEqual([
+    expect(parsed.groups[0]?.choices.map((choice) => choice.markdown)).toEqual([
       '**Leave it unmodeled (recommended).** Keep the strong model.',
       '**Force a known GC state.** Call collectGarbage before each capture.',
       "**Record Chrome's answer.** Read getPlatformFontsForNode.",
     ]);
     // The header line is not repeated in the preceding prose.
-    expect(parsed.regions[0].source).not.toContain('CHOICE');
+    expect(parsed.regions[0]?.source).not.toContain('CHOICE');
     expect(parseFeedbackChoices('**CHOICE:** Which store?\n- Git\n- Jira')!.groups[0]).toMatchObject({
       question: 'Which store?',
       inlineQuestion: true,
     });
-    expect(parseFeedbackChoices('CHOICE: **Which store?**\n- Git')!.groups[0].question).toBe('Which store?');
+    expect(parseFeedbackChoices('CHOICE: **Which store?**\n- Git')!.groups[0]?.question).toBe('Which store?');
     // A bare header keeps taking its question from the preceding prose.
-    const prose = parseFeedbackChoices('Which store?\nCHOICE:\n- Git')!.groups[0];
+    const prose = defined(parseFeedbackChoices('Which store?\nCHOICE:\n- Git')!.groups[0]);
     expect(prose.question).toBe('Which store?');
     expect(prose.inlineQuestion).toBeUndefined();
     // Text after a colon-less CHOICE is prose, not a header.
@@ -279,7 +280,7 @@ describe('feedback choices', () => {
     expect(parseFeedbackChoices('~~~~md\nCHOICE\n- In code\n```\nCHOICE\n- Still code\n~~~~')).toBeUndefined();
     const afterFence = parseFeedbackChoices('```\nCHOICE:\n- In code\n```\n\nCHOICE:\n- Real');
     expect(afterFence?.groups).toHaveLength(1);
-    expect(afterFence?.groups[0].choices).toEqual([{ id: 'choice-1', markdown: 'Real' }]);
+    expect(afterFence?.groups[0]?.choices).toEqual([{ id: 'choice-1', markdown: 'Real' }]);
   });
 
   it('parses every group, blank-line separated lists, and preserves prose in order', () => {
@@ -294,7 +295,7 @@ describe('feedback choices', () => {
       '2. Does the "Notes" field stay?',
       '3. When should it run?',
     ]);
-    expect(parsed.groups[1].choices.map((choice) => choice.markdown)).toEqual(['Keep it', 'Remove it']);
+    expect(parsed.groups[1]?.choices.map((choice) => choice.markdown)).toEqual(['Keep it', 'Remove it']);
     expect(parsed.regions.map((region) => region.source)).toEqual([
       'Intro prose.\n\n**1. Which store?**',
       '## 2. Does the "Notes" field stay?',
@@ -309,8 +310,8 @@ describe('feedback choices', () => {
   it('skips a header without a list and keeps parsing later groups', () => {
     const parsed = parseFeedbackChoices('CHOICE\nprose\n\nQ?\nCHOICE\n- A')!;
     expect(parsed.groups).toHaveLength(1);
-    expect(parsed.groups[0].question).toBe('Q?');
-    expect(parsed.regions[0].source).toBe('CHOICE\nprose\n\nQ?');
+    expect(parsed.groups[0]?.question).toBe('Q?');
+    expect(parsed.regions[0]?.source).toBe('CHOICE\nprose\n\nQ?');
     expect(parseFeedbackChoices('CHOICE\n- A\nCHOICE\n- B')!.groups.map((group) => group.question)).toEqual([
       undefined,
       undefined,

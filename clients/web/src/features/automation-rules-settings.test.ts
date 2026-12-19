@@ -100,7 +100,7 @@ describe('Automation rules settings controller (HS2-Q60S9A)', () => {
     failNext.push('at most 20 automation rules are allowed');
     await controller.toggle('a', false);
     expect(controller.view('p')).toMatchObject({ failed: 'write', error: 'at most 20 automation rules are allowed' });
-    expect(controller.view('p').rules?.[0].enabled).toBe(true);
+    expect(controller.view('p').rules?.[0]?.enabled).toBe(true);
     await controller.toggle('a', false);
     expect(controller.view('p').error).toBeUndefined();
   });
@@ -153,7 +153,7 @@ describe('Automation rules settings controller (HS2-Q60S9A)', () => {
       error: 'rule `a` instructions exceed 4000 characters',
       draft: { name: 'Renamed', instructions: 'More.' },
     });
-    expect(controller.view('p').rules?.[0].name).toBe('a');
+    expect(controller.view('p').rules?.[0]?.name).toBe('a');
     expect(controller.view('p').error).toBeUndefined();
     await controller.submit(form({ 'automation-name': 'Renamed', 'automation-instructions': 'More.' }));
     expect(controller.dialog.value).toBeUndefined();

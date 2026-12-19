@@ -20,6 +20,7 @@ import {
   VIEW_MODE_FEATURES,
 } from './feature-areas';
 import { KEYBOARD_SHORTCUTS } from './keyboard-shortcuts';
+import { defined } from './test-defined';
 
 /**
  * HS2-3GJZGG policy: every non-core entry point belongs to a registered feature area. A new strip
@@ -180,10 +181,10 @@ function popupMenuEntries(markup: string, root?: string): MenuEntry[] {
       /<button([^>]*class="kui-popup-menu__item"[^>]*)>.*?<span class="kui-popup-menu__item-label">(.*?)<\/span>/gs,
     ),
   ]
-    .filter(([, tag]) => !tag.includes('data-context-value='))
+    .filter(([, tag]) => !defined(tag).includes('data-context-value='))
     .map(([, tag, label]) => ({
-      label: label.replace(/ \(.*\)$/s, ''),
-      feature: /data-feature="([\w-]+)"/.exec(tag)?.[1],
+      label: defined(label).replace(/ \(.*\)$/s, ''),
+      feature: /data-feature="([\w-]+)"/.exec(defined(tag))?.[1],
     }));
 }
 
@@ -205,13 +206,13 @@ function sidebarSectionNames(source: string): string[] {
   );
   const local = new Set(
     [...source.matchAll(/import \{([^}]+)\} from '\.\/[\w-]+';/g)].flatMap((match) =>
-      match[1]
+      defined(match[1])
         .split(',')
         .map((name) => name.trim())
         .filter((name) => /^[A-Z]/.test(name)),
     ),
   );
-  const names = [...body.matchAll(/<([A-Z]\w*)\b(?=([^>]*))/g)].flatMap(([, tag, attributes]) => {
+  const names = [...body.matchAll(/<([A-Z]\w*)\b(?=([^>]*))/g)].flatMap(([, tag = '', attributes = '']) => {
     if (local.has(tag)) return [tag];
     if (tag === 'ListItem') return [`ListItem ${/^\s*label="([^"]+)"/.exec(attributes)?.[1] ?? '?'}`];
     if (tag === 'Button') return [`Button ${/^\s*action=\{[\w.]*?(\w+)\.value\}/.exec(attributes)?.[1] ?? '?'}`];
@@ -366,7 +367,7 @@ describe('feature areas policy (HS2-3GJZGG)', () => {
     const sections = sidebarSectionNames(read('components/project-sidebar.tsx'));
     expect(sections.length).toBeGreaterThan(6);
     for (const section of sections) {
-      const entry = SIDEBAR_SECTIONS[section] as (typeof SIDEBAR_SECTIONS)[string] | undefined;
+      const entry = SIDEBAR_SECTIONS[section];
       expect(entry, `sidebar section ${section} is not classified`).toBeDefined();
       const core = (CORE.sidebarSections as readonly string[]).includes(section);
       expect(core !== (entry?.feature !== undefined), `sidebar section ${section}`).toBe(true);
@@ -375,14 +376,16 @@ describe('feature areas policy (HS2-3GJZGG)', () => {
 
     const shown = () => {
       const markup = sidebarMarkup();
-      return Object.keys(SIDEBAR_SECTIONS).filter((section) => markup.includes(SIDEBAR_SECTIONS[section].marker));
+      return Object.keys(SIDEBAR_SECTIONS).filter((section) =>
+        markup.includes(defined(SIDEBAR_SECTIONS[section]).marker),
+      );
     };
     featureSettings.value = allFeaturesOn();
     expect(shown()).toEqual(Object.keys(SIDEBAR_SECTIONS));
     for (const feature of new Set(Object.values(SIDEBAR_SECTIONS).flatMap((entry) => entry.feature ?? []))) {
       featureSettings.value = allButOff(feature);
       expect(shown(), `sidebar with ${feature} off`).toEqual(
-        Object.keys(SIDEBAR_SECTIONS).filter((section) => SIDEBAR_SECTIONS[section].feature !== feature),
+        Object.keys(SIDEBAR_SECTIONS).filter((section) => defined(SIDEBAR_SECTIONS[section]).feature !== feature),
       );
     }
     featureSettings.value = allFeaturesOff();
@@ -440,7 +443,7 @@ describe('feature areas policy (HS2-3GJZGG)', () => {
     const named = rust.replaceAll('feature(AUTO_GROUPING,', `feature("${autoGrouping}",`);
     const server = [...named.matchAll(/feature\("([^"]+)", FeatureGroup::(\w+), (true|false)\)/g)].map((match) => ({
       id: match[1],
-      group: match[2].toLowerCase(),
+      group: defined(match[2]).toLowerCase(),
       defaultOn: match[3] === 'true',
     }));
     expect(server).toEqual(FEATURE_AREAS.map(({ id, group, defaultOn }) => ({ id, group, defaultOn })));
@@ -468,8 +471,8 @@ describe('feature areas policy (HS2-3GJZGG)', () => {
     );
     expect(choices.size).toBeGreaterThan(4);
     for (const mode of choices) {
-      const core = (CORE.viewModes as readonly string[]).includes(mode);
-      expect(core !== mode in VIEW_MODE_FEATURES, `view ${mode}`).toBe(true);
+      const core = (CORE.viewModes as readonly string[]).includes(defined(mode));
+      expect(core !== defined(mode) in VIEW_MODE_FEATURES, `view ${mode}`).toBe(true);
     }
   });
 
@@ -479,8 +482,8 @@ describe('feature areas policy (HS2-3GJZGG)', () => {
     const categories = [...union.matchAll(/'([\w-]+)'/g)].map((match) => match[1]);
     expect(categories.length).toBeGreaterThan(10);
     for (const category of categories) {
-      const core = (CORE.settingsCategories as readonly string[]).includes(category);
-      const feature = (SETTINGS_CATEGORY_FEATURES as Record<string, string | undefined>)[category];
+      const core = (CORE.settingsCategories as readonly string[]).includes(defined(category));
+      const feature = (SETTINGS_CATEGORY_FEATURES as Record<string, string | undefined>)[defined(category)];
       expect(core !== (feature !== undefined), `settings category ${category}`).toBe(true);
     }
   });
@@ -489,8 +492,8 @@ describe('feature areas policy (HS2-3GJZGG)', () => {
     const inspector = read('components/ticket-inspector.tsx');
     const union = /export type InspectorTab =([^;]+);/.exec(inspector)?.[1] ?? '';
     for (const tab of [...union.matchAll(/'([\w-]+)'/g)].map((match) => match[1])) {
-      const core = (CORE.inspectorTabs as readonly string[]).includes(tab);
-      const feature = (INSPECTOR_TAB_FEATURES as Record<string, string | undefined>)[tab];
+      const core = (CORE.inspectorTabs as readonly string[]).includes(defined(tab));
+      const feature = (INSPECTOR_TAB_FEATURES as Record<string, string | undefined>)[defined(tab)];
       expect(core !== (feature !== undefined), `inspector tab ${tab}`).toBe(true);
     }
   });
@@ -500,7 +503,7 @@ describe('feature areas policy (HS2-3GJZGG)', () => {
     const buttons = [...strip.matchAll(/<button[^>]*?data-shell-mode="(\w+)"[^>]*?>/gs)];
     expect(buttons.length).toBeGreaterThan(0);
     for (const [button, mode] of buttons) {
-      const core = (CORE.stripModes as readonly string[]).includes(mode);
+      const core = (CORE.stripModes as readonly string[]).includes(defined(mode));
       expect(core !== /data-feature="[\w-]+"/.test(button), `strip button ${mode}`).toBe(true);
     }
   });
@@ -530,7 +533,7 @@ describe('feature areas policy (HS2-3GJZGG)', () => {
     const named = [...all.matchAll(/data-feature(?:="|': ')([\w-]+)/g), ...all.matchAll(/featureOn\('([\w-]+)'/g)].map(
       (match) => match[1],
     );
-    for (const id of named) expect(isFeatureId(id), `unregistered feature ${id}`).toBe(true);
+    for (const id of named) expect(isFeatureId(defined(id)), `unregistered feature ${id}`).toBe(true);
     const mapped = [
       ...Object.values(VIEW_MODE_FEATURES),
       ...Object.values(SETTINGS_CATEGORY_FEATURES),

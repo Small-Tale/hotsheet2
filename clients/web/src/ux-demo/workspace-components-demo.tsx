@@ -530,7 +530,7 @@ export function demoInspectorProps(slug?: string): TicketInspectorProps {
     collectionTickets.value.find((item) => item.selected) ??
     collectionTickets.value[0];
   return {
-    slug: ticket.slug,
+    slug: ticket?.slug ?? slug ?? '',
     source: { provider: 'git', name: 'Hot Sheet Git' },
     title: inspectorTitle.value,
     titleEditing: inspectorTitleEditing.value,
@@ -554,7 +554,7 @@ export function demoInspectorProps(slug?: string): TicketInspectorProps {
     providerName: 'Hot Sheet Git',
     updatedLabel: 'Updated now',
     activeTab: inspectorTab.value,
-    upNext: ticket.upNext,
+    upNext: ticket?.upNext ?? false,
     feedbackNeeded: inspectorDemoNotes.value.some((note) => note.kind === 'feedback_needed'),
     latestConfidence: latestDemoConfidence(inspectorDemoNotes.value),
     liveClaim: demoLiveClaim(),

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { flushDraftInputs } from '../draft-input-coalescing';
+import { defined } from '../test-defined';
 import { NEW_TICKET_ATTACHMENT_PICKER } from './quick-ticket-composer';
 import { wireQuickTicketComposer } from './quick-ticket-composer-interactions';
 import { wireTicketRowUpNextToggle } from './ticket-collection-interactions';
@@ -173,9 +174,9 @@ describe('wireQuickTicketComposer (HS2-NRW5ZR)', () => {
   it('stages files the Kerf trigger and drop zone report, ignoring other pickers and empty picks', () => {
     bindings.addFiles.mockClear();
     const picked = [{ name: 'b' } as File];
-    pickers[0]({ id: NEW_TICKET_ATTACHMENT_PICKER, files: picked });
-    pickers[0]({ id: 'other', files: picked });
-    pickers[0]({ id: NEW_TICKET_ATTACHMENT_PICKER, files: [] });
+    defined(pickers[0])({ id: NEW_TICKET_ATTACHMENT_PICKER, files: picked });
+    defined(pickers[0])({ id: 'other', files: picked });
+    defined(pickers[0])({ id: NEW_TICKET_ATTACHMENT_PICKER, files: [] });
     expect(bindings.addFiles.mock.calls).toEqual([[picked]]);
   });
 

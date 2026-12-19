@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { expectPhoneLayoutSettled } from './phone-stack';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
@@ -30,7 +31,7 @@ test('reports a partial Trash restore without covering the drawer (HS2-0WD9AQ, H
       const path = pathname.slice(apiPath.length);
       const restore = /\/tickets\/([^/]+)\/restore$/.exec(path);
       if (request.method() === 'POST' && restore) {
-        const id = decodeURIComponent(restore[1]).split(':').at(-1)!;
+        const id = decodeURIComponent(defined(restore[1])).split(':').at(-1)!;
         attempts.push(id);
         if (attempts.length === 2) return route.fulfill({ status: 500, json: { error: refusal } });
       }

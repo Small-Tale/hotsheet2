@@ -51,7 +51,7 @@ export function TicketSourceIcon({
       style={`color: ${color}`}
     >
       <LucideIcon
-        icon={Object.hasOwn(SOURCE_MARKS, source.provider) ? SOURCE_MARKS[source.provider] : Plug}
+        icon={(Object.hasOwn(SOURCE_MARKS, source.provider) ? SOURCE_MARKS[source.provider] : undefined) ?? Plug}
         name={source.provider}
         size={size === 'list' ? 26.4 : 15.2}
       />

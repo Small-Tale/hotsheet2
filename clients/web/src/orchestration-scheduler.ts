@@ -168,7 +168,8 @@ const NOT_CHOSEN: Readonly<Record<string, string>> = {
 /** HS2-9FKTB3: why one site of the project was passed over, as a phrase; `machine` names the site's machine. */
 export function sitePassText(pass: SchedulerSitePass, machine = 'its machine'): string {
   if (pass.reason === 'not_chosen') return (pass.detail && NOT_CHOSEN[pass.detail]) || 'another site was chosen';
-  if (pass.detail && MODEL_DETAILS[pass.detail]) return MODEL_DETAILS[pass.detail];
+  const modelDetail = pass.detail ? MODEL_DETAILS[pass.detail] : undefined;
+  if (modelDetail) return modelDetail;
   const signedOut = signedOutTool(pass.detail);
   if (signedOut) return signedOutText(signedOut, machine);
   const reason = schedulerReasonText(pass.reason);

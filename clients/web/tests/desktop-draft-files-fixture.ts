@@ -11,6 +11,7 @@ import type { FullTicket } from '../src/api';
 import { createDesktopDraftOwnership, desktopRecordName } from '../src/desktop-draft-ownership';
 import { DESKTOP_DRAFT_FILES_DIRECTORY, desktopStorageBridge } from '../src/desktop-storage-bridge';
 import { projectScopedServerPath } from '../src/project-bridge';
+import { defined } from '../src/test-defined';
 import { projectTab } from './open-mocked-project';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { realTicketServer } from './real-ticket-server';
@@ -117,7 +118,7 @@ export async function desktopApp(
     // like the recovery bridge, while retaining this fixture's owned faults and gates.
     if (url.pathname.startsWith('/__hotsheet/project-api/')) {
       const path = url.pathname.replace(/^\/__hotsheet\/project-api\/[^/]+/u, ''),
-        projectId = url.pathname.split('/')[3],
+        projectId = defined(url.pathname.split('/')[3]),
         serverPath = path.startsWith('/permission-automation') ? projectScopedServerPath(projectId, path) : path;
       if (apiFault(request.method, path)) {
         await apiGate(request.method, path);

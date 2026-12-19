@@ -22,6 +22,7 @@ import {
 import { type RemoteServerView, useRemoteRegistryServer } from '../src/remote-projects/host';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { installProjectWebSocketBridge } from '../src/terminal-ws-bridge';
+import { defined } from '../src/test-defined';
 import { realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 import { printThenEcho } from './terminal-fixture-command';
@@ -159,14 +160,14 @@ test('shares terminal control while I/O is parked and hands off the closed proje
     });
     await page.addInitScript((remembered) => {
       localStorage.setItem('hotsheet.open-projects', JSON.stringify(remembered));
-      localStorage.setItem('hotsheet.workspace.active-project-root.v1', remembered[0]);
+      localStorage.setItem('hotsheet.workspace.active-project-root.v1', remembered[0]!);
       localStorage.setItem('hotsheet.terminals.drawer-open', 'true');
     }, roots);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await expect.poll(() => opened.size).toBe(2);
-    const first = opened.get(roots[0])!;
-    const second = opened.get(roots[1])!;
+    const first = opened.get(defined(roots[0]))!;
+    const second = opened.get(defined(roots[1]))!;
     await expect(tab(page, first)).toBeVisible();
     await expect(tab(page, second)).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Set up ticket support' })).toBeHidden();
@@ -174,7 +175,7 @@ test('shares terminal control while I/O is parked and hands off the closed proje
     expect(second.terminalControlServerId).toBe(first.terminalControlServerId);
     await expect.poll(() => control.filter((entry) => entry.ready && !entry.socket.isClosed())).toHaveLength(1);
 
-    const original = control[0];
+    const original = defined(control[0]);
     const ownerPath = new URL(original.socket.url()).pathname;
     const owner = [first, second].find((project) => ownerPath === `${project.apiPath}/rt/terminal/ws`);
     if (!owner) throw new Error('The control socket did not follow either opened checkout.');
@@ -355,11 +356,12 @@ test('shares authenticated remote terminal control and hands off to the other re
     const redeem = await post('redeem', { id, challenge });
     expect(redeem.status).toBe(200);
     const proof = (name: string) =>
-      redeem.headers
-        .getSetCookie()
-        .find((value) => value.startsWith(name + '='))
-        ?.split(';')[0]
-        .slice(name.length + 1);
+      defined(
+        redeem.headers
+          .getSetCookie()
+          .find((value) => value.startsWith(name + '='))
+          ?.split(';')[0],
+      ).slice(name.length + 1);
     const token = proof('hs2_remote_session'),
       csrf = proof('hs2_remote_csrf');
     if (!token || !csrf) throw new Error('Synthetic peer did not issue pairing proof.');
@@ -400,8 +402,8 @@ test('shares authenticated remote terminal control and hands off to the other re
         return { ...project, apiPath: base + project.apiPath, changeMuxPath: base + project.changeMuxPath };
       }),
     );
-    expect(projects[0].remoteTerminalControlId).toBeTruthy();
-    expect(projects[0].remoteTerminalControlId).toBe(projects[1].remoteTerminalControlId);
+    expect(projects[0]?.remoteTerminalControlId).toBeTruthy();
+    expect(projects[0]?.remoteTerminalControlId).toBe(defined(projects[1]).remoteTerminalControlId);
 
     await page.route('**/__hotsheet/remotes**', (route) => {
       const path = new URL(route.request().url()).pathname;

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import { createRemoteDevices, REMOTE_DEVICES_BACKOFF, REMOTE_DEVICES_PATH, renewalFileName } from './remote-devices';
 
 const list = (revision: number, extra: Record<string, unknown> = {}) => ({
@@ -59,16 +60,16 @@ describe('HS2-DXM0YN remote devices controller', () => {
     devices.start();
     expect(devices.state.value).toBe('loading');
     const first = await host.next();
-    expect(first.path).toBe(REMOTE_DEVICES_PATH);
-    first.answer(Response.json(list(41)));
+    expect(first?.path).toBe(REMOTE_DEVICES_PATH);
+    defined(first).answer(Response.json(list(41)));
     const poll = await host.next();
-    expect(poll.path).toBe(`${REMOTE_DEVICES_PATH}/changes?after=41`);
+    expect(poll?.path).toBe(`${REMOTE_DEVICES_PATH}/changes?after=41`);
     expect(devices.state.value).toBe('ready');
     expect(devices.list.value?.revision).toBe(41);
     // While the long poll is unanswered the controller makes no other request.
     await settle();
     expect(host.calls).toHaveLength(2);
-    poll.answer(
+    defined(poll).answer(
       Response.json(
         list(42, {
           pending: [
@@ -78,7 +79,7 @@ describe('HS2-DXM0YN remote devices controller', () => {
       ),
     );
     const again = await host.next();
-    expect(again.path).toBe(`${REMOTE_DEVICES_PATH}/changes?after=42`);
+    expect(again?.path).toBe(`${REMOTE_DEVICES_PATH}/changes?after=42`);
     expect(devices.list.value?.pending[0]?.label).toBe('Safari on iPhone');
     // A repeated start keeps the one running poll.
     devices.start();
@@ -94,12 +95,12 @@ describe('HS2-DXM0YN remote devices controller', () => {
     const host = scriptedHost();
     const devices = createRemoteDevices({ request: host.request, canManage: () => true });
     devices.start();
-    (await host.next()).answer(Response.json(list(7)));
+    defined(await host.next()).answer(Response.json(list(7)));
     await host.next();
     devices.stop();
     devices.start();
     expect(devices.state.value).toBe('ready');
-    expect((await host.next()).path).toBe(`${REMOTE_DEVICES_PATH}/changes?after=7`);
+    expect((await host.next())?.path).toBe(`${REMOTE_DEVICES_PATH}/changes?after=7`);
     devices.stop();
   });
 
@@ -115,10 +116,10 @@ describe('HS2-DXM0YN remote devices controller', () => {
     });
     devices.start();
     for (let attempt = 0; attempt < 7; attempt += 1)
-      (await host.next()).answer(Response.json({ error: 'server unavailable' }, { status: 503 }));
+      defined(await host.next()).answer(Response.json({ error: 'server unavailable' }, { status: 503 }));
     expect(devices.readError.value).toBe('Could not load the device list. server unavailable');
-    (await host.next()).answer(Response.json(list(3)));
-    (await host.next()).answer(new Response('not json', { status: 502 }));
+    defined(await host.next()).answer(Response.json(list(3)));
+    defined(await host.next()).answer(new Response('not json', { status: 502 }));
     await host.next();
     expect(waits).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, REMOTE_DEVICES_BACKOFF.initialMs]);
     devices.stop();
@@ -128,10 +129,10 @@ describe('HS2-DXM0YN remote devices controller', () => {
     const host = scriptedHost();
     const devices = createRemoteDevices({ request: host.request, canManage: () => true, wait: async () => {} });
     devices.start();
-    (await host.next()).answer(Response.json({ unexpected: true }));
+    defined(await host.next()).answer(Response.json({ unexpected: true }));
     const retry = await host.next();
     expect(devices.readError.value).toMatch(/^Could not load the device list\. The host returned an invalid/);
-    retry.answer(Response.json(list(1)));
+    defined(retry).answer(Response.json(list(1)));
     await host.next();
     expect(devices.readError.value).toBe('');
     devices.stop();
@@ -141,8 +142,8 @@ describe('HS2-DXM0YN remote devices controller', () => {
     const host = scriptedHost();
     const devices = createRemoteDevices({ request: host.request, canManage: () => true });
     devices.start();
-    (await host.next()).answer(Response.json(list(1)));
-    (await host.next()).answer(Response.json({ error: 'administrator access required' }, { status }));
+    defined(await host.next()).answer(Response.json(list(1)));
+    defined(await host.next()).answer(Response.json({ error: 'administrator access required' }, { status }));
     await settle();
     expect(devices.state.value).toBe('forbidden');
     expect(devices.list.value).toBeUndefined();
@@ -157,9 +158,9 @@ describe('HS2-DXM0YN remote devices controller', () => {
     const onForbidden = vi.fn();
     const devices = createRemoteDevices({ request: host.request, canManage: () => admin, onForbidden });
     devices.start();
-    (await host.next()).answer(Response.json(list(1)));
+    defined(await host.next()).answer(Response.json(list(1)));
     // The grant went elsewhere; the server wakes the long poll and refuses it.
-    (await host.next()).answer(Response.json({ error: 'administrator access required' }, { status: 403 }));
+    defined(await host.next()).answer(Response.json({ error: 'administrator access required' }, { status: 403 }));
     await settle();
     expect(devices.state.value).toBe('forbidden');
     expect(onForbidden).toHaveBeenCalledTimes(1);
@@ -172,8 +173,8 @@ describe('HS2-DXM0YN remote devices controller', () => {
     devices.start();
     expect(devices.state.value).toBe('loading');
     const reload = await host.next();
-    expect(reload.path).toBe(REMOTE_DEVICES_PATH);
-    reload.answer(Response.json(list(7)));
+    expect(reload?.path).toBe(REMOTE_DEVICES_PATH);
+    defined(reload).answer(Response.json(list(7)));
     await host.next();
     expect(devices.state.value).toBe('ready');
     devices.stop();
@@ -188,8 +189,8 @@ describe('HS2-DXM0YN remote devices controller', () => {
       admin = true;
       devices.start();
       const first = await host.next();
-      expect(first.path).toBe(REMOTE_DEVICES_PATH);
-      first.answer(Response.json(list(revision)));
+      expect(first?.path).toBe(REMOTE_DEVICES_PATH);
+      defined(first).answer(Response.json(list(revision)));
       const poll = await host.next();
       expect(devices.list.value?.revision).toBe(revision);
       admin = false;
@@ -197,7 +198,7 @@ describe('HS2-DXM0YN remote devices controller', () => {
       expect(devices.state.value).toBe('forbidden');
       expect(devices.list.value).toBeUndefined();
       // The poll was aborted, not left to answer into a refused view.
-      poll.answer(Response.json(list(revision + 1)));
+      defined(poll).answer(Response.json(list(revision + 1)));
       await settle();
       expect(devices.list.value, `round ${String(round)}`).toBeUndefined();
       expect(devices.state.value).toBe('forbidden');
@@ -222,49 +223,56 @@ describe('HS2-DXM0YN remote devices controller', () => {
     expect(devices.busy.value).toEqual(['P1']);
     expect(await devices.approve('P1', 'read_only')).toBe(false);
     const approve = await host.next();
-    expect([approve.method, approve.path, approve.body]).toEqual([
+    expect([defined(approve).method, defined(approve).path, defined(approve).body]).toEqual([
       'POST',
       `${REMOTE_DEVICES_PATH}/approve`,
       { id: 'P1', role: 'read_write' },
     ]);
-    approve.answer(new Response(null, { status: 204 }));
+    defined(approve).answer(new Response(null, { status: 204 }));
     expect(await approving).toBe(true);
     expect(devices.busy.value).toEqual([]);
 
     const rejecting = devices.reject('P2');
     const reject = await host.next();
-    expect([reject.method, reject.path, reject.body]).toEqual(['POST', `${REMOTE_DEVICES_PATH}/reject`, { id: 'P2' }]);
-    reject.answer(Response.json({ error: 'pairing request not found or expired' }, { status: 404 }));
+    expect([defined(reject).method, defined(reject).path, defined(reject).body]).toEqual([
+      'POST',
+      `${REMOTE_DEVICES_PATH}/reject`,
+      { id: 'P2' },
+    ]);
+    defined(reject).answer(Response.json({ error: 'pairing request not found or expired' }, { status: 404 }));
     expect(await rejecting).toBe(false);
     expect(devices.writeError.value).toBe('pairing request not found or expired');
 
     const updating = devices.update('D 1', { admin: true });
     const update = await host.next();
-    expect([update.method, update.path, update.body]).toEqual([
+    expect([defined(update).method, defined(update).path, defined(update).body]).toEqual([
       'PATCH',
       `${REMOTE_DEVICES_PATH}/devices/D%201`,
       { admin: true },
     ]);
     expect(devices.writeError.value).toBe('');
-    update.answer(Response.json({ error: 'administrator access required' }, { status: 403 }));
+    defined(update).answer(Response.json({ error: 'administrator access required' }, { status: 403 }));
     expect(await updating).toBe(false);
 
     const revoking = devices.revoke('D1');
     const revoke = await host.next();
-    expect([revoke.method, revoke.path, revoke.body]).toEqual([
+    expect([defined(revoke).method, defined(revoke).path, defined(revoke).body]).toEqual([
       'DELETE',
       `${REMOTE_DEVICES_PATH}/devices/D1`,
       undefined,
     ]);
-    revoke.answer(new Response('', { status: 500 }));
+    defined(revoke).answer(new Response('', { status: 500 }));
     expect(await revoking).toBe(false);
     expect(devices.writeError.value).toBe('The host refused the change.');
 
     // HS2-4B0KSD: Renew restarts the device's lifetime in place.
     const renewing = devices.renew('D 1');
     const renew = await host.next();
-    expect([renew.method, renew.path]).toEqual(['POST', `${REMOTE_DEVICES_PATH}/devices/D%201/renew`]);
-    renew.answer(Response.json({ id: 'D 1' }));
+    expect([defined(renew).method, defined(renew).path]).toEqual([
+      'POST',
+      `${REMOTE_DEVICES_PATH}/devices/D%201/renew`,
+    ]);
+    defined(renew).answer(Response.json({ id: 'D 1' }));
     expect(await renewing).toBe(true);
     expect(showToast.mock.calls).toEqual([
       ['Could not reject the pairing request. pairing request not found or expired'],
@@ -284,12 +292,12 @@ describe('HS2-DXM0YN remote devices controller', () => {
     });
     try {
       devices.start();
-      (await host.next()).answer(Response.json(list(1)));
-      (await host.next()).answer(Response.json({ error: 'List temporarily unavailable.' }, { status: 503 }));
+      defined(await host.next()).answer(Response.json(list(1)));
+      defined(await host.next()).answer(Response.json({ error: 'List temporarily unavailable.' }, { status: 503 }));
       const recovery = await host.next();
 
       const rejecting = devices.reject('P1');
-      (await host.next()).answer(Response.json({ error: 'Try the pairing request again.' }, { status: 409 }));
+      defined(await host.next()).answer(Response.json({ error: 'Try the pairing request again.' }, { status: 409 }));
       expect(await rejecting).toBe(false);
       expect(devices.readError.value).toBe('Could not load the device list. List temporarily unavailable.');
       expect(devices.writeError.value).toBe('Try the pairing request again.');
@@ -297,13 +305,13 @@ describe('HS2-DXM0YN remote devices controller', () => {
         'Could not reject the pairing request. Try the pairing request again.',
       );
 
-      recovery.answer(Response.json(list(2)));
+      defined(recovery).answer(Response.json(list(2)));
       await host.next();
       expect(devices.readError.value).toBe('');
       expect(devices.writeError.value).toBe('Try the pairing request again.');
 
       const retrying = devices.reject('P1');
-      (await host.next()).answer(new Response(null, { status: 204 }));
+      defined(await host.next()).answer(new Response(null, { status: 204 }));
       expect(await retrying).toBe(true);
       expect(devices.writeError.value).toBe('');
       expect(showToast).toHaveBeenCalledTimes(1);
@@ -319,32 +327,41 @@ describe('HS2-DXM0YN remote devices controller', () => {
     expect(devices.busy.value).toEqual(['certificate:synthetic-desk']);
     expect(await devices.revokeCertificate('synthetic-desk')).toBe(false);
     const renew = await host.next();
-    expect([renew.method, renew.path]).toEqual(['POST', `${REMOTE_DEVICES_PATH}/certificates/synthetic-desk/renew`]);
-    renew.answer(Response.json({ name: 'synthetic-desk', state: 'awaiting_device' }));
+    expect([defined(renew).method, defined(renew).path]).toEqual([
+      'POST',
+      `${REMOTE_DEVICES_PATH}/certificates/synthetic-desk/renew`,
+    ]);
+    defined(renew).answer(Response.json({ name: 'synthetic-desk', state: 'awaiting_device' }));
     expect(await renewing).toBe(true);
 
     const role = devices.setCertificateRole('synthetic-desk', 'read_only');
     const patch = await host.next();
-    expect([patch.method, patch.path, patch.body]).toEqual([
+    expect([defined(patch).method, defined(patch).path, defined(patch).body]).toEqual([
       'PATCH',
       `${REMOTE_DEVICES_PATH}/certificates/synthetic-desk`,
       { role: 'read_only' },
     ]);
-    patch.answer(new Response(null, { status: 204 }));
+    defined(patch).answer(new Response(null, { status: 204 }));
     expect(await role).toBe(true);
 
     const revoking = devices.revokeCertificate('synthetic-desk');
     const revoke = await host.next();
-    expect([revoke.method, revoke.path]).toEqual(['DELETE', `${REMOTE_DEVICES_PATH}/certificates/synthetic-desk`]);
-    revoke.answer(Response.json({ error: 'certificate not found', code: 'not_found' }, { status: 404 }));
+    expect([defined(revoke).method, defined(revoke).path]).toEqual([
+      'DELETE',
+      `${REMOTE_DEVICES_PATH}/certificates/synthetic-desk`,
+    ]);
+    defined(revoke).answer(Response.json({ error: 'certificate not found', code: 'not_found' }, { status: 404 }));
     expect(await revoking).toBe(false);
     expect(devices.writeError.value).toBe('certificate not found');
 
     const hostRenewal = devices.renewHostCertificate();
     expect(devices.busy.value).toEqual(['host-certificate']);
     const renewHost = await host.next();
-    expect([renewHost.method, renewHost.path]).toEqual(['POST', `${REMOTE_DEVICES_PATH}/host-certificate/renew`]);
-    renewHost.answer(Response.json({ state: 'ok' }));
+    expect([defined(renewHost).method, defined(renewHost).path]).toEqual([
+      'POST',
+      `${REMOTE_DEVICES_PATH}/host-certificate/renew`,
+    ]);
+    defined(renewHost).answer(Response.json({ state: 'ok' }));
     expect(await hostRenewal).toBe(true);
     expect(devices.writeError.value).toBe('');
   });
@@ -360,12 +377,12 @@ describe('HS2-DXM0YN remote devices controller', () => {
     expect(devices.busy.value).toEqual(['certificate:synthetic-tablet']);
     expect(await devices.downloadCertificateRenewal('synthetic-tablet')).toBe(false);
     const download = await host.next();
-    expect([download.method, download.path]).toEqual([
+    expect([defined(download).method, defined(download).path]).toEqual([
       'POST',
       `${REMOTE_DEVICES_PATH}/certificates/synthetic-tablet/export`,
     ]);
-    expect(host.request.mock.calls[0][1]).toMatchObject({ credentials: 'same-origin', cache: 'no-store' });
-    download.answer(
+    expect(defined(host.request.mock.calls[0])[1]).toMatchObject({ credentials: 'same-origin', cache: 'no-store' });
+    defined(download).answer(
       new Response('{"format":"hotsheet-pairing-bundle/v1"}', {
         headers: {
           'content-type': 'application/json',
@@ -376,7 +393,7 @@ describe('HS2-DXM0YN remote devices controller', () => {
     expect(await downloading).toBe(true);
     expect(devices.busy.value).toEqual([]);
     expect(save).toHaveBeenCalledOnce();
-    const [blob, fileName] = save.mock.calls[0];
+    const [blob, fileName] = defined(save.mock.calls[0]);
     expect(fileName).toBe('synthetic-tablet-renewal.json');
     expect(await blob.text()).toBe('{"format":"hotsheet-pairing-bundle/v1"}');
     expect(showToast).toHaveBeenCalledExactlyOnceWith(
@@ -385,7 +402,7 @@ describe('HS2-DXM0YN remote devices controller', () => {
 
     // A second download is refused by the host: nothing is saved and the reason shows.
     const again = devices.downloadCertificateRenewal('synthetic-tablet');
-    (await host.next()).answer(
+    defined(await host.next()).answer(
       Response.json(
         { error: 'this renewal was already downloaded; choose Renew Certificate', code: 'already_exported' },
         { status: 409 },
@@ -400,13 +417,13 @@ describe('HS2-DXM0YN remote devices controller', () => {
 
     // An empty answer is never saved; another command clears the error.
     const empty = devices.downloadCertificateRenewal('synthetic-tablet');
-    (await host.next()).answer(new Response('', { status: 200 }));
+    defined(await host.next()).answer(new Response('', { status: 200 }));
     expect(await empty).toBe(false);
     expect(save).toHaveBeenCalledOnce();
     expect(devices.writeError.value).toBe('The host sent an empty renewal.');
     const renewing = devices.renewCertificate('synthetic-tablet');
     expect(devices.writeError.value).toBe('');
-    (await host.next()).answer(Response.json({ state: 'export_needed' }));
+    defined(await host.next()).answer(Response.json({ state: 'export_needed' }));
     expect(await renewing).toBe(true);
   });
 

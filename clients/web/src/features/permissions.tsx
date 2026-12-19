@@ -977,20 +977,16 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     lockedPermissionRules.value = new Set([...lockedPermissionRules.value].filter((id) => id !== project.id));
     setUnrefreshedPermissionRules(project.id, false);
     reportPermissionRulesLoad(project.id, { status: 'loaded' });
+    const projectRules = projectPermissionRules(rules, project);
     permissionRulesByProject.value = {
       ...permissionRulesByProject.value,
-      [project.id]: projectPermissionRules(rules, project),
+      [project.id]: projectRules,
     };
     const dialog = permissionRulesDialog.value;
     if (dialog?.projectId === project.id)
       permissionRulesDialog.value = {
         ...dialog,
-        visibleCount: permissionRulesList(
-          permissionRulesByProject.value[project.id],
-          dialog.query,
-          dialog.visibleCount,
-          dialog,
-        ).visibleCount,
+        visibleCount: permissionRulesList(projectRules, dialog.query, dialog.visibleCount, dialog).visibleCount,
       };
     return { status: 'loaded' };
   }

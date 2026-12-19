@@ -211,7 +211,7 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
     if (known) return known.id;
     const key = ticketGroupNameKey(group),
       named = groups().filter((option) => ticketGroupNameKey(option.name) === key);
-    return named.length === 1 ? named[0].id : normalizeTicketGroupName(group);
+    return named.length === 1 && named[0] ? named[0].id : normalizeTicketGroupName(group);
   }
   function setGroup(keys: string[], group: string | null, status?: string): Promise<boolean> {
     const reason = disabledReason(keys);

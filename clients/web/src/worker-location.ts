@@ -154,7 +154,7 @@ export function workerFileChange(file: RepositoryFile): string {
   if (file.conflicted) return 'Conflicted';
   if (file.untracked) return 'Untracked';
   const kind = file.staged ?? file.unstaged ?? 'modified';
-  const label = kind === 'type_changed' ? 'Type changed' : `${kind[0].toUpperCase()}${kind.slice(1)}`;
+  const label = kind === 'type_changed' ? 'Type changed' : `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
   return file.staged && file.unstaged ? `${label}, partly staged` : file.staged ? `${label}, staged` : label;
 }
 

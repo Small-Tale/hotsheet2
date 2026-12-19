@@ -4,6 +4,7 @@ import { WorkerColumns } from './components/worker-columns';
 import { WorkerGitStatusDialog, type WorkerGitStatusDialogState } from './components/worker-git-status-dialog';
 import { createWorkerGitStatusController } from './features/worker-git-status';
 import { errorText } from './json-value';
+import { defined } from './test-defined';
 import {
   parseWorkerGitStatus,
   parseWorkerLocation,
@@ -314,7 +315,7 @@ describe('HS2-F27PB6 Worker Git Status controller', () => {
     controller.open('w');
     expect(controller.dialog.value).toMatchObject({ worker: 'w', sourceId: 'git', loading: true, location: checkout });
     expect(read).toHaveBeenCalledWith('p', 'git', 'w', expect.any(AbortSignal));
-    pending[0].resolve(report('feature/a'));
+    defined(pending[0]).resolve(report('feature/a'));
     await Promise.resolve();
     await Promise.resolve();
     expect(controller.dialog.value).toMatchObject({ loading: false, report: report('feature/a') });
@@ -327,8 +328,8 @@ describe('HS2-F27PB6 Worker Git Status controller', () => {
     expect(read).toHaveBeenCalledTimes(1);
     controller.viewChanged('git');
     expect(read).toHaveBeenCalledTimes(2);
-    pending[1].resolve(report('second'));
-    pending[0].resolve(report('first'));
+    defined(pending[1]).resolve(report('second'));
+    defined(pending[0]).resolve(report('first'));
     for (let i = 0; i < 4; i += 1) await Promise.resolve();
     expect(controller.dialog.value?.report?.location).toMatchObject({ branch: 'second' });
   });
@@ -336,7 +337,7 @@ describe('HS2-F27PB6 Worker Git Status controller', () => {
   it('reports a failed read, refreshes on demand, closes, and closes on a project switch', async () => {
     const { controller, read, pending, setProject } = setup();
     controller.open('w');
-    pending[0].reject(new Error('Synthetic failure'));
+    defined(pending[0]).reject(new Error('Synthetic failure'));
     for (let i = 0; i < 4; i += 1) await Promise.resolve();
     expect(controller.dialog.value).toMatchObject({ loading: false, error: 'Synthetic failure' });
     controller.refresh();
@@ -344,7 +345,7 @@ describe('HS2-F27PB6 Worker Git Status controller', () => {
     expect(controller.dialog.value?.error).toBe('');
     controller.close();
     expect(controller.dialog.value).toBeUndefined();
-    pending[1].resolve(report('late'));
+    defined(pending[1]).resolve(report('late'));
     for (let i = 0; i < 4; i += 1) await Promise.resolve();
     expect(controller.dialog.value).toBeUndefined();
     controller.open('w');

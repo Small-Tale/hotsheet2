@@ -13,26 +13,30 @@ export function TicketBlockerDialogDemo() {
       <CatalogExample label="Searching">
         <TicketBlockerDialog state={{ source, existing: [], query: 'stability', candidates: followUpCandidates }} />
       </CatalogExample>
-      <CatalogExample label="Selected">
-        <TicketBlockerDialog state={{ source, existing: [], query: '', candidates: [], selected: candidate }} />
-      </CatalogExample>
-      <CatalogExample label="Already Blocking">
-        <TicketBlockerDialog
-          state={{ source, existing: [candidate.nativeId], query: '', candidates: [], selected: candidate }}
-        />
-      </CatalogExample>
-      <CatalogExample label="Dependency Cycle">
-        <TicketBlockerDialog
-          state={{
-            source,
-            existing: [],
-            query: '',
-            candidates: [],
-            selected: candidate,
-            error: `${candidate.slug} already depends on ${source.slug}, so it cannot also block ${source.slug} (dependency cycle)`,
-          }}
-        />
-      </CatalogExample>
+      {candidate ? (
+        <>
+          <CatalogExample label="Selected">
+            <TicketBlockerDialog state={{ source, existing: [], query: '', candidates: [], selected: candidate }} />
+          </CatalogExample>
+          <CatalogExample label="Already Blocking">
+            <TicketBlockerDialog
+              state={{ source, existing: [candidate.nativeId], query: '', candidates: [], selected: candidate }}
+            />
+          </CatalogExample>
+          <CatalogExample label="Dependency Cycle">
+            <TicketBlockerDialog
+              state={{
+                source,
+                existing: [],
+                query: '',
+                candidates: [],
+                selected: candidate,
+                error: `${candidate.slug} already depends on ${source.slug}, so it cannot also block ${source.slug} (dependency cycle)`,
+              }}
+            />
+          </CatalogExample>
+        </>
+      ) : null}
     </>
   );
 }

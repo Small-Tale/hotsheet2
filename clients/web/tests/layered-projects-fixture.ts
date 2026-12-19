@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 import type { Attachment } from '../src/api';
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { routeAllFeaturesOn } from './feature-areas-route';
@@ -220,7 +221,7 @@ export async function mockLayeredProjects(
         [item.id, item.native_id, item.qualified_id].some((identity) => identity === ticketId),
       );
       if (index < 0) return route.fulfill({ status: 404, json: { error: `No ${ticketId}` } });
-      const ticket = tickets[index],
+      const ticket = defined(tickets[index]),
         patch = request.postDataJSON() as Record<string, unknown>;
       mutations.push({ projectId: projectId!, ticketId, patch });
       const updated = { ...ticket, ...patch, concurrency_token: `token-${ticket.id}-${mutations.length}` };

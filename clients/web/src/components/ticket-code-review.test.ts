@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { CodeReview } from '../api';
+import { defined } from '../test-defined';
 import { codeReviewTarget, TicketCodeReview } from './ticket-code-review';
 
 const review: CodeReview = {
@@ -330,7 +331,7 @@ describe('TicketCodeReview', () => {
         review: {
           ...review,
           checkout_behind_main: true,
-          commits: [{ ...review.commits[0], unmerged: { branch: 'later-work' } }, review.commits[1]],
+          commits: [{ ...defined(review.commits[0]), unmerged: { branch: 'later-work' } }, defined(review.commits[1])],
         },
       }),
     );

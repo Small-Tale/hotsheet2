@@ -27,7 +27,7 @@ export function createWorkerGitStatusController(dependencies: WorkerGitStatusDep
   const live = (): WorkerGitStatusDialogState | undefined => dialog.value;
 
   function rowOf(sourceId: string, worker: string) {
-    const view = dependencies.workerViews()[sourceId] as WorkerView | undefined;
+    const view = dependencies.workerViews()[sourceId];
     return view?.workers.find((row) => row.id === worker);
   }
 

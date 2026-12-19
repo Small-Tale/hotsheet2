@@ -12,6 +12,7 @@ import {
 import { checkoutTicketCountsFixture } from './checkout-ticket-counts-fixture';
 import { RealtimeIncompatibleError } from './realtime-channel';
 import { serverInFlightCount } from './server-busy';
+import { defined } from './test-defined';
 
 /** A full ticket in the server's `ApiTicket` wire shape (crates/hotsheet-ticketing/src/wire.rs). */
 const fullTicket = (overrides: Record<string, unknown> = {}) => ({
@@ -56,8 +57,8 @@ describe('HS2-M6VHW4 question delivery outcomes', () => {
           }),
         ).toBe(outcome);
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        expect(urlOf(fetchMock.mock.calls[0][0])).toBe('/api/terminals/t%2F1/question/answer');
-        const body = fetchMock.mock.calls[0][1]?.body;
+        expect(urlOf(defined(fetchMock.mock.calls[0])[0])).toBe('/api/terminals/t%2F1/question/answer');
+        const body = defined(fetchMock.mock.calls[0])[1]?.body;
         if (typeof body !== 'string') throw new Error('Expected a JSON request body');
         expect(JSON.parse(body)).toEqual({
           tool_use_id: 'item',
@@ -83,7 +84,7 @@ describe('HS2-M6VHW4 question delivery outcomes', () => {
         status: 502,
         code: 'question_delivery_refused',
       });
-      const body = fetchMock.mock.calls[0][1]?.body;
+      const body = defined(fetchMock.mock.calls[0])[1]?.body;
       if (typeof body !== 'string') throw new Error('Expected a JSON request body');
       expect(JSON.parse(body)).toEqual({
         tool_use_id: 'item',
@@ -130,11 +131,11 @@ describe('HS2-NBDXPW development strategy API', () => {
           .source,
       ).toBe('ticket');
       await api.saveDevelopmentStrategy('project 1', report.policy as Parameters<Api['saveDevelopmentStrategy']>[1]);
-      expect(urlOf(fetchMock.mock.calls[0][0])).toBe(
+      expect(urlOf(defined(fetchMock.mock.calls[0])[0])).toBe(
         '/api/checkouts/project%201/development-strategy?session=steady-main&ticket=risk-guided',
       );
-      expect(urlOf(fetchMock.mock.calls[1][0])).toBe('/api/checkouts/project%201/development-strategy');
-      expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ method: 'PUT' }));
+      expect(urlOf(defined(fetchMock.mock.calls[1])[0])).toBe('/api/checkouts/project%201/development-strategy');
+      expect(defined(fetchMock.mock.calls[1])[1]).toEqual(expect.objectContaining({ method: 'PUT' }));
     } finally {
       fetchMock.mockRestore();
     }
@@ -165,8 +166,10 @@ describe('HS2-TZJYKH Start and Pause call the runtime automatic route', () => {
       expect((await api.setOrchestrationAutomatic('orch 1', true)).saved_default).toBe(true);
       expect((await api.setOrchestrationAutomatic('orch 1', false)).saved_default).toBe(false);
       for (const [at, automatic] of [true, false].entries()) {
-        expect(urlOf(fetchMock.mock.calls[at][0])).toBe('/api/checkouts/orch%201/orchestration/policy/automatic');
-        const init = fetchMock.mock.calls[at][1]!;
+        expect(urlOf(defined(fetchMock.mock.calls[at])[0])).toBe(
+          '/api/checkouts/orch%201/orchestration/policy/automatic',
+        );
+        const init = defined(fetchMock.mock.calls[at])[1]!;
         expect(init.method).toBe('PUT');
         expect(JSON.parse(init.body as string)).toEqual({ automatic, actor: { role: 'human' } });
       }
@@ -428,7 +431,7 @@ describe('attachment filename transport', () => {
       actor: { identity: 'codex tool', role: 'ai' },
       purpose: 'correctness_evidence',
     });
-    const upload = fetchMock.mock.calls[0];
+    const upload = defined(fetchMock.mock.calls[0]);
     expect(upload[0]).toBe('/api/checkouts/folder/tickets/git%3Aticket/attachments');
     expect(new Headers((upload[1] as RequestInit).headers).get('X-Hotsheet-Attachment-Batch')).toBe('gesture%201');
     expect(new Headers((upload[1] as RequestInit).headers).get('X-Hotsheet-Actor-Role')).toBe('ai');
@@ -883,7 +886,7 @@ describe('ticket search transport', () => {
         direction: 'descending',
       }),
     ).resolves.toEqual(page);
-    const target = fetchMock.mock.calls[0][0];
+    const target = defined(fetchMock.mock.calls[0])[0];
     expect(typeof target).toBe('string');
     if (typeof target !== 'string') throw new Error('expected a string request target');
     const requested = new URL(target, 'https://hotsheet.test');
@@ -976,8 +979,8 @@ describe('bounded whole-checkout reads', () => {
       expect(url.searchParams.get('counts')).toBe('false');
       expect(url.searchParams.has('summary_days')).toBe(false);
     }
-    expect(urls[0].searchParams.has('cursor')).toBe(false);
-    expect(urls[1].searchParams.get('cursor')).toBe('v2.first');
+    expect(urls[0]?.searchParams.has('cursor')).toBe(false);
+    expect(urls[1]?.searchParams.get('cursor')).toBe('v2.first');
     fetchMock.mockRestore();
   });
   it('rejects a server that repeats a cursor instead of looping forever', async () => {
@@ -1013,7 +1016,7 @@ describe('bounded whole-checkout reads', () => {
         new Response(JSON.stringify({ items: [], counts: checkoutTicketCountsFixture() }), { status: 200 }),
       );
     await new Api('/api').checkoutTicketPage('demo', 50, 'v2.next', { sort: 'title' });
-    const url = new URL(fetchMock.mock.calls[0][0] as string, 'http://host');
+    const url = new URL(defined(fetchMock.mock.calls[0])[0] as string, 'http://host');
     expect(url.searchParams.get('page_size')).toBe('50');
     expect(url.searchParams.get('cursor')).toBe('v2.next');
     expect(url.searchParams.get('sort')).toBe('title');

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject, ticketListLoaded } from './open-mocked-project';
 import { waitForSettledMotion } from './settled-motion';
@@ -142,7 +143,7 @@ async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
       recorded.batches.push(body.updates);
       const updated = body.updates.map((update) => {
         const index = rows.findIndex((item) => qualified(item) === update.id),
-          item = rows[index];
+          item = defined(rows[index]);
         if (update.status) item.status = update.status;
         return full(item, index);
       });
@@ -150,7 +151,7 @@ async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
     }
     const attachment = /\/tickets\/([^/]+)\/attachments(?:\/(.+))?$/.exec(path);
     if (attachment) {
-      const key = decodeURIComponent(attachment[1]),
+      const key = decodeURIComponent(defined(attachment[1])),
         rest = attachment[2] ? decodeURIComponent(attachment[2]) : '';
       if (method === 'POST' && rest.endsWith('/action')) {
         recorded.actions.push(`${key}/${rest.slice(0, -'/action'.length)}`);
@@ -161,7 +162,7 @@ async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
           filename = decodeURIComponent(request.headers()['x-hotsheet-filename'] ?? 'attachment');
         recorded.uploads.push([key, filename]);
         if (index < 0) return route.fulfill({ status: 409, json: { error: `ticket ${key} is ambiguous` } });
-        const item = rows[index];
+        const item = defined(rows[index]);
         item.attachments = [
           ...(item.attachments ?? []),
           { id: `UP-${item.id}-${filename}`, filename, created_at: '2026-09-14T01:00:00Z' },
@@ -188,7 +189,7 @@ async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
       delete patch.actor;
       delete patch.expected_token;
       recorded.patches.push([key, patch]);
-      const item = rows[index];
+      const item = defined(rows[index]);
       if (typeof patch.title === 'string') item.title = patch.title;
       if (typeof patch.status === 'string') item.status = patch.status;
       if (typeof patch.up_next === 'boolean') item.up_next = patch.up_next;
@@ -199,7 +200,7 @@ async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
         index = rows.findIndex((item) => qualified(item) === key);
       if (index >= 0) {
         recorded.details.push(key);
-        return route.fulfill({ json: full(rows[index], index) });
+        return route.fulfill({ json: full(defined(rows[index]), index) });
       }
     }
     if (path.endsWith('/repository/status'))
@@ -284,7 +285,7 @@ test('selects, bulk-archives, and menus only the chosen source of a shared slug 
   await expect(archive).toBeVisible();
   await archive.click();
   await expect.poll(() => recorded.batches.length).toBe(1);
-  expect(recorded.batches[0].map((update) => update.id).sort()).toEqual(['alpha:8', 'beta:7']);
+  expect(recorded.batches[0]?.map((update) => update.id).sort()).toEqual(['alpha:8', 'beta:7']);
   expect(rows.find((item) => item.id === 'alpha-7')?.status).toBe('not_started');
   await expect(rowFor(page, 'beta:7')).toHaveCount(0);
   await expect(rowFor(page, 'alpha:8')).toHaveCount(0);
@@ -302,7 +303,7 @@ test('a context menu on an unselected same-slug row targets only that source (HS
   await expectSelected(page, ['beta:7']);
   await page.locator('[data-context-menu="ticket"] [data-context-action="Archive ticket"]').click();
   await expect.poll(() => recorded.batches.length).toBe(1);
-  expect(recorded.batches[0].map((update) => update.id)).toEqual(['beta:7']);
+  expect(recorded.batches[0]?.map((update) => update.id)).toEqual(['beta:7']);
   await expect(rowFor(page, 'beta:7')).toHaveCount(0);
   await expect(rowFor(page, 'alpha:7')).toBeVisible();
 });
@@ -516,10 +517,10 @@ test('a long title stays expanded only for the source that expanded it (HS2-XQH0
 const attachmentFixtures = (): Fixture[] => {
   const rows = fixtures(),
     at = '2026-09-14T00:30:00Z';
-  rows[0].attachments = [{ id: 'A-ALPHA', filename: 'evidence.svg', created_at: at }];
-  rows[0].details = 'Alpha evidence: attachment:evidence.svg';
-  rows[1].attachments = [{ id: 'A-BETA', filename: 'evidence.svg', created_at: at }];
-  rows[1].details = 'Beta evidence: attachment:evidence.svg\n\nBeta log: `attachment:run.log`';
+  defined(rows[0]).attachments = [{ id: 'A-ALPHA', filename: 'evidence.svg', created_at: at }];
+  defined(rows[0]).details = 'Alpha evidence: attachment:evidence.svg';
+  defined(rows[1]).attachments = [{ id: 'A-BETA', filename: 'evidence.svg', created_at: at }];
+  defined(rows[1]).details = 'Beta evidence: attachment:evidence.svg\n\nBeta log: `attachment:run.log`';
   rows.push({
     connection: 'beta',
     native: '9',

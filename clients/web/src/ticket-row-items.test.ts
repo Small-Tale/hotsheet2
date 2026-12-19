@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { TicketRowProps } from './components/ticket-row';
+import { defined } from './test-defined';
 import {
   eachKeyPart,
   internSegmentRows,
@@ -147,14 +148,16 @@ describe('internSegmentRows', () => {
     const plain = [[row('A-1')], [row('A-2')]];
     expect(internSegmentRows(undefined, plain)).toEqual(plain);
     expect(internSegmentRows(undefined, plain)[0]).toBe(plain[0]);
-    const [[a], [b]] = internSegmentRows('workspace', [[row('A-1')], [row('A-2')]]);
+    const interned = internSegmentRows('workspace', [[row('A-1')], [row('A-2')]]);
+    const a = defined(interned[0]?.[0]),
+      b = defined(interned[1]?.[0]);
     // A row that moves to another segment keeps its object.
     const moved = internSegmentRows('workspace', [[row('A-2'), row('A-1')], []]);
-    expect(moved[0][0]).toBe(b);
-    expect(moved[0][1]).toBe(a);
+    expect(defined(moved[0])[0]).toBe(b);
+    expect(defined(moved[0])[1]).toBe(a);
     expect(moved[1]).toEqual([]);
     // Collections intern independently.
-    expect(internSegmentRows('terminal-rail', [[row('A-1')]])[0][0]).not.toBe(a);
+    expect(defined(internSegmentRows('terminal-rail', [[row('A-1')]])[0])[0]).not.toBe(a);
   });
 
   it('builds each() keys only for a keyed collection', () => {

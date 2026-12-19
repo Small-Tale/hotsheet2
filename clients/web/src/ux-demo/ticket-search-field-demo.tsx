@@ -21,16 +21,17 @@ export const ticketSearchDemoCollapsibleOpen = signal(false);
 export const ticketSearchDemoGrowOpen = signal(false);
 export const ticketSearchDemoRowOpen = signal(false);
 export const ticketSearchDemoEvent = signal('');
-const ticketSearchDemoHelpOpen: Record<string, ReturnType<typeof signal<boolean>>> = {
+const ticketSearchDemoHelpOpen = {
   'ticket-search-demo': signal(false),
   'ticket-search-demo-form': signal(false),
   // The SavedViewDialog catalog entry's query field shares the demo help routing (HS2-DF6N61).
   'saved-view-query': signal(false),
-};
+} satisfies Record<string, ReturnType<typeof signal<boolean>>>;
+const ticketSearchDemoHelpById: Readonly<Record<string, ReturnType<typeof signal<boolean>>>> = ticketSearchDemoHelpOpen;
 
 /** Whether a demo search field's syntax help is open. */
 export function ticketSearchDemoHelpIsOpen(id: string): boolean {
-  return Object.hasOwn(ticketSearchDemoHelpOpen, id) ? ticketSearchDemoHelpOpen[id].value : false;
+  return Object.hasOwn(ticketSearchDemoHelpById, id) ? (ticketSearchDemoHelpById[id]?.value ?? false) : false;
 }
 
 /**
@@ -78,7 +79,7 @@ function demoModel(initial = '', { commit = true } = {}): SearchFieldModel {
 }
 
 /** The demo fields' models, keyed by editor id for `wireSearchFields({ models })`. */
-export const ticketSearchDemoModels: Readonly<Record<string, SearchFieldModel>> = {
+export const ticketSearchDemoModels = {
   'ticket-search-demo': demoModel(),
   'ticket-search-demo-collapsible': demoModel(),
   'ticket-search-demo-grow': demoModel(),
@@ -86,13 +87,14 @@ export const ticketSearchDemoModels: Readonly<Record<string, SearchFieldModel>> 
   'ticket-search-demo-form': demoModel(),
   // The disabled specimen shows an uncommitted filter as plain text, not a chip.
   'ticket-search-demo-disabled': demoModel('is:open', { commit: false }),
-};
+} satisfies Readonly<Record<string, SearchFieldModel>>;
+const ticketSearchDemoModelById: Readonly<Record<string, SearchFieldModel>> = ticketSearchDemoModels;
 /** The saved-view dialog catalog entry's seeded query model. */
 export const savedViewDemoSearchModel = demoModel('is:open tag:bug');
 
 export function ticketSearchDemoModel(id: string): SearchFieldModel | undefined {
   if (id === 'saved-view-query') return savedViewDemoSearchModel;
-  return Object.hasOwn(ticketSearchDemoModels, id) ? ticketSearchDemoModels[id] : undefined;
+  return Object.hasOwn(ticketSearchDemoModelById, id) ? ticketSearchDemoModelById[id] : undefined;
 }
 
 export function resetTicketSearchDemo(): void {
@@ -109,7 +111,7 @@ export function resetTicketSearchDemo(): void {
 }
 
 export function toggleDemoHelp(id: string): void {
-  const open = Object.hasOwn(ticketSearchDemoHelpOpen, id) ? ticketSearchDemoHelpOpen[id] : undefined;
+  const open = Object.hasOwn(ticketSearchDemoHelpById, id) ? ticketSearchDemoHelpById[id] : undefined;
   if (open) open.value = !open.value;
 }
 

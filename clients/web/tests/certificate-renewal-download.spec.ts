@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openDemoProject } from './mobile-project-fixture';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -31,11 +32,11 @@ async function serveExportNeeded() {
       await cert('renew', NAME);
       const tls = join(env.HOTSHEET_HOME ?? '', 'tls');
       const [project] = await readdir(tls);
-      const file = join(tls, project, 'renewals.json');
+      const file = join(tls, defined(project), 'renewals.json');
       const renewals = JSON.parse(await readFile(file, 'utf8')) as {
         devices: Record<string, { approved: { old_expires_at: number } }>;
       };
-      renewals.devices[NAME].approved.old_expires_at = Math.floor(Date.now() / 1000) - DAY;
+      defined(renewals.devices[NAME]).approved.old_expires_at = Math.floor(Date.now() / 1000) - DAY;
       await writeFile(file, JSON.stringify(renewals, null, 2));
     },
   });

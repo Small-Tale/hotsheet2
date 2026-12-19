@@ -8,6 +8,7 @@ import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import { featureSettings, resetFeatureSettings } from '../feature-areas';
 import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
+import { defined } from '../test-defined';
 import { GLANCE_FIXTURE_NOW as NOW, glanceScenario } from '../ux-demo/live-state-fixtures';
 import { createStatsGlanceController } from './stats-glance';
 
@@ -18,7 +19,7 @@ function setup(options: { mode?: ProjectTabBarMode; standbyAt?: number; fail?: b
   let now = NOW;
   const liveStates = createLiveStateStore();
   for (const state of glanceScenario()) liveStates.apply(state);
-  const store = [...liveStates.states.peek().values()][0];
+  const store = defined([...liveStates.states.peek().values()][0]);
   const reads: number[] = [];
   const list = (since: number): LiveHistoryList => ({
     since_ms: since,
@@ -85,10 +86,10 @@ describe('HS2-9AN4DN stats overnight timeline', () => {
     expect(test.liveHistory).toHaveBeenCalledTimes(1);
     const card = test.controller.overnight()!;
     expect(card).toMatchObject({ window: '12h', standbyAvailable: false, status: 'ready' });
-    expect(card.lanes.map((lane) => lane.store)).toEqual([test.store.store]);
+    expect(card.lanes.map((lane) => lane.store)).toEqual([defined(test.store).store]);
     // The pushed state extends the read segments to now, and the tick is placed in the window.
-    expect(card.lanes[0].segments.at(-1)!.end_ms).toBe(NOW + HOUR);
-    expect(card.lanes[0].ticks).toHaveLength(1);
+    expect(card.lanes[0]?.segments.at(-1)!.end_ms).toBe(NOW + HOUR);
+    expect(card.lanes[0]?.ticks).toHaveLength(1);
   });
 
   it('defaults to since standby once it was entered, and a window change reads again', async () => {
@@ -160,13 +161,13 @@ describe('HS2-9AN4DN stats overnight timeline', () => {
       expect(test.controller.overnight()?.status).toBe('loading');
       test.controller.setOvernightWindow('24h');
       expect(test.liveHistory.mock.calls).toEqual([[NOW - 12 * HOUR], [NOW - 24 * HOUR]]);
-      await test.liveHistory.mock.results[1].value;
+      await defined(test.liveHistory.mock.results[1]).value;
       const current = test.controller.overnight();
       expect(current).toMatchObject({
         window: '24h',
         fromMs: NOW - 24 * HOUR,
         status: 'ready',
-        lanes: [{ store: test.store.store, ticks: [{ slug: 'HS2-1' }] }],
+        lanes: [{ store: defined(test.store).store, ticks: [{ slug: 'HS2-1' }] }],
       });
 
       if (outcome === 'empty reply') acceptOlder(empty);

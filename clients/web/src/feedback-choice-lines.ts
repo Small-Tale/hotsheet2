@@ -85,13 +85,14 @@ export interface ListItemLine {
 export function listItem(text: string): ListItemLine | undefined {
   const match = /^([ \t]*)([-+*]|\d+[.)])([ \t]+)([\s\S]*)$/.exec(text);
   if (!match) return undefined;
-  const label = match[4].trim();
+  const [, leading = '', marker = '', gap = '', rest = ''] = match;
+  const label = rest.trim();
   if (!label) return undefined;
-  const indent = indentOf(match[1]);
+  const indent = indentOf(leading);
   return {
     indent,
-    ordered: /\d/.test(match[2]),
-    contentColumn: indent + match[2].length + indentOf(match[3]),
+    ordered: /\d/.test(marker),
+    contentColumn: indent + marker.length + indentOf(gap),
     label,
   };
 }
@@ -121,8 +122,8 @@ export function letteredHeader(text: string): LetteredHeader | undefined {
   let style: string, ordinal: number, marker: string, separated: boolean;
   const keyword = LETTERED_KEYWORD.exec(body);
   if (keyword) {
-    const value = keyword[2];
-    style = `${keyword[1].toLowerCase()}-${/\d/.test(value) ? 'number' : 'letter'}`;
+    const [, family = '', value = ''] = keyword;
+    style = `${family.toLowerCase()}-${/\d/.test(value) ? 'number' : 'letter'}`;
     ordinal = /\d/.test(value) ? Number(value) : value.charCodeAt(0) - 64;
     marker = keyword[0];
     separated = keyword.at(3) !== undefined;
@@ -130,7 +131,7 @@ export function letteredHeader(text: string): LetteredHeader | undefined {
     const bare = LETTERED_BARE.exec(body);
     if (!bare) return undefined;
     style = 'bare-letter';
-    ordinal = bare[1].charCodeAt(0) - 64;
+    ordinal = (bare[1] ?? '').charCodeAt(0) - 64;
     marker = bare[0];
     separated = true;
   }
@@ -171,7 +172,7 @@ export function numberedChoiceHeader(text: string): NumberedChoiceHeader | undef
   if (header?.style !== 'choice-number' || header.details) return undefined;
   const match = NUMBERED_CHOICE_LABEL.exec(header.label);
   if (!match) return undefined;
-  const question = match[2]
+  const question = (match[2] ?? '')
     .replace(/^(\*\*|__)(.*)\1$/, '$2')
     .trim()
     .replace(/:$/, '')

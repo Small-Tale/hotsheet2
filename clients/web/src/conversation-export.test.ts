@@ -15,6 +15,7 @@ import {
   selectedConversationMessages,
   suggestedConversationExportName,
 } from './conversation-export';
+import { defined } from './test-defined';
 
 const messages: ConversationMessage[] = [
   { id: 'message-1', role: 'user', content: 'Plan the release.' },
@@ -186,7 +187,7 @@ describe('conversation export contract', () => {
   it('collects selected structured file references and preserves their original bytes', async () => {
     const withFiles: ConversationMessage[] = [
       {
-        ...messages[0],
+        ...defined(messages[0]),
         files: [
           {
             id: 'document-1',
@@ -198,11 +199,11 @@ describe('conversation export contract', () => {
         ],
       },
       {
-        ...messages[1],
+        ...defined(messages[1]),
         files: [{ id: 'image-1', filename: 'proof.png', mime_type: 'image/png', kind: 'media', url: '/files/proof' }],
       },
       {
-        ...messages[2],
+        ...defined(messages[2]),
         files: [
           {
             id: 'outside',

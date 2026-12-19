@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { PopupMenuItem } from '@kerfjs/ui/popup-menu';
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { terminalRailProjectMenuItems, TerminalTicketRail, terminalTicketRailPanel } from './terminal-ticket-rail';
 import { ticketInspectorPanel } from './ticket-inspector';
 
@@ -104,9 +105,9 @@ describe('TerminalTicketRail', () => {
       checked: false,
       attributes: { 'data-project-id': 'three', 'data-location': 'local' },
     });
-    expect(String(three.details)).toContain('data-up-next-count="2"');
-    expect(String(four.icon)).toContain('data-lucide="cloud"');
-    expect(four.description).toBe('Host B');
+    expect(String(defined(three).details)).toContain('data-up-next-count="2"');
+    expect(String(defined(four).icon)).toContain('data-lucide="cloud"');
+    expect(four?.description).toBe('Host B');
     // A minimized project the rail already shows is the checked row, and its group is checked too.
     const showing = terminalRailProjectMenuItems(projects, 'four', minimized),
       showingGroup = showing.at(-1)!;
@@ -129,34 +130,34 @@ describe('TerminalTicketRail', () => {
     expect(parts.navStack.views.map((view) => view.key)).toEqual(['root']);
     const [root] = parts.navStack.views;
     // The project selector is the root view's toolbar group, ahead of the panel's standard toggle.
-    expect(String(root.toolbar?.leading)).toContain('data-terminal-rail-project="one"');
-    expect(String(root.header)).toContain('class="kui-toolbar terminal-ticket-rail__controls"');
-    expect(String(root.header)).toContain('name="terminal-rail-view"');
+    expect(String(defined(root).toolbar?.leading)).toContain('data-terminal-rail-project="one"');
+    expect(String(defined(root).header)).toContain('class="kui-toolbar terminal-ticket-rail__controls"');
+    expect(String(defined(root).header)).toContain('name="terminal-rail-view"');
     // The sidebar keeps its normal surface, not the sunken work surface (HS2-ZJX00P), and the Pane
     // still draws the one line under the pinned header.
-    expect(root.pane?.appearance).toBeUndefined();
-    expect(root.pane?.chromeDividers).toBe('always');
+    expect(root?.pane?.appearance).toBeUndefined();
+    expect(root?.pane?.chromeDividers).toBe('always');
     // The Pane's header line is the only line under the pinned header; the stack's chrome
     // separator under the project toolbar doubled it (HS2-VYJQZV).
     expect(parts.navStack.separator).toBe('hidden');
-    expect(String(root.content)).toContain('Tickets');
-    expect(String(root.content)).not.toContain('data-terminal-rail-project');
+    expect(String(defined(root).content)).toContain('Tickets');
+    expect(String(defined(root).content)).not.toContain('data-terminal-rail-project');
   });
   it('shows the search scope control in the rail and names All Tickets while expanded (HS2-5WXA6W)', () => {
     const view = terminalTicketRailPanel({ ...props, searchScope: { allTickets: false, viewLabel: 'Queue' } });
-    expect(String(view.navStack.views[0].header)).toContain('name="terminal-rail-view"');
-    expect(String(view.navStack.views[0].content)).toContain('aria-label="Search Scope"');
-    expect(String(view.navStack.views[0].content)).toContain('aria-pressed="false"');
+    expect(String(defined(view.navStack.views[0]).header)).toContain('name="terminal-rail-view"');
+    expect(String(defined(view.navStack.views[0]).content)).toContain('aria-label="Search Scope"');
+    expect(String(defined(view.navStack.views[0]).content)).toContain('aria-pressed="false"');
 
     const all = terminalTicketRailPanel({ ...props, searchScope: { allTickets: true, viewLabel: 'Queue' } });
-    expect(String(all.navStack.views[0].header)).toContain('All Tickets');
-    expect(String(all.navStack.views[0].header)).not.toContain('name="terminal-rail-view"');
-    expect(String(all.navStack.views[0].content)).toContain('aria-pressed="true"');
+    expect(String(defined(all.navStack.views[0]).header)).toContain('All Tickets');
+    expect(String(defined(all.navStack.views[0]).header)).not.toContain('name="terminal-rail-view"');
+    expect(String(defined(all.navStack.views[0]).content)).toContain('aria-pressed="true"');
   });
   it('pushes the ticket detail as one toolbar row with its pinned header and scrolling body (HS2-FY06N4)', () => {
     const parts = terminalTicketRailPanel({ ...props, detail });
     expect(parts.navStack.views.map((view) => view.key)).toEqual(['root', 'ticket:HS2-TEST']);
-    const pushed = parts.navStack.views[1];
+    const pushed = defined(parts.navStack.views[1]);
     // Kerf renders the back control first and the panel toggle last; the view adds the ticket
     // number (centered) and its actions — no second toolbar and no hand-made back button.
     expect(String(pushed.toolbar?.leading)).toContain('data-action="copy-ticket-slug"');

@@ -413,7 +413,8 @@ export function createMinimizedReaders(dependencies: MinimizedReadersDependencie
       return;
     }
     const entries = minimizedReadersForTab(minimizedReaders.value, selectedProjectId.value);
-    if (entries.length === 1) void restore(entries[0].id);
+    const [only] = entries;
+    if (only && entries.length === 1) void restore(only.id);
     else if (entries.length > 1) openMinimizedMenu?.();
   }
 

@@ -4,6 +4,7 @@ import { CHANGE_STREAM_HEARTBEAT_IDLE_MS, CHANGE_STREAM_HEARTBEAT_TYPE } from '.
 import { createChangeStreamSharedHub } from './change-stream-shared-hub';
 import { CHANGE_STREAM_WORKER_PROTOCOL } from './change-stream-worker-protocol';
 import type { ProjectChangeTransportOptions } from './project-change-poll';
+import { defined } from './test-defined';
 
 class FakePort extends EventTarget {
   readonly sent: unknown[] = [];
@@ -118,40 +119,40 @@ describe('SharedWorker change-stream port hub', () => {
     a.incoming(open('tab-a'));
     b.incoming(open('tab-b'));
     expect(runs).toHaveLength(2);
-    const first = runs[0].options.openWebSocket!('ws://host/a');
-    const second = runs[1].options.openWebSocket!('ws://host/b');
+    const first = defined(runs[0]).options.openWebSocket!('ws://host/a');
+    const second = defined(runs[1]).options.openWebSocket!('ws://host/b');
     expect(sockets).toHaveLength(1);
     const seen: string[] = [];
     first.addEventListener('message', () => seen.push('a'));
     second.addEventListener('message', () => seen.push('b'));
-    sockets[0].open();
-    const commands = sockets[0].sent.map((raw) => JSON.parse(raw) as { client: string; subscription: number });
+    defined(sockets[0]).open();
+    const commands = defined(sockets[0]).sent.map((raw) => JSON.parse(raw) as { client: string; subscription: number });
     expect(commands.map((command) => command.client)).toEqual(['tab-a', 'tab-b']);
     for (const command of commands)
-      sockets[0].message({
+      defined(sockets[0]).message({
         version: 2,
         type: 'subscribed',
         client: command.client,
         project: 'same',
         subscription: command.subscription,
       });
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'event',
       client: 'tab-b',
       project: 'same',
-      subscription: commands[1].subscription,
+      subscription: defined(commands[1]).subscription,
       data: '{}',
     });
     expect(seen).toEqual(['b']);
     a.incoming({ type: 'dispose' });
-    expect(runs[0].signal.aborted).toBe(true);
-    expect(runs[1].signal.aborted).toBe(false);
+    expect(runs[0]?.signal.aborted).toBe(true);
+    expect(runs[1]?.signal.aborted).toBe(false);
     expect(b.closed).toBe(false);
-    expect(sockets[0].readyState).toBe(1);
+    expect(sockets[0]?.readyState).toBe(1);
     now = 61;
     hub.sweep();
-    expect(runs[1].signal.aborted).toBe(true);
+    expect(runs[1]?.signal.aborted).toBe(true);
     expect(b.closed).toBe(true);
     expect(hub.portCount()).toBe(0);
   });
@@ -210,15 +211,15 @@ describe('SharedWorker change-stream port hub', () => {
       changeMuxUrl: 'http://host/__hotsheet/change-mux/poll',
       clientId: 'tab-a',
     });
-    runs[0].options.openWebSocket!('ws://host/one');
-    sockets[0].open();
-    const [command] = sockets[0].sent.map((raw) => JSON.parse(raw) as { subscription: number });
-    sockets[0].message({
+    defined(runs[0]).options.openWebSocket!('ws://host/one');
+    defined(sockets[0]).open();
+    const [command] = defined(sockets[0]).sent.map((raw) => JSON.parse(raw) as { subscription: number });
+    defined(sockets[0]).message({
       version: 2,
       type: 'subscribed',
       client: 'tab-a',
       project: 'one',
-      subscription: command.subscription,
+      subscription: defined(command).subscription,
       client_build: 'bundle-aaaa',
     });
     expect(relays(a)).toEqual([{ type: 'client-build', version: 1, build: 'bundle-aaaa' }]);
@@ -231,19 +232,19 @@ describe('SharedWorker change-stream port hub', () => {
       { type: 'client-build', version: 1, build: 'bundle-aaaa' },
     ]);
     // A newer announcement on the shared socket reaches both ports once.
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'closed',
       client: 'tab-a',
       project: 'one',
-      subscription: command.subscription,
+      subscription: defined(command).subscription,
       client_build: 'bundle-bbbb',
     });
     expect(relays(a).map((message) => (message as { build: string }).build)).toEqual(['bundle-aaaa', 'bundle-bbbb']);
     expect(relays(b).map((message) => (message as { build: string }).build)).toEqual(['bundle-aaaa', 'bundle-bbbb']);
     // A disposed port hears nothing more.
     a.incoming({ type: 'dispose' });
-    sockets[0].message({
+    defined(sockets[0]).message({
       version: 2,
       type: 'closed',
       client: 'tab-a',

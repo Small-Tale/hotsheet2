@@ -27,9 +27,9 @@ describe('HS2-3Y8HQF mounted System Job columns', () => {
       () => 42,
     );
     expect(columns.map((column) => column.id)).toEqual(['local', a, b]);
-    expect(columns[1].projects[0]).toMatchObject({ projectId: first, now: 42 });
-    expect(columns[1].projects[0].state).toBe(states[first]);
-    expect(columns[2].projects[0].state.page?.jobs[0].title).toBe('Second host');
+    expect(columns[1]?.projects[0]).toMatchObject({ projectId: first, now: 42 });
+    expect(columns[1]?.projects[0]?.state).toBe(states[first]);
+    expect(columns[2]?.projects[0]?.state.page?.jobs[0]?.title).toBe('Second host');
   });
   it('keeps multiple checkouts on one host and handles close then reopen', () => {
     const projects = [
@@ -37,9 +37,9 @@ describe('HS2-3Y8HQF mounted System Job columns', () => {
       { id: remoteProjectId(a, 'two'), name: 'Two', remoteHost: 'Studio' },
     ];
     expect(systemJobColumns(projects, {}, () => 0)).toHaveLength(1);
-    expect(systemJobColumns(projects, {}, () => 0)[0].projects).toHaveLength(2);
+    expect(systemJobColumns(projects, {}, () => 0)[0]?.projects).toHaveLength(2);
     expect(systemJobColumns([], {}, () => 0)).toEqual([]);
-    expect(systemJobColumns(projects.slice(1), {}, () => 0)[0].projects[0].name).toBe('Two');
+    expect(systemJobColumns(projects.slice(1), {}, () => 0)[0]?.projects[0]?.name).toBe('Two');
   });
   it('preserves loading, errors and empty states without inventing successful reads', () => {
     const failed = { loading: false, error: 'Synthetic offline host', details: {} };
@@ -52,8 +52,8 @@ describe('HS2-3Y8HQF mounted System Job columns', () => {
       { failed, empty: { ...page('Empty'), page: { ...page('Empty').page!, jobs: [] } } },
       () => 0,
     );
-    expect(columns[0].projects[0].state.loading).toBe(true);
-    expect(columns[0].projects[1].state).toBe(failed);
-    expect(columns[0].projects[2].state.page?.jobs).toEqual([]);
+    expect(columns[0]?.projects[0]?.state.loading).toBe(true);
+    expect(columns[0]?.projects[1]?.state).toBe(failed);
+    expect(columns[0]?.projects[2]?.state.page?.jobs).toEqual([]);
   });
 });

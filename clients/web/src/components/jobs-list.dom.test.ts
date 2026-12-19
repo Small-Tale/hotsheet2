@@ -4,6 +4,7 @@ import { type JobSelectionBindings, wireJobs } from '../interactions/jobs';
 import { findSelectedJob } from '../job-selection';
 import { canStopWatching, createJobsResource, type JobsResource } from '../jobs-resource';
 import * as external from '../open-external';
+import { defined } from '../test-defined';
 import { demoJob } from '../ux-demo/jobs-fixtures';
 import { jobInspectorPanel } from './job-inspector';
 import { JobsList } from './jobs-list';
@@ -24,7 +25,7 @@ function selectionFor(resources: Readonly<Record<string, JobsResource>>): JobSel
   return {
     select: (projectId, id) => {
       for (const [other, resource] of Object.entries(resources)) if (other !== projectId) resource.select(undefined);
-      resources[projectId].select(id);
+      defined(resources[projectId]).select(id);
     },
     selected: () => {
       const found = findSelectedJob(statesOf(resources));
@@ -262,26 +263,26 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
     };
     const [merged, ...rest] = render();
     expect(rest).toHaveLength(0);
-    expect(merged.querySelector('[data-job-title]')?.textContent).toBe('CI on main for 8c88cd7');
-    expect(merged.querySelector('[data-job-more]')?.textContent.trim()).toBe('+1');
+    expect(merged?.querySelector('[data-job-title]')?.textContent).toBe('CI on main for 8c88cd7');
+    expect(merged?.querySelector('[data-job-more]')?.textContent.trim()).toBe('+1');
     // HS2-WXRQCX: the displayed lead's recorded start drives the age.
-    expect(merged.querySelector('[data-job-start-age]')?.textContent.trim()).toBe('2h ago');
+    expect(merged?.querySelector('[data-job-start-age]')?.textContent.trim()).toBe('2h ago');
     // HS2-G7YHVY: the badge follows the title inline, outside its truncating text (HS2-0NYXW7).
-    const titleText = merged.querySelector('[data-job-title]')!;
+    const titleText = defined(merged).querySelector('[data-job-title]')!;
     expect(titleText.nextElementSibling?.matches('[data-job-more]')).toBe(true);
     expect(titleText.querySelector('[data-job-more]')).toBeNull();
-    expect(merged.querySelector('[data-job-title]')?.getAttribute('title')).toBe(
+    expect(merged?.querySelector('[data-job-title]')?.getAttribute('title')).toBe(
       'CI on main for 8c88cd7, CI on main for 857dc0c',
     );
-    expect(merged.querySelector('[role="option"]')?.getAttribute('aria-label')).toContain(
+    expect(merged?.querySelector('[role="option"]')?.getAttribute('aria-label')).toContain(
       'CI on main for 8c88cd7, CI on main for 857dc0c:',
     );
     const resources = { project: resource };
     const stop = wireJobs(host, () => resource, undefined, selectionFor(resources));
-    merged.querySelector<HTMLElement>('[data-action="select-job"]')!.click();
+    defined(merged).querySelector<HTMLElement>('[data-action="select-job"]')!.click();
     // Selecting an older member still marks the merged row and shows the run's lead (HS2-0NYXW7).
     resource.select('01M6FXNGCHPJB35XDTCDS5VSN1');
-    expect(render()[0].querySelector('[aria-selected="true"]')).not.toBeNull();
+    expect(render()[0]?.querySelector('[aria-selected="true"]')).not.toBeNull();
     const inspector = renderInspector(host, resources);
     expect(inspector.querySelector('h2')?.textContent).toBe('CI on main for 8c88cd7');
     expect(inspector.textContent).toContain('Also covers CI on main for 857dc0c');
@@ -447,7 +448,7 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
     await vi.waitFor(() => {
       expect(showFailure).toHaveBeenCalledWith('Synthetic permission refusal');
     });
-    expect(resource.state.peek().page?.jobs[0].status).toBe('running');
+    expect(resource.state.peek().page?.jobs[0]?.status).toBe('running');
     expect(host.querySelector('[role="alert"]')).toBeNull();
     stop();
     resource.dispose();
@@ -635,7 +636,7 @@ describe('HS2-R31A38 Stop Watching on watch Jobs', () => {
     expect(button(inspector, 'cancel-job')).not.toBeNull();
 
     // The merged watch row: Stop Watching without Cancel, named for the row.
-    resource.select(jobs[0].id);
+    resource.select(defined(jobs[0]).id);
     inspector = renderInspector(host, resources);
     const stopWatching = button(inspector, 'stop-watching-job')!;
     expect(stopWatching.getAttribute('aria-label')).toMatch(/^Stop Watching /);
@@ -648,7 +649,7 @@ describe('HS2-R31A38 Stop Watching on watch Jobs', () => {
     expect(stopWatchingJob.mock.calls.map(([, id]) => id).sort()).toEqual(jobs.map((job) => job.id).sort());
     expect(transport.cancelJob).not.toHaveBeenCalled();
     await vi.waitFor(() => {
-      expect(resource.state.peek().page?.jobs.find((job) => job.id === jobs[0].id)?.liveness).toBe('finished');
+      expect(resource.state.peek().page?.jobs.find((job) => job.id === defined(jobs[0]).id)?.liveness).toBe('finished');
     });
     // Finished: no Stop Watching, and Dismiss takes its place.
     inspector = renderInspector(host, resources);

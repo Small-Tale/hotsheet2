@@ -10,6 +10,7 @@ import {
   touchSelectionEdge,
   type TouchSelectionTerminal,
 } from './terminal-touch-selection';
+import { defined } from './test-defined';
 
 // A 10-column, 4-row grid of 8×16 px cells at (100, 200), scrolled so buffer line 20 is on top.
 const geometry: TerminalGridGeometry = {
@@ -170,7 +171,7 @@ describe('touch selection edge auto-scroll (HS2-4BARC8)', () => {
       }),
     } satisfies TouchSelectionTerminal;
     const runFrame = (time: number) => {
-      frames[frames.length - 1](time);
+      defined(frames[frames.length - 1])(time);
     };
     return { terminal, frames, cancelled, runFrame, viewport: () => viewportY };
   }

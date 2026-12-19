@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
+import { defined } from '../src/test-defined';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 
@@ -218,11 +219,13 @@ test.describe('production prompt replacements (HS2-WMZ6Z5)', () => {
         ]);
       });
       const storedFilename = async () =>
-        (
-          await app.server.request<FullTicket>(
-            `/checkouts/${app.server.checkoutId}/tickets/${encodeURIComponent(ticket.qualified_id)}`,
-          )
-        ).attachments[0].filename;
+        defined(
+          (
+            await app.server.request<FullTicket>(
+              `/checkouts/${app.server.checkoutId}/tickets/${encodeURIComponent(ticket.qualified_id)}`,
+            )
+          ).attachments[0],
+        ).filename;
       expect(await storedFilename()).toBe('later-edit.txt');
       await field.press('Escape');
       await expect(field).toBeHidden();

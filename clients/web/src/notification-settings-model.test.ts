@@ -55,13 +55,13 @@ const phone: NotificationChannel = {
 describe('channelFormFields (HS2-DPBJJA)', () => {
   it('fills values, defaults, lists, and booleans, and never shows a stored credential', () => {
     const fields = Object.fromEntries(channelFormFields(ntfy, phone).map((field) => [field.key, field]));
-    expect(fields.server.value).toBe('https://ntfy.sh');
-    expect(fields.topic.value).toBe('hs');
-    expect(fields.tags.value).toBe('a, b');
-    expect(fields.loud.checked).toBe(true);
-    expect(fields.token.value).toBe('');
-    expect(fields.token.stored).toBe(true);
-    expect(fields.priority.choices).toEqual(['auto', 'high']);
+    expect(fields.server?.value).toBe('https://ntfy.sh');
+    expect(fields.topic?.value).toBe('hs');
+    expect(fields.tags?.value).toBe('a, b');
+    expect(fields.loud?.checked).toBe(true);
+    expect(fields.token?.value).toBe('');
+    expect(fields.token?.stored).toBe(true);
+    expect(fields.priority?.choices).toEqual(['auto', 'high']);
     expect(channelFormFields(ntfy).find((field) => field.key === 'token')?.stored).toBe(false);
   });
 });

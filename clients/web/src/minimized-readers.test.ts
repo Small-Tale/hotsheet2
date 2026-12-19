@@ -19,6 +19,7 @@ import {
   takeMinimizedReader,
   takeMinimizedReadersForTab,
 } from './minimized-readers';
+import { defined } from './test-defined';
 import { ticketReaderEditState, type TicketReaderFrame } from './ticket-reader-stack';
 
 const request: Note = {
@@ -244,7 +245,7 @@ describe('minimized readers across a reload (HS2-Q8WF64)', () => {
     expect(stored).not.toContain('concurrency_token');
     const [read] = parseMinimizedReaders(stored);
     expect(read).toEqual({ ...entry('a', 'alpha', drafts), frame: undefined });
-    expect(minimizedDraftLabel(read.drafts)).toBe(MINIMIZED_DRAFT_LABELS.unsentNote);
+    expect(minimizedDraftLabel(defined(read).drafts)).toBe(MINIMIZED_DRAFT_LABELS.unsentNote);
   });
 
   it('round-trips through storage and clears the key when the list empties', () => {
@@ -322,7 +323,7 @@ describe('minimized readers across a reload (HS2-Q8WF64)', () => {
         unsavedFields: ['details'],
       },
     });
-    expect(list[0].drafts.response).toBeUndefined();
+    expect(list[0]?.drafts.response).toBeUndefined();
     expect(parseMinimizedReaders('not json')).toEqual([]);
     expect(parseMinimizedReaders('{}')).toEqual([]);
     expect(parseMinimizedReaders(null)).toEqual([]);

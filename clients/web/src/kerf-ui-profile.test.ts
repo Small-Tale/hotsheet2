@@ -172,10 +172,10 @@ describe('Kerf application UI profile', () => {
       preferences: Record<string, { preferred: string; avoid: string[]; rationale: string }>;
     };
     expect(Object.keys(profile.preferences).sort()).toEqual(['boolean-option', 'compact-progress', 'text-entry']);
-    expect(profile.preferences['text-entry'].rationale).toContain('HS2-CQ1TZN');
-    expect(profile.preferences['text-entry'].avoid).toEqual(['@kerfjs/ui:wa-input', '@kerfjs/ui:wa-textarea']);
-    expect(profile.preferences['boolean-option'].avoid).toEqual(['@kerfjs/ui:wa-checkbox']);
-    expect(profile.preferences['compact-progress'].avoid).toEqual(['@kerfjs/ui:wa-progress-ring']);
+    expect(profile.preferences['text-entry']?.rationale).toContain('HS2-CQ1TZN');
+    expect(profile.preferences['text-entry']?.avoid).toEqual(['@kerfjs/ui:wa-input', '@kerfjs/ui:wa-textarea']);
+    expect(profile.preferences['boolean-option']?.avoid).toEqual(['@kerfjs/ui:wa-checkbox']);
+    expect(profile.preferences['compact-progress']?.avoid).toEqual(['@kerfjs/ui:wa-progress-ring']);
   });
 
   it('uses Kerf Button for standalone actions rather than raw Web Awesome buttons', () => {
@@ -402,7 +402,7 @@ describe('Kerf application UI profile', () => {
         scripts: Record<string, string>;
       }
     ).scripts;
-    expect(scripts.lint.split('&&').map((step) => step.trim())).toEqual(['npm run format:check', 'npm run lint:web']);
+    expect(scripts.lint?.split('&&').map((step) => step.trim())).toEqual(['npm run format:check', 'npm run lint:web']);
     // HS2-9N8ZMD observes this ordered lint route; its focused helper tests verify
     // ESLint, catalog and doctor commands plus first-failure exit behavior.
     expect(scripts['lint:web']).toBe('node scripts/lint-web-observations.mjs');

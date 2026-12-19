@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { phoneReaderViews, ticketSurface } from './phone-stack';
@@ -116,9 +117,9 @@ async function mockTickets(page: Page, fixture: { note?: string; noteKind?: stri
       if (typeof body.details === 'string') details = body.details;
       if (body.note_id === 'N1' && typeof body.note === 'string') note = body.note;
       token += 1;
-      return route.fulfill({ json: full(one[1]) });
+      return route.fulfill({ json: full(defined(one[1])) });
     }
-    if (one && method === 'GET') return route.fulfill({ json: full(one[1]) });
+    if (one && method === 'GET') return route.fulfill({ json: full(defined(one[1])) });
     // Link resolution searches with `text` and receives the unpaged row array.
     if (path.endsWith('/tickets') && method === 'GET' && url.searchParams.has('text'))
       return route.fulfill({ json: rows.filter((row) => row.slug === url.searchParams.get('text')) });

@@ -7,6 +7,7 @@ import { allFeaturesOn, featureSettings, featureSettingsView, resetFeatureSettin
 import { type GridSidebarLive, LIVE_WORD_LABELS } from '../grid-sidebar-live';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
 import { type HostCallout, projectLiveSummary } from '../project-live-summary';
+import { defined } from '../test-defined';
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
 import { DEMO_LIVE_NOW_MS, demoLiveState } from '../ux-demo/live-section-fixtures';
 import { HostResourceSummary } from './host-resource-summary';
@@ -59,18 +60,18 @@ describe('TerminalOperationsSidebar', () => {
     });
   });
   it('counts each ticket-store set once when one project is open in two tabs (HS2-AZX4H6)', () => {
-    const local = { ...projects[0], storeKeys: ['store-a'] },
-      remote = { ...projects[0], id: 'remote-one', name: 'Host · One', storeKeys: ['store-a'] },
-      other = { ...projects[1], storeKeys: ['store-b'] };
+    const local = { ...defined(projects[0]), storeKeys: ['store-a'] },
+      remote = { ...defined(projects[0]), id: 'remote-one', name: 'Host · One', storeKeys: ['store-a'] },
+      other = { ...defined(projects[1]), storeKeys: ['store-b'] };
     expect(aggregateTerminalProjectSummaries([local, remote, other])).toMatchObject({
       completedToday: 6,
       inProgress: 4,
       trend: [1, 3, 6],
     });
     // A partly shared store set, and a project without live store keys, still count on their own.
-    const overlapping = { ...projects[1], id: 'three', storeKeys: ['store-a', 'store-b'] };
+    const overlapping = { ...defined(projects[1]), id: 'three', storeKeys: ['store-a', 'store-b'] };
     expect(aggregateTerminalProjectSummaries([local, overlapping]).completedToday).toBe(6);
-    expect(aggregateTerminalProjectSummaries([projects[0], projects[0]]).completedToday).toBe(4);
+    expect(aggregateTerminalProjectSummaries([defined(projects[0]), defined(projects[0])]).completedToday).toBe(4);
   });
   it('counts each reported source once when projects share only some sources (HS2-AP1ZCS)', () => {
     const share = (source: string, completed: number, started: number, trend: number[]) => ({
@@ -82,22 +83,22 @@ describe('TerminalOperationsSidebar', () => {
     const s1 = share('instance:S1', 2, 1, [0, 2]),
       s2 = share('instance:S2', 3, 2, [1, 3]);
     // A reads S1 and S2; B reads only S2: S2 counts once.
-    const a = { ...projects[0], completedToday: 5, inProgress: 3, trend: [1, 5], sources: [s1, s2] },
-      b = { ...projects[1], completedToday: 3, inProgress: 2, trend: [1, 3], sources: [s2] };
+    const a = { ...defined(projects[0]), completedToday: 5, inProgress: 3, trend: [1, 5], sources: [s1, s2] },
+      b = { ...defined(projects[1]), completedToday: 3, inProgress: 2, trend: [1, 3], sources: [s2] };
     expect(aggregateTerminalProjectSummaries([a, b])).toMatchObject({
       completedToday: 5,
       inProgress: 3,
       trend: [1, 5],
     });
     // Order does not matter, and a third project with a new source adds only that source.
-    const c = { ...projects[1], id: 'three', sources: [s2, share('connection:gh', 4, 0, [4, 0])] };
+    const c = { ...defined(projects[1]), id: 'three', sources: [s2, share('connection:gh', 4, 0, [4, 0])] };
     expect(aggregateTerminalProjectSummaries([b, c, a])).toMatchObject({
       completedToday: 9,
       inProgress: 3,
       trend: [5, 5],
     });
     // A project from an older server without shares still counts on its own.
-    const legacy = { ...projects[1], id: 'legacy', completedToday: 1, inProgress: 1, trend: [0, 1] };
+    const legacy = { ...defined(projects[1]), id: 'legacy', completedToday: 1, inProgress: 1, trend: [0, 1] };
     expect(aggregateTerminalProjectSummaries([a, legacy])).toMatchObject({ completedToday: 6, inProgress: 4 });
   });
 
@@ -120,12 +121,14 @@ describe('TerminalOperationsSidebar', () => {
   });
 
   it('marks the aggregate incomplete when one project has a partial source', () => {
-    expect(aggregateTerminalProjectSummaries([{ ...projects[0], partial: true }, projects[1]]).partial).toBe(true);
+    expect(
+      aggregateTerminalProjectSummaries([{ ...defined(projects[0]), partial: true }, defined(projects[1])]).partial,
+    ).toBe(true);
   });
 
   it('adds an aggregate group only when multiple projects are open', () => {
     const multiple = String(TerminalOperationsSidebar({ projects })),
-      single = String(TerminalOperationsSidebar({ projects: [projects[0]] }));
+      single = String(TerminalOperationsSidebar({ projects: [defined(projects[0])] }));
     expect(multiple).toContain('class="kui-pane terminal-operations-sidebar"');
     expect(multiple).toContain('data-component="pane"');
     expect(multiple).toContain(
@@ -166,7 +169,7 @@ describe('TerminalOperationsSidebar', () => {
     expect(multiple).toContain('data-project-id="all"');
     // One divider per page, each under that page's All projects group (HS2-E1AQE8).
     expect(multiple.match(/divider-sides="b"/g)).toHaveLength(GROUP_PAGES.length);
-    expect(String(TerminalOperationsSidebar({ projects: [projects[0]] }))).not.toContain('divider-sides="b"');
+    expect(String(TerminalOperationsSidebar({ projects: [defined(projects[0])] }))).not.toContain('divider-sides="b"');
   });
 
   it('aligns the group ListHeader label with the ProjectSummary content on one gutter (HS2-RSJ796)', () => {
@@ -557,7 +560,7 @@ describe('TerminalOperationsSidebar', () => {
       expect(markup.match(/Fresh token rate: 1.2k tokens\/min \(All projects 24-hour peak 4.8k\)/g)).toHaveLength(4);
       expect(markup.match(/Fresh token rate: 1.2k tokens\/min \(24-hour peak 4.8k\)/g)).toHaveLength(2);
       // A lone project has no All projects group and keeps its own scale.
-      const single = String(gridSidebarPageContent('gauges', { projects: [live[0]], allLive: shared }));
+      const single = String(gridSidebarPageContent('gauges', { projects: [defined(live[0])], allLive: shared }));
       expect(single).not.toContain('data-gauge-scale="all-projects"');
       expect(single).toContain('Fresh token rate: 1.2k tokens/min (24-hour peak 2.4k)');
       // Before All projects reports, projects keep their own scale.
@@ -605,7 +608,9 @@ describe('TerminalOperationsSidebar', () => {
       expect(markup).toContain('3 of 4');
       const calm = String(gridSidebarPageContent('triage', { projects: live, allLive: reading('active') }));
       expect(calm).not.toContain('data-triage-summary="waiting"');
-      const unknown = String(gridSidebarPageContent('triage', { projects: [{ ...live[0], live: undefined }] }));
+      const unknown = String(
+        gridSidebarPageContent('triage', { projects: [{ ...defined(live[0]), live: undefined }] }),
+      );
       expect(unknown).toContain('No live state');
       expect(unknown).toContain('data-live-word="none"');
     });

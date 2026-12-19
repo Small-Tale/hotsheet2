@@ -252,7 +252,7 @@ export function AiToolSettings({
  * backup, one chosen at a time; Add appends it to the end of the backups.
  */
 function AddBackupDialog({ unused, state }: { unused: readonly AiToolDescriptor[]; state?: AiBackupDialogState }) {
-  const chosen = state && unused.some((tool) => tool.id === state.choice) ? state.choice : unused[0].id;
+  const chosen = state && unused.some((tool) => tool.id === state.choice) ? state.choice : unused[0]?.id;
   return (
     <DialogSurface
       label="Add Backup Provider"

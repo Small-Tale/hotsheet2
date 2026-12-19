@@ -13,6 +13,7 @@ import type { CheckoutTicketCounts, TicketRow as WireTicketRow } from '../api';
 import { claimHolderName } from '../claim-holder';
 import type { LiveClaimNoticeProps } from '../components/active-claim';
 import type { Project } from '../interactions/types';
+import { entryOf } from '../record-entry';
 
 /** Live application bindings the claim clock reads (HS2-K7SYHQ). */
 export interface ClaimClockDependencies {
@@ -95,9 +96,10 @@ export function createClaimClockController(dependencies: ClaimClockDependencies)
           }
           const adjusted = { ...ticketCountsByProject.value };
           for (const current of expiringProjects) {
-            if (!Object.hasOwn(adjusted, current.id)) continue;
+            const counts = entryOf(adjusted, current.id);
+            if (!counts) continue;
             adjusted[current.id] = applyKnownActiveTicketExpiries(
-              adjusted[current.id],
+              counts,
               projectTabTicketRows(current.id),
               now,
               expiredAt,

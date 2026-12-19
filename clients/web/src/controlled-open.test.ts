@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { CONTROLLED_OPEN_ATTRIBUTE, syncControlledOpen, withControlledOpen } from './controlled-open';
+import { defined } from './test-defined';
 
 const surface = vi.hoisted(() => ({ openDialog: vi.fn(), closeDialog: vi.fn(), syncDialogStack: vi.fn() }));
 vi.mock('@kerfjs/ui/surface-scaffold', () => surface);
@@ -100,7 +101,7 @@ describe('controlled custom-element open (HS2-KMDJRH)', () => {
       expect(surface.syncDialogStack).toHaveBeenCalledExactlyOnceWith(root);
       expect(surface.openDialog).toHaveBeenCalledExactlyOnceWith(child);
       expect(surface.syncDialogStack.mock.invocationCallOrder[0]).toBeLessThan(
-        surface.openDialog.mock.invocationCallOrder[0],
+        defined(surface.openDialog.mock.invocationCallOrder[0]),
       );
     });
 

@@ -15,6 +15,7 @@ import {
   webSocketRawText,
   withTerminalReplayParams,
 } from './terminal-ws-bridge';
+import { defined } from './test-defined';
 
 const servers: Array<{ close(callback: () => void): void }> = [];
 afterEach(async () => {
@@ -320,8 +321,8 @@ describe('terminal WebSocket bridge', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(settled).toBe(false);
-    expect(foreign[0].destroyed).toBe(false);
-    foreign[0].destroy();
+    expect(foreign[0]?.destroyed).toBe(false);
+    defined(foreign[0]).destroy();
     other.terminate();
     expect(isProjectWebSocketPath('/__hotsheet/project-api/p/ws/sync?client=c')).toBe(true);
     expect(isProjectWebSocketPath('/vite-hmr')).toBe(false);
@@ -383,7 +384,7 @@ describe('terminal WebSocket bridge', () => {
     client.on('message', (data) => frames.push(webSocketRawText(data)));
     await once(client, 'close');
     expect(frames).toHaveLength(2);
-    expect(JSON.parse(frames[0])).toMatchObject({ cursor: 1, kind: 'created' });
+    expect(JSON.parse(defined(frames[0]))).toMatchObject({ cursor: 1, kind: 'created' });
     expect(frames[1]).toBe('overflow');
     expect(upstreamUrl).toBe('/ws/sync?secret=server-only');
   });
@@ -436,8 +437,8 @@ describe('terminal WebSocket bridge', () => {
       ),
     ).toBe(true);
     const [shared] = upstreams;
-    shared.send('{"cursor":1,"store":"a","kind":"created","id":"1","slug":"HS2-A"}');
-    shared.send('{"cursor":9,"store":"b","kind":"created","id":"9","slug":"HS2-B"}');
+    defined(shared).send('{"cursor":1,"store":"a","kind":"created","id":"1","slug":"HS2-A"}');
+    defined(shared).send('{"cursor":9,"store":"b","kind":"created","id":"9","slug":"HS2-B"}');
     await vi.waitFor(() => {
       expect(frames.filter((frame) => frame.type === 'event')).toHaveLength(2);
     });
@@ -462,7 +463,7 @@ describe('terminal WebSocket bridge', () => {
     });
     const [remaining] = upstreams;
     expect(new URL(targets.at(-1)!, 'http://localhost').searchParams.getAll('checkout')).toEqual(['b']);
-    remaining.send('{"cursor":10,"store":"b","kind":"changed","id":"9","slug":"HS2-B"}');
+    defined(remaining).send('{"cursor":10,"store":"b","kind":"changed","id":"9","slug":"HS2-B"}');
     await vi.waitFor(() => {
       expect(frames.filter((frame) => frame.type === 'event')).toHaveLength(3);
     });
@@ -505,8 +506,8 @@ describe('terminal WebSocket bridge', () => {
       expect([...upstreams.values()]).toEqual([['a', 'b']]);
     });
     const [shared] = upstreams.keys();
-    shared.send('overflow');
-    shared.close();
+    defined(shared).send('overflow');
+    defined(shared).close();
     await vi.waitFor(() => {
       expect(frames.filter((frame) => frame.type === 'closed')).toHaveLength(2);
     });
@@ -561,7 +562,7 @@ describe('terminal WebSocket bridge', () => {
     const [socket] = upstreams,
       deliver = async (store: string, expected: string[]) => {
         const before = frames.filter((frame) => frame.type === 'event').length;
-        socket.send(JSON.stringify({ cursor: before + 1, store, kind: 'changed', id: '1', slug: 'HS2-ONE' }));
+        defined(socket).send(JSON.stringify({ cursor: before + 1, store, kind: 'changed', id: '1', slug: 'HS2-ONE' }));
         await vi.waitFor(() => {
           expect(frames.filter((frame) => frame.type === 'event')).toHaveLength(before + expected.length);
         });
@@ -743,7 +744,7 @@ describe('change bridge client build announcement (HS2-KPJWBK)', () => {
     await vi.waitFor(() => {
       expect(upstreams.size).toBe(1);
     });
-    [...upstreams][0].send('{"cursor":1,"kind":"created","id":"1","slug":"HS2-A"}');
+    defined([...upstreams][0]).send('{"cursor":1,"kind":"created","id":"1","slug":"HS2-A"}');
     await vi.waitFor(() => {
       expect(frames.some((frame) => frame.type === 'event')).toBe(true);
     });

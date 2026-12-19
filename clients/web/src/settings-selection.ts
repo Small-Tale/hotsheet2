@@ -79,9 +79,13 @@ export function settingsFocusSuccessor(
   if (remaining.has(focused)) return focused;
   const index = before.indexOf(focused);
   if (index >= 0) {
-    for (let next = index + 1; next < before.length; next++) if (remaining.has(before[next])) return before[next];
-    for (let previous = index - 1; previous >= 0; previous--)
-      if (remaining.has(before[previous])) return before[previous];
+    const following = before.slice(index + 1).find((item) => remaining.has(item));
+    if (following !== undefined) return following;
+    const preceding = before
+      .slice(0, index)
+      .reverse()
+      .find((item) => remaining.has(item));
+    if (preceding !== undefined) return preceding;
   }
   return after[0];
 }

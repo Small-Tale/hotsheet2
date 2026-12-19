@@ -138,7 +138,7 @@ test('HS2-6HNKGA Ticket guidance edits auto_context per category and tag in the 
     await expect(row('bug').locator('[data-guidance-source="shared"]')).toContainText('Shared with project');
     await expect(page.getByText(/Teammates get it after you commit and push/).first()).toBeVisible();
     expect(guidanceWrites).toEqual(['PUT ']);
-    expect((await layers()).layers.shared).toEqual([
+    expect((await layers())?.layers.shared).toEqual([
       { type: 'category', key: 'bug', text: 'Reproduce with synthetic data first.' },
     ]);
     expect((await guidanceFor('bug', []))[0]?.text).toBe('Reproduce with synthetic data first.');
@@ -155,7 +155,7 @@ test('HS2-6HNKGA Ticket guidance edits auto_context per category and tag in the 
     await expect(add).toBeHidden();
     await expect(row('security')).toContainText('Name the trust boundary first.');
     await expect(row('security').locator('[data-guidance-source="local"]')).toContainText('Only on');
-    expect((await layers()).layers.local).toEqual([
+    expect((await layers())?.layers.local).toEqual([
       { type: 'tag', key: 'security', text: 'Name the trust boundary first.' },
     ]);
     expect((await guidanceFor('feature', ['SECURITY'])).map((entry) => entry.key)).toEqual(['feature', 'security']);
@@ -229,7 +229,7 @@ test('HS2-6HNKGA Ticket guidance edits auto_context per category and tag in the 
       .click();
     const reloaded = page.getByRole('region', { name: 'Ticket guidance Settings' });
     await expect(reloaded.locator('[data-guidance-key="feature"] [data-guidance-off]')).toBeVisible();
-    expect((await layers()).layers.shared).toEqual([{ type: 'category', key: 'feature', text: '' }]);
+    expect((await layers())?.layers.shared).toEqual([{ type: 'category', key: 'feature', text: '' }]);
   } finally {
     await server.stop(page);
   }

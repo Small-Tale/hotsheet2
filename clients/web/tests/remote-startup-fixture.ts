@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { execFileAsync } from '../src/child-process';
 import { openReviewedRemoteProject, projectSessionRegistry } from '../src/project-bridge';
 import { type RemoteDiscoveryView, useRemoteRegistryServer } from '../src/remote-projects/host';
+import { defined } from '../src/test-defined';
 import { realTicketServer } from './real-ticket-server';
 
 export async function pairedStartupFixture(checkoutCount = 5) {
@@ -52,7 +53,8 @@ export async function pairedStartupFixture(checkoutCount = 5) {
     });
     assert.equal(redeemed.status, 200);
     const cookies = redeemed.headers.getSetCookie().map((value) => value.split(';')[0]);
-    const cookie = (name: string) => cookies.find((value) => value.startsWith(`${name}=`))?.slice(name.length + 1);
+    const cookie = (name: string) =>
+      cookies.find((value) => defined(value).startsWith(`${name}=`))?.slice(name.length + 1);
     const credentials = join(home, 'synthetic-credentials.json');
     await writeFile(
       credentials,

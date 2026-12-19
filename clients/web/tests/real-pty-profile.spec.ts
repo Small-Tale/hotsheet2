@@ -44,7 +44,7 @@ declare global {
 function percentile(values: number[], portion: number): number | null {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.ceil(sorted.length * portion) - 1];
+  return sorted[Math.ceil(sorted.length * portion) - 1] ?? null;
 }
 
 for (const viewport of [

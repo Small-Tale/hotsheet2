@@ -22,7 +22,7 @@ describe('attachment file ingestion', () => {
     expect(result.readable).toHaveLength(1);
     expect(result.readable[0]).not.toBe(source);
     expect(result.readable[0]).toMatchObject({ name: 'proof.txt', size: 5, type: 'text/plain', lastModified: 42 });
-    await expect(result.readable[0].text()).resolves.toBe('proof');
+    await expect(result.readable[0]?.text()).resolves.toBe('proof');
   });
 
   it('rejects empty, throwing, and short-read promised files while preserving valid siblings', async () => {

@@ -30,6 +30,7 @@ import { openExternal } from '../open-external';
 import type { PermissionAutomation } from '../permission-notifications';
 import { openedProjectYieldsToSelection } from '../project-activation';
 import { openProjectFetch, type ProjectOpenResult } from '../project-startup';
+import { entryOf } from '../record-entry';
 import {
   desktopRemoteBeginPair,
   type DesktopRemoteBundle,
@@ -874,10 +875,11 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
         };
       }
       defaultProviders.value = updatedProviders;
-      if (Object.hasOwn(providerCapabilities.value, id))
+      const capabilities = entryOf(providerCapabilities.value, id);
+      if (capabilities)
         providerCapabilities.value = {
           ...providerCapabilities.value,
-          [result.connection_id]: providerCapabilities.value[id],
+          [result.connection_id]: capabilities,
         };
       ticketSourceSetupProject.value = projects.value.find((project) => project.id === current.id) ?? current;
       providerEditingId.value = result.connection_id;

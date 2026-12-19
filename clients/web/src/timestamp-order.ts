@@ -18,6 +18,7 @@ function instantKey(raw: string): InstantKey | null {
   const match = RFC3339.exec(raw);
   if (!match) return null;
   const [, date, time, fraction = '', offset] = match;
+  if (offset === undefined) return null;
   const zone = /^[Zz]$/.test(offset) ? 'Z' : offset.includes(':') ? offset : `${offset.slice(0, 3)}:${offset.slice(3)}`;
   const millis = Date.parse(`${date}T${time}${zone}`);
   if (Number.isNaN(millis)) return null;

@@ -5,6 +5,8 @@ import { dirname, relative, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { defined } from './test-defined';
+
 /**
  * HS2-Y9QYFC: `tsconfig.json` gives every module both the `node` and `vite/client` types, so the
  * compiler cannot keep Node-only code out of the browser bundle. This policy walks the value-import
@@ -32,8 +34,8 @@ const builtins = new Set(builtinModules.map((name) => name.replace(/^node:/u, ''
 function isNodeOnly(specifier: string): boolean {
   if (specifier.startsWith('node:')) return true;
   const [scopeOrName, scopedName] = specifier.split('/');
-  const name = scopeOrName.startsWith('@') ? `${scopeOrName}/${scopedName}` : scopeOrName;
-  return builtins.has(name) || NODE_ONLY_PACKAGES.includes(name);
+  const name = defined(scopeOrName).startsWith('@') ? `${scopeOrName}/${scopedName}` : scopeOrName;
+  return builtins.has(defined(name)) || NODE_ONLY_PACKAGES.includes(defined(name));
 }
 
 // Static imports and re-exports at line start (`import type` / `export type` are erased), dynamic

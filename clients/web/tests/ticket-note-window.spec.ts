@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import type { Note, TicketRow } from '../src/api';
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { phoneTicketView } from './phone-stack';
 import { seedLocalGitTickets } from './real-ticket-fixture';
@@ -62,11 +63,11 @@ test('HS2-7G2YV1 opens only recent notes and reveals earlier notes in the inspec
       page.locator(`[data-component="summary-row"][data-ticket-slug="${ticket.slug}"]`);
     const sidebar = page.locator('[data-component="ticket-inspector-body"][data-presentation="sidebar"]');
     const sidebarCards = sidebar.locator('[data-component="note-card"]');
-    await row(short).click();
+    await row(defined(short)).click();
     await expect(sidebarCards).toHaveCount(3);
     await expect(sidebar.getByRole('button', { name: /earlier notes?/ })).toHaveCount(0);
 
-    await row(long).click();
+    await row(defined(long)).click();
     await expect(sidebarCards).toHaveCount(10);
     await expect(sidebarCards.first()).toContainText('Synthetic verification activity 55.');
     await expect(sidebarCards.last()).toContainText('Synthetic verification activity 64.');
@@ -114,7 +115,7 @@ test('HS2-7G2YV1 opens only recent notes and reveals earlier notes in the inspec
 
     await readerEarlier.click();
     await expect(readerCards).toHaveCount(60);
-    const dialog = page.getByRole('dialog', { name: new RegExp(`^Read and edit ${long.slug} in `) });
+    const dialog = page.getByRole('dialog', { name: new RegExp(`^Read and edit ${defined(long).slug} in `) });
     await dialog.getByRole('button', { name: 'Close Ticket Reader' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(sidebarCards).toHaveCount(64);

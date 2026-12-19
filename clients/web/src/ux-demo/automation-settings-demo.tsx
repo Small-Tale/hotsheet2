@@ -19,7 +19,7 @@ import { DemoSettingsForm } from './demo-settings-form';
 import { syncSettingsControls } from './settings-controls';
 
 /** Synthetic rules and commands for Project Settings › Automation (HS2-Q60S9A). */
-const RULES: AutomationRule[] = [
+const RULES: [AutomationRule, AutomationRule, ...AutomationRule[]] = [
   {
     id: 'split-ux-review-a1b2',
     name: 'Split UX review captures',

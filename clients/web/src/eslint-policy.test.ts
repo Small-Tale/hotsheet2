@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import packageJson from '../package.json';
+import { defined } from './test-defined';
 
 function rawWebSocketLinesInRoutes(path: string, text: string): number[] {
   if (!text.includes('routeWebSocket')) return [];
@@ -341,7 +342,7 @@ describe('web ESLint policy', () => {
       const [invalid] = await eslint.lintText('const value = missingReference;\n', {
         filePath: join(webRoot, 'scripts/hs2-hk6kmt-invalid.mjs'),
       });
-      expect(invalid.messages.map((message) => message.ruleId)).toContain('no-undef');
+      expect(invalid?.messages.map((message) => message.ruleId)).toContain('no-undef');
     });
 
     describe('typed src lint proofs', () => {
@@ -355,9 +356,9 @@ describe('web ESLint policy', () => {
         const idiom =
           'export const text = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));\n';
         const [elsewhere] = await eslint.lintText(idiom, { filePath: join(webRoot, 'src/server-busy.ts') });
-        expect(elsewhere.messages.map((message) => message.ruleId)).toContain('no-restricted-syntax');
+        expect(elsewhere?.messages.map((message) => message.ruleId)).toContain('no-restricted-syntax');
         const [helper] = await eslint.lintText(idiom, { filePath: join(webRoot, 'src/json-value.ts') });
-        expect(helper.messages.map((message) => message.ruleId)).not.toContain('no-restricted-syntax');
+        expect(helper?.messages.map((message) => message.ruleId)).not.toContain('no-restricted-syntax');
         expect(readFileSync(join(webRoot, 'src/json-value.ts'), 'utf8')).toContain('export function errorText(');
       });
 
@@ -368,7 +369,7 @@ describe('web ESLint policy', () => {
             filePath: join(webRoot, 'src/trailing-task.test.ts'),
           },
         );
-        expect(invalid.messages.map((message) => message.ruleId)).toContain('no-restricted-imports');
+        expect(invalid?.messages.map((message) => message.ruleId)).toContain('no-restricted-imports');
         const publicSource = readFileSync(join(webRoot, 'src/trailing-task.ts'), 'utf8');
         expect(publicSource.match(/^export (?:interface|function).*$/gm)).toEqual([
           'export interface TrailingTask<T> {',
@@ -395,7 +396,9 @@ describe('web ESLint policy', () => {
         });
         const banned = new Set(['no-alert', 'no-restricted-globals', 'no-restricted-properties']);
         const flaggedLines = new Set(
-          result.messages.filter((message) => banned.has(message.ruleId ?? '')).map((message) => message.line),
+          defined(result)
+            .messages.filter((message) => banned.has(message.ruleId ?? ''))
+            .map((message) => message.line),
         );
         expect([...flaggedLines].sort((left, right) => left - right)).toEqual(forms.map((_, index) => index + 1));
       });
@@ -723,9 +726,9 @@ describe('web ESLint policy', () => {
     for (const path of files(import.meta.dirname, '.css')) {
       const css = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
       for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        if (!/animation(?:-iteration-count)?\s*:[^;]*\binfinite\b/.test(body)) continue;
+        if (!/animation(?:-iteration-count)?\s*:[^;]*\binfinite\b/.test(defined(body))) continue;
         infinite += 1;
-        for (const selector of selectors.split(',')) {
+        for (const selector of defined(selectors).split(',')) {
           const subject =
             selector
               .trim()
@@ -924,14 +927,14 @@ describe('web ESLint policy', () => {
       const body = source.slice(start, source.indexOf('\n    }\n', start));
       const found = [...body.matchAll(/"([a-z0-9_]+)"/g)].map((match) => match[1]);
       expect(found.length, name).toBeGreaterThan(0);
-      for (const code of found) codes.add(code);
+      for (const code of found) codes.add(defined(code));
     }
     // The host's own setup failure (`TOOL_SETUP_FAILED`) is reported as a reason too.
     const cli = readFileSync(
       new URL('../../../crates/hotsheet-orchestration/src/orchestration/sessions.rs', import.meta.url),
       'utf8',
     );
-    codes.add(/TOOL_SETUP_FAILED: &str = "([a-z_]+)"/.exec(cli)![1]);
+    codes.add(defined(/TOOL_SETUP_FAILED: &str = "([a-z_]+)"/.exec(cli)![1]));
     expect([...codes].filter((code) => !(code in ORCHESTRATION_REFUSALS))).toEqual([]);
   });
 
@@ -955,7 +958,9 @@ describe('web ESLint policy', () => {
     expect(own).not.toBeNull();
     codes.push(own![1], own![2]);
     // An unworded code falls back to the code with spaces, which is what this case forbids.
-    expect(codes.filter((code) => schedulerReasonText(code) === code.replaceAll('_', ' '))).toEqual([]);
+    expect(codes.filter((code) => schedulerReasonText(defined(code)) === defined(code).replaceAll('_', ' '))).toEqual(
+      [],
+    );
   });
 
   it('HS2-GK6HC8 words every reason a role session is not started', async () => {
@@ -972,7 +977,7 @@ describe('web ESLint policy', () => {
     expect(codes).toContain('dispatcher_not_started');
     const unworded = codes.filter((reason) => {
       const phrase = roleReasonPhrase({ standing: 'not_started', reason });
-      return phrase === undefined || phrase === reason.replaceAll('_', ' ');
+      return phrase === undefined || phrase === defined(reason).replaceAll('_', ' ');
     });
     expect(unworded).toEqual([]);
   });

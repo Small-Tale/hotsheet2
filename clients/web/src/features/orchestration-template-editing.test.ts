@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ApiHttpError } from '../api';
+import { defined } from '../test-defined';
 import { createOrchestrationTemplateEditing, type TemplateEditingApi } from './orchestration-template-editing';
 
 type Raw = Record<string, unknown>;
@@ -45,7 +46,7 @@ function setup(options: { confirm?: boolean[]; problems?: Raw[] } = {}) {
           return Promise.resolve({ valid: problems.length === 0, problems });
         case 'set': {
           if (body.expected_revision !== revision) return Promise.reject(refusal('template_conflict'));
-          const incoming = (body.templates as Raw[])[0];
+          const incoming = defined((body.templates as Raw[])[0]);
           const id = typeof incoming.template_id === 'string' ? incoming.template_id : '01JNEWTEMPLATE000000000000';
           const known = templates.find((template) => template.template_id === id);
           const saved = { ...incoming, template_id: id, version: Number(known?.version ?? 0) + 1 };
@@ -125,7 +126,7 @@ describe('HS2-1XCW6N template editing controller', () => {
     f.editing.openNew('orch', 'self');
     const opened = f.editing.editor.value;
     expect(opened).toMatchObject({ part: 'template', revision: 'rev-1', busy: false, conflict: false });
-    expect(opened?.draft.steps[0].target).toBe('self');
+    expect(opened?.draft.steps[0]?.target).toBe('self');
     // A keystroke edits the draft without a request; the commit checks it.
     f.editing.edit('name', 'Rate', false);
     expect(f.calls.map(([operation]) => operation)).toEqual(['list']);
@@ -305,14 +306,14 @@ describe('HS2-1XCW6N template editing controller', () => {
     f.editing.edit('name', 'AB', false);
     expect(f.pauses.map((pause) => pause.cancelled)).toEqual([true, false]);
     expect(checks()).toBe(0);
-    f.pauses[1].run();
+    defined(f.pauses[1]).run();
     await Promise.resolve();
     expect(checks()).toBe(1);
     expect((f.calls.at(-1)?.[1].template as Raw).name).toBe('AB');
     // A commit replaces the pending pause with an immediate check.
     f.editing.edit('name', 'ABC', false);
     f.editing.edit('name', 'ABC', true);
-    expect(f.pauses[2].cancelled).toBe(true);
+    expect(f.pauses[2]?.cancelled).toBe(true);
     await Promise.resolve();
     expect(checks()).toBe(2);
     // An unknown field changes nothing, so nothing is scheduled.
@@ -321,8 +322,8 @@ describe('HS2-1XCW6N template editing controller', () => {
     // A pause that outlives its session checks nothing.
     f.editing.edit('name', 'ABCD', false);
     f.editing.openNew('orch');
-    expect(f.pauses[3].cancelled).toBe(true);
-    f.pauses[3].run();
+    expect(f.pauses[3]?.cancelled).toBe(true);
+    defined(f.pauses[3]).run();
     await Promise.resolve();
     expect(checks()).toBe(2);
   });

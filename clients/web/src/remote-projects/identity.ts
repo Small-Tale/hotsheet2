@@ -7,12 +7,12 @@ export function remoteProjectId(bindingId: string, checkoutId: string): string {
 }
 
 export function parseRemoteProjectId(value: string): { bindingId: string; checkoutId: string } | undefined {
-  const match = /^remote:([0-9A-HJKMNP-TV-Z]{26}):(.+)$/.exec(value);
-  if (!match) return undefined;
+  const [, bindingId, encoded] = /^remote:([0-9A-HJKMNP-TV-Z]{26}):(.+)$/.exec(value) ?? [];
+  if (bindingId === undefined || encoded === undefined) return undefined;
   try {
-    const checkoutId = decodeURIComponent(match[2]);
-    if (!checkoutId || checkoutId.length > 160 || encodeURIComponent(checkoutId) !== match[2]) return undefined;
-    return { bindingId: match[1], checkoutId };
+    const checkoutId = decodeURIComponent(encoded);
+    if (!checkoutId || checkoutId.length > 160 || encodeURIComponent(checkoutId) !== encoded) return undefined;
+    return { bindingId, checkoutId };
   } catch {
     return undefined;
   }
@@ -55,14 +55,14 @@ export function remoteCheckoutPath(
   projectId: string,
   nativeCheckoutId: string,
 ): string | undefined {
-  const match = /^\/checkouts\/([^/]+)(.*)$/.exec(pathname);
-  if (!match) return undefined;
+  const [, encodedName, rest] = /^\/checkouts\/([^/]+)(.*)$/.exec(pathname) ?? [];
+  if (encodedName === undefined || rest === undefined) return undefined;
   let named: string;
   try {
-    named = decodeURIComponent(match[1]);
+    named = decodeURIComponent(encodedName);
   } catch {
     return undefined;
   }
   if (named !== projectId) return undefined;
-  return `/checkouts/${encodeURIComponent(nativeCheckoutId)}${match[2]}${query ? `?${query}` : ''}`;
+  return `/checkouts/${encodeURIComponent(nativeCheckoutId)}${rest}${query ? `?${query}` : ''}`;
 }

@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -196,7 +197,7 @@ test('HS2-E0QB55 a refused first turn moves to the next provider, and Drive pass
       'Summarize the synthetic plan.',
       'Summarize the synthetic plan.',
     ]);
-    expect(turns[1].path).not.toBe(turns[0].path);
+    expect(turns[1]?.path).not.toBe(defined(turns[0]).path);
     // The backup's turn ran to completion (a spawn tool streams no output, so the chat says so).
     await expect(chat.getByText('Summarize the synthetic plan.')).toBeVisible();
     await expect(chat.getByText('The turn ended without output.')).toBeVisible();
@@ -221,7 +222,7 @@ test('HS2-E0QB55 a refused first turn moves to the next provider, and Drive pass
     await page.getByRole('button', { name: 'Drive with Refusing Agent' }).first().click();
     await expect(drawer.getByRole('tab', { name: 'Backup Agent Drive' })).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => turns.length).toBe(1);
-    expect(turns[0].path).toContain(`hotsheet-sidebar-${BACKUP}-`);
+    expect(turns[0]?.path).toContain(`hotsheet-sidebar-${BACKUP}-`);
     await expect(page.locator('.app-toast').last()).toContainText(
       'Started on Backup Agent. Refusing Agent is at its usage limit',
     );

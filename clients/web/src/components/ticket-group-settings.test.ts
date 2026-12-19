@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CheckoutGroupSummary } from '../server-response-parsers';
+import { defined } from '../test-defined';
 import { TicketGroupMergeDialog } from './ticket-group-merge-dialog';
 import { TicketGroupOperationBanner } from './ticket-group-operation-banner';
 import { legacyTicketGroupTitle, TicketGroupSettings, ticketGroupShortId } from './ticket-group-settings';
@@ -162,7 +163,7 @@ describe('TicketGroupSettings legacy-group notice (HS2-9MDX5N)', () => {
 describe('TicketGroupSettingsMenu (HS2-CK4088, HS2-4RBNTY)', () => {
   const at = { x: 10, y: 20 };
   it('offers the one-group commands for a single selection, each naming its group', () => {
-    const markup = String(TicketGroupSettingsMenu({ ...at, groups, selected: [groups[1]] }));
+    const markup = String(TicketGroupSettingsMenu({ ...at, groups, selected: [defined(groups[1])] }));
     expect(markup).toContain('Design system Group Actions');
     for (const action of [
       'view-group-tickets',
@@ -188,7 +189,7 @@ describe('TicketGroupSettingsMenu (HS2-CK4088, HS2-4RBNTY)', () => {
       TicketGroupSettingsMenu({
         ...at,
         groups,
-        selected: [groups[0]],
+        selected: [defined(groups[0])],
         busyReason: 'Wait for the running group change to finish.',
       }),
     );
@@ -197,21 +198,25 @@ describe('TicketGroupSettingsMenu (HS2-CK4088, HS2-4RBNTY)', () => {
 
   it('HS2-1S8MTK disables Merge and Delete with another project’s reason, for one or several groups', () => {
     const reason = 'Wait for the group change in Alpha to finish.';
-    for (const selected of [[groups[0]], [groups[0], groups[2]]]) {
+    for (const selected of [[defined(groups[0])], [defined(groups[0]), defined(groups[2])]]) {
       const markup = String(TicketGroupSettingsMenu({ ...at, groups, selected, busyReason: reason }));
       expect(markup.match(/Wait for the group change in Alpha to finish\./g) ?? []).toHaveLength(2);
     }
     // The page passes the reason to its menu even when none of its own groups is busy.
-    const page = String(TicketGroupSettings({ groups, selectedIds: [groups[0].id], menu: at, busyReason: reason }));
+    const page = String(
+      TicketGroupSettings({ groups, selectedIds: [defined(groups[0]).id], menu: at, busyReason: reason }),
+    );
     expect(page.match(/Wait for the group change in Alpha to finish\./g) ?? []).toHaveLength(2);
     expect(page).not.toContain('aria-busy="true"');
     // Without any running change, nothing waits.
-    const idle = String(TicketGroupSettings({ groups, selectedIds: [groups[0].id], menu: at }));
+    const idle = String(TicketGroupSettings({ groups, selectedIds: [defined(groups[0]).id], menu: at }));
     expect(idle).not.toContain('Wait for');
   });
 
   it('offers Merge Groups… and Delete Groups… for several selected groups', () => {
-    const markup = String(TicketGroupSettingsMenu({ ...at, groups, selected: [groups[0], groups[2]] }));
+    const markup = String(
+      TicketGroupSettingsMenu({ ...at, groups, selected: [defined(groups[0]), defined(groups[2])] }),
+    );
     expect(markup).toContain('Actions for 2 Selected Groups');
     expect(markup).toContain('Merge Groups…');
     expect(markup).toContain('data-action="merge-selected-settings-groups"');
@@ -251,7 +256,7 @@ describe('TicketGroupMergeDialog (HS2-GXKX1Q)', () => {
     expect(markup).toContain('data-action="cancel-group-merge"');
     expect(markup).toContain('Merge Groups');
     expect(
-      String(TicketGroupMergeDialog({ state: { ...state, groups: [{ ...state.groups[0], count: 1 }] } })),
+      String(TicketGroupMergeDialog({ state: { ...state, groups: [{ ...defined(state.groups[0]), count: 1 }] } })),
     ).toContain('Move 1 ticket from');
   });
   it('HS2-4RBNTY merges several selected groups into the one chosen among them', () => {

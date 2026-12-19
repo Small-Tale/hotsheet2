@@ -346,12 +346,12 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
           );
       },
       openSelectedTicketActions: (anchor) => {
-        const selected = selectedRows();
-        if (selected.length === 0) return;
+        const [first] = selectedRows();
+        if (!first) return;
         // The menu anchors to the button, trailing edges aligned, below it when it fits (HS2-52JZA3).
         ticketContextMenu.value = {
           ...menuTriggerAnchor(anchor),
-          ticketKey: selected[0].qualified_id,
+          ticketKey: first.qualified_id,
           hideUpNext: true,
         };
       },

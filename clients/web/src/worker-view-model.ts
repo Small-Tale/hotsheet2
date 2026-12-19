@@ -496,7 +496,7 @@ export function mergeWorkerViews(views: readonly WorkerView[]): WorkerRow[] {
   });
   for (let index = 0; index < ordered.length; index += 1) {
     const worker = ordered[index];
-    if (!worker.parent) continue;
+    if (!worker?.parent) continue;
     const parent = ordered.findIndex((item) => item.id === worker.parent);
     if (parent < 0 || parent === index - 1) continue;
     ordered.splice(index, 1);

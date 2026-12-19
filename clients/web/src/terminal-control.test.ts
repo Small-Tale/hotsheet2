@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { RealtimeSubscriber } from './realtime-channel';
 import { createTerminalControl } from './terminal-control';
+import { defined } from './test-defined';
 
 const first = { id: 'first', apiPath: '/projects/first', terminalControlServerId: 'generation' };
 const second = { id: 'second', apiPath: '/projects/second', terminalControlServerId: 'generation' };
@@ -41,7 +42,7 @@ function fixture() {
     };
   }, refresh);
   function emit(index: number, cursor: number) {
-    connections[index].subscriber.onEvent?.({ seq: 1000 + cursor, topic: 'store:', data: question(cursor) });
+    defined(connections[index]).subscriber.onEvent?.({ seq: 1000 + cursor, topic: 'store:', data: question(cursor) });
   }
   return { control, refresh, connections, emit };
 }
@@ -58,7 +59,7 @@ describe('HS2-3Z0TNH terminal control', () => {
     refresh.mockClear();
     control.sync([second]);
     expect(connections.map(({ apiPath }) => apiPath)).toEqual([first.apiPath, second.apiPath]);
-    expect(connections[0].unsubscribe).toHaveBeenCalledOnce();
+    expect(connections[0]?.unsubscribe).toHaveBeenCalledOnce();
     expect(refresh).toHaveBeenCalledExactlyOnceWith(second);
     refresh.mockClear();
     emit(0, 13);
@@ -68,12 +69,12 @@ describe('HS2-3Z0TNH terminal control', () => {
     emit(1, 14);
     expect(refresh).toHaveBeenCalledExactlyOnceWith(second);
     control.legacyResync(second, true);
-    expect(connections[1].retryIncompatible).toHaveBeenCalledOnce();
+    expect(connections[1]?.retryIncompatible).toHaveBeenCalledOnce();
 
     refresh.mockClear();
     control.sync([]);
     control.sync([]);
-    expect(connections[1].unsubscribe).toHaveBeenCalledOnce();
+    expect(connections[1]?.unsubscribe).toHaveBeenCalledOnce();
     emit(1, 15);
     expect(refresh).not.toHaveBeenCalled();
   });
@@ -110,8 +111,8 @@ describe('HS2-3Z0TNH terminal control', () => {
     refresh.mockClear();
     control.legacyResync(first, true);
     expect(control.legacyNeedsRefresh(first, [question(1)])).toBe(true);
-    expect(connections[0].retryIncompatible).toHaveBeenCalledOnce();
-    connections[0].subscriber.onReset?.();
+    expect(connections[0]?.retryIncompatible).toHaveBeenCalledOnce();
+    defined(connections[0]).subscriber.onReset?.();
     expect(refresh.mock.calls.flat()).toEqual([first, second]);
     refresh.mockClear();
     // An already queued event from before the reset can reach the legacy callback late.
@@ -144,15 +145,15 @@ describe('HS2-3Z0TNH terminal control', () => {
 
     refresh.mockClear();
     control.sync([first, api, samePeerOtherApproval]);
-    expect(connections[1].unsubscribe).toHaveBeenCalledOnce();
-    expect(connections[3].apiPath).toBe(api.apiPath + '/terminal-control/generation');
+    expect(connections[1]?.unsubscribe).toHaveBeenCalledOnce();
+    expect(connections[3]?.apiPath).toBe(api.apiPath + '/terminal-control/generation');
     expect(refresh).toHaveBeenCalledExactlyOnceWith(api);
 
     refresh.mockClear();
     const newRevision = { ...api, remoteTerminalControlId: 'new-revision' };
     control.sync([first, newRevision, samePeerOtherApproval]);
-    expect(connections[3].unsubscribe).toHaveBeenCalledOnce();
-    expect(connections[4].apiPath).toBe(api.apiPath + '/terminal-control/new-revision');
+    expect(connections[3]?.unsubscribe).toHaveBeenCalledOnce();
+    expect(connections[4]?.apiPath).toBe(api.apiPath + '/terminal-control/new-revision');
     emit(3, 21);
     expect(refresh).not.toHaveBeenCalled();
     emit(4, 1);
@@ -170,7 +171,7 @@ describe('HS2-3Z0TNH terminal control', () => {
     expect(control.legacyNeedsRefresh(first, [question(8)])).toBe(true);
     expect(control.legacyNeedsRefresh(first, [{ ...question(8), kind: 'mcp_presence' }])).toBe(true);
     expect(control.legacyNeedsRefresh(first, [{ ...question(9), kind: 'terminal_renamed' }])).toBe(false);
-    connections[0].subscriber.onReset?.();
+    defined(connections[0]).subscriber.onReset?.();
     expect(refresh).toHaveBeenCalledExactlyOnceWith(first);
   });
 });

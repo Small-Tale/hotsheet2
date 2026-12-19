@@ -116,7 +116,7 @@ function fixtureConfig(): NotificationConfig {
   };
 }
 
-const DELIVERIES: NotificationDelivery[] = [
+const DELIVERIES: [NotificationDelivery, ...NotificationDelivery[]] = [
   {
     id: 'd3',
     at: '2026-10-29T17:42:00Z',

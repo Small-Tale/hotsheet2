@@ -139,7 +139,7 @@ test('HS2-21YB1W moves an attachment to another group when released right after 
   await expect.poll(() => writes.length).toBe(2);
   expect(await eventBeforeDrop(page)).toBe(crossingEvent(browserName));
   expect(writes[1]).toMatchObject({ attachment_ids: ['A2'], batch_label: 'New group' });
-  expect(writes[1].batch_id).not.toBe('before');
+  expect(writes[1]?.batch_id).not.toBe('before');
   await expect(surface.getByRole('heading', { name: 'New group' })).toBeVisible();
   await expect(batch('before')).toHaveCount(0);
 });

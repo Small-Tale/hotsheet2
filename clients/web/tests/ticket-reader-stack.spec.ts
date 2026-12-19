@@ -1101,7 +1101,7 @@ test('retries a failed linked reader Details save on the next focus loss, never 
   await editor.focus();
   await editor.blur();
   await expect.poll(() => patches.length).toBe(2);
-  expect(patches[1].details).toBe('First line, edited in the reader\nSecond line');
+  expect(patches[1]?.details).toBe('First line, edited in the reader\nSecond line');
   await expect(editor).toBeVisible();
   await expect(editor).toHaveValue('First line, edited in the reader\nSecond line');
 

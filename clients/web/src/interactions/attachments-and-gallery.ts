@@ -1288,13 +1288,13 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
           focusedAnnotation = Boolean(target.closest('.attachment-gallery__annotation'));
         if (visible.length && inCanvas && (selectedId || !focusedAnnotation)) {
           const index = visible.findIndex((item) => item.id === selectedId),
-            next = (index + (event.shiftKey ? -1 : 1) + visible.length) % visible.length;
-          attachmentGallerySelectedAnnotation.value = visible[next].id;
-          document
-            .querySelector<HTMLElement>(
-              `[data-action="select-gallery-annotation"][data-annotation-id="${visible[next].id}"]`,
-            )
-            ?.focus();
+            next = visible[(index + (event.shiftKey ? -1 : 1) + visible.length) % visible.length];
+          if (next) {
+            attachmentGallerySelectedAnnotation.value = next.id;
+            document
+              .querySelector<HTMLElement>(`[data-action="select-gallery-annotation"][data-annotation-id="${next.id}"]`)
+              ?.focus();
+          }
         } else handled = false;
       } else if (key === 'enter') {
         if (attachmentGalleryTool.value !== 'select') insertDefaultGalleryAnnotation(attachmentGalleryTool.value);
@@ -1352,7 +1352,6 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
     zoom: (direction) => {
       const model = attachmentGalleryZoomModel(attachmentGalleryGeometry.value, attachmentGalleryScale.value),
         next = model.stops[model.index + (direction === 'out' ? -1 : 1)];
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
       if (next !== undefined) attachmentGalleryScale.value = next;
     },
     beginPinch: () => {

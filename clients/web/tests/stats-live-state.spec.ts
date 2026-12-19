@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 
 import type { FullTicket, LiveStateList, PollResponse } from '../src/api';
 import { parseServerMessage } from '../src/realtime-protocol';
+import { defined } from '../src/test-defined';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openUpstreamSocket, proxyFetch } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -20,7 +21,7 @@ test('HS2-5K3XFW visible Stats reads live agent state over the host channel and 
     openedPage = page;
     const snapshots = () => server.request<LiveStateList>('/live-state');
     const [initial] = (await snapshots()).stores;
-    const topic = `live_state:${initial.store}`;
+    const topic = `live_state:${defined(initial).store}`;
     const prefix = `/__hotsheet/project-api/${server.checkoutId}`;
     const wire = new URL('/rt/host/ws', server.url);
     wire.protocol = 'ws:';
@@ -96,7 +97,7 @@ test('HS2-5K3XFW visible Stats reads live agent state over the host channel and 
     expect(hostTopics.has(topic)).toBe(false);
     await stats.click();
     const rightNow = page.locator('[data-component="stats-right-now"]');
-    const row = rightNow.locator(`[data-store="${initial.store}"]`);
+    const row = rightNow.locator(`[data-store="${defined(initial).store}"]`);
     await expect(row).toBeVisible();
     await expect.poll(() => hostTopics.has(topic)).toBe(true);
     const readsWhileVisible = liveStateReads;
@@ -110,7 +111,7 @@ test('HS2-5K3XFW visible Stats reads live agent state over the host channel and 
     await server.request(`/tickets/${first.id}/release`, 'POST', { worker });
     const second = await claim('Synthetic Stats while hidden');
     await expect
-      .poll(async () => (await snapshots()).stores[0].claims.map((entry) => entry.slug))
+      .poll(async () => defined((await snapshots()).stores[0]).claims.map((entry) => entry.slug))
       .toEqual([second.slug]);
     expect(latestFrames).toBe(framesBeforeHiddenChange);
     await setVisibility('visible');

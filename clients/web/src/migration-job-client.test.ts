@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { MigrationJobClient } from './migration-job-client';
 import type { MigrationJob } from './migration-progress';
+import { defined } from './test-defined';
 
 const fixture = (root: string, revision = 1): MigrationJob => ({
   id: root,
@@ -64,7 +65,7 @@ describe('project-owned migration subscriptions', () => {
     await vi.waitFor(() => {
       expect(finished).toHaveBeenCalledTimes(1);
     });
-    expect(finished.mock.calls[0][0].root).toBe('/a');
+    expect(defined(finished.mock.calls[0])[0].root).toBe('/a');
     expect(received.at(-1)?.root).toBe('/a');
     expect([...received].reverse().find((job) => job.root === '/b')?.status).toBe('running');
     const next = { ...fixture('/a', 4), attempt: 'retry' };

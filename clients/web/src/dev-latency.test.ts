@@ -161,8 +161,8 @@ describe('interaction tracker', () => {
     second({ label: '', duration_ms: 350 });
     paint(10);
     expect(completed).toHaveLength(1);
-    expect(completed[0].duration_ms).toBe(375);
-    expect(completed[0].requests).toEqual([
+    expect(completed[0]?.duration_ms).toBe(375);
+    expect(completed[0]?.requests).toEqual([
       { label: 'GET /tickets/{id}', duration_ms: 200, server_ms: 190 },
       { label: 'GET /tickets/{id}/backlinks', duration_ms: 350 },
     ]);
@@ -181,7 +181,7 @@ describe('interaction tracker', () => {
     late({ label: 'GET /late', duration_ms: 10 });
     paint();
     expect(completed).toHaveLength(1);
-    expect(completed[0].requests).toEqual([]);
+    expect(completed[0]?.requests).toEqual([]);
   });
 
   it('attributes a request started past the window while a busy main thread delayed the settle timer', () => {
@@ -197,8 +197,8 @@ describe('interaction tracker', () => {
     detail({ label: 'GET /tickets/{id}', duration_ms: 400 });
     paint(10);
     expect(completed).toHaveLength(1);
-    expect(completed[0].duration_ms).toBe(530);
-    expect(completed[0].requests).toEqual([{ label: 'GET /tickets/{id}', duration_ms: 400 }]);
+    expect(completed[0]?.duration_ms).toBe(530);
+    expect(completed[0]?.requests).toEqual([{ label: 'GET /tickets/{id}', duration_ms: 400 }]);
     // Once the settle timer has run, a later request is not the click's.
     tracker.begin('click again', 530);
     advance(100);
@@ -220,7 +220,7 @@ describe('interaction tracker', () => {
     request({ label: 'GET /x', duration_ms: 70 });
     paint();
     expect(completed.map((sample) => sample.label)).toEqual(['first', 'second']);
-    expect(completed[1].requests).toHaveLength(1);
+    expect(completed[1]?.requests).toHaveLength(1);
   });
 
   it('reports an interaction that never finishes at the maximum wait', () => {

@@ -54,8 +54,7 @@ export function ProjectSummary({
   const content = (
     <span class="project-summary__content">
       <span class="project-summary__chart" role="img" aria-label={chartLabel}>
-        {Array.from({ length: chartLength }, (_, index) => {
-          const value = alignedTrend[index];
+        {alignedTrend.map((value, index) => {
           const backgroundValue = backgroundTrend?.at(index - chartLength) ?? 0;
           // Bars scale proportionally to the shared maximum (the tallest aggregate day = 100%), so a
           // project's fill is exactly value/maximum and its aggregate background is aggregate/maximum —

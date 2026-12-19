@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { HOME_OUTAGE_REASONS, homeOutageBanners, type TimelineHomeOutage } from './orchestration-home-outage';
 import { parseOrchestrationTimeline } from './orchestration-timeline';
+import { defined } from './test-defined';
 import { DEMO_NOW, demoClock, demoTimeline } from './ux-demo/orchestration-fixtures';
 
 const outage = (rest: Partial<TimelineHomeOutage> = {}): TimelineHomeOutage => ({
@@ -28,19 +29,19 @@ describe('a home site that cannot coordinate its project (HS2-EX594V)', () => {
 
   it('names the project, since when, why, what still runs and what to do', () => {
     const [banner] = homeOutageBanners(timeline([outage()]), demoClock);
-    expect(banner.key).toBe('api');
-    expect(banner.title).toBe('Home Site of API Is Unavailable');
-    expect(banner.detail).toContain(`Since ${demoClock(DEMO_NOW - 5 * 60_000)}.`);
-    expect(banner.detail).toContain('Its machine cannot be reached.');
-    expect(banner.detail).toContain('no failover');
-    expect(banner.detail).toContain('Work on Web still runs');
-    expect(banner.detail).toContain('claims its ticket for its own session');
-    expect(banner.detail.endsWith('(unreachable)')).toBe(true);
+    expect(banner?.key).toBe('api');
+    expect(banner?.title).toBe('Home Site of API Is Unavailable');
+    expect(banner?.detail).toContain(`Since ${demoClock(DEMO_NOW - 5 * 60_000)}.`);
+    expect(banner?.detail).toContain('Its machine cannot be reached.');
+    expect(banner?.detail).toContain('no failover');
+    expect(banner?.detail).toContain('Work on Web still runs');
+    expect(banner?.detail).toContain('claims its ticket for its own session');
+    expect(banner?.detail.endsWith('(unreachable)')).toBe(true);
   });
 
   it('words every reason with its own next step', () => {
     const details = HOME_OUTAGE_REASONS.map(
-      (reason) => homeOutageBanners(timeline([outage({ reason, detail: undefined })]), demoClock)[0].detail,
+      (reason) => defined(homeOutageBanners(timeline([outage({ reason, detail: undefined })]), demoClock)[0]).detail,
     );
     expect(new Set(details).size).toBe(HOME_OUTAGE_REASONS.length);
     expect(details[0]).toContain('Enable it in Settings › Orchestration');
@@ -48,7 +49,7 @@ describe('a home site that cannot coordinate its project (HS2-EX594V)', () => {
     expect(details[3]).toContain('coordination pool');
     // No reason reads as unreachable; a refusal backoff adds no code.
     expect(
-      homeOutageBanners(timeline([outage({ reason: undefined, detail: 'refusal_backoff' })]), demoClock)[0].detail,
+      homeOutageBanners(timeline([outage({ reason: undefined, detail: 'refusal_backoff' })]), demoClock)[0]?.detail,
     ).toMatch(/cannot be reached\. .*paired\.$/);
   });
 
@@ -57,10 +58,10 @@ describe('a home site that cannot coordinate its project (HS2-EX594V)', () => {
       timeline([outage({ home_target_id: 'mystery', sites: ['web', 'docs', 'extra'] })]),
       demoClock,
     );
-    expect(many.title).toBe('Home Site of mystery Is Unavailable');
-    expect(many.detail).toContain('Work on Web, Docs and extra still runs');
+    expect(many?.title).toBe('Home Site of mystery Is Unavailable');
+    expect(many?.detail).toContain('Work on Web, Docs and extra still runs');
     const [none] = homeOutageBanners(timeline([outage({ sites: [] })]), demoClock);
-    expect(none.detail).toContain('Work on no other site still runs');
+    expect(none?.detail).toContain('Work on no other site still runs');
   });
 
   it('keeps one banner per home, in order', () => {
@@ -73,7 +74,7 @@ describe('a home site that cannot coordinate its project (HS2-EX594V)', () => {
 
   it('reads home_outages from the timeline and refuses a drifted one', () => {
     const wire = JSON.parse(JSON.stringify(timeline([outage()])));
-    expect(parseOrchestrationTimeline(wire).home_outages?.[0].home_target_id).toBe('api');
+    expect(parseOrchestrationTimeline(wire).home_outages?.[0]?.home_target_id).toBe('api');
     expect(parseOrchestrationTimeline(JSON.parse(JSON.stringify(timeline()))).home_outages).toBeUndefined();
     for (const drift of [
       { home_target_id: 3, sites: [] },

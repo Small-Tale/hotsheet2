@@ -5,6 +5,7 @@ import type { HostCpuFrame } from '../src/host-cpu-feed';
 import type { HostHardwareFrame, HostNetworkKind } from '../src/host-hardware-feed';
 import { formatByteRate } from '../src/host-hardware-readings';
 import type { HostHealthSnapshot } from '../src/host-health';
+import { defined } from '../src/test-defined';
 import { demoHardwareFrame } from '../src/ux-demo/host-gauge-fixtures';
 import { demoHostHealth } from '../src/ux-demo/live-section-fixtures';
 import { mockHostChannel } from './host-channel-fixture';
@@ -108,7 +109,7 @@ test('HS2-5K3XFW Host Stats follows hardware only while the project sidebar is v
     await setLeftRail(page, false);
     await expect.poll(() => [hardwareFollowers(), cpuFollowers(), hostConnections()]).toEqual([0, 0, 0]);
     const next = demoHardwareFrame(now);
-    next.readings!.network.interfaces[0].name = 'Synthetic new interface';
+    defined(next.readings!.network.interfaces[0]).name = 'Synthetic new interface';
     publish(next);
 
     await setLeftRail(page, true);
@@ -455,7 +456,7 @@ test('HS2-Y4ZTZ3 shows the GPU devices card only while the live feed reports two
       const frame = demoHardwareFrame(now);
       frame.readings!.gpu = {
         status: percents.length ? 'ready' : 'unavailable',
-        summary_percent: percents.length === 1 ? percents[0] : null,
+        summary_percent: percents.length === 1 ? (percents[0] ?? null) : null,
         devices: percents.map((percent, index) => ({ id: `gpu-${index}`, name: `GPU ${index + 1}`, percent })),
       };
       return frame;
@@ -711,11 +712,11 @@ test('HS2-MS8V19 HS2-DZT1E2 draws per-core bars by tier: highest first, narrower
           .poll(async () => (drawn = await columns()).map((column) => column.kind), { message: `${scheme} ${width}` })
           .toEqual(drawnKinds);
         const [s1, s2] = drawn;
-        const lastSuper = drawn[4];
-        const firstPerformance = drawn[5];
+        const lastSuper = defined(drawn[4]);
+        const firstPerformance = defined(drawn[5]);
         // The second tier's columns are three quarters of the first tier's, and the tier gap is three ordinary gaps.
-        expect(firstPerformance.width / s1.width, `${scheme} ${width}`).toBeCloseTo(0.75, 1);
-        const gap = s2.left - (s1.left + s1.width);
+        expect(firstPerformance.width / defined(s1).width, `${scheme} ${width}`).toBeCloseTo(0.75, 1);
+        const gap = defined(s2).left - (defined(s1).left + defined(s1).width);
         expect((firstPerformance.left - (lastSuper.left + lastSuper.width)) / gap, `${scheme} ${width}`).toBeCloseTo(
           3,
           1,
@@ -786,9 +787,9 @@ test('HS2-5KN88Q shows several GPUs as cells: a dial over a VRAM bar, two per ro
         }),
       );
       expect(boxes, label).toHaveLength(count);
-      expect(boxes[1].top, label).toBe(boxes[0].top);
-      expect(boxes[1].left, label).toBeGreaterThan(boxes[0].right);
-      if (count > 2) expect(boxes[2].top, label).toBeGreaterThan(boxes[0].top);
+      expect(boxes[1]?.top, label).toBe(defined(boxes[0]).top);
+      expect(boxes[1]?.left, label).toBeGreaterThan(defined(boxes[0]).right);
+      if (count > 2) expect(boxes[2]?.top, label).toBeGreaterThan(defined(boxes[0]).top);
     };
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
@@ -916,7 +917,7 @@ test('HS2-KJH8H0 holds the Storage and Network I/O numeric columns still while t
     };
     await page.clock.setFixedTime(now);
     await page.setViewportSize({ width: WIDTHS[0], height: 900 });
-    const { host, publish } = await openHostStatsPage(page, server, { snapshot, hardware: frame(steps[0]) });
+    const { host, publish } = await openHostStatsPage(page, server, { snapshot, hardware: frame(defined(steps[0])) });
     const storage = host.locator('[aria-label="Macintosh HD storage statistics"]');
     const network = host.locator('[aria-label="Active network interfaces"]');
     await expect(storage.getByText('36.1 MB/s', { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -944,7 +945,7 @@ test('HS2-KJH8H0 holds the Storage and Network I/O numeric columns still while t
         expect(before.network, label).toHaveLength(4);
         for (let turn = 0; turn < steps.length; turn++) {
           current = (current + 1) % steps.length;
-          const step = steps[current];
+          const step = defined(steps[current]);
           publish(frame(step));
           const values = storage.locator('.stable-value__value');
           await expect(values.first()).toHaveText(formatByteRate(step.read));
@@ -982,10 +983,10 @@ async function networkColumns(card: Locator) {
     const rows = [];
     for (let index = 3; index + 2 < cells.length; index += 3)
       rows.push({
-        down: painted(cells[index + 1].querySelector('.stable-value__value')!),
-        up: painted(cells[index + 2].querySelector('.stable-value__value')!),
-        downSlot: cells[index + 1].getBoundingClientRect().right,
-        upSlot: cells[index + 2].getBoundingClientRect().right,
+        down: painted(cells[index + 1]!.querySelector('.stable-value__value')!),
+        up: painted(cells[index + 2]!.querySelector('.stable-value__value')!),
+        downSlot: cells[index + 1]!.getBoundingClientRect().right,
+        upSlot: cells[index + 2]!.getBoundingClientRect().right,
       });
     return { headers, rows, gap: Number.parseFloat(getComputedStyle(grid).columnGap) };
   });
@@ -1028,7 +1029,7 @@ test('HS2-NKXKVY always keeps a visible gap between the Network I/O Down and Up 
     await page.setViewportSize({ width: WIDTHS[0], height: 900 });
     const { host, publish } = await openHostStatsPage(page, server, {
       snapshot: hostSnapshot(now),
-      hardware: frame(steps[0]),
+      hardware: frame(defined(steps[0])),
     });
     const card = host.locator('[aria-label="Active network interfaces"]');
     const firstValue = card.locator('.host-stats-page__network-grid .stable-value__value').first();
@@ -1041,7 +1042,7 @@ test('HS2-NKXKVY always keeps a visible gap between the Network I/O Down and Up 
         await settled(page, host);
         for (let turn = 0; turn < steps.length; turn++) {
           const label = `${scheme} ${width} step ${current}`;
-          await expect(firstValue).toHaveText(formatByteRate(steps[current].down));
+          await expect(firstValue).toHaveText(formatByteRate(defined(steps[current]).down));
           const { headers, rows, gap } = await networkColumns(card);
           expect(gap, label).toBeGreaterThan(0);
           expect(rows, label).toHaveLength(2);
@@ -1053,14 +1054,14 @@ test('HS2-NKXKVY always keeps a visible gap between the Network I/O Down and Up 
             // Each value stays inside its own column, end-aligned under its header.
             expect(row.down.right, label).toBeLessThanOrEqual(row.downSlot + 0.5);
             expect(row.up.right, label).toBeLessThanOrEqual(row.upSlot + 0.5);
-            expect(Math.abs(row.down.right - headers[1].right), `${label} Down`).toBeLessThanOrEqual(1);
-            expect(Math.abs(row.up.right - headers[2].right), `${label} Up`).toBeLessThanOrEqual(1);
+            expect(Math.abs(row.down.right - defined(headers[1]).right), `${label} Down`).toBeLessThanOrEqual(1);
+            expect(Math.abs(row.up.right - defined(headers[2]).right), `${label} Up`).toBeLessThanOrEqual(1);
           }
           await expectTextsInside(card, label);
           if (current === 0)
             await card.screenshot({ path: testInfo.outputPath(`hs2-nkxkvy-${scheme}-${index}-${width}.png`) });
           current = (current + 1) % steps.length;
-          publish(frame(steps[current]));
+          publish(frame(defined(steps[current])));
         }
       }
     }
@@ -1095,7 +1096,7 @@ test('HS2-Y824Y2 holds the Network I/O totals and their arrows still, each value
     await page.setViewportSize({ width: WIDTHS[0], height: 900 });
     const { host, publish } = await openHostStatsPage(page, server, {
       snapshot: hostSnapshot(now),
-      hardware: frame(steps[0]),
+      hardware: frame(defined(steps[0])),
     });
     const card = host.locator('[aria-label="Active network interfaces"]');
     const totals = card.locator('[data-network-totals] .stable-value__value');
@@ -1133,10 +1134,10 @@ test('HS2-Y824Y2 holds the Network I/O totals and their arrows still, each value
         expect(before.slots, label).toHaveLength(2);
         // Each total starts right after its own arrow.
         for (const [slot, { edges }] of before.slots.entries())
-          expect(edges[0], `${label} slot ${slot}`).toBeGreaterThan(before.arrows[slot][1]);
+          expect(edges[0], `${label} slot ${slot}`).toBeGreaterThan(defined(defined(before.arrows[slot])[1]));
         for (let turn = 0; turn < steps.length; turn++) {
           current = (current + 1) % steps.length;
-          const step = steps[current];
+          const step = defined(steps[current]);
           publish(frame(step));
           await expect(totals.first()).toHaveText(formatByteRate(step.down));
           await expect(totals.last()).toHaveText(formatByteRate(step.up));

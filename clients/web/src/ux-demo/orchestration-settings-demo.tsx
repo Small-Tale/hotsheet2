@@ -68,10 +68,13 @@ function editorState(
 /** HS2-1XCW6N: the template editor's states, in place: each part, problems, a conflict, retired, phone. */
 function TemplateEditorStates() {
   const base = draftFromTemplate(demoCheckedInTemplates()[0]),
-    step: EditorPart = `step:${base.steps[0].id}`,
-    input: EditorPart = `input:${base.inputs[0].id}`;
+    [firstStepDraft, secondStepDraft] = base.steps,
+    [firstInput] = base.inputs;
+  if (!firstStepDraft || !secondStepDraft || !firstInput) return null;
+  const step: EditorPart = `step:${firstStepDraft.id}`,
+    input: EditorPart = `input:${firstInput.id}`;
   const fresh = addInput(newTemplateDraft(DEMO_TARGETS.api)).draft;
-  const firstStep = base.steps[0].id;
+  const firstStep = firstStepDraft.id;
   const milestoneDraft = editDraft(
     addMilestone(base, firstStep),
     `step.${firstStep}.milestones.0.milestone_id`,
@@ -102,8 +105,8 @@ function TemplateEditorStates() {
     [
       'Template Editor: Step Problems',
       editorState({
-        part: `step:${base.steps[1].id}`,
-        draft: editDraft(base, `step.${base.steps[1].id}.title`, 'Show {{feature}} errors in {{nope}}'),
+        part: `step:${secondStepDraft.id}`,
+        draft: editDraft(base, `step.${secondStepDraft.id}.title`, 'Show {{feature}} errors in {{nope}}'),
         problems: [
           { code: 'placeholder_unknown', at: 'steps[1].title' },
           { code: 'target_unknown', at: 'steps[1].target' },

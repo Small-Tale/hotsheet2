@@ -14,6 +14,7 @@ import {
   terminalReplayMaxBytes,
   type TerminalStreamPosition,
 } from './terminal-replay-stream';
+import { defined } from './test-defined';
 
 const encoder = new TextEncoder();
 function buffer(text: string): ArrayBuffer {
@@ -139,13 +140,13 @@ describe('terminal replay stream (HS2-K93QHA)', () => {
     sequencer.push(buffer('live-2'));
     expect(delivered).toEqual([]);
     expect(pending).toHaveLength(1);
-    pending[0].resolve(encoder.encode('replay'));
+    defined(pending[0]).resolve(encoder.encode('replay'));
     await vi.waitFor(() => {
       expect(pending).toHaveLength(2);
     });
     expect(delivered).toEqual(['replay/identity:replay', 'text:{"pty_size":{"cols":80,"rows":24}}', 'live:live-1']);
     sequencer.push(buffer('live-3'));
-    pending[1].resolve(encoder.encode('replace'));
+    defined(pending[1]).resolve(encoder.encode('replace'));
     await vi.waitFor(() => {
       expect(delivered).toHaveLength(6);
     });
@@ -165,8 +166,8 @@ describe('terminal replay stream (HS2-K93QHA)', () => {
       sequencer.push(header('replay', 'deflate-raw', 3));
       sequencer.push(buffer('xx'));
       sequencer.push(buffer('live'));
-      if (fail === 'reject') pending[0].reject();
-      else pending[0].resolve(encoder.encode('four'));
+      if (fail === 'reject') defined(pending[0]).reject();
+      else defined(pending[0]).resolve(encoder.encode('four'));
       await vi.waitFor(() => {
         expect(onCorrupt).toHaveBeenCalledTimes(1);
       });
@@ -187,7 +188,7 @@ describe('terminal replay stream (HS2-K93QHA)', () => {
     sequencer.push(header('replay', 'deflate-raw', 6));
     sequencer.push(buffer('zipped'));
     sequencer.dispose();
-    pending[0].resolve(encoder.encode('replay'));
+    defined(pending[0]).resolve(encoder.encode('replay'));
     sequencer.push(buffer('live'));
     await Promise.resolve();
     expect(delivered).toEqual([]);
@@ -295,12 +296,12 @@ describe('terminal replay stream (HS2-K93QHA)', () => {
     sequencer.push(header('replace', 'deflate-raw', 5));
     sequencer.push(buffer('w'));
     sequencer.push(buffer('live'));
-    pending[0].resolve(encoder.encode('tail'));
+    defined(pending[0]).resolve(encoder.encode('tail'));
     await vi.waitFor(() => {
       expect(pending).toHaveLength(2);
     });
     expect(delivered).toEqual(['tail/identity:tail']);
-    pending[1].resolve(encoder.encode('whole'));
+    defined(pending[1]).resolve(encoder.encode('whole'));
     await vi.waitFor(() => {
       expect(delivered).toHaveLength(3);
     });

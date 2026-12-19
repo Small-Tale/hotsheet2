@@ -35,6 +35,7 @@ import {
   toolText,
   waveTitle,
 } from './orchestration-timeline-board';
+import { defined } from './test-defined';
 import { DEMO_NOW, demoClock, demoTimeline } from './ux-demo/orchestration-fixtures';
 import { provisionalLine } from './worker-provisional';
 
@@ -541,7 +542,7 @@ describe('HS2-9FS7YX a running card whose step the scheduler holds back reads he
 
 describe('HS2-2751D6 a card whose prerequisite’s CI failed says so', () => {
   const waiting = item('step-9');
-  const wait = waiting.waits_on![0];
+  const wait = defined(waiting.waits_on![0]);
   const withReason = (reason: string) => ({ ...waiting, waits_on: [{ ...wait, reason }] });
 
   it('reads CI failed with a warning while running, and plain after a prerequisite otherwise', () => {
@@ -709,11 +710,11 @@ describe('held template plans (HS2-0YHA2S)', () => {
     const names = ['Repair the release', 'Document a feature', 'Repair the release'];
     items.slice(0, 3).forEach((item, n) => {
       item.state = 'waits_for_accept';
-      item.accept = { operation_id: `tpl-${n}`, template_name: names[n] };
+      item.accept = { operation_id: `tpl-${n}`, template_name: defined(names[n]) };
     });
     // The same step in two waves counts once; a held item without its apply still counts.
-    timeline.waves[0].items.push({ ...items[0] });
-    items[3].state = 'waits_for_accept';
+    defined(timeline.waves[0]).items.push({ ...defined(items[0]) });
+    defined(items[3]).state = 'waits_for_accept';
     expect(heldTemplatePlans(timeline)).toEqual({
       steps: 4,
       templates: ['Repair the release', 'Document a feature'],

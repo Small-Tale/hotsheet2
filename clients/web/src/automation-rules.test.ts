@@ -142,7 +142,7 @@ describe('automation rules (HS2-Q60S9A)', () => {
         position: 'after',
       }).map((rule) => rule.id),
     ).toEqual([session.id, triage.id, third.id]);
-    expect(upsertAutomationRule(rules, { ...triage, name: 'New' })[0].name).toBe('New');
+    expect(upsertAutomationRule(rules, { ...triage, name: 'New' })[0]?.name).toBe('New');
     expect(upsertAutomationRule([triage], session)).toEqual(rules);
     expect(rules.map((rule) => rule.id)).toEqual([triage.id, session.id]);
   });

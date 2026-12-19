@@ -60,7 +60,7 @@ describe('ProjectRestoreError', () => {
     expect(secondary).toContain('data-project-unavailable-details');
     expect(secondary).toContain('Technical Details');
     expect(beforeSecondary).not.toContain('data-project-unavailable-details');
-    expect(beforeSecondary.split('class="kui-empty-state__action"')[1]).toContain('data-action="close-project-tab"');
+    expect(beforeSecondary?.split('class="kui-empty-state__action"')[1]).toContain('data-action="close-project-tab"');
     // Collapsed by default; `detailsOpen` opens it initially.
     expect(markup).not.toMatch(/<details[^>]*\bopen\b/);
     expect(String(ProjectRestoreError({ ...failure, detailsOpen: true }))).toMatch(/<details[^>]*\bopen\b/);

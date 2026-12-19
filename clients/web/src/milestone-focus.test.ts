@@ -124,7 +124,7 @@ describe('lane partitioning', () => {
     ]);
     expect(lanes.map((lane) => lane.tickets.map(({ slug }) => slug))).toEqual([['C'], ['A', 'E'], ['B', 'D', 'F']]);
     expect(lanes.at(-1)?.milestoneId).toBeUndefined();
-    expect(lanes[0].milestoneId).toBe('m-later');
+    expect(lanes[0]?.milestoneId).toBe('m-later');
   });
 
   it('gives a closed pinned milestone its own Archive lane', () => {

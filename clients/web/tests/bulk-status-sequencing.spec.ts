@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
@@ -249,13 +250,13 @@ test('serializes rapid Verified then Archive batches onto fresh concurrency toke
   await menu.locator('[data-context-action="Archive ticket"]').click();
   await page.waitForTimeout(150);
   expect(mock.batches).toHaveLength(1);
-  expect(mock.batches[0].map((update) => update.expected_token)).toEqual([
+  expect(mock.batches[0]?.map((update) => update.expected_token)).toEqual([
     '2026-09-11T01:00:00Z',
     '2026-09-11T01:00:00Z',
   ]);
   mock.releaseVerified();
   await expect.poll(() => mock.batches.length).toBe(2);
-  expect(mock.batches[1].map((update) => update.expected_token)).toEqual([
+  expect(mock.batches[1]?.map((update) => update.expected_token)).toEqual([
     '2026-09-11T01:01:00Z',
     '2026-09-11T01:01:00Z',
   ]);
@@ -493,7 +494,7 @@ async function mockMixedProject(page: Page, { hold, failBatch = false }: { hold:
           status: 409,
           json: { error: `ticket '${single[1]}' changed since it was read`, code: 'ticket_changed' },
         });
-      return route.fulfill({ json: full(commit(single[1], patch)) });
+      return route.fulfill({ json: full(commit(defined(single[1]), patch)) });
     }
     if (single && request.method() === 'GET')
       return route.fulfill({ json: full(rows.find((row) => row.id === single[1])!) });

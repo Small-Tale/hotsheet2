@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { realTicketServer } from './real-ticket-server';
 
 test.use({ browserName: 'firefox' });
@@ -42,7 +43,7 @@ declare global {
 
 function percentile(values: number[], portion: number): number {
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.ceil(sorted.length * portion) - 1];
+  return defined(sorted[Math.ceil(sorted.length * portion) - 1], 'percentile sample');
 }
 
 for (const viewport of [

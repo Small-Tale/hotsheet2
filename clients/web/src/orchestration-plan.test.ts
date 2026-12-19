@@ -12,6 +12,7 @@ import {
 } from './orchestration-plan';
 import type { TimelineItem, TimelineMilestoneWait } from './orchestration-timeline';
 import { findTimelineItem } from './orchestration-timeline-board';
+import { defined } from './test-defined';
 import { demoTimeline } from './ux-demo/orchestration-fixtures';
 
 const timeline = demoTimeline('running');
@@ -33,7 +34,7 @@ describe('the readiness plan in words (HS2-15G5T4)', () => {
 
   it('HS2-VPD0ZV explains why a completed-looking prerequisite still holds its successor', () => {
     const waiting = item('step-9');
-    const prerequisite = { ...waiting.waits_on![0], reason: 'prerequisite_speculation_held' };
+    const prerequisite = { ...defined(waiting.waits_on![0]), reason: 'prerequisite_speculation_held' };
     expect(
       readinessWhy({
         ...waiting,
@@ -51,7 +52,7 @@ describe('the readiness plan in words (HS2-15G5T4)', () => {
     const mixed: TimelineItem = {
       ...item('step-9'),
       reasons: ['prerequisite_not_finished', 'validation_failed'],
-      waits_on: [...(item('step-9').waits_on ?? []), { ...item('step-9').waits_on![0], slug: undefined }],
+      waits_on: [...(item('step-9').waits_on ?? []), { ...defined(item('step-9').waits_on![0]), slug: undefined }],
     };
     expect(readinessWhy(mixed)).toEqual([
       'API-15: not finished yet',
@@ -83,7 +84,7 @@ describe('the readiness plan in words (HS2-15G5T4)', () => {
 });
 
 describe('a milestone prerequisite in words (HS2-2CR7H3)', () => {
-  const toolchain = item('step-10').waits_on_milestones![0];
+  const toolchain = defined(item('step-10').waits_on_milestones![0]);
   const wait = (patch: Partial<TimelineMilestoneWait>): TimelineMilestoneWait => ({ ...toolchain, ...patch });
   const member = (slug: string | undefined, code = 'prerequisite_not_finished') => ({
     connection_id: 'tickets',

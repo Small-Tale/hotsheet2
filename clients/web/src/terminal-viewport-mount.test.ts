@@ -5,6 +5,7 @@ import {
   mountTerminalViewport,
   TERMINAL_VIEWPORT_RESUME_EVENT,
 } from './terminal-viewport';
+import { defined } from './test-defined';
 
 const runtime = vi.hoisted(() => ({
   mountTerminalViewportRuntime: vi.fn(),
@@ -83,7 +84,9 @@ describe('terminal lazy mount transitions (HS2-3ZBQDG)', () => {
     inTile = false;
     element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_RESUME_EVENT, { detail: { focus: true } }));
     await vi.dynamicImportSettled();
-    expect(runtime.mountTerminalViewportRuntime.mock.calls[0][1]).toMatchObject({ initialTilePresentation: false });
+    expect(defined(runtime.mountTerminalViewportRuntime.mock.calls[0])[1]).toMatchObject({
+      initialTilePresentation: false,
+    });
     expect(resumed).toHaveBeenCalledTimes(2);
     dispose();
   });

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import config from '../playwright.config';
 import { BRIDGE_OWNER_FILE } from '../scripts/playwright-bridge-home.mjs';
 import { projectTab } from '../tests/open-mocked-project';
+import { defined } from './test-defined';
 
 it('HS2-J0T5TF prevents new fixed Playwright waits', () => {
   // HS2-35MB8R owns converting the remaining fixed waits. Lower the ceiling as they are removed.
@@ -212,7 +213,7 @@ function uncommentedActionCaps(source: string, budget: number): number[] {
   const lines = source.split('\n'),
     offenders: number[] = [];
   for (const match of source.matchAll(ACTION_CAP)) {
-    if (Number(match[2].replaceAll('_', '')) >= budget) continue;
+    if (Number(defined(match[2]).replaceAll('_', '')) >= budget) continue;
     const line = source.slice(0, match.index).split('\n').length;
     if (!lines.slice(Math.max(0, line - 6), line).some((text) => CAP_REASON.test(text))) offenders.push(line);
   }
@@ -305,7 +306,7 @@ function stylesheetChain(start: string): string[] | undefined {
   for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
     const source = readFileSync(file, 'utf8');
     for (const [, specifier] of source.matchAll(importPattern)) {
-      const base = resolve(dirname(file), specifier);
+      const base = resolve(dirname(file), defined(specifier));
       const target = [base, `${base}.ts`, `${base}.tsx`, `${base}.mjs`, `${base}.js`].find(
         (candidate) => existsSync(candidate) && !candidate.endsWith('/') && /\.\w+$/u.test(candidate),
       );
@@ -360,7 +361,7 @@ function hostCommandChords(source: string): number[] {
     if (/^\s*(?:\/\/|\*|\/\*)/u.test(text)) return;
     for (const match of text.matchAll(HOST_COMMAND_MODIFIER)) {
       const native =
-        NATIVE_TEXT_CHORD.test(match[1]) &&
+        NATIVE_TEXT_CHORD.test(defined(match[1])) &&
         lines.slice(Math.max(0, index - 3), index + 1).some((line) => NATIVE_TEXT_REASON.test(line));
       if (!native) offenders.push(index + 1);
     }

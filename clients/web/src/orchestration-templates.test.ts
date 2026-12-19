@@ -25,6 +25,7 @@ import {
   stepText,
   unverifiedProfilesText,
 } from './orchestration-templates';
+import { defined } from './test-defined';
 import { demoTemplateApply, demoTemplatePreview, demoTemplates } from './ux-demo/orchestration-fixtures';
 
 it('HS2-QPY06D previews both milestone rules with the resolved project label', () => {
@@ -41,7 +42,7 @@ it('HS2-QPY06D previews both milestone rules with the resolved project label', (
       },
     ],
   });
-  const line = stepText(preview.steps[0], {}, [
+  const line = stepText(defined(preview.steps[0]), {}, [
     { target_id: 'api', label: 'API' },
     { target_id: 'web', label: 'Web' },
   ]);
@@ -86,22 +87,22 @@ describe('plan templates in the Orchestration view (HS2-A4RVYA)', () => {
     expect(list.revision).toBe('R1');
     expect(list.templates.map((template) => template.template_id)).toEqual(['T1', 'T2']);
     const [feature, retired] = list.templates;
-    expect(feature.inputs.map((input) => input.key)).toEqual(['feature', 'count', 'flag']);
-    expect(feature.inputs[2].default).toBe(true);
-    expect(feature.steps.map((step) => [step.key, step.ticket])).toEqual([
+    expect(feature?.inputs.map((input) => input.key)).toEqual(['feature', 'count', 'flag']);
+    expect(feature?.inputs[2]?.default).toBe(true);
+    expect(feature?.steps.map((step) => [step.key, step.ticket])).toEqual([
       ['a', 'search'],
       ['b', 'create'],
     ]);
-    expect(feature.steps[1].after).toEqual([{ step: 'a', gates: 'review' }]);
-    expect(feature.goal_title).toBe('{{feature}}');
-    expect(retired.state).toBe('retired');
+    expect(feature?.steps[1]?.after).toEqual([{ step: 'a', gates: 'review' }]);
+    expect(feature?.goal_title).toBe('{{feature}}');
+    expect(retired?.state).toBe('retired');
     expect(list.applies.map((apply) => apply.operation_id)).toEqual(['op-1']);
     expect(parseTemplateList(undefined)).toEqual({ templates: [], applies: [] });
     expect(parsePlanTemplate({ template_id: 'X' })).toBeUndefined();
   });
 
   it('starts inputs at their defaults and sends only what is set, numbers as numbers', () => {
-    const template = parseTemplateList(wire).templates[0];
+    const template = defined(parseTemplateList(wire).templates[0]);
     const values = initialInputs(template);
     expect(values).toEqual({ feature: '', count: '', flag: true });
     expect(inputsToSend(template, values)).toEqual({ flag: true });
@@ -115,7 +116,7 @@ describe('plan templates in the Orchestration view (HS2-A4RVYA)', () => {
   });
 
   it('keeps Apply disabled while a required input is empty or the preview names a problem', () => {
-    const template = parseTemplateList(wire).templates[0];
+    const template = defined(parseTemplateList(wire).templates[0]);
     expect(localInputProblems(template, { feature: ' ' })).toEqual([{ code: 'input_missing', at: 'inputs.feature' }]);
     expect(localInputProblems(template, { feature: 'X' })).toEqual([]);
     const preview = {
@@ -153,14 +154,16 @@ describe('plan templates in the Orchestration view (HS2-A4RVYA)', () => {
     );
     expect(problemText(undefined, { code: 'brand_new', at: '' })).toBe('Brand new.');
     const preview = demoTemplatePreview();
-    expect(stepText(preview.steps[0])).toBe(
+    expect(stepText(defined(preview.steps[0]))).toBe(
       'Find or create “Add rate-limit headers” · high priority · prefers claude · validated by contract-check',
     );
-    expect(stepText(preview.steps[1])).toBe('Find or create “Show rate-limit errors” · after api once its CI passes');
-    expect(stepText(preview.steps[1], stepNumbers(preview.steps))).toBe(
+    expect(stepText(defined(preview.steps[1]))).toBe(
+      'Find or create “Show rate-limit errors” · after api once its CI passes',
+    );
+    expect(stepText(defined(preview.steps[1]), stepNumbers(preview.steps))).toBe(
       'Find or create “Show rate-limit errors” · after step 1 once its CI passes',
     );
-    expect(stepText({ ...preview.steps[2], after: [{ step: 'web', gates: 'none' }] })).toBe(
+    expect(stepText({ ...defined(preview.steps[2]), after: [{ step: 'web', gates: 'none' }] })).toBe(
       'Create “Document rate limits” · after web once it is finished',
     );
     expect(accessText('asks')).toBe('Asks through the permission prompt');
@@ -170,7 +173,9 @@ describe('plan templates in the Orchestration view (HS2-A4RVYA)', () => {
     ]);
     // An AI session's apply also asks for each project.
     expect(
-      permissionRows({ ...preview, targets: [{ ...preview.targets[0], apply: 'asks' }] }).map((row) => row.label),
+      permissionRows({ ...preview, targets: [{ ...defined(preview.targets[0]), apply: 'asks' }] }).map(
+        (row) => row.label,
+      ),
     ).toEqual(['Create Tickets in API', 'Apply for API']);
     expect(planningRows({ ...preview, wait_for_accept: false }).map((row) => row.value)).toEqual([
       'Proposes a plan for the new goal (Propose Plan)',
@@ -301,19 +306,19 @@ describe('plan templates in the Orchestration view (HS2-A4RVYA)', () => {
         { connection_id: 'c', native_id: 'g4', slug: 'LCH-4', title: 'One step', steps: 1 },
       ],
     });
-    expect(titled.title).toBe('Rate limits for the API');
-    expect(savableGoalLabel(titled)).toBe('Rate limits for the API · LCH-1 · 2 steps');
+    expect(titled?.title).toBe('Rate limits for the API');
+    expect(savableGoalLabel(defined(titled))).toBe('Rate limits for the API · LCH-1 · 2 steps');
     // An older server sends no title: the slug alone, as before.
-    expect(savableGoalLabel(untitled)).toBe('LCH-2 · 3 steps');
-    const label = savableGoalLabel(long);
+    expect(savableGoalLabel(defined(untitled))).toBe('LCH-2 · 3 steps');
+    const label = savableGoalLabel(defined(long));
     expect(label).toBe(`${'x'.repeat(GOAL_LABEL_TITLE_CHARS - 1)}… · LCH-3 · 4 steps`);
-    expect(savableGoalLabel(one)).toBe('One step · LCH-4 · 1 step');
+    expect(savableGoalLabel(defined(one))).toBe('One step · LCH-4 · 1 step');
     // A title of exactly the bound is not shortened, and characters are counted, not code units.
-    expect(savableGoalLabel({ ...long, title: '😀'.repeat(GOAL_LABEL_TITLE_CHARS) })).toBe(
+    expect(savableGoalLabel({ ...defined(long), title: '😀'.repeat(GOAL_LABEL_TITLE_CHARS) })).toBe(
       `${'😀'.repeat(GOAL_LABEL_TITLE_CHARS)} · LCH-3 · 4 steps`,
     );
     const family = '\u{1F469}\u200D\u{1F469}\u200D\u{1F467}';
-    expect(savableGoalLabel({ ...long, title: family.repeat(GOAL_LABEL_TITLE_CHARS + 1) })).toBe(
+    expect(savableGoalLabel({ ...defined(long), title: family.repeat(GOAL_LABEL_TITLE_CHARS + 1) })).toBe(
       `${family.repeat(GOAL_LABEL_TITLE_CHARS - 1)}… · LCH-3 · 4 steps`,
     );
   });
@@ -362,10 +367,10 @@ describe('plan templates in the Orchestration view (HS2-A4RVYA)', () => {
     expect(
       unverifiedProfilesText({
         ...one,
-        targets: [...one.targets, { ...one.targets[0], target_id: 'docs', label: undefined }],
+        targets: [...one.targets, { ...defined(one.targets[0]), target_id: 'docs', label: undefined }],
       }),
     ).toBe('The test profiles of API, Web and docs could not be checked now; the planner checks them when it plans.');
-    expect(unverifiedProfilesText({ ...one, targets: [one.targets[0]] })).toBe(
+    expect(unverifiedProfilesText({ ...one, targets: [defined(one.targets[0])] })).toBe(
       'The test profiles of API could not be checked now; the planner checks them when it plans.',
     );
   });
@@ -383,10 +388,10 @@ describe('plan templates in the Orchestration view (HS2-A4RVYA)', () => {
 
 describe('HS2-36XDDX Wait for Accept in Use Template…', () => {
   it('reads the setting as on unless the template turns it off', () => {
-    const template = parseTemplateList(wire).templates[0];
+    const template = defined(parseTemplateList(wire).templates[0]);
     expect(template.wait_for_accept).toBe(true);
-    const off = parseTemplateList({ ...wire, templates: [{ ...wire.templates[0], wait_for_accept: false }] });
-    expect(off.templates[0].wait_for_accept).toBe(false);
+    const off = parseTemplateList({ ...wire, templates: [{ ...defined(wire.templates[0]), wait_for_accept: false }] });
+    expect(off.templates[0]?.wait_for_accept).toBe(false);
     expect(parseTemplatePreview({}).wait_for_accept).toBe(true);
     expect(parseTemplatePreview({ wait_for_accept: false }).wait_for_accept).toBe(false);
   });

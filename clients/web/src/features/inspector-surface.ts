@@ -66,7 +66,7 @@ export interface InspectorSurfaceDependencies {
   canEditStartedPhaseSelected: () => boolean;
   canUpdateSelected: () => boolean;
   canUseAttachments: () => boolean;
-  capabilitiesFor: (connectionId: string) => Capabilities;
+  capabilitiesFor: (connectionId: string) => Capabilities | undefined;
   codeReview: Signal<CodeReview | undefined>;
   codeReviewLoading: Signal<boolean>;
   codeReviewMessage: Signal<string>;
@@ -339,7 +339,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
   function previewInspectorProps(row: WireTicketRow): TicketInspectorProps | undefined {
     const current = project();
     if (!current) return;
-    const capabilities = capabilitiesFor(row.connection_id) as Capabilities | undefined,
+    const capabilities = capabilitiesFor(row.connection_id),
       canUpdate = capabilities?.update ?? true;
     return {
       slug: row.slug,

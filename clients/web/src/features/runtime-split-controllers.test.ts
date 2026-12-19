@@ -16,6 +16,7 @@ import { createRefreshBarrier } from '../refresh-barrier';
 import { createRemoteHostHealth } from '../remote-host-health';
 import { createRemoteLiveStates } from '../remote-live-states';
 import { remoteProjectId } from '../remote-projects/identity';
+import { defined } from '../test-defined';
 import { replaceTicketSearch } from '../ticket-search-model';
 import type { TicketView } from '../ticket-views';
 import { demoHostHealth } from '../ux-demo/live-section-fixtures';
@@ -1146,8 +1147,8 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     await streams.onEvents.get('/api/b')!({ events: [{ kind: 'turn_event', id: '', turn: unstamped }] });
     type Update = (state: { messages: never[] }) => { turnTiming?: { lastEventAt?: number } };
     const [stamped, fallback] = updateConversation.mock.calls.map((call): Update => call[1]);
-    expect(stamped({ messages: [] }).turnTiming?.lastEventAt).toBe(1_800_000_180_000);
-    expect(fallback({ messages: [] }).turnTiming?.lastEventAt).toBe(1_800_000_200_000);
+    expect(stamped?.({ messages: [] }).turnTiming?.lastEventAt).toBe(1_800_000_180_000);
+    expect(fallback?.({ messages: [] }).turnTiming?.lastEventAt).toBe(1_800_000_200_000);
     owner.dispose();
   });
 
@@ -1325,7 +1326,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     expect(appWrites).toEqual(['fox']);
     await vi.advanceTimersByTimeAsync(50);
     expect(searches()).toHaveLength(1);
-    expect(searches()[0][0]).toContain('text=fox');
+    expect(defined(searches()[0])[0]).toContain('text=fox');
     // Clearing publishes immediately and searches nothing.
     type('');
     expect(appWrites).toEqual(['fox', '']);
@@ -1427,8 +1428,8 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     calls.length = 0;
     expect(owner.allTicketsSearchAvailable()).toBe(true);
     await owner.refreshTicketSearch();
-    expect(calls[0].get('status')).toBeNull();
-    expect(calls[0].get('collection')).not.toBe('all');
+    expect(calls[0]?.get('status')).toBeNull();
+    expect(calls[0]?.get('collection')).not.toBe('all');
   });
   it('workspace lifecycle search pushes conjunctions down and walks Boolean result pages', async () => {
     const searchQuery = signal(''),
@@ -1522,7 +1523,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     replaceTicketSearch(owner.workspaceSearchModel, 'is:needs-review is:started group:orchestration tag:x');
     await owner.refreshTicketSearch();
     expect(calls).toHaveLength(1);
-    const pushed = new URL(calls[0], 'http://local').searchParams;
+    const pushed = new URL(defined(calls[0]), 'http://local').searchParams;
     expect(pushed.get('is')).toBe('needs-review,started');
     expect(pushed.get('group')).toBe('orchestration');
     expect(pushed.get('tags')).toBe('x');
@@ -1597,12 +1598,12 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     replaceTicketSearch(owner.workspaceSearchModel, 'login OR is:blocked');
     await owner.refreshTicketSearch();
     expect(calls).toHaveLength(1);
-    expect(calls[0].searchParams.get('expr')).toBe('login OR is:blocked');
+    expect(calls[0]?.searchParams.get('expr')).toBe('login OR is:blocked');
     expect(searchMatchKeys.value).toEqual(new Set(['git:HS2-DETAIL']));
     calls.length = 0;
     replaceTicketSearch(owner.workspaceSearchModel, 'has:commit OR First');
     await owner.refreshTicketSearch();
-    expect(calls[0].searchParams.get('expr')).toBe('has:commit OR First');
+    expect(calls[0]?.searchParams.get('expr')).toBe('has:commit OR First');
     expect(calls.slice(1).every((url) => !url.searchParams.has('expr'))).toBe(true);
     expect(calls.some((url) => url.searchParams.get('cursor') === 'second')).toBe(true);
   });
@@ -1776,7 +1777,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     });
     replaceTicketSearch(owner.workspaceSearchModel, 'is:waiting-on-you');
     await owner.refreshTicketSearch();
-    expect(calls[0].get('source')).toBe('git');
+    expect(calls[0]?.get('source')).toBe('git');
     expect(searchMatchKeys.value).toEqual(new Set([waiting.qualified_id]));
 
     for (const [expression, expected] of [
@@ -1787,7 +1788,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       calls.length = 0;
       replaceTicketSearch(owner.workspaceSearchModel, expression);
       await owner.refreshTicketSearch();
-      expect(calls[0].has('source')).toBe(false);
+      expect(calls[0]?.has('source')).toBe(false);
       expect(calls.some((query) => query.get('source') === 'git' && query.get('counts') === 'false')).toBe(true);
       expect(searchMatchKeys.value).toEqual(new Set(expected));
     }
@@ -1796,7 +1797,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       calls.length = 0;
       replaceTicketSearch(owner.workspaceSearchModel, expression);
       await owner.refreshTicketSearch();
-      expect(calls[0].get('status')).toBe('backlog');
+      expect(calls[0]?.get('status')).toBe('backlog');
       expect(calls.some((query) => query.get('source') === 'git' && query.get('status') === 'backlog')).toBe(true);
       expect(searchMatchKeys.value).toEqual(new Set());
     }

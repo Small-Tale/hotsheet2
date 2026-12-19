@@ -529,7 +529,7 @@ function wireContentComponentsDemo(root: HTMLElement): () => void {
   demoListeners.add(
     delegate(root, 'click', DEMO_ACTIONS.toggleInspectorUpNext.selector, () => {
       const ticket = collectionTickets.value.find((item) => item.selected) ?? collectionTickets.value[0];
-      toggleCollectionTicketUpNext(ticket.slug);
+      if (ticket) toggleCollectionTicketUpNext(ticket.slug);
     }),
   );
   // The production NoteComposer and NoteCard handlers with fixture side effects (HS2-KM3DNM).

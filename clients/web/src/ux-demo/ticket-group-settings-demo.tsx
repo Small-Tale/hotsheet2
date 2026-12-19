@@ -41,12 +41,9 @@ const legacyGroup = (name: string, count: number): CheckoutGroupSummary => ({
   legacy: true,
   duplicate: false,
 });
-const LIST = [
-  group('01M7P6A000', 'Launch readiness', 18),
-  group('01M7P6B000', 'Design system', 7),
-  group('01M7P6C000', 'Research', 3),
-  group('01M7P6D000', 'Future work', 0),
-];
+const launchGroup = group('01M7P6A000', 'Launch readiness', 18),
+  designGroup = group('01M7P6B000', 'Design system', 7);
+const LIST = [launchGroup, designGroup, group('01M7P6C000', 'Research', 3), group('01M7P6D000', 'Future work', 0)];
 const LEGACY = [legacyGroup('Board drag', 4), legacyGroup('Search syntax', 2), ...LIST.slice(0, 2)];
 const STATES = {
   list: { label: 'Groups', groups: LIST },
@@ -169,9 +166,9 @@ export function TicketGroupSettingsDemo() {
 
 /** The Merge into… dialog over the fixture groups, opened from the list or the dialog demo (HS2-3QQK5Q). */
 export const ticketGroupMergeDemoState = (): TicketGroupMergeDialogState => ({
-  groups: [{ id: LIST[0].id, name: LIST[0].name, count: LIST[0].count }],
+  groups: [{ id: launchGroup.id, name: launchGroup.name, count: launchGroup.count }],
   destinations: LIST.slice(1).map(({ id, name }) => ({ id, name })),
-  into: LIST[1].id,
+  into: designGroup.id,
   session: Date.now(),
 });
 
@@ -197,7 +194,7 @@ function wireTicketGroupSettingsDemo(root: HTMLElement): () => void {
         report(`Rename: opens Rename Group for “${name(id)}”.`);
       },
       merge: (id) => {
-        const source = LIST.find((item) => item.id === id) ?? LIST[0];
+        const source = LIST.find((item) => item.id === id) ?? launchGroup;
         ticketGroupSettingsDemo.merge.value = {
           ...ticketGroupMergeDemoState(),
           groups: [{ id: source.id, name: source.name, count: source.count }],

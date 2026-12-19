@@ -201,13 +201,13 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
     const liveStates = createLiveStateStore();
     liveStates.apply(store('s1', ['p1']));
     const surface = surfaceWith({ liveStates });
-    expect(surface.terminalOperationsSurfaceProps().projects[0].live?.tokensPerMinute).toBe(600);
+    expect(surface.terminalOperationsSurfaceProps().projects[0]?.live?.tokensPerMinute).toBe(600);
     expect(vi.getTimerCount()).toBe(1);
     // One render arms one timer; renders in between do not stack timers.
     surface.terminalOperationsSurfaceProps();
     expect(vi.getTimerCount()).toBe(1);
     vi.advanceTimersByTime(MINUTE);
-    expect(surface.terminalOperationsSurfaceProps().projects[0].live?.tokensPerMinute).toBe(0);
+    expect(surface.terminalOperationsSurfaceProps().projects[0]?.live?.tokensPerMinute).toBe(0);
     expect(fetchSpy).not.toHaveBeenCalled();
     surface.dispose();
     expect(vi.getTimerCount()).toBe(0);

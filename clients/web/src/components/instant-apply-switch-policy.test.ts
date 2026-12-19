@@ -3,6 +3,7 @@ import { join, relative, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { hostHealthDisksFixture } from '../ux-demo/host-health-fixtures';
 import { FeatureSettings } from './feature-settings';
 import { HostDiskSettings } from './host-disk-settings';
@@ -81,7 +82,7 @@ describe('HS2-1MSTXP instant-apply settings toggles use Kerf Switch', () => {
       const source = readFileSync(path, 'utf8');
       for (const match of source.matchAll(/<Checkbox\b[^>]*?\baction=\{([\w.]+?)(?:\.value)?\}/gsu)) {
         const [, action] = match;
-        if (!(action in STAGED_CHECKBOX_ACTIONS) && !(action in MAINTAINER_CHECKBOX_EXCEPTIONS)) {
+        if (!(defined(action) in STAGED_CHECKBOX_ACTIONS) && !(defined(action) in MAINTAINER_CHECKBOX_EXCEPTIONS)) {
           const line = source.slice(0, match.index).split('\n').length;
           offenders.push(`${relative(SRC, path)}:${line} ${action}`);
         }

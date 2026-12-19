@@ -16,7 +16,7 @@ import { DemoEvent } from './components/demo-event';
 import type { DemoModule } from './demo-module';
 
 /** Synthetic fixtures only; no real host, address, or credential (HS2-BT4KN6). */
-const servers: DesktopRemoteServer[] = [
+const servers: [DesktopRemoteServer, ...DesktopRemoteServer[]] = [
   {
     id: 'studio',
     label: 'Studio Mac',

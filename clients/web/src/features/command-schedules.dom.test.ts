@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ScheduleView } from '../command-schedules';
 import { CommandScheduleDialog } from '../components/command-schedule-dialog';
 import type { Project } from '../interactions/types';
+import { defined } from '../test-defined';
 import { createCommandSchedulesController } from './command-schedules';
 
 /** Pending schedule reads, answered by each test in the order it chooses. */
@@ -66,14 +67,14 @@ describe('command schedule controller open (HS2-D81J9F)', () => {
       expect(server.reads.map((read) => read.checkout)).toEqual(['p1', 'p1']);
       const [activationRead, selectedRead] = server.reads;
       if (order === 'before') {
-        activationRead.answer([]);
+        defined(activationRead).answer([]);
         await activation;
       }
       expect(controller.viewsByProject.value.p1).toBeUndefined();
       expect(controller.draft.value).toBeUndefined();
       expect(controller.openCommandId.value).toBeUndefined();
 
-      selectedRead.answer([saved]);
+      defined(selectedRead).answer([saved]);
       await opening;
       expect(controller.openCommandId.value).toBe('review');
       expect(controller.currentView()).toEqual(saved);
@@ -86,7 +87,7 @@ describe('command schedule controller open (HS2-D81J9F)', () => {
       // A saved schedule shows its stored runs; no new-schedule preview is requested.
       expect(server.previews).toBe(0);
       if (order === 'after') {
-        activationRead.answer([]);
+        defined(activationRead).answer([]);
         await activation;
       }
       expect(controller.currentView()).toEqual(saved);
@@ -97,7 +98,7 @@ describe('command schedule controller open (HS2-D81J9F)', () => {
     const current = { id: 'p1', apiPath: '/api/p1' } as Project;
     const controller = createCommandSchedulesController(() => current);
     const loading = controller.refresh(current);
-    server.reads[0].answer([saved]);
+    defined(server.reads[0]).answer([saved]);
     await loading;
     void controller.open('review');
     expect(controller.openCommandId.value).toBe('review');
@@ -116,7 +117,7 @@ describe('command schedule controller open (HS2-D81J9F)', () => {
     // Closed while waiting: nothing opens when the read answers.
     const closed = controller.open('review');
     controller.close();
-    server.reads[0].answer([saved]);
+    defined(server.reads[0]).answer([saved]);
     await closed;
     expect(controller.openCommandId.value).toBeUndefined();
     expect(controller.draft.value).toBeUndefined();
@@ -125,8 +126,8 @@ describe('command schedule controller open (HS2-D81J9F)', () => {
     // A second open while the first waits wins.
     const first = other.open('review');
     const second = other.open('triage');
-    server.reads[1].fail(new Error('scheduler unavailable'));
-    server.reads[2].fail(new Error('scheduler unavailable'));
+    defined(server.reads[1]).fail(new Error('scheduler unavailable'));
+    defined(server.reads[2]).fail(new Error('scheduler unavailable'));
     await Promise.all([first, second]);
     expect(other.openCommandId.value).toBe('triage');
     expect(other.draft.value?.scheduleType).toBe('once');
@@ -138,7 +139,7 @@ describe('command schedule controller open (HS2-D81J9F)', () => {
     const controller = createCommandSchedulesController(() => current);
     const opening = controller.open('review');
     current = { id: 'p2', apiPath: '/api/p2' } as Project;
-    server.reads[0].answer([saved]);
+    defined(server.reads[0]).answer([saved]);
     await opening;
     expect(controller.openCommandId.value).toBeUndefined();
     expect(controller.draft.value).toBeUndefined();
@@ -149,7 +150,7 @@ it('keeps schedule re-read, save and delete errors in the dialog while preservin
   const current = { id: 'p1', apiPath: '/api/p1' } as Project;
   const controller = createCommandSchedulesController(() => current);
   const loading = controller.refresh();
-  server.reads[0].answer([saved]);
+  defined(server.reads[0]).answer([saved]);
   await loading;
   await controller.open('review');
   const draft = controller.draft.value;
@@ -170,7 +171,7 @@ it('keeps schedule re-read, save and delete errors in the dialog while preservin
   try {
     expect(alert()).toBeUndefined();
     const refreshing = controller.refresh();
-    server.reads[1].fail('schedule store could not be read');
+    defined(server.reads[1]).fail('schedule store could not be read');
     await refreshing;
     expect(alert()).toContain('schedule store could not be read');
     expect(controller.currentView()).toEqual(saved);

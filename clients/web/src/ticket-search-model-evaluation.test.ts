@@ -74,9 +74,9 @@ describe('Kerf SearchFieldModel against the ticket search grammar (HS2-HHRYP9)',
     const model = createSearchFieldModel({ rules });
     model.edit({ query: 'updated-after:2026-09-01T11:05 ', tokens: [] });
     const [token] = model.state.value.tokens;
-    expect(token.kind).toBe('updated-after');
-    expect(token.parsedValue).toBe(parseSearchDate('2026-09-01T11:05'));
-    expect(token.label).toBe('updated after 2026-09-01T11:05');
+    expect(token?.kind).toBe('updated-after');
+    expect(token?.parsedValue).toBe(parseSearchDate('2026-09-01T11:05'));
+    expect(token?.label).toBe('updated after 2026-09-01T11:05');
     // An unparseable date stays text, like the app parser.
     model.edit({ query: 'created-before:someday ', tokens: [] });
     expect(model.state.value.tokens).toEqual([]);

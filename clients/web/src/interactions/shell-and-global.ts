@@ -715,7 +715,8 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
             : !boardColumnHolds(data(target), ticket.status),
         );
       clearTicketDrag();
-      if (eligible.length === 1) void history().execute(eligible[0].qualified_id, { status: nextStatus });
+      const [only] = eligible;
+      if (eligible.length === 1 && only) void history().execute(only.qualified_id, { status: nextStatus });
       else if (eligible.length > 1)
         void executeBulkTicketAction(
           { kind: 'field', field: 'status', value: nextStatus! },

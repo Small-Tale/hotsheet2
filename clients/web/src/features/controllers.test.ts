@@ -15,6 +15,7 @@ import { type PermissionRule, permissionRuleKey } from '../permission-notificati
 import type { DrawerAIChat } from '../project-drive';
 import { serverInFlightCount } from '../server-busy';
 import { initialTerminalVisibilityState } from '../terminal-visibility';
+import { defined } from '../test-defined';
 import { DEFAULT_WORKSPACE_PREFERENCES } from '../workspace-preferences';
 import { createAiConfigurationController } from './ai-configuration';
 import { createCommandsController } from './commands';
@@ -155,7 +156,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     });
     owner.updateCommandSetting('b', 'b-command', 'title', 'After replacement');
     await vi.advanceTimersByTimeAsync(600);
-    expect(owner.commandDefinitions.value[0].title).toBe('After replacement');
+    expect(owner.commandDefinitions.value[0]?.title).toBe('After replacement');
     expect(owner.commandSettingsMessage('b')).toBe('');
   });
 
@@ -241,7 +242,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     expect(owner.commandSettingsExtraGroups('a')).toEqual(['Ideas']);
     // Populating the kept group neither drops nor re-saves it.
     owner.reorderCommandSettings('a', ['one'], { kind: 'group', group: 'Ideas' });
-    expect(owner.commandSettingsDefinitions('a')[0].group).toBe('Ideas');
+    expect(owner.commandSettingsDefinitions('a')[0]?.group).toBe('Ideas');
     expect(owner.commandSettingsExtraGroups('a')).toEqual(['Ideas']);
     expect(groupSaves).toHaveLength(1);
     // Removing the group's last command keeps the group.
@@ -424,11 +425,11 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       selectedProjectId = signal('a');
     const owner = createPermissionsController({ projects, selectedProjectId });
     owner.permissionInbox.reconcile(
-      projects.value[0],
+      defined(projects.value[0]),
       [{ id: 1, connection: 'c', tool: 'Bash', action: 'npm test' }],
       [],
     );
-    const item = owner.pendingPermissions()[0];
+    const item = defined(owner.pendingPermissions()[0]);
     const pending = deferred<Response>();
     fetchMock.mockReturnValueOnce(pending.promise);
     const first = owner.resolvePermission(item, 'allow', 'once');
@@ -436,7 +437,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     selectedProjectId.value = 'b';
     pending.resolve(Response.json({ error: 'Disconnected' }, { status: 503 }));
     await first;
-    expect(owner.pendingPermissions()[0].key).toBe('a:1');
+    expect(owner.pendingPermissions()[0]?.key).toBe('a:1');
     expect(owner.projectPendingPermissions()).toEqual([]);
     expect(String(owner.permissionPopupSurface())).toContain('Disconnected');
     fetchMock.mockResolvedValueOnce(json({ connection: 'c', decision: 'deny', persisted: false }));
@@ -450,7 +451,11 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     expect(reopened.projectPermissionHistory('a')).toEqual(history);
     expect(reopened.projectPermissionHistory('b')).toEqual([]);
     reopened.dispose();
-    owner.permissionInbox.reconcile(projects.value[0], [{ id: 2, connection: 'c', tool: 'Bash', action: 'again' }], []);
+    owner.permissionInbox.reconcile(
+      defined(projects.value[0]),
+      [{ id: 2, connection: 'c', tool: 'Bash', action: 'again' }],
+      [],
+    );
     expect(owner.permissionCount('a')).toBe(1);
     expect(owner.permissionCount('b')).toBe(0);
   });
@@ -739,7 +744,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
         if (edits.length === 1) return pending.promise;
         rules = [
           {
-            ...rules[0],
+            ...defined(rules[0]),
             action: `hmac-sha256:v2:${'a'.repeat(16)}:${String(edits.length).repeat(64)}`,
             match_type: body.pattern === 'exact' ? 'exact' : body.pattern.kind,
             pattern: body.pattern === 'exact' ? undefined : body.pattern,
@@ -751,7 +756,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     });
     owner.permissionRules('a');
     for (let turn = 0; turn < 20; turn += 1) await vi.advanceTimersByTimeAsync(1);
-    const key = permissionRuleKey(rules[0]);
+    const key = permissionRuleKey(defined(rules[0]));
     owner.openPermissionRuleEditor('a', key);
     owner.changePermissionRuleEditorKind('a', 'regex');
     owner.changePermissionRuleEditorExpression('a', '.*');
@@ -771,12 +776,12 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.changePermissionRuleEditorExpression('a', '^npm test --token=[A-Za-z]{1,64}$');
     await owner.savePermissionRuleEditor('a');
     expect(owner.permissionRuleEditorFor('a', true)).toBeUndefined();
-    expect(edits[1].pattern).toEqual({ version: 1, kind: 'regex', expression: '^npm test --token=[A-Za-z]{1,64}$' });
-    owner.openPermissionRuleEditor('a', permissionRuleKey(rules[0]));
+    expect(edits[1]?.pattern).toEqual({ version: 1, kind: 'regex', expression: '^npm test --token=[A-Za-z]{1,64}$' });
+    owner.openPermissionRuleEditor('a', permissionRuleKey(defined(rules[0])));
     expect(owner.permissionRuleEditorFor('a', true)?.kind).toBe('regex');
     owner.changePermissionRuleEditorKind('a', 'exact');
     await owner.savePermissionRuleEditor('a');
-    expect(edits[2].pattern).toBe('exact');
+    expect(edits[2]?.pattern).toBe('exact');
     expect(owner.permissionRuleEditorFor('a', true)).toBeUndefined();
     owner.dispose();
   });
@@ -927,7 +932,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     expect(patches).toHaveLength(2);
     fail = true;
     await owner.changePermissionRuleScope('a', key, 'always');
-    expect(owner.permissionRules('a')[0].scope).toBe('session');
+    expect(owner.permissionRules('a')[0]?.scope).toBe('session');
     expect(owner.permissionRulesMessage.value).toContain('Could not change');
     owner.dispose();
   });
@@ -960,14 +965,14 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     expect(owner.permissionRulesDialogFor('a', true)?.selected).toHaveLength(3);
     await owner.applySelectedPermissionRules('a', 'session');
     expect(owner.permissionRules('a').map((rule) => rule.scope)).toEqual(['session', 'always', 'chat']);
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([permissionRuleKey(rules[1])]);
+    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([permissionRuleKey(defined(rules[1]))]);
     expect(owner.permissionRulesMessage.value).toContain('1 failed');
     failTwo = false;
     await owner.applySelectedPermissionRules('a', 'session');
     expect(owner.permissionRules('a').map((rule) => rule.scope)).toEqual(['session', 'session', 'chat']);
     expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([]);
-    await owner.changePermissionRuleDecision('a', permissionRuleKey(rules[0]), 'deny');
-    expect(owner.permissionRules('a')[0].decision).toBe('deny');
+    await owner.changePermissionRuleDecision('a', permissionRuleKey(defined(rules[0])), 'deny');
+    expect(owner.permissionRules('a')[0]?.decision).toBe('deny');
     owner.dispose();
   });
 
@@ -1102,7 +1107,11 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.startPermissionUpdates();
     fetchMock.mockResolvedValue(json([]));
     owner.permissionAutomationByProject.value = { a: { action: 'allow', delayMs: 10_000 } };
-    owner.permissionInbox.reconcile(projects.value[0], [{ id: 1, connection: 'a', tool: 'Bash', action: 'one' }], []);
+    owner.permissionInbox.reconcile(
+      defined(projects.value[0]),
+      [{ id: 1, connection: 'a', tool: 'Bash', action: 'one' }],
+      [],
+    );
     owner.updatePermissionTimer();
     vi.advanceTimersByTime(4_000);
     owner.updatePermissionTimer();
@@ -1119,7 +1128,11 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.updatePermissionTimer();
     expect(owner.permissionCountdown).toBeUndefined();
     // A request from another project while paused is collected, not shown.
-    owner.permissionInbox.reconcile(projects.value[1], [{ id: 2, connection: 'b', tool: 'Read', action: 'two' }], []);
+    owner.permissionInbox.reconcile(
+      defined(projects.value[1]),
+      [{ id: 2, connection: 'b', tool: 'Read', action: 'two' }],
+      [],
+    );
     owner.updatePermissionTimer();
     expect(owner.permissionPopupSurface('top')).toBeUndefined();
     expect(owner.permissionCount()).toBe(2);
@@ -1149,7 +1162,11 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
   it('removes stale permission popups when one project disconnects while reconciling another', async () => {
     const projects = signal([project('a'), project('b')]),
       owner = createPermissionsController({ projects, selectedProjectId: signal('a') });
-    owner.permissionInbox.reconcile(projects.value[0], [{ id: 1, connection: 'a', tool: 'Bash', action: 'old' }], []);
+    owner.permissionInbox.reconcile(
+      defined(projects.value[0]),
+      [{ id: 1, connection: 'a', tool: 'Bash', action: 'old' }],
+      [],
+    );
     expect(owner.permissionPopupSurface()).toBeDefined();
     fetchMock.mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -1198,7 +1215,11 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
   it('refreshes only the changed project and retains another project’s pending request', async () => {
     const projects = signal([project('a'), project('b')]),
       owner = createPermissionsController({ projects, selectedProjectId: signal('a') });
-    owner.permissionInbox.reconcile(projects.value[1], [{ id: 2, connection: 'b', tool: 'Edit', action: 'b.ts' }], []);
+    owner.permissionInbox.reconcile(
+      defined(projects.value[1]),
+      [{ id: 2, connection: 'b', tool: 'Edit', action: 'b.ts' }],
+      [],
+    );
     fetchMock.mockImplementation(async () => json([]));
 
     await owner.refreshPermissions('a');
@@ -1346,7 +1367,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       return url.endsWith('/permissions/7') ? response.promise : json([]);
     });
-    const item = owner.pendingPermissions()[0];
+    const item = defined(owner.pendingPermissions()[0]);
     const answer = owner.resolvePermission(item, 'allow', 'once');
     expect(owner.permissionPopupSurface()).toBeUndefined();
     response.resolve(Response.json({ error: 'Request missing' }, { status: 404 }));
@@ -1360,7 +1381,11 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     const projects = signal([project('a')]),
       owner = createPermissionsController({ projects, selectedProjectId: signal('a') }),
       response = deferred<Response>();
-    owner.permissionInbox.reconcile(projects.value[0], [{ id: 1, connection: 'c', tool: 'Bash', action: 'old' }], []);
+    owner.permissionInbox.reconcile(
+      defined(projects.value[0]),
+      [{ id: 1, connection: 'c', tool: 'Bash', action: 'old' }],
+      [],
+    );
     fetchMock.mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       return url.endsWith('/permissions') ? response.promise : json([]);
@@ -1391,14 +1416,14 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     });
     owner.permissionAutomationByProject.value = { a: { action: 'allow', delayMs: 1_000 } };
     owner.permissionInbox.reconcile(
-      projects.value[0],
+      defined(projects.value[0]),
       [
         { id: 1, connection: 'chat-a', tool: 'Bash', action: 'npm test' },
         { id: 2, connection: 'chat-b', tool: 'Edit', action: 'next.ts' },
       ],
       [],
     );
-    const first = owner.pendingPermissions()[0];
+    const first = defined(owner.pendingPermissions()[0]);
     setRememberedPermissionPreview(first.key, 'always', first.action);
     owner.updatePermissionTimer();
     vi.advanceTimersByTime(1_000);
@@ -1491,8 +1516,8 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
         operation_id: 'op-1',
       },
     };
-    owner.permissionInbox.reconcile(projects.value[0], [orchestratorCard], []);
-    const card = owner.pendingPermissions()[0];
+    owner.permissionInbox.reconcile(defined(projects.value[0]), [orchestratorCard], []);
+    const card = defined(owner.pendingPermissions()[0]);
     // Auto-allow after 0 s, Auto-allow after a delay with an Always preview (the review path that
     // would send continue_review), and Auto-deny: none of them touches the orchestrator card.
     setRememberedPermissionPreview(card.key, 'always', card.action);
@@ -1515,7 +1540,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     // An AI tool's request beside it still follows the project's automation.
     owner.permissionAutomationByProject.value = { a: { action: 'allow', delayMs: 0 } };
     owner.permissionInbox.reconcile(
-      projects.value[0],
+      defined(projects.value[0]),
       [orchestratorCard, { id: 2, connection: 'c', tool: 'Bash', action: 'npm test' }],
       [],
     );
@@ -1525,7 +1550,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     });
     expect(owner.pendingPermissions().map((item) => item.key)).toEqual([card.key]);
     // A person's Allow Once on the card is sent as a plain answer, never as a review.
-    await owner.resolvePermission(owner.pendingPermissions()[0], 'allow', 'once');
+    await owner.resolvePermission(defined(owner.pendingPermissions()[0]), 'allow', 'once');
     expect(posts[1]).toEqual({ url: '/api/a/permissions/1', body: { decision: 'allow', scope: 'once' } });
   });
 
@@ -1543,7 +1568,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       return json(url.endsWith('/permissions') ? [{ id: 1, connection: 'c', tool: 'Bash', action: 'npm test' }] : []);
     });
     owner.permissionInbox.reconcile(
-      projects.value[0],
+      defined(projects.value[0]),
       [{ id: 1, connection: 'c', tool: 'Bash', action: 'npm test' }],
       [],
     );
@@ -1605,17 +1630,17 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       error: signal(''),
     });
     const images = owner.galleryImages();
-    owner.resetAttachmentGallery(images[0].url);
-    expect(owner.attachmentGalleryAnnotations.value[0].text).toBe('before');
-    owner.attachmentGalleryAnnotations.value[0].text = 'local';
-    expect(ticket.attachments[0].annotations?.[0].text).toBe('before');
+    owner.resetAttachmentGallery(defined(images[0]).url);
+    expect(owner.attachmentGalleryAnnotations.value[0]?.text).toBe('before');
+    defined(owner.attachmentGalleryAnnotations.value[0]).text = 'local';
+    expect(ticket.attachments[0]?.annotations?.[0]?.text).toBe('before');
     owner.attachmentGalleryDuration.value = 1000;
     owner.updateGalleryPlaybackPresentation(2000);
     expect(owner.attachmentGalleryLivePlayhead).toBe(1000);
     owner.attachmentGalleryLiveVolume = 0.2;
     owner.attachmentGalleryScale.value = 2;
     owner.shiftGallery(1);
-    expect(owner.attachmentGalleryUrl.value).toBe(images[1].url);
+    expect(owner.attachmentGalleryUrl.value).toBe(defined(images[1]).url);
     expect(owner.attachmentGalleryLivePlayhead).toBe(0);
     expect(owner.attachmentGalleryLiveVolume).toBe(1);
     expect(owner.attachmentGalleryScale.value).toBeUndefined();
@@ -1624,8 +1649,8 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     selectedTicket.value = null;
     expect(owner.galleryImages()).toEqual([]);
     selectedTicket.value = ticket;
-    owner.resetAttachmentGallery(images[0].url);
-    expect(owner.attachmentGalleryAnnotations.value[0].text).toBe('before');
+    owner.resetAttachmentGallery(defined(images[0]).url);
+    expect(owner.attachmentGalleryAnnotations.value[0]?.text).toBe('before');
   });
 });
 
@@ -1687,14 +1712,14 @@ describe('gallery source for stacked readers (HS2-97E0QR)', () => {
     };
     const linkedImages = owner.galleryImages(source.ticket, source.project);
     expect(linkedImages.map((image) => image.name)).toEqual(['l1.png', 'l2.png']);
-    expect(linkedImages[0].url).toContain('/checkouts/b/tickets/git%3Alinked/attachments/l1');
+    expect(linkedImages[0]?.url).toContain('/checkouts/b/tickets/git%3Alinked/attachments/l1');
     // Opened for the linked reader: the gallery's own view and annotations follow that ticket.
-    owner.resetAttachmentGallery(linkedImages[0].url, source);
+    owner.resetAttachmentGallery(defined(linkedImages[0]).url, source);
     expect(owner.galleryImages().map((image) => image.name)).toEqual(['l1.png', 'l2.png']);
-    expect(owner.attachmentGalleryAnnotations.value[0].text).toBe('linked note');
+    expect(owner.attachmentGalleryAnnotations.value[0]?.text).toBe('linked note');
     // Shifting keeps the source.
     owner.shiftGallery(1);
-    expect(owner.attachmentGalleryUrl.value).toBe(linkedImages[1].url);
+    expect(owner.attachmentGalleryUrl.value).toBe(defined(linkedImages[1]).url);
     owner.shiftGallery(-1);
     // An annotation edit saves to the owning project and ticket and refreshes that reader, not the selection.
     owner.beginGalleryAnnotationSession();
@@ -1708,7 +1733,7 @@ describe('gallery source for stacked readers (HS2-97E0QR)', () => {
     });
     expect(selectedTicket.value).toBe(workspace);
     // A read-only source (a linked reader) never starts an annotation session.
-    owner.resetAttachmentGallery(linkedImages[0].url, { ...source, readOnly: true });
+    owner.resetAttachmentGallery(defined(linkedImages[0]).url, { ...source, readOnly: true });
     owner.beginGalleryAnnotationSession();
     owner.attachmentGalleryAnnotations.value = [{ id: 'blocked', x: 0, y: 0, width: 1, height: 1, text: 'no' }];
     owner.finishGalleryAnnotationSession();
@@ -1717,7 +1742,7 @@ describe('gallery source for stacked readers (HS2-97E0QR)', () => {
     // Closing clears the source; the next open without one belongs to the workspace selection again.
     owner.resetAttachmentGallery();
     expect(owner.galleryImages().map((image) => image.name)).toEqual(['sel.png']);
-    owner.resetAttachmentGallery(owner.galleryImages()[0].url);
+    owner.resetAttachmentGallery(defined(owner.galleryImages()[0]).url);
     expect(owner.galleryImages().map((image) => image.name)).toEqual(['sel.png']);
   });
 
@@ -1758,7 +1783,7 @@ describe('gallery source for stacked readers (HS2-97E0QR)', () => {
     });
     const images = owner.galleryImages();
     expect(images.map((image) => image.thumbnailUrl)).toEqual([undefined, undefined]);
-    owner.resetAttachmentGallery(images[0].url);
+    owner.resetAttachmentGallery(defined(images[0]).url);
     owner.beginGalleryAnnotationSession();
     owner.attachmentGalleryAnnotations.value = [{ id: 'blocked', x: 0, y: 0, width: 1, height: 1, text: 'no' }];
     owner.finishGalleryAnnotationSession();
@@ -1809,10 +1834,10 @@ describe('gallery save failure recovery (HS2-VXCSMZ)', () => {
     );
     save.mockImplementationOnce(async (_checkout, _ticket, _attachment, annotations) => ({
       store: 'git',
-      ticket: { ...initial, store: 'git', attachments: [{ ...initial.attachments[0], annotations }] },
+      ticket: { ...initial, store: 'git', attachments: [{ ...defined(initial.attachments[0]), annotations }] },
     }));
     const owner = controller(api, selectedTicket),
-      url = owner.galleryImages()[0].url,
+      url = defined(owner.galleryImages()[0]).url,
       draft = [{ id: 'mark', x: 1, y: 2, width: 3, height: 4, text: 'draft' }];
     owner.resetAttachmentGallery(url);
     owner.beginGalleryAnnotationSession();
@@ -1834,7 +1859,7 @@ describe('gallery save failure recovery (HS2-VXCSMZ)', () => {
       expect(owner.attachmentGallerySaveState.value).toBe('idle');
     });
     expect(save).toHaveBeenCalledTimes(2);
-    expect(selectedTicket.value?.attachments[0].annotations).toEqual(draft);
+    expect(selectedTicket.value?.attachments[0]?.annotations).toEqual(draft);
     expect(owner.attachmentGalleryUrl.value).toBeUndefined();
   });
 
@@ -1844,7 +1869,7 @@ describe('gallery save failure recovery (HS2-VXCSMZ)', () => {
       api = new Api('/api/a');
     vi.spyOn(api, 'updateCheckoutAttachmentMarkup').mockRejectedValue(new Error('server rejected crop'));
     const owner = controller(api, selectedTicket),
-      url = owner.galleryImages()[0].url;
+      url = defined(owner.galleryImages()[0]).url;
     owner.resetAttachmentGallery(url);
     owner.beginGalleryAnnotationSession();
     owner.attachmentGalleryCrop.value = { x: 2, y: 3, width: 10, height: 12 };
@@ -1981,7 +2006,7 @@ describe('conversation feature transitions (HS2-DHYGXJ)', () => {
     const state = chatOwners();
     state.ai.aiTools.value = [
       {
-        ...state.ai.aiTools.value[0],
+        ...defined(state.ai.aiTools.value[0]),
         permission_modes: [
           { id: 'ask', label: 'Ask' },
           { id: 'bypass', label: 'Bypass permissions', warning: 'Codex can run any command without asking.' },
@@ -2040,8 +2065,8 @@ describe('conversation feature transitions (HS2-DHYGXJ)', () => {
     expect(state.ai.conversationAiSelection('chat-a')).toMatchObject({ model: 'slow', effort: 'high' });
     state.ai.selectConversationModel('fast');
     expect(state.ai.conversationAiSelection('chat-a')).toMatchObject({ model: 'fast', effort: 'low' });
-    expect(state.terminalDrawerChatsByProject.value.a[0]).toMatchObject({ model: 'fast', effort: 'low' });
-    expect(state.driveConnectionsByProject.value.a[0]).toMatchObject({ model: 'fast', effort: 'low' });
+    expect(defined(state.terminalDrawerChatsByProject.value.a)[0]).toMatchObject({ model: 'fast', effort: 'low' });
+    expect(defined(state.driveConnectionsByProject.value.a)[0]).toMatchObject({ model: 'fast', effort: 'low' });
     state.ai.selectConversationEffort('medium');
     expect(state.ai.conversationAiSelection('chat-a')).toMatchObject({ model: 'fast', effort: 'medium' });
     state.conversationSelections.value = {};
@@ -2284,7 +2309,7 @@ describe('conversation feature transitions (HS2-DHYGXJ)', () => {
     archive.pickConversationMessage('chat-a', 'two');
     archive.pickConversationMessage('chat-a', 'one', { toggle: false, extend: true });
     expect(
-      archive.conversationSelectedMessages('chat-a', state.conversationStates.value['chat-a'].messages),
+      archive.conversationSelectedMessages('chat-a', defined(state.conversationStates.value['chat-a']).messages),
     ).toHaveLength(2);
     archive.openConversationExport();
     expect(archive.conversationExportDialog.value).toMatchObject({
@@ -2301,9 +2326,9 @@ describe('conversation feature transitions (HS2-DHYGXJ)', () => {
     expect(archive.conversationExportDialog.value).toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     archive.clearConversationSelection('chat-a');
-    expect(archive.conversationSelectedMessages('chat-a', state.conversationStates.value['chat-a'].messages)).toEqual(
-      [],
-    );
+    expect(
+      archive.conversationSelectedMessages('chat-a', defined(state.conversationStates.value['chat-a']).messages),
+    ).toEqual([]);
     state.active.value = project('b');
     state.conversationConnectionId.value = 'chat-b';
     state.conversationStates.value = { 'chat-b': { messages: [{ id: 'new', role: 'user', content: 'Fresh' }] } };
@@ -2315,7 +2340,7 @@ describe('conversation feature transitions (HS2-DHYGXJ)', () => {
     expect(archive.conversationExportDialog.peek()?.messages.map((item) => item.id)).toEqual(['new']);
     archive.pickConversationMessage('chat-b', 'new');
     expect(
-      archive.conversationSelectedMessages('chat-b', state.conversationStates.value['chat-b'].messages),
+      archive.conversationSelectedMessages('chat-b', defined(state.conversationStates.value['chat-b']).messages),
     ).toHaveLength(1);
   });
 });
@@ -2503,7 +2528,7 @@ describe('conversation message selection (HS2-WV88W3)', () => {
     };
     const selected = () =>
       archive
-        .conversationSelectedMessages('chat-a', state.conversationStates.value['chat-a'].messages)
+        .conversationSelectedMessages('chat-a', defined(state.conversationStates.value['chat-a']).messages)
         .map((message) => message.id);
     archive.pickConversationMessage('chat-a', 'one');
     archive.pickConversationMessage('chat-a', 'four', { toggle: true, extend: false });
@@ -2589,7 +2614,7 @@ describe('conversation message selection (HS2-WV88W3)', () => {
     archive.pickConversationMessage('chat-a', 'five', { toggle: true, extend: false });
     archive.openConversationExport();
     await archive.finishConversationExport();
-    expect(writes[0].request).toMatchObject({
+    expect(writes[0]?.request).toMatchObject({
       selectedMessageIds: ['one', 'four', 'five'],
       skippedBefore: { four: 2 },
     });
@@ -2608,7 +2633,7 @@ describe('conversation message selection (HS2-WV88W3)', () => {
     state.conversationConnectionId.value = reopenedId;
     archive.openConversationExport();
     await archive.finishConversationExport();
-    expect(writes[1].request).toMatchObject({ selectedMessageIds: ['one', 'five'], skippedBefore: { five: 3 } });
+    expect(writes[1]?.request).toMatchObject({ selectedMessageIds: ['one', 'five'], skippedBefore: { five: 3 } });
   });
 });
 
@@ -2680,7 +2705,7 @@ it('projects terminal/chat replacement, project switches and empty/refill withou
       conversationSelectedMessages: state.archive.conversationSelectedMessages,
     },
   });
-  expect(presentation.workspaceTerminalGroups()[0].chats?.[0]).toMatchObject({
+  expect(presentation.workspaceTerminalGroups()[0]?.chats?.[0]).toMatchObject({
     tool: 'Codex',
     summary: 'Second',
     busy: false,
@@ -2689,8 +2714,10 @@ it('projects terminal/chat replacement, project switches and empty/refill withou
   expect(presentation.projectTerminalDrawerProps()?.accessNotice).toBeUndefined();
   expect(presentation.aiConversationSurface()).not.toBeNull();
   state.conversationStates.value = { 'chat-a': { messages: [], progress: 'Replacement' } };
-  state.driveConnectionsByProject.value = { a: [{ ...state.driveConnectionsByProject.value.a[0], busy: true }] };
-  expect(presentation.workspaceTerminalGroups()[0].chats?.[0]).toMatchObject({ summary: 'Replacement', busy: true });
+  state.driveConnectionsByProject.value = {
+    a: [{ ...defined(defined(state.driveConnectionsByProject.value.a)[0]), busy: true }],
+  };
+  expect(presentation.workspaceTerminalGroups()[0]?.chats?.[0]).toMatchObject({ summary: 'Replacement', busy: true });
   state.active.value = project('b');
   expect(presentation.projectTerminalDrawerProps()).toMatchObject({
     projectId: 'b',
@@ -2745,7 +2772,7 @@ it('projects terminal/chat replacement, project switches and empty/refill withou
   coarsePointer.value = false;
   expect(presentation.globalWorkspaceSurfaceProps()).toMatchObject({ dashboard: { touchClipboard: false } });
   expect(presentation.projectTerminalDrawerProps()?.touchClipboard).toBe(false);
-  expect(presentation.workspaceTerminalGroups()[0].chats?.[0].summary).toBe('Replacement');
+  expect(presentation.workspaceTerminalGroups()[0]?.chats?.[0]?.summary).toBe('Replacement');
 });
 
 it('isolates repeated LAN archive opens through read-only, failed resume and successful resume (HS2-76ZR5P)', async () => {
@@ -2800,7 +2827,7 @@ it('isolates repeated LAN archive opens through read-only, failed resume and suc
   await state.archive.openSavedConversation();
   fail = false;
   await state.archive.openSavedConversation();
-  const tabs = state.terminalDrawerChatsByProject.value.a.slice(1);
+  const tabs = defined(state.terminalDrawerChatsByProject.value.a).slice(1);
   expect(new Set(tabs.map((tab) => tab.connectionId)).size).toBe(3);
   expect(tabs.map((tab) => [tab.readOnly, tab.localOnly])).toEqual([
     [true, true],
@@ -2809,7 +2836,7 @@ it('isolates repeated LAN archive opens through read-only, failed resume and suc
   ]);
   expect(ids).toEqual(tabs.slice(1).map((tab) => tab.connectionId));
   for (const tab of tabs)
-    expect(state.conversationStates.value[tab.connectionId].messages[0].content).toBe('Saved result');
+    expect(state.conversationStates.value[tab.connectionId]?.messages[0]?.content).toBe('Saved result');
   expect(state.showToast).toHaveBeenCalledWith('Opened read-only; resume failed: Resume unavailable');
   expect(state.error.value).toBe('');
 });

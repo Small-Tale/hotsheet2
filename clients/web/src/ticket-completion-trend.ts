@@ -21,7 +21,7 @@ export function ticketCompletionTrend(tickets: readonly TicketCompletion[], now 
     const completed = new Date(ticket.completed_at);
     if (Number.isNaN(completed.valueOf())) continue;
     const index = indexes.get(localDayKey(completed));
-    if (index !== undefined) counts[index] += 1;
+    if (index !== undefined) counts[index] = (counts[index] ?? 0) + 1;
   }
   return counts;
 }

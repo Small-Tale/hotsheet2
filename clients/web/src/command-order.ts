@@ -62,11 +62,12 @@ export function reorderCommandsMultiple(
 ): CommandDefinition[] {
   const ids = new Set(sourceIds);
   const moved = commands.filter((command) => ids.has(command.id));
-  if (moved.length === 0) return [...commands];
-  if (moved.length === 1) return reorderCommands(commands, moved[0].id, target);
+  const [first] = moved;
+  if (!first) return [...commands];
+  if (moved.length === 1) return reorderCommands(commands, first.id, target);
   const targetGroup =
     target.kind === 'row'
-      ? commandGroupKey(commands.find((command) => command.id === target.id) ?? moved[0])
+      ? commandGroupKey(commands.find((command) => command.id === target.id) ?? first)
       : target.group;
   const regrouped = moved.map((command) => withGroup(command, targetGroup));
   const remaining = commands.filter((command) => !ids.has(command.id));

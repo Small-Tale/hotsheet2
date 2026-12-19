@@ -10,6 +10,7 @@ import {
   type TicketRow,
 } from '../api';
 import type { Project } from '../interactions/types';
+import { defined } from '../test-defined';
 import { duplicateTargetKey } from '../ticket-close';
 import type { LinkedReaderSubject } from './linked-reader-subject';
 import { createTicketBlockersController } from './ticket-blockers';
@@ -183,7 +184,7 @@ describe('createTicketBlockersController (HS2-CHH28E)', () => {
     expect(controller.dialog.value?.searching).toBe(true);
     expect(controller.dialog.value?.candidates).toEqual([visible]);
 
-    controller.select(duplicateTargetKey(visible));
+    controller.select(duplicateTargetKey(defined(visible)));
     pending.resolve();
     await settle();
     expect(controller.dialog.value?.selected?.slug).toBe('HS2-ONE');

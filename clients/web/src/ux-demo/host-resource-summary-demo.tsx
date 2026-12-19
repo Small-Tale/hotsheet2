@@ -16,7 +16,7 @@ const slidingAiSummary = projectSidebarLiveSummary && {
     bucketMs: 10_000,
     buckets: Array.from({ length: 48 }, (_, index) => ({
       startMs: Math.floor(DEMO_LIVE_NOW_MS / 10_000) * 10_000 - (47 - index) * 10_000,
-      tokens: [0, 1_800, 400, 0, 0, 2_600, 3_100, 900, 0, 0, 0, 1_200][index % 12] * (1 + (index % 5) / 4),
+      tokens: ([0, 1_800, 400, 0, 0, 2_600, 3_100, 900, 0, 0, 0, 1_200][index % 12] ?? 0) * (1 + (index % 5) / 4),
     })),
   },
 };

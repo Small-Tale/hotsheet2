@@ -68,7 +68,8 @@ export function toggleRememberedPermissionSuggestion(item: PermissionItem, index
   const selected = preview.selected.includes(index)
     ? preview.selected.filter((value) => value !== index)
     : [...preview.selected, index];
-  const spans = selected.map((value) => suggestions[value]).sort((a, b) => a.start - b.start);
+  const spans = selected.flatMap((value) => suggestions[value] ?? []).sort((a, b) => a.start - b.start);
+  if (spans.length !== selected.length) return;
   let cursor = 0;
   let expression = '';
   for (const span of spans) {

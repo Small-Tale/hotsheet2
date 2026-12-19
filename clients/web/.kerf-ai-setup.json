@@ -80,8 +80,7 @@
         "package.json#scripts.check": "skip",
         "package.json#scripts.kerf:doctor": "skip",
         "package.json#scripts.kerf:doctor:changed": "skip",
-        "package.json#devDependencies.@typescript-eslint/parser": "skip",
-        "tsconfig.json#compilerOptions.noUncheckedIndexedAccess": "skip"
+        "package.json#devDependencies.@typescript-eslint/parser": "skip"
       }
     }
   }

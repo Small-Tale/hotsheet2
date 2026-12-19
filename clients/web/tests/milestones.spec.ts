@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import type { FullTicket, MilestoneListing, MilestoneSummary, MilestoneWrite } from '../src/api';
+import { defined } from '../src/test-defined';
 import { openMilestoneSettings } from './milestone-settings-entry';
 import { openMockedProject } from './open-mocked-project';
 import { orchestrateSelf, scheduler, TARGET } from './orchestration-real-fixtures';
@@ -904,14 +905,14 @@ async function swipeSignalColumns(page: Page, board: ReturnType<Page['locator']>
   const { widths } = await signalTrack(board);
   const inset = async (index: number) => (await signalTrack(board)).insets[index];
   await track.hover();
-  await page.mouse.wheel(Math.round(widths[0] * 0.7), 0);
+  await page.mouse.wheel(Math.round(defined(widths[0]) * 0.7), 0);
   await expect.poll(() => inset(1), { timeout: 5_000 }).toBe(0);
-  await page.mouse.wheel(Math.round(widths[0] * 0.7), 0);
+  await page.mouse.wheel(Math.round(defined(widths[0]) * 0.7), 0);
   await expect.poll(() => inset(2), { timeout: 5_000 }).toBeLessThanOrEqual(24);
   // A short wheel back settles on the previous column start again, and a long one on the first.
-  await page.mouse.wheel(-Math.round(widths[0] * 0.8), 0);
+  await page.mouse.wheel(-Math.round(defined(widths[0]) * 0.8), 0);
   await expect.poll(() => inset(1), { timeout: 5_000 }).toBe(0);
-  await page.mouse.wheel(-Math.round(widths[0] * 1.5), 0);
+  await page.mouse.wheel(-Math.round(defined(widths[0]) * 1.5), 0);
   await expect.poll(async () => (await signalTrack(board)).scrollLeft, { timeout: 5_000 }).toBe(0);
   await expect.poll(() => inset(0), { timeout: 5_000 }).toBe(0);
 }
@@ -1021,7 +1022,7 @@ test('shows milestone signals as swipeable columns on the inspector surface (HS2
       await board.locator('[data-component="column-track"]').evaluate((track) => {
         track.scrollTo({
           left:
-            track.querySelectorAll('[data-component="ticket-board-column"]')[1].getBoundingClientRect().left -
+            track.querySelectorAll('[data-component="ticket-board-column"]')[1]!.getBoundingClientRect().left -
             track.getBoundingClientRect().left +
             track.scrollLeft,
           behavior: 'instant',
@@ -1030,11 +1031,11 @@ test('shows milestone signals as swipeable columns on the inspector surface (HS2
       await expect.poll(async () => (await signalTrack(board)).insets[1]).toBe(0);
       await waitForSettledMotion(page);
       await page.screenshot({ path: testInfo.outputPath(`hs2-msqqvp-${label}-${scheme}-at-risk.png`) });
-      await card(questions[0]).scrollIntoViewIfNeeded();
-      await card(questions[0]).click();
+      await card(defined(questions[0])).scrollIntoViewIfNeeded();
+      await card(defined(questions[0])).click();
       const reader = phone ? phoneReader : dialogReader;
       await expect(reader).toBeVisible();
-      await expect(reader.getByText(questions[0].title).first()).toBeVisible();
+      await expect(reader.getByText(defined(questions[0]).title).first()).toBeVisible();
       if (phone) {
         await page.locator('#app-compact-navigation [data-nav-back]').first().click();
         await expect(phoneReader).toHaveCount(0);
@@ -1042,7 +1043,7 @@ test('shows milestone signals as swipeable columns on the inspector surface (HS2
         await dialogReader.getByRole('button', { name: 'Close Ticket Reader' }).click();
         await expect(dialogReader).toHaveCount(0);
       }
-      await expect(card(questions[0])).toHaveAttribute('aria-selected', 'false');
+      await expect(card(defined(questions[0]))).toHaveAttribute('aria-selected', 'false');
       await board.locator('[data-component="column-track"]').evaluate((track) => {
         track.scrollTo({ left: 0, behavior: 'instant' });
       });

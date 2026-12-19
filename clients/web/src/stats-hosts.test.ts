@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { REMOTE_HOST_FALLBACK, statsHostKey, statsHostTargets } from './stats-hosts';
+import { defined } from './test-defined';
 
 const BINDING = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const local = { id: 'launch-a1b2', apiPath: '/__hotsheet/project-api/launch-a1b2' };
@@ -33,7 +34,7 @@ describe('HS2-0TRWE1 statsHostTargets', () => {
   it('keys a follow by machine and path, so the same remote keeps one follow', () => {
     const [target] = statsHostTargets([remote], remoteId);
     expect(statsHostKey({ kind: 'local' })).toBe('local');
-    expect(statsHostKey(target)).toBe(`remote:${remoteId}\n${remote.apiPath}`);
+    expect(statsHostKey(defined(target))).toBe(`remote:${remoteId}\n${remote.apiPath}`);
   });
 });
 

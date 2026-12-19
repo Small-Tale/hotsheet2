@@ -15,6 +15,7 @@ import {
   formatConversationTokensCompact,
   reconcileConversationConnection,
 } from './ai-conversation';
+import { defined } from './test-defined';
 
 describe('AI conversation transcript', () => {
   it('walks a turn through output, permission, activity, and completion', () => {
@@ -22,7 +23,7 @@ describe('AI conversation transcript', () => {
     expect(state.messages.map((message) => message.role)).toEqual(['user', 'assistant']);
     state = applyConversationEvent(state, { type: 'output', content: 'First ', truncated: false });
     state = applyConversationEvent(state, { type: 'output', content: 'answer.', truncated: false });
-    expect(state.messages[1].content).toBe('First answer.');
+    expect(state.messages[1]?.content).toBe('First answer.');
     expect(state.progress).toBe('Responding…');
     state = applyConversationEvent(state, { type: 'permission_asked', tool: 'bash', summary: 'run tests' });
     expect(state.progress).toBe('Waiting for permission…');
@@ -39,9 +40,9 @@ describe('AI conversation transcript', () => {
       tokens_out: 800,
       cost_usd: 0.0412,
     });
-    expect(state.messages[1].usage).toEqual({ model: 'codex-5.6', tokensIn: 12_000, tokensOut: 800, costUsd: 0.0412 });
+    expect(state.messages[1]?.usage).toEqual({ model: 'codex-5.6', tokensIn: 12_000, tokensOut: 800, costUsd: 0.0412 });
     state = applyConversationEvent(state, { type: 'done', reason: 'completed' });
-    expect(state.messages[1].status).toBe('completed');
+    expect(state.messages[1]?.status).toBe('completed');
     expect(state.activeAssistantId).toBeUndefined();
     expect(conversationUsage(state)).toEqual({ tokensIn: 12_000, tokensOut: 800, costUsd: 0.0412 });
   });
@@ -120,7 +121,7 @@ describe('AI conversation transcript', () => {
     expect(retried.activity).toEqual([expect.objectContaining(prior.activity[0])]);
     expect(
       conversationTimeline(retried.messages, retried.activity).map((group) =>
-        group.kind === 'message' ? group.message.id : group.activity[0].id,
+        group.kind === 'message' ? group.message.id : defined(group.activity[0]).id,
       ),
     ).toEqual(['old', 'activity-1', 'turn-retry', 'turn-retry-assistant']);
     expect(retried.error).toBeUndefined();
@@ -173,7 +174,7 @@ describe('AI conversation transcript', () => {
       truncated: false,
       files: [{ id: 'proof-1', filename: 'proof.png', mime_type: 'image/png', kind: 'media', url: '/files/proof.png' }],
     });
-    expect(state.messages[1].files).toEqual([
+    expect(state.messages[1]?.files).toEqual([
       { id: 'proof-1', filename: 'proof.png', mime_type: 'image/png', kind: 'media', url: '/files/proof.png' },
     ]);
   });
@@ -212,7 +213,7 @@ describe('AI conversation transcript', () => {
     });
     expect(duplicate).toBe(state);
     expect(state.activity).toHaveLength(50);
-    expect(state.activity?.[0].id).toBe('event-5');
+    expect(state.activity?.[0]?.id).toBe('event-5');
     expect(formatConversationTokens(12_840)).toBe('12.8K');
     expect(formatConversationCost(0.0042)).toBe('≈$0.0042');
     expect(formatConversationCost()).toBe('Cost unavailable');

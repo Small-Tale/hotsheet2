@@ -18,6 +18,11 @@ const MACHINE_DEFAULTS = `${ORCHESTRATION_SETTINGS} › Machine Defaults`;
 const RETRY = 'Try again in a moment.';
 const READ_AGAIN = 'Wait for the view to refresh, then try again.';
 
+const SESSION_ADMISSION_REFUSED: RefusalText = {
+  message: 'The machine refused to start another AI session.',
+  next: `Review its limits in ${MACHINE_DEFAULTS}.`,
+};
+
 /** The audit: each code, its message and next step. Keys are the server's stable codes. */
 export const ORCHESTRATION_REFUSALS: Readonly<Record<string, RefusalText>> = {
   // OrchestrationError
@@ -323,10 +328,7 @@ export const ORCHESTRATION_REFUSALS: Readonly<Record<string, RefusalText>> = {
     message: 'The machine’s terminal host did not answer.',
     next: 'Check that Hot Sheet runs there, then try again.',
   },
-  session_admission_refused: {
-    message: 'The machine refused to start another AI session.',
-    next: `Review its limits in ${MACHINE_DEFAULTS}.`,
-  },
+  session_admission_refused: SESSION_ADMISSION_REFUSED,
   session_role_active: { message: 'A session in that role is already running.' },
   session_start_failed: { message: 'The AI tool could not be started.', next: 'Open its terminal to see why.' },
   tool_setup_failed: {
@@ -402,7 +404,7 @@ export function admissionRefusalText(detail: AdmissionRefusalDetail): RefusalTex
         };
       break;
   }
-  return known ?? ORCHESTRATION_REFUSALS.session_admission_refused;
+  return known ?? SESSION_ADMISSION_REFUSED;
 }
 
 /** A refusal's words for a code, or undefined for a code this client does not know. */

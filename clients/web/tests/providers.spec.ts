@@ -29,6 +29,7 @@ import { errorText } from '../src/json-value';
 import type { PermissionDecision, PermissionScope } from '../src/permission-notifications';
 import { PHONE_NAVIGATION_STATE_KEY } from '../src/phone-navigation-history';
 import { projectScopedServerPath } from '../src/project-bridge';
+import { defined } from '../src/test-defined';
 import { TOAST_MIN_MS } from '../src/toast-lifetime';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
@@ -1030,8 +1031,8 @@ test('stars and opens More for the selected Workers ticket by its qualified id a
   await expect.poll(() => batches.length).toBe(1);
   // Only the selected ticket changes: resolved by its qualified id, not the shared slug, and sent
   // with that qualified id like every atomic bulk change (HS2-MKR1CZ).
-  expect(batches[0].map((update) => update.id)).toEqual(['git-local:WUB']);
-  expect(batches[0][0].up_next).toBe(true);
+  expect(batches[0]?.map((update) => update.id)).toEqual(['git-local:WUB']);
+  expect(defined(batches[0])[0]?.up_next).toBe(true);
   await expect(star).toHaveAttribute('aria-pressed', 'true');
   // More opens the selected-ticket menu: the List and Columns ticket actions, no worker controls.
   await more.click();
@@ -2667,7 +2668,7 @@ test('deduplicates actual server halt episodes, preserves duplicate timestamps, 
       popup = page.getByRole('dialog', { name: 'AI session halted' });
     await mutateHalt('POST', '/terminals/real-halt/halt', report);
     await expect(popup).toBeVisible();
-    const first = (await server.request<Array<{ halt: { at: string } }>>('/terminals'))[0].halt.at;
+    const first = defined((await server.request<Array<{ halt: { at: string } }>>('/terminals'))[0]).halt.at;
     await page.screenshot({ path: test.info().outputPath('hs2-e6kawy-real-server-wide.png') });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(popup).toBeInViewport({ ratio: 1 });
@@ -2676,13 +2677,13 @@ test('deduplicates actual server halt episodes, preserves duplicate timestamps, 
     await page.screenshot({ path: test.info().outputPath('hs2-e6kawy-real-server-phone.png') });
     await popup.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await mutateHalt('POST', '/terminals/real-halt/halt', report);
-    expect((await server.request<Array<{ halt: { at: string } }>>('/terminals'))[0].halt.at).toBe(first);
+    expect((await server.request<Array<{ halt: { at: string } }>>('/terminals'))[0]?.halt.at).toBe(first);
     await page.reload();
     await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toBeVisible();
     await expect(popup).toHaveCount(0);
     await mutateHalt('DELETE', '/terminals/real-halt/halt');
     await mutateHalt('POST', '/terminals/real-halt/halt', report);
-    expect((await server.request<Array<{ halt: { at: string } }>>('/terminals'))[0].halt.at).not.toBe(first);
+    expect((await server.request<Array<{ halt: { at: string } }>>('/terminals'))[0]?.halt.at).not.toBe(first);
     await expect(popup).toBeVisible();
     await mutateHalt('DELETE', '/terminals/real-halt');
     await expect(popup).toHaveCount(0);
@@ -3049,7 +3050,7 @@ async function mockProject(
       ...selectedFull,
       attachments: [
         {
-          ...selectedFull.attachments[0],
+          ...defined(selectedFull.attachments[0]),
           ...(attachmentRevision ? { revision: 'github-comment-v1' } : {}),
           annotations: [
             { id: 'inside', x: 3000, y: 3000, width: 1000, height: 1000, text: 'inside crop' },
@@ -3347,7 +3348,7 @@ async function mockProject(
     if (path.endsWith('/accounts') && request.method() === 'GET') return route.fulfill({ json: accountRecords() });
     const identityPath = path.match(/\/accounts\/([^/]+)\/identity$/);
     if (identityPath && request.method() === 'POST') {
-      identifiedAccounts.add(decodeURIComponent(identityPath[1]));
+      identifiedAccounts.add(decodeURIComponent(defined(identityPath[1])));
       return route.fulfill({ json: { identity: 'legacy-user' } });
     }
     const accountPath = path.match(/\/accounts\/([^/]+)(\/github-repositories)?$/);
@@ -3360,7 +3361,7 @@ async function mockProject(
         },
       });
     if (accountPath && !accountPath[2] && request.method() === 'DELETE') {
-      const id = decodeURIComponent(accountPath[1]);
+      const id = decodeURIComponent(defined(accountPath[1]));
       if (providerConnectionRecords.some((connection) => credentialOf(connection) === id))
         return route.fulfill({ status: 409, json: { error: `account '${id}' is still used by demo` } });
       unusedAccounts = unusedAccounts.filter((item) => item !== id);
@@ -3411,7 +3412,7 @@ async function mockProject(
     const providerDisabled = path.match(/\/provider-connections\/([^/]+)\/disabled$/);
     if (providerDisabled && request.method() === 'PUT') {
       // The real server's toggle: flips the record and returns it, omitting `disabled` when enabled.
-      const id = decodeURIComponent(providerDisabled[1]),
+      const id = decodeURIComponent(defined(providerDisabled[1])),
         { disabled } = request.postDataJSON() as { disabled: boolean };
       providerConnectionRecords = providerConnectionRecords.map((item) => {
         if (item.id !== id) return item;
@@ -3423,14 +3424,14 @@ async function mockProject(
       return updated ? route.fulfill({ json: updated }) : route.fulfill({ status: 404, json: { error: id } });
     }
     if (providerConnection && request.method() === 'PATCH') {
-      const id = decodeURIComponent(providerConnection[1]),
+      const id = decodeURIComponent(defined(providerConnection[1])),
         updated = { ...request.postDataJSON(), id };
       providerConnectionRecords = providerConnectionRecords.map((item) => (item.id === id ? updated : item));
       return route.fulfill({ json: updated });
     }
     const sourceColor = path.match(/\/sources\/([^/]+)\/color$/);
     if (sourceColor && request.method() === 'PATCH') {
-      const id = decodeURIComponent(sourceColor[1]),
+      const id = decodeURIComponent(defined(sourceColor[1])),
         color = request.postDataJSON().color;
       const linked = gitStores.some((_, index) => gitSourceId(index) === id) || linkedConnectionIds.includes(id);
       const allowed = ['#3b82f6', '#22c55e', '#f97316', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#6b7280'];
@@ -3442,7 +3443,7 @@ async function mockProject(
     }
     const sourceRelink = path.match(/\/sources\/([^/]+)\/relink$/);
     if (sourceRelink && request.method() === 'PATCH') {
-      const oldId = decodeURIComponent(sourceRelink[1]),
+      const oldId = decodeURIComponent(defined(sourceRelink[1])),
         index = gitStoreIds.indexOf(oldId),
         newPath = request.postDataJSON().path,
         reviewed = request.postDataJSON().review_unverified_recovery === true;
@@ -3555,7 +3556,7 @@ async function mockProject(
             provider: 'git',
             display_name: 'Hot Sheet Git',
             locator,
-            color: sourceColors[gitSourceId(index)],
+            color: sourceColors[defined(gitSourceId(index))],
             ...(unverifiedGitSourceId === gitSourceId(index) ? { unverified_recovery: true } : {}),
             ...(legacyUnverified ? { identity_review_required: true } : {}),
             default: checkoutDefaultSource ? checkoutDefaultSource === gitSourceId(index) : index === 0,
@@ -3677,7 +3678,7 @@ async function mockProject(
     }
     const driveTurn = path.match(/\/drive\/connections\/([^/]+)\/turns$/);
     if (driveTurn && request.method() === 'POST') {
-      const id = decodeURIComponent(driveTurn[1]),
+      const id = decodeURIComponent(defined(driveTurn[1])),
         current = toolConnections.find((item) => item.id === id)!,
         body = request.postDataJSON(),
         // A turn's permission mode sticks for the chat, like the server (HS2-NHRDMW).
@@ -3823,7 +3824,7 @@ async function mockProject(
       if (body.content in longSuiteSkew) {
         mockServerSkewMs = longSuiteSkew[body.content];
         // The mock server stamps from the page clock, as the real server stamps from its own.
-        const startedAt = (await page.evaluate(() => Date.now())) + longSuiteSkew[body.content];
+        const startedAt = (await page.evaluate(() => Date.now())) + defined(longSuiteSkew[body.content]);
         const tool = { name: 'Bash', started_at_ms: startedAt, count: 1 },
           timed = {
             ...running,
@@ -3970,7 +3971,7 @@ async function mockProject(
     }
     const driveInterrupt = path.match(/\/drive\/connections\/([^/]+)\/interrupt$/);
     if (driveInterrupt && request.method() === 'POST') {
-      const id = decodeURIComponent(driveInterrupt[1]),
+      const id = decodeURIComponent(defined(driveInterrupt[1])),
         current = toolConnections.find((item) => item.id === id)!,
         accepted = { ...current, busy: true },
         idle: MockToolConnection = { ...current, busy: false, session_id: 'thread-1' };
@@ -3989,7 +3990,7 @@ async function mockProject(
     }
     const driveDelete = path.match(/\/checkouts\/[^/]+\/drive\/connections\/([^/]+)$/);
     if (driveDelete && request.method() === 'DELETE') {
-      const id = decodeURIComponent(driveDelete[1]);
+      const id = decodeURIComponent(defined(driveDelete[1]));
       toolConnections = toolConnections.filter((item) => item.id !== id);
       drivePermissions = drivePermissions.filter((item) => item.connection !== id);
       return route.fulfill({ status: 204 });
@@ -4065,7 +4066,7 @@ async function mockProject(
     // PUT /terminals/{id}/name: trims, clears on a blank/null name, and answers `{id, name?}`.
     const terminalRename = path.match(/\/terminals\/([^/]+)\/name$/);
     if (terminalRename && request.method() === 'PUT') {
-      const id = decodeURIComponent(terminalRename[1]),
+      const id = decodeURIComponent(defined(terminalRename[1])),
         name = ((request.postDataJSON() as { name?: string | null }).name ?? '').trim();
       if (name) terminalNames.set(id, name);
       else terminalNames.delete(id);
@@ -4073,7 +4074,7 @@ async function mockProject(
     }
     const terminalDelete = path.match(/\/terminals\/([^/]+)$/);
     if (terminalDelete && request.method() === 'DELETE') {
-      const id = decodeURIComponent(terminalDelete[1]);
+      const id = decodeURIComponent(defined(terminalDelete[1]));
       closedTerminals.add(id);
       terminalNames.delete(id);
       return route.fulfill({ status: 204 });
@@ -4105,7 +4106,7 @@ async function mockProject(
       });
     const commandStart = path.match(/\/commands\/([^/]+)\/run$/);
     if (commandStart && request.method() === 'POST') {
-      const run = { id: 'run-1', command_id: commandStart[1], state: 'running' as const, output: [] };
+      const run = { id: 'run-1', command_id: defined(commandStart[1]), state: 'running' as const, output: [] };
       commandRuns = [run, ...commandRuns];
       return route.fulfill({ status: 202, json: run });
     }
@@ -4317,7 +4318,7 @@ async function mockProject(
     // Mirrors POST /checkouts/{reference}/tickets/{id}/restore: flattened ticket + store, 409 outside Trash.
     const restoreTicket = path.match(/\/tickets\/([^/]+)\/restore$/);
     if (restoreTicket && request.method() === 'POST') {
-      const id = decodeURIComponent(restoreTicket[1]),
+      const id = decodeURIComponent(defined(restoreTicket[1])),
         current = rows.find((item) => item.id === id);
       if (!current) return route.fulfill({ status: 404, json: { error: `no ticket matching '${id}'` } });
       if (current.status !== 'deleted')
@@ -4399,7 +4400,7 @@ async function mockProject(
     }
     const attachmentMatch = path.match(/\/tickets\/([^/]+)\/attachments$/);
     if (attachmentMatch && attachmentMatch[1] !== '01' && request.method() === 'POST') {
-      const id = attachmentMatch[1],
+      const id = defined(attachmentMatch[1]),
         items = evidenceByTicket.get(id) ?? [],
         filename = decodeURIComponent(request.headers()['x-hotsheet-filename'] ?? 'attachment'),
         attachment = { id: `E${items.length + 1}`, filename, created_at: '2026-08-30T01:10:00Z' },
@@ -4414,8 +4415,8 @@ async function mockProject(
     const attachmentDeleteMatch = path.match(/\/tickets\/([^/]+)\/attachments\/([^/]+)$/);
     if (attachmentDeleteMatch && attachmentDeleteMatch[1] !== '01' && request.method() === 'DELETE') {
       const [, id, attachmentId] = attachmentDeleteMatch,
-        next = (evidenceByTicket.get(id) ?? []).filter((item) => item.id !== attachmentId);
-      evidenceByTicket.set(id, next);
+        next = (evidenceByTicket.get(defined(id)) ?? []).filter((item) => item.id !== attachmentId);
+      evidenceByTicket.set(defined(id), next);
       const ticket = rows.find((item) => item.id === id)!;
       return route.fulfill({
         json: { store: 'git-local', ...ticket, details: '', blocked_reason: null, notes: [], attachments: next },
@@ -4423,7 +4424,7 @@ async function mockProject(
     }
     const notWorkingMatch = path.match(/\/providers\/[^/]+\/tickets\/([^/]+)\/not-working$/);
     if (notWorkingMatch && request.method() === 'POST') {
-      const id = notWorkingMatch[1],
+      const id = defined(notWorkingMatch[1]),
         raw = request.postData() ?? '',
         attachments = raw.includes('filename=')
           ? [{ id: 'NW1', filename: 'proof ünicode.png', created_at: '2026-08-30T01:10:00Z' }]
@@ -4481,7 +4482,7 @@ async function mockProject(
         crop: FullTicket['attachments'][number]['crop'];
         expected_revision?: string;
       };
-      if (attachmentRevision && expected_revision !== selectedFull.attachments[0].revision)
+      if (attachmentRevision && expected_revision !== defined(selectedFull.attachments[0]).revision)
         return route.fulfill({ status: 409, json: { error: 'attachment changed' } });
       selectedFull = {
         ...selectedFull,
@@ -4509,7 +4510,7 @@ async function mockProject(
           headers: { 'content-type': 'image/png', 'x-hotsheet-filename': 'proof.png' },
         });
       const label = path.includes('/A2') ? 'second.svg' : 'proof.png';
-      const crop = !path.endsWith('/original') && cropEnabled ? selectedFull.attachments[0].crop : undefined,
+      const crop = !path.endsWith('/original') && cropEnabled ? defined(selectedFull.attachments[0]).crop : undefined,
         viewport = crop ? `viewBox="${crop.x} ${crop.y} ${crop.width} ${crop.height}"` : '',
         width = crop?.width ?? 320,
         height = crop?.height ?? 180;
@@ -4643,7 +4644,7 @@ async function mockProject(
                 : 'Withdrawn.';
           const updated = {
             ...(existingIndex >= 0
-              ? ratingNotes[existingIndex]
+              ? defined(ratingNotes[existingIndex])
               : {
                   id: `N-response-${patches.length}`,
                   kind: 'regular' as const,
@@ -4842,7 +4843,7 @@ test('remote clients pick from the server open-projects list instead of the file
   await expect(longPath).toHaveText(longRoot);
   const geometry = await remote.evaluate((node) => {
     const list = node.querySelector<HTMLElement>('.remote-project-dialog__list')!;
-    const path = node.querySelectorAll<HTMLElement>('.remote-project-dialog__path')[1];
+    const path = node.querySelectorAll<HTMLElement>('.remote-project-dialog__path')[1]!;
     const pathStyle = getComputedStyle(path);
     return {
       listWidth: list.clientWidth,
@@ -6141,7 +6142,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await setup.getByRole('button', { name: 'Connect provider' }).click();
   await expect.poll(() => creates.length).toBe(1);
   expect(creates[0]).toMatchObject({ id: '', name: 'GitHub Issues', make_default: true });
-  expect(creates[0].settings).toMatchObject({
+  expect(creates[0]?.settings).toMatchObject({
     attachment_repo: 'small-tale/assets',
     attachment_folder: 'evidence',
     attachment_branch: 'media',
@@ -6242,7 +6243,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await expect.poll(() => updates.length).toBe(1);
   await expect.poll(() => colorUpdates.length).toBe(1);
   expect(colorUpdates[0]).toMatchObject({ color: '#8b5cf6' });
-  expect(updates[0].settings).not.toHaveProperty('attachment_repo');
+  expect(updates[0]?.settings).not.toHaveProperty('attachment_repo');
   await expect(setup).not.toHaveAttribute('open');
   await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Primary' })).toBeVisible();
   await expect(page.locator('.app-error')).toHaveCount(0);
@@ -6930,8 +6931,8 @@ test('signs in to GitHub Enterprise from its server address before connecting (H
   await form.locator('input[name="connection-locator"]').fill('small-tale/hotsheet2');
   await setup.getByRole('button', { name: 'Connect provider' }).click();
   await expect(setup).not.toHaveAttribute('open');
-  expect(creates[0].settings).toMatchObject({ api_base: 'https://ghe.test/api/v3' });
-  expect(creates[0].infer_site).toBe(true);
+  expect(creates[0]?.settings).toMatchObject({ api_base: 'https://ghe.test/api/v3' });
+  expect(creates[0]?.infer_site).toBe(true);
 });
 
 for (const [typed, origin] of [
@@ -6966,7 +6967,7 @@ for (const [typed, origin] of [
       form = setup.locator('[data-action="save-provider-connection"]');
     await setup.getByRole('button', { name: 'Connect GitHub Issues' }).click();
     await form.getByRole('button', { name: 'Use GitHub Enterprise…' }).click();
-    await form.getByLabel('GitHub Enterprise Server URL').fill(typed);
+    await form.getByLabel('GitHub Enterprise Server URL').fill(defined(typed));
     const opened = page.waitForEvent('popup');
     await form.getByRole('button', { name: 'Sign in with GitHub Enterprise' }).click();
     await opened;
@@ -6974,7 +6975,7 @@ for (const [typed, origin] of [
     expect(starts).toEqual([{ web_base: origin }]);
     // HS2-CG78BN: the visible confirmation must retain the configured authority too.
     await expect(form.getByText(/^Signed in to /)).toContainText(
-      `Signed in to ${origin === 'https://github.com' ? 'GitHub' : origin.replace(/^https?:\/\//, '')}.`,
+      `Signed in to ${origin === 'https://github.com' ? 'GitHub' : defined(origin).replace(/^https?:\/\//, '')}.`,
     );
     if (origin === 'https://github.com:443') {
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -6988,7 +6989,7 @@ for (const [typed, origin] of [
     await setup.getByRole('button', { name: 'Connect provider' }).click();
     await expect(setup).not.toHaveAttribute('open');
     expect(creates).toHaveLength(1);
-    expect(creates[0].settings.api_base).toBe(origin === 'https://github.com' ? undefined : `${origin}/api/v3`);
+    expect(creates[0]?.settings.api_base).toBe(origin === 'https://github.com' ? undefined : `${origin}/api/v3`);
   });
 }
 
@@ -7518,11 +7519,11 @@ test('uses independent width and height terminal dashboard zoom scales', async (
               const c = channel / 255;
               return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
             });
-            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
           },
           style = getComputedStyle(node),
           [light, dark] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
-        return (light + 0.05) / (dark + 0.05);
+        return (light! + 0.05) / (dark! + 0.05);
       });
   expect(await badgeContrast()).toBeGreaterThanOrEqual(4.5);
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -7947,7 +7948,7 @@ for (const theme of ['light', 'dark'] as const) {
     const widths = await railSegments
       .getByRole('button')
       .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().width));
-    for (const width of widths) expect(width).toBeCloseTo(widths[0], 0);
+    for (const width of widths) expect(width).toBeCloseTo(defined(widths[0]), 0);
     expect(widths[0]).toBeGreaterThanOrEqual(44);
     await railSegments.getByRole('button', { name: 'Notifications View' }).click();
     await expectMode(railSegments, 'notifications', ['list', 'board', 'workers', 'notifications']);
@@ -7999,17 +8000,17 @@ test('pages the workspace-grid rail through one snapped column at a time in its 
     return { board: bounds, first: cells[0], second: cells[1], overflow: element.scrollWidth - element.clientWidth };
   });
   // One column nearly fills the rail while the next peeks in; the board scrolls beyond one column.
-  expect(geometry.first.width).toBeGreaterThan(geometry.board.width * 0.85);
-  expect(geometry.first.width).toBeLessThan(geometry.board.width);
-  expect(geometry.second.left).toBeLessThan(geometry.board.right);
-  expect(geometry.overflow).toBeGreaterThan(geometry.first.width);
+  expect(geometry.first?.width).toBeGreaterThan(geometry.board.width * 0.85);
+  expect(geometry.first?.width).toBeLessThan(geometry.board.width);
+  expect(geometry.second?.left).toBeLessThan(geometry.board.right);
+  expect(geometry.overflow).toBeGreaterThan(defined(geometry.first).width);
   await page.screenshot({ path: 'target/visual-captures/hs2-656q43-rail-columns-wide.png', fullPage: true });
   // A partial horizontal scroll settles on the nearest column start at the board's 8px scroll padding.
   const columnInset = (index: number) =>
     track.evaluate(
       (element, target) =>
         Math.round(
-          element.querySelectorAll('[data-component="ticket-board-column"]')[target].getBoundingClientRect().left -
+          element.querySelectorAll('[data-component="ticket-board-column"]')[target]!.getBoundingClientRect().left -
             element.getBoundingClientRect().left,
         ),
       index,
@@ -8024,12 +8025,12 @@ test('pages the workspace-grid rail through one snapped column at a time in its 
   });
   const scrollEndCount = () => track.evaluate((element) => Number(element.dataset.testScrollEndCount));
   await track.hover();
-  await page.mouse.wheel(Math.round(geometry.first.width * 0.7), 0);
+  await page.mouse.wheel(Math.round(defined(geometry.first).width * 0.7), 0);
   await expect.poll(scrollEndCount, { timeout: 5000 }).toBeGreaterThan(0);
   await expect.poll(() => columnInset(1), { timeout: 5000 }).toBe(8);
   expect(await scrollLeft()).toBeGreaterThan(0);
   const rightScrollEndCount = await scrollEndCount();
-  await page.mouse.wheel(-Math.round(geometry.first.width * 0.8), 0);
+  await page.mouse.wheel(-Math.round(defined(geometry.first).width * 0.8), 0);
   await expect.poll(scrollEndCount, { timeout: 5000 }).toBeGreaterThan(rightScrollEndCount);
   await expect.poll(scrollLeft, { timeout: 5000 }).toBe(0);
   await expect(columns.first()).toBeInViewport({ ratio: 0.95 });
@@ -8395,7 +8396,7 @@ test('streams ANSI terminal output, input, viewport leases, driver state, and re
         socket.sent.some((value) => typeof value === 'string' && value.includes('viewer_id')),
       ),
       driver = JSON.parse(
-        sockets[0].sent.find((value) => typeof value === 'string' && value.includes('viewer_id')) as string,
+        sockets[0]!.sent.find((value) => typeof value === 'string' && value.includes('viewer_id')) as string,
       ).resize.viewer_id;
     sockets.at(-1)!.emitSize(300, 120, driver);
   });
@@ -8651,9 +8652,9 @@ test('opens, navigates, resizes, zooms, creates, hides, and restores the project
       tiles: tiles.map((tile) => ({ x: tile.x, y: tile.y, bottom: tile.bottom })),
     };
   });
-  expect(fitOne.tiles[0].bottom).toBeLessThanOrEqual(fitOne.contentBottom - fitOne.paddingBottom + 1);
-  expect(fitOne.tiles[1].y).toBeCloseTo(fitOne.tiles[0].y, 0);
-  expect(fitOne.tiles[1].x).toBeGreaterThan(fitOne.tiles[0].x);
+  expect(fitOne.tiles[0]?.bottom).toBeLessThanOrEqual(fitOne.contentBottom - fitOne.paddingBottom + 1);
+  expect(fitOne.tiles[1]?.y).toBeCloseTo(defined(fitOne.tiles[0]).y, 0);
+  expect(fitOne.tiles[1]?.x).toBeGreaterThan(defined(fitOne.tiles[0]).x);
   await page.screenshot({ path: 'target/visual-captures/hs2-5rj7t0-drawer-fit-one.png', fullPage: true });
   await dashboard.getByRole('button', { name: /Zoom Out/ }).click();
   await expect(dashboard).toHaveAttribute('data-fit', '2');
@@ -8662,8 +8663,8 @@ test('opens, navigates, resizes, zooms, creates, hides, and restores the project
     .evaluateAll((items) =>
       items.map((item) => ({ x: item.getBoundingClientRect().x, y: item.getBoundingClientRect().y })),
     );
-  expect(wrapped[1].y).toBeCloseTo(wrapped[0].y, 0);
-  expect(wrapped[1].x).toBeGreaterThan(wrapped[0].x);
+  expect(wrapped[1]?.y).toBeCloseTo(defined(wrapped[0]).y, 0);
+  expect(wrapped[1]?.x).toBeGreaterThan(defined(wrapped[0]).x);
   await expect(page.evaluate(() => localStorage.getItem('hotsheet.terminals.drawer-fit-high'))).resolves.toBe('2');
   await page.screenshot({ path: 'target/visual-captures/hs2-5rj7t0-drawer-grid.png', fullPage: true });
   await page.screenshot({ path: testInfo.outputPath('terminal-drawer-lifecycle-grid-zoom.png'), fullPage: true });
@@ -9000,7 +9001,7 @@ test('changes the chat provider and re-seeds the new provider with the prior tra
     const turn = path.match(/\/drive\/connections\/([^/]+)\/turns$/);
     if (turn && request.method() === 'POST')
       turnPosts.push({
-        id: decodeURIComponent(turn[1]),
+        id: decodeURIComponent(defined(turn[1])),
         content: (request.postDataJSON() as { content: string }).content,
       });
   });
@@ -9608,7 +9609,7 @@ test('names AI shell tabs after their provider, numbered per provider (HS2-HZK0N
     const body = request.postDataJSON() as { connect?: string },
       id = terminalIds[terminals.length],
       info = {
-        id,
+        id: defined(id),
         kind: body.connect ? ('ai' as const) : ('shell' as const),
         // A default launch opens the saved default, Codex here (HS2-3NE8RA).
         ...(body.connect ? { tool: body.connect === 'default' ? 'codex' : body.connect } : {}),
@@ -10476,7 +10477,7 @@ test('opening and closing a chat message menu keeps the reading position (HS2-BT
     [1662, 1286],
     [390, 844],
   ]) {
-    await page.setViewportSize({ width, height });
+    await page.setViewportSize({ width: defined(width), height: defined(height) });
     // Measure only once the bottom sheet stops moving. On a fast host the six turns finish inside its
     // open slide, so Playwright found the message unstable and its click retry scrolled the message to
     // the block end before the pointer went down, which no reader does (HS2-WVKE0R). Endless
@@ -10567,7 +10568,7 @@ test('keeps the chat reading position when a slow host renders before the scroll
   ]) {
     // The phone-width resize recentres and narrows the dialog; the reader scrolls before or after the
     // render that observes it, and neither order may be compensated as selection chrome.
-    await page.setViewportSize({ width, height });
+    await page.setViewportSize({ width: defined(width), height: defined(height) });
     const before = await scrollBackAndOpenMenu();
     expect(before).toBeGreaterThan(40);
     await expect(menu.getByRole('menuitem', { name: 'Copy Message' })).toBeVisible();
@@ -10805,7 +10806,7 @@ test('selects and copies chat messages before saving that range without choosing
   const optionBoxes = await options.evaluateAll((nodes) =>
     nodes.slice(0, 3).map((node) => node.getBoundingClientRect()),
   );
-  expect(optionBoxes[1].y).toBeGreaterThan(optionBoxes[0].y + optionBoxes[0].height - 1);
+  expect(optionBoxes[1]?.y).toBeGreaterThan(defined(optionBoxes[0]).y + defined(optionBoxes[0]).height - 1);
   await dialogPanel.screenshot({ path: 'target/visual-captures/hs2-zzpf2b-bundle-options-wide-after.png' });
   await dialog.getByRole('button', { name: 'Save Conversation' }).click();
   await expect(page.locator('.app-toast')).toContainText('Saved conversation revision 1');
@@ -10946,7 +10947,7 @@ test('saves a non-contiguous chat selection with skipped-message markers and sho
       selectedMessageIds: string[];
       skippedBefore?: Record<string, number>;
     };
-  expect(manifest.skippedBefore).toEqual({ [manifest.selectedMessageIds[1]]: 2 });
+  expect(manifest.skippedBefore).toEqual({ [defined(manifest.selectedMessageIds[1])]: 2 });
   expect(transcript).toMatch(
     /What time is it in California\?\n\n_2 messages skipped_\n\n## Assistant\n\nThe referenced/,
   );
@@ -11739,7 +11740,7 @@ test('marks a terminal whose AI session halted on an API error and clears it on 
     await expect(showWaiting).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(projectAttention).toHaveCount(0);
-    expect((await server.request<Array<{ halt?: unknown }>>('/terminals'))[0].halt).toBeUndefined();
+    expect((await server.request<Array<{ halt?: unknown }>>('/terminals'))[0]?.halt).toBeUndefined();
 
     // A successful completion clears a prior failure, and a new failure remains a new episode.
     hook({ hook_event_name: 'StopFailure', error: 'rate_limit', last_assistant_message: 'Rate limit reached.' });
@@ -11755,7 +11756,7 @@ test('marks a terminal whose AI session halted on an API error and clears it on 
     await page.getByRole('menuitem', { name: 'Clear stopped state' }).click();
     await expect(halted).toHaveCount(0);
     await expect(projectAttention).toHaveCount(0);
-    expect((await server.request<Array<{ halt?: unknown }>>('/terminals'))[0].halt).toBeUndefined();
+    expect((await server.request<Array<{ halt?: unknown }>>('/terminals'))[0]?.halt).toBeUndefined();
   } finally {
     // HS2-B3Z8DS: the routed change socket closes with the server; stop polling it first.
     await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -11947,7 +11948,7 @@ test('recovers a missing Codex connection when its interactive permission hook r
     hook({ hook_event_name: 'SessionEnd', session_id: 'session-2', reason: 'exit' });
     await expect(tab).toHaveAttribute('data-ai-connection', 'missing');
     await expect(tileConnection).toHaveAttribute('data-ai-connection', 'missing');
-    expect((await server.request<Array<{ ai_connection?: unknown }>>('/terminals'))[0].ai_connection).toBeUndefined();
+    expect((await server.request<Array<{ ai_connection?: unknown }>>('/terminals'))[0]?.ai_connection).toBeUndefined();
   } finally {
     clearInterval(mcpHeartbeat);
     // HS2-B3Z8DS: the routed change socket closes with the server; stop polling it first.
@@ -12136,7 +12137,7 @@ test('mirrors a stable non-80x24 PTY grid in the close-dialog preview through th
     const firstRow = viewport.locator('.xterm-rows > div').filter({ hasText: 'WIDE-PTY-' });
     await expect(firstRow).toHaveCount(1);
     await expect.poll(async () => (await firstRow.textContent())?.trimEnd()).toBe(wideLine.slice(0, cols));
-    const preview = connections[attachesBeforeClose];
+    const preview = defined(connections[attachesBeforeClose]);
     expect(preview, 'the preview opened its own attach').toBeDefined();
     expect(preview.sizes, 'exactly one size frame: the attach report, not a resize').toEqual([
       {
@@ -12204,7 +12205,7 @@ test('reuses the read-only conversation and restores borrowed terminal geometry 
     const sockets = (window as unknown as { __terminalSockets: Array<{ url: string; readyState: number }> })
       .__terminalSockets;
     for (let index = sockets.length - 1; index >= 0; index -= 1)
-      if (sockets[index].url.includes('codex-main') && sockets[index].readyState === WebSocket.OPEN) return index;
+      if (sockets[index]!.url.includes('codex-main') && sockets[index]!.readyState === WebSocket.OPEN) return index;
     return -1;
   });
   expect(originalSocket).toBeGreaterThanOrEqual(0);
@@ -12212,7 +12213,7 @@ test('reuses the read-only conversation and restores borrowed terminal geometry 
       page.evaluate((index) => {
         const socket = (window as unknown as { __terminalSockets: Array<{ sent: unknown[] }> }).__terminalSockets[
             index
-          ],
+          ]!,
           claims: Array<{ cols: number; rows: number }> = [];
         for (const value of socket.sent) {
           if (typeof value !== 'string') continue;
@@ -13289,7 +13290,7 @@ test('serializes terminal name writes so a reset made during a slow rename still
   // Nothing else reaches the server while the first write is outstanding.
   await page.waitForTimeout(300);
   expect(sent).toEqual([{ name: 'First name' }]);
-  await held[0].fallback();
+  await defined(held[0]).fallback();
   // The queued intents coalesce to the latest one: the reset runs next, and "Second name" never does.
   await expect.poll(() => sent).toEqual([{ name: 'First name' }, { name: null }]);
   await expect(drawer.getByRole('tab', { name: /^Tests/ })).toBeVisible();
@@ -16261,13 +16262,13 @@ test('shows selected Jira advisory conflict, provisional state, and safe actions
   await expect(inspector).toContainText('No advisory process claim');
   await inspector.getByRole('button', { name: 'Claim Advisory' }).click();
   await expect(inspector).toContainText('Your advisory claim is active');
-  expect(writes[0].operation_id).toMatch(/^v2:\d{13}:[a-z0-9-]+$/);
+  expect(writes[0]?.operation_id).toMatch(/^v2:\d{13}:[a-z0-9-]+$/);
   const renewed = page.waitForResponse(
     (response) => response.url().endsWith('/advisory-claim') && response.request().method() === 'POST',
   );
   await inspector.getByRole('button', { name: 'Renew Advisory' }).click();
   await renewed;
-  expect(writes[1].operation_id).toBe(writes[0].operation_id);
+  expect(writes[1]?.operation_id).toBe(defined(writes[0]).operation_id);
   advisory = {
     ...advisory,
     projection: {
@@ -16293,8 +16294,8 @@ test('shows selected Jira advisory conflict, provisional state, and safe actions
     ...advisory,
     provisional: true,
     automatic_handoff_safe: false,
-    pending_operation_ids: [writes[0].operation_id],
-    pending_operations: [{ operation_id: writes[0].operation_id, state: 'needs_attention' }],
+    pending_operation_ids: [defined(writes[0]).operation_id],
+    pending_operations: [{ operation_id: defined(writes[0]).operation_id, state: 'needs_attention' }],
   };
   await inspector.getByRole('button', { name: 'Refresh' }).click();
   await expect(inspector).toContainText('The local claim needs review');
@@ -16458,9 +16459,9 @@ test('HS2-315TEM offers a provisional advisory claim only while the provider is 
   await expect(inspector.getByRole('button', { name: 'Release Advisory' })).toHaveCount(0);
   await expect(inspector.getByRole('button', { name: 'Claim Provisionally' })).toHaveCount(0);
   expect(writes).toHaveLength(2);
-  expect(writes[0].operation_id).toMatch(/^v2:\d{13}:[a-z0-9-]+$/);
-  expect(writes[1].operation_id).toBe(writes[0].operation_id);
-  expect(writes[1].kind.expires_unix_ms).toBe(writes[0].kind.expires_unix_ms);
+  expect(writes[0]?.operation_id).toMatch(/^v2:\d{13}:[a-z0-9-]+$/);
+  expect(writes[1]?.operation_id).toBe(defined(writes[0]).operation_id);
+  expect(writes[1]?.kind.expires_unix_ms).toBe(defined(writes[0]).kind.expires_unix_ms);
   expect(writes.map((write) => write.provisional)).toEqual([true, true]);
   await page.screenshot({ path: 'target/visual-captures/hs2-315tem-provisional-wide.png', fullPage: true });
 
@@ -16477,7 +16478,7 @@ test('HS2-315TEM offers a provisional advisory claim only while the provider is 
   provider = 'reachable';
   advisory = {
     ...empty,
-    projection: { ...empty.projection, claims: [{ ...advisory.projection.claims[0] }] },
+    projection: { ...empty.projection, claims: [{ ...defined(advisory.projection.claims[0]) }] },
   };
   await page.setViewportSize({ width: 1440, height: 900 });
   await readerNotice.getByRole('button', { name: 'Refresh' }).click();
@@ -16981,7 +16982,7 @@ for (const refusal of [
       page.locator(`[data-component="summary-row"][data-ticket-slug="JIRA-${id.slice(5)}"]`),
     );
     const changePriority = async (value: string) => {
-      await rows[0].click({ button: 'right' });
+      await defined(rows[0]).click({ button: 'right' });
       const menu = page.locator('[data-context-menu="ticket"]');
       await menu.locator('.kui-popup-menu__item', { hasText: 'Change priority' }).hover();
       await menu.locator(`[data-context-field="priority"][data-context-value="${value}"]`).click();
@@ -16989,8 +16990,8 @@ for (const refusal of [
     const expectPriority = async (value: string) => {
       for (const ticketRow of rows) await expect(ticketRow.getByLabel(`${value} priority`)).toBeVisible();
     };
-    await rows[0].click();
-    await rows[1].click({ modifiers: ['Meta'] });
+    await defined(rows[0]).click();
+    await defined(rows[1]).click({ modifiers: ['Meta'] });
     await expect(page.locator('[data-component="summary-row"][data-selected="true"]')).toHaveCount(2);
     await changePriority('high');
     await expect.poll(() => queuedBatches).toEqual([ids]);
@@ -19446,10 +19447,10 @@ test('naturally makes room before fading in a ticket created from the composer (
     .toEqual(['sibling', 'incoming']);
   const [displacement, fade] = await motion.jsonValue();
   expect(displacement).toMatchObject({ kind: 'sibling', attached: true, finished: true, delay: 0 });
-  expect(displacement.duration).toBeGreaterThan(0);
-  expect(displacement.verticalOffsets).toHaveLength(2);
-  expect(displacement.verticalOffsets[0]).toBeLessThan(0);
-  expect(displacement.verticalOffsets[1]).toBe(0);
+  expect(displacement?.duration).toBeGreaterThan(0);
+  expect(displacement?.verticalOffsets).toHaveLength(2);
+  expect(displacement?.verticalOffsets[0]).toBeLessThan(0);
+  expect(displacement?.verticalOffsets[1]).toBe(0);
   expect(fade).toMatchObject({
     kind: 'incoming',
     attached: true,
@@ -19457,8 +19458,8 @@ test('naturally makes room before fading in a ticket created from the composer (
     finished: true,
     opacity: ['0', '1'],
   });
-  expect(fade.duration).toBeGreaterThan(0);
-  expect(fade.delay).toBeGreaterThanOrEqual(displacement.duration);
+  expect(fade?.duration).toBeGreaterThan(0);
+  expect(fade?.delay).toBeGreaterThanOrEqual(defined(displacement).duration);
 
   await expect(ghost).toHaveCount(0);
   await expect(incoming).toHaveCSS('visibility', 'visible');
@@ -19751,30 +19752,32 @@ test('aligns project sidebar highlights, content, and icon hit targets to shared
   // Shared 8px rail: rows, the summary, and the right-aligned action controls all inset by kerf's
   // --kui-layout-inline-margin (= --kui-space-xs = 8px). Updated from the pre-kerf-upgrade 10-11px rail
   // (HS2-YSHZQK); this is CSS-driven, not a headless font-metric tolerance.
-  rail(rowBox.x - side.x);
-  rail(side.x + side.width - rowBox.x - rowBox.width);
-  rail(side.x + side.width - chatBox.x - chatBox.width);
-  rail(side.x + side.width - hideBox.x - hideBox.width);
+  rail(defined(rowBox).x - defined(side).x);
+  rail(defined(side).x + defined(side).width - defined(rowBox).x - defined(rowBox).width);
+  rail(defined(side).x + defined(side).width - defined(chatBox).x - defined(chatBox).width);
+  rail(defined(side).x + defined(side).width - defined(hideBox).x - defined(hideBox).width);
   // Beta.123 aligns ListHeader actions with the shared trailing edge (KF-78N7HE, HS2-T8SPNP).
-  rail(side.x + side.width - viewActionBox.x - viewActionBox.width);
-  expect(Math.abs(viewActionBox.x + viewActionBox.width - (rowBox.x + rowBox.width))).toBeLessThanOrEqual(1);
+  rail(defined(side).x + defined(side).width - defined(viewActionBox).x - defined(viewActionBox).width);
+  expect(
+    Math.abs(defined(viewActionBox).x + defined(viewActionBox).width - (defined(rowBox).x + defined(rowBox).width)),
+  ).toBeLessThanOrEqual(1);
   // Beta.24 owns the 18px icon slot, with the same content inset and label gap.
-  expect(iconBox.width).toBeCloseTo(18, 0);
-  expect(iconBox.x - rowBox.x).toBeGreaterThanOrEqual(8);
-  expect(iconBox.x - rowBox.x).toBeLessThanOrEqual(10);
-  expect(labelBox.x - iconBox.x - iconBox.width).toBeGreaterThanOrEqual(7);
-  expect(labelBox.x - iconBox.x - iconBox.width).toBeLessThanOrEqual(9);
+  expect(iconBox?.width).toBeCloseTo(18, 0);
+  expect(defined(iconBox).x - defined(rowBox).x).toBeGreaterThanOrEqual(8);
+  expect(defined(iconBox).x - defined(rowBox).x).toBeLessThanOrEqual(10);
+  expect(defined(labelBox).x - defined(iconBox).x - defined(iconBox).width).toBeGreaterThanOrEqual(7);
+  expect(defined(labelBox).x - defined(iconBox).x - defined(iconBox).width).toBeLessThanOrEqual(9);
   // Beta.49's Text wrapper owns the title's standard 8px content padding. Its box stays on the
   // shared rail while the visible label retains the deeper content inset.
-  rail(titleBox.x - side.x);
+  rail(defined(titleBox).x - defined(side).x);
   const titlePadding = await viewsTitle.evaluate((node) => Number.parseFloat(getComputedStyle(node).paddingLeft));
-  expect(titleBox.x + titlePadding - side.x).toBeGreaterThanOrEqual(16);
-  expect(titleBox.x + titlePadding - side.x).toBeLessThanOrEqual(18);
+  expect(defined(titleBox).x + titlePadding - defined(side).x).toBeGreaterThanOrEqual(16);
+  expect(defined(titleBox).x + titlePadding - defined(side).x).toBeLessThanOrEqual(18);
   // The Codex chat and Hide-terminals controls are 44px touch targets; the kerf ListHeader Add-view
   // action is a smaller icon button — its hit-target size is questioned in HS2-EWF7TM.
-  expect(chatBox.width).toBeCloseTo(44, 0);
-  expect(hideBox.width).toBeCloseTo(44, 0);
-  expect(viewActionBox.width).toBeCloseTo(36, 0);
+  expect(chatBox?.width).toBeCloseTo(44, 0);
+  expect(hideBox?.width).toBeCloseTo(44, 0);
+  expect(viewActionBox?.width).toBeCloseTo(36, 0);
   await revealCommand();
   await expect(command).toBeInViewport({ ratio: 1 });
   await command.click({ trial: true });
@@ -20886,7 +20889,7 @@ async function inkPixels(page: Page, element: Locator, scheme: 'light' | 'dark')
       const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
       let ink = 0;
       for (let index = 0; index < pixels.length; index += 4) {
-        const luma = 0.2126 * pixels[index] + 0.7152 * pixels[index + 1] + 0.0722 * pixels[index + 2];
+        const luma = 0.2126 * pixels[index]! + 0.7152 * pixels[index + 1]! + 0.0722 * pixels[index + 2]!;
         if (dark ? luma > 160 : luma < 96) ink += 1;
       }
       return ink;
@@ -21763,7 +21766,7 @@ test('hides a scheduled AI command from the sidebar until kept, and a kept one r
     await create.getByRole('button', { name: 'Create Schedule' }).click();
     await expect(create).not.toBeVisible();
     await expect.poll(async () => (await savedSchedules()).length).toBe(1);
-    const scheduledRuns = (await savedSchedules())[0].next_runs;
+    const scheduledRuns = defined((await savedSchedules())[0]).next_runs;
     await page.getByLabel('List View').click();
     await expect(shellCommand).toBeVisible();
     await expect(sidebarCommand).toHaveCount(0);
@@ -21812,7 +21815,7 @@ test('hides a scheduled AI command from the sidebar until kept, and a kept one r
     expect(ticket.tags).toContain('hs2-command:review');
     expect(ticket.tags.some((tag) => tag.startsWith('hs2-occurrence:'))).toBe(false);
     await expect(page.locator('.app-toast', { hasText: `Queued ${run.ticket.slug}.` })).toBeVisible();
-    const after = (await savedSchedules())[0];
+    const after = defined((await savedSchedules())[0]);
     expect(after.next_runs).toEqual(scheduledRuns);
     expect(after.history).toEqual([]);
 
@@ -23484,7 +23487,7 @@ for (const width of [1280, 390]) {
     await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
     await expect(editor).toHaveCount(0);
     await expect(list).toBeVisible();
-    expect(edits[2].pattern).toBe('exact');
+    expect(edits[2]?.pattern).toBe('exact');
     expect(rule.decision).toBe('allow');
     expect(rule.scope).toBe('always');
     await list.locator('[data-action="select-permission-rule-row"]').first().dblclick();
@@ -23492,7 +23495,7 @@ for (const width of [1280, 390]) {
     await editor.getByLabel('Pattern for Bash').fill('npm test --token={{token}}');
     await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    expect(edits[3].pattern).toEqual({ version: 1, kind: 'template', expression: 'npm test --token={{token}}' });
+    expect(edits[3]?.pattern).toEqual({ version: 1, kind: 'template', expression: 'npm test --token={{token}}' });
   });
 }
 
@@ -23757,7 +23760,7 @@ async function bulkPermissionRulesFixture(page: import('@playwright/test').Page)
     retry: settings.getByRole('button', { name: 'Retry', exact: true }),
     /** Select `actions` in the preview, then apply one Selected Answer Actions item. */
     bulk: async (actions: string[], item: 'Allow Selected' | 'Deny Selected') => {
-      await row(actions[0]).click();
+      await row(defined(actions[0])).click();
       for (const action of actions.slice(1)) await row(action).click({ modifiers: [modifier] });
       await page
         .locator('[data-permission-selection-surface="preview"][data-permission-bulk-menu]')
@@ -23976,7 +23979,7 @@ test('validates and applies the dedicated match editor through a real permission
     await editor.getByRole('button', { name: 'Exact Action', exact: true }).click();
     await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    expect((await server.request<Array<{ match_type: string }>>('/permissions/rules'))[0].match_type).toBe('exact');
+    expect((await server.request<Array<{ match_type: string }>>('/permissions/rules'))[0]?.match_type).toBe('exact');
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await server.stop();
@@ -24056,7 +24059,7 @@ test('reviews a placeholder grant and edits its saved match in Settings (HS2-JCS
   await phonePopup.screenshot({ path: 'target/visual-captures/hs2-jcsnz0-approval-phone.png' });
   await popup.getByRole('button', { name: 'Confirm Allow This AI Session' }).click();
   await expect(popup).toHaveCount(0);
-  expect(answers[0].pattern).toEqual({
+  expect(answers[0]?.pattern).toEqual({
     version: 1,
     kind: 'template',
     expression: "curl -H 'Bearer {{token}}' https://site.test",
@@ -24081,7 +24084,7 @@ test('reviews a placeholder grant and edits its saved match in Settings (HS2-JCS
   await editor.getByLabel('Pattern for Bash').fill("^curl -H 'Bearer [A-Za-z]{1,64}' https://site\\.test$");
   await editor.getByRole('button', { name: 'Save Reviewed Match' }).click();
   await expect.poll(() => edits.length).toBe(1);
-  expect(edits[0].pattern).toEqual({
+  expect(edits[0]?.pattern).toEqual({
     version: 1,
     kind: 'regex',
     expression: "^curl -H 'Bearer [A-Za-z]{1,64}' https://site\\.test$",
@@ -24180,7 +24183,7 @@ test('offers secret spans without changing the exact default and lets each be re
   await page.evaluate(frame);
   await popup.getByRole('button', { name: 'Confirm Allow This AI Session' }).click();
   await expect(popup).toHaveCount(0);
-  expect(answers[0].pattern).toEqual({
+  expect(answers[0]?.pattern).toEqual({
     version: 1,
     kind: 'template',
     expression: `API_TOKEN={{token}} npm test --token={{token}}${tail}`,
@@ -24231,7 +24234,7 @@ test('starts a regex from the escaped action and replaces a selection with {{tok
   await expect(pattern).toBeFocused();
   await popup.getByRole('button', { name: 'Confirm Allow This AI Session' }).click();
   await expect(popup).toHaveCount(0);
-  expect(answers[0].pattern).toEqual({
+  expect(answers[0]?.pattern).toEqual({
     version: 1,
     kind: 'template',
     expression: 'npm test --url=https://site.test/a?b={{token}}',
@@ -24258,8 +24261,8 @@ test('previews three recent permission answers and searches the scrollable full 
     decision: index % 2 ? 'deny' : 'allow',
     scope: index % 2 ? 'session' : 'always',
   }));
-  rules[10].description = 'Run npm unit tests';
-  rules[11].description = 'Fetch web page';
+  defined(rules[10]).description = 'Run npm unit tests';
+  defined(rules[11]).description = 'Fetch web page';
   rules.push({
     project: '/work/other.hs2',
     tool: 'OtherProjectTool',
@@ -24492,7 +24495,7 @@ test('filters remembered answers by lifetime and decision while preserving searc
   const filterGroups = dialog.locator('.permission-rules-settings__filters > .kui-segmented-control');
   const wideWidths = await filterGroups.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width));
   expect(wideWidths).toHaveLength(2);
-  expect(Math.abs(wideWidths[0] - wideWidths[1])).toBeLessThan(2);
+  expect(Math.abs(defined(wideWidths[0]) - defined(wideWidths[1]))).toBeLessThan(2);
   expect(
     await dialog.evaluate((node) => {
       const searchField = node.querySelector('[aria-label="Search Remembered Answers"]'),
@@ -24807,7 +24810,7 @@ test('bulk edits and deletes mixed remembered answers with partial failure recov
     decision: index % 2 ? 'deny' : 'allow',
     scope: index === 0 ? 'chat' : index % 2 ? 'session' : 'always',
   }));
-  let failAction = rules[4].action;
+  let failAction = defined(rules[4]).action;
   await page.route('**/permissions/rules', (route) => {
     const method = route.request().method();
     if (method === 'GET') return route.fulfill({ json: rules });
@@ -24969,8 +24972,8 @@ test('changes remembered answer duration in compact and expanded lists and keeps
   await page.getByRole('menuitem', { name: 'Set Selected to Persistent' }).click();
   await expect(preview.locator('[data-permission-rule-scope="always"]')).toHaveCount(3);
   expect(edits.map((edit) => edit.scope)).toEqual(['always', 'session', 'always']);
-  expect(edits.every((edit) => edit.action === rules[2].action)).toBe(true);
-  expect(rules[2].decision).toBe('deny');
+  expect(edits.every((edit) => edit.action === defined(rules[2]).action)).toBe(true);
+  expect(rules[2]?.decision).toBe('deny');
 });
 
 test('refreshes another client’s remembered answers when a rule is revoked or remembered elsewhere (HS2-KYK1S7)', async ({
@@ -25874,9 +25877,11 @@ test('lays the corrupt row icon beside its text for a real server diagnostic (HS
       ),
       listed = await server.request<Array<{ path: string }>>(`/checkouts/${server.checkoutId}/corrupt-tickets`);
     expect(listed).toEqual([]);
-    const file = readdirSync(`${server.store}/tickets`, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.startsWith(created.id))
-      .map((entry) => `${entry.parentPath}/${entry.name}`)[0];
+    const file = defined(
+      readdirSync(`${server.store}/tickets`, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.startsWith(created.id))
+        .map((entry) => `${entry.parentPath}/${entry.name}`)[0],
+    );
     writeFileSync(file, `${readFileSync(file, 'utf8')}\nunsupported trailing content\n`);
     await expect
       .poll(async () =>
@@ -26162,12 +26167,12 @@ test('merges unrelated external ticket fields and offers an editable merge for t
     expect(previews).toHaveLength(2);
     const [box, mine] = previews;
     // The version scrolls inside Kerf's 96px window, keeps its newlines, and never widens the card.
-    expect(box.client).toBeLessThanOrEqual(97);
-    expect(box.scroll).toBeGreaterThan(box.client);
-    expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
-    expect(box.lines).toBe('pre-wrap');
+    expect(box?.client).toBeLessThanOrEqual(97);
+    expect(box?.scroll).toBeGreaterThan(defined(box).client);
+    expect(box?.scrollWidth).toBeLessThanOrEqual(defined(box).clientWidth);
+    expect(box?.lines).toBe('pre-wrap');
     // Both versions start level under their captions, whatever their heights.
-    expect(Math.abs(box.y - mine.y)).toBeLessThan(1);
+    expect(Math.abs(defined(box).y - defined(mine).y)).toBeLessThan(1);
   };
   await bounded(conflict);
   await page.screenshot({ path: 'target/visual-captures/hs2-0bp930-field-conflict-wide.png', fullPage: true });
@@ -26566,7 +26571,7 @@ test('keeps primary 138-ticket interactions within the painted UI budget', async
   await page.route(/\/tickets(?:\?.*)?$/, (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     if (new URL(route.request().url()).searchParams.get('text') === 'PERF000')
-      return route.fulfill({ json: ticketsJson(route.request(), [largeRows[1]]) });
+      return route.fulfill({ json: ticketsJson(route.request(), [defined(largeRows[1])]) });
     return route.fulfill({
       json: ticketsJson(
         route.request(),
@@ -26880,7 +26885,7 @@ for (const viewport of [
     const sockets: import('@playwright/test').WebSocketRoute[] = [];
     page.on('request', (request) => {
       const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
-      if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
+      if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
     });
     if (!workerChanges) {
       await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
@@ -26890,7 +26895,7 @@ for (const viewport of [
     }
     const publishChange = (change: { cursor: number; [key: string]: unknown }) => {
       if (workerChanges) workerChanges.publish(change);
-      else sockets[0].send(JSON.stringify(change));
+      else defined(sockets[0]).send(JSON.stringify(change));
     };
     await page.goto('/');
     await openMockedProject(page);
@@ -28678,7 +28683,7 @@ test('keeps the Drive menu open while choosing provider, model, and effort', asy
   ]) {
     const row = effort.locator('xpath=..').locator(`[data-action="select-drive-effort"][data-value="${level}"]`);
     await expect(row).toBeVisible();
-    await expect(row.locator('svg[data-lucide="gauge"] path').first()).toHaveAttribute('d', needle);
+    await expect(row.locator('svg[data-lucide="gauge"] path').first()).toHaveAttribute('d', defined(needle));
   }
   await page.screenshot({ path: 'target/visual-captures/hs2-nrqm6q-effort-menu-wide.png' });
   await page.setViewportSize({ width: 390, height: 700 });
@@ -29964,8 +29969,8 @@ for (const width of [1280] as const)
           transcriptTop: rect('.ai-conversation__transcript').top,
           formTop: rect('.ai-conversation__composer').top,
           form: rect('.ai-conversation__composer').height,
-          lastTop: messages[messages.length - 1].getBoundingClientRect().top,
-          lastBottom: messages[messages.length - 1].getBoundingClientRect().bottom,
+          lastTop: messages[messages.length - 1]!.getBoundingClientRect().top,
+          lastBottom: messages[messages.length - 1]!.getBoundingClientRect().bottom,
         };
       });
     // The default drawer gives the chat about 262 px: a short chat compacts its floating form.
@@ -30468,7 +30473,7 @@ test('sends the drawer chat to its own conversation after the dialog chat closes
   page.on('request', (request) => {
     const turn = /\/drive\/connections\/([^/]+)\/turns$/.exec(new URL(request.url()).pathname);
     if (request.method() === 'POST' && turn)
-      turns.push({ connection: decodeURIComponent(turn[1]), content: request.postDataJSON().content });
+      turns.push({ connection: decodeURIComponent(defined(turn[1])), content: request.postDataJSON().content });
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockProject(page);
@@ -30611,8 +30616,8 @@ test('moves the chat model selector and export into the drawer and dialog toolba
       const bounds = element.getBoundingClientRect();
       const icons = element.querySelectorAll('svg');
       return {
-        leading: icons[0].getBoundingClientRect().left - bounds.left,
-        trailing: bounds.right - icons[icons.length - 1].getBoundingClientRect().right,
+        leading: icons[0]!.getBoundingClientRect().left - bounds.left,
+        trailing: bounds.right - icons[icons.length - 1]!.getBoundingClientRect().right,
       };
     });
   await expect(dialog).toBeVisible();
@@ -30715,7 +30720,7 @@ test('keeps the drawer chat toolbar controls inside a phone-width full-screen ch
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-59f7wk-drawer-toolbar-390.png' });
   await page.screenshot({ path: 'target/visual-captures/hs2-xwsxwd-drawer-390.png' });
-  await controls[0].click();
+  await defined(controls[0]).click();
   await expect(
     rail
       .locator(
@@ -31879,8 +31884,8 @@ test('Stats This Mac cards show the server host, tint crossed thresholds, and re
     ),
   );
   expect(order[0]).toBeGreaterThanOrEqual(0);
-  expect(order[0]).toBeLessThan(order[1]);
-  expect(order[1]).toBeLessThan(order[2]);
+  expect(order[0]).toBeLessThan(defined(order[1]));
+  expect(order[1]).toBeLessThan(defined(order[2]));
   const cards = thisMac.locator('[data-card]');
   expect(await cards.evaluateAll((items) => items.map((item) => item.getAttribute('data-card')))).toEqual([
     'disk',
@@ -32125,10 +32130,10 @@ async function expectProviderCards(summary: import('@playwright/test').Locator) 
   expect(cards.length).toBeGreaterThan(1);
   for (const [index, card] of cards.entries()) {
     expect([card.role, card.label, card.border]).toEqual(['region', card.name, true]);
-    expect(Math.round(card.left)).toBe(Math.round(cards[0].left));
-    expect(Math.round(card.right)).toBe(Math.round(cards[0].right));
-    expect(Math.round(card.nameLeft)).toBe(Math.round(cards[0].nameLeft));
-    if (index > 0) expect(card.top).toBeGreaterThan(cards[index - 1].bottom);
+    expect(Math.round(card.left)).toBe(Math.round(defined(cards[0]).left));
+    expect(Math.round(card.right)).toBe(Math.round(defined(cards[0]).right));
+    expect(Math.round(card.nameLeft)).toBe(Math.round(defined(cards[0]).nameLeft));
+    if (index > 0) expect(card.top).toBeGreaterThan(defined(cards[index - 1]).bottom);
   }
   // No shared frame around the cards: the summary itself draws no border.
   expect(
@@ -32352,8 +32357,8 @@ test('HS2-MW1QXE aligns AI Allowances card text with the Storage cards on Host S
       expect(allowanceEdges.length).toBeGreaterThan(1);
       for (const card of allowanceEdges) {
         // The reviewer's guides: the same left and right text edges as the Storage cards.
-        expect(Math.abs(card.left - storageEdges[0].left)).toBeLessThanOrEqual(1);
-        expect(Math.abs(card.right - storageEdges[0].right)).toBeLessThanOrEqual(1);
+        expect(Math.abs(card.left - defined(storageEdges[0]).left)).toBeLessThanOrEqual(1);
+        expect(Math.abs(card.right - defined(storageEdges[0]).right)).toBeLessThanOrEqual(1);
       }
       await page.screenshot({ path: `target/visual-captures/hs2-mw1qxe-${engine}-${scheme}-${step}-${width}.png` });
     }
@@ -32617,7 +32622,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
         disks: [
           ...disks,
           {
-            ...disks[1],
+            ...defined(disks[1]),
             id: 'mount:/Volumes/Share',
             label: 'Share',
             mount: '/Volumes/Share',
@@ -33397,7 +33402,7 @@ test('generates video posters in the browser for uploads and lazy backfills with
       return route.fulfill({ status: 201, json: { store: 'git-local', ...full, attachments } });
     }
     if (thumbnail) {
-      const id = thumbnail[1];
+      const id = defined(thumbnail[1]);
       if (request.method() === 'GET') {
         const poster = posters.get(id);
         return poster
@@ -33411,7 +33416,7 @@ test('generates video posters in the browser for uploads and lazy backfills with
       }
     }
     if (attachment && request.method() === 'GET') {
-      const id = attachment[1],
+      const id = defined(attachment[1]),
         body = videoBodies.get(id) ?? Buffer.from('unsupported codec');
       return route.fulfill({ contentType: id === 'VIDEO2' ? 'video/quicktime' : 'video/webm', body });
     }
@@ -34183,8 +34188,8 @@ test('crops a gallery image and restores hidden original annotations (HS2-VFBYZY
   });
   await gallery.getByRole('button', { name: 'Finish markup' }).click();
   await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0].annotations.map((item) => item.id)).toEqual(['inside', 'outside']);
-  expect(writes[0].expected_revision).toBe('github-comment-v1');
+  expect(writes[0]?.annotations.map((item) => item.id)).toEqual(['inside', 'outside']);
+  expect(writes[0]?.expected_revision).toBe('github-comment-v1');
   await expect(gallery.locator('.attachment-gallery__annotation')).toHaveCount(1);
   await gallery.getByRole('button', { name: 'Annotate media' }).click();
   await gallery.getByRole('button', { name: 'Restore full image' }).click();
@@ -34198,8 +34203,8 @@ test('crops a gallery image and restores hidden original annotations (HS2-VFBYZY
   });
   await gallery.getByRole('button', { name: 'Finish markup' }).click();
   await expect.poll(() => writes.length).toBe(2);
-  expect(writes[1].crop).toBeNull();
-  expect(writes[1].expected_revision).toBe('github-comment-v2');
+  expect(writes[1]?.crop).toBeNull();
+  expect(writes[1]?.expected_revision).toBe('github-comment-v2');
   await expect(gallery.locator('.attachment-gallery__annotation')).toHaveCount(2);
 });
 
@@ -34775,7 +34780,7 @@ test('Shift and Option constrain annotation drags like ux-review (HS2-58BJ0P)', 
   await page.mouse.down();
   await page.mouse.move(...at(0.5, 0.56), { steps: 3 });
   const slanted = [await center('point-0'), await center('point-1')];
-  expect(Math.abs(slanted[1].y - slanted[0].y)).toBeGreaterThan(4);
+  expect(Math.abs(defined(slanted[1]).y - defined(slanted[0]).y)).toBeGreaterThan(4);
   await page.keyboard.down('Shift');
   await expect.poll(async () => Math.abs((await center('point-1')).y - (await center('point-0')).y)).toBeLessThan(1.5);
   await page.mouse.up();
@@ -35035,16 +35040,16 @@ test('draws all annotation tools and keeps keyboard edits in one markup batch (H
   await expect(
     gallery.locator('.attachment-gallery__annotation[data-shape="freehand"] .attachment-gallery__annotation-ink'),
   ).toHaveAttribute('d', imageFreehandPath!);
-  expect(writes[0].annotations.map((annotation) => annotation.shape?.type)).toEqual([
+  expect(writes[0]?.annotations.map((annotation) => annotation.shape?.type)).toEqual([
     'strike',
     'arrow',
     'freehand',
     'insertion',
     'rect',
   ]);
-  const savedArrow = writes[0].annotations.find((annotation) => annotation.shape?.type === 'arrow');
+  const savedArrow = defined(writes[0]).annotations.find((annotation) => annotation.shape?.type === 'arrow');
   expect(savedArrow?.shape).toMatchObject({ startHead: 'flat', endHead: 'openCircle' });
-  for (const annotation of writes[0].annotations) {
+  for (const annotation of defined(writes[0]).annotations) {
     const points =
       annotation.shape?.type === 'freehand' || annotation.shape?.type === 'arrow'
         ? annotation.shape.points
@@ -35322,7 +35327,7 @@ test('scrubs video without swiping and persists timed-annotation interaction bou
     .toBeLessThanOrEqual(3);
   await gallery.getByRole('button', { name: 'Finish markup, 3 annotations' }).click();
   await expect.poll(() => annotationWrites.length).toBe(1);
-  expect(annotationWrites[0].annotations).toHaveLength(3);
+  expect(annotationWrites[0]?.annotations).toHaveLength(3);
   await gallery.getByRole('button', { name: 'Close video gallery' }).click();
   await page.getByRole('button', { name: `Open ${videoName} in media gallery, 3 annotations` }).click();
   gallery = page.getByRole('dialog', { name: new RegExp(`Video 1 of 2: ${videoName.replace('.', '\\.')}`) });
@@ -35365,7 +35370,7 @@ test('scrubs video without swiping and persists timed-annotation interaction bou
   await gallery.getByRole('button', { name: 'Finish markup, 5 annotations' }).click();
   await expect.poll(() => annotationWrites.length).toBe(2);
   await expect(page.locator('.app-toast')).toContainText('Annotations saved.');
-  expect(annotationWrites[1].annotations.at(-1)?.shape?.type).toBe('freehand');
+  expect(annotationWrites[1]?.annotations.at(-1)?.shape?.type).toBe('freehand');
   await expect(videoFreehand.locator('.attachment-gallery__annotation-ink')).toHaveAttribute('d', videoFreehandPath!);
   const swipeStage = gallery.getByLabel(/Video canvas/),
     stageBox = (await swipeStage.boundingBox())!;
@@ -36475,7 +36480,7 @@ test('loads each board column independently, 100 rows at a time in the active so
     if (url.searchParams.has('page_size')) globalBoardRequests += 1;
     return route.fulfill({
       json: {
-        items: [...streams.completed.slice(0, 150), ...streams.not_started.slice(0, 2)],
+        items: [...defined(streams.completed).slice(0, 150), ...defined(streams.not_started).slice(0, 2)],
         next_cursor: 'after-200',
         counts,
       },
@@ -36606,7 +36611,7 @@ test('refills the loaded Completed page promptly after verifying and archiving 1
       status = url.searchParams.get('status');
     if (route.request().method() !== 'GET') return route.fallback();
     if (status) return route.fulfill({ json: boardStatusPage(streams[status] ?? [], url, counts) });
-    return route.fulfill({ json: boardStatusPage(streams.completed, url, counts) });
+    return route.fulfill({ json: boardStatusPage(defined(streams.completed), url, counts) });
   });
   await page.route('**/checkouts/demo-checkout/batch', async (route) => {
     const updates = (route.request().postDataJSON() as { updates: Array<{ id: string; status: string }> }).updates,
@@ -36617,15 +36622,15 @@ test('refills the loaded Completed page promptly after verifying and archiving 1
       const source = Object.values(streams)
         .flat()
         .find((item) => item.qualified_id === id)!;
-      streams[source.status] = streams[source.status].filter((item) => item.qualified_id !== id);
-      const updated = { ...source, status };
+      streams[source.status] = defined(streams[source.status]).filter((item) => item.qualified_id !== id);
+      const updated = { ...source, status: status ?? source.status };
       if (status === 'verified') counts.verified += 1;
       if (status === 'archive') {
         counts.verified -= 1;
         counts.queued -= 1;
         counts.archive += 1;
       }
-      if (status === 'verified') streams.verified.push(updated);
+      if (status === 'verified') defined(streams.verified).push(updated);
       return {
         store: 'git-local',
         ...updated,
@@ -36789,7 +36794,9 @@ test('paginates the merged Completed column through completed then verified when
       statusRequests.push(cursor ? `${status}:${cursor}` : status);
       return route.fulfill({ json: boardStatusPage(streams[status] ?? [], url, counts) });
     }
-    return route.fulfill({ json: { items: streams.completed.slice(0, 10), next_cursor: 'after-200', counts } });
+    return route.fulfill({
+      json: { items: defined(streams.completed).slice(0, 10), next_cursor: 'after-200', counts },
+    });
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
@@ -39395,7 +39402,7 @@ test('resolves exact ticket links across projects and shows only a compact ambig
   });
   expect(chooserGeometry.listTop - chooserGeometry.introBottom).toBeCloseTo(16, 0);
   expect(chooserGeometry.rows).toHaveLength(2);
-  expect(chooserGeometry.rows[1].top).toBeGreaterThanOrEqual(chooserGeometry.rows[0].bottom - 1);
+  expect(chooserGeometry.rows[1]?.top).toBeGreaterThanOrEqual(defined(chooserGeometry.rows[0]).bottom - 1);
   for (const row of chooserGeometry.rows) expect(row.overflow).toBeLessThanOrEqual(1);
   await choice.screenshot({ path: 'target/visual-captures/hs2-xb41pf-ticket-link-final-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -41762,7 +41769,7 @@ test('counts permission automation only while its popup is visible', async ({ pa
       .match(/(\d+):(\d{2})/)!
       .slice(1)
       .map(Number);
-    return minutes * 60 + seconds;
+    return defined(minutes) * 60 + defined(seconds);
   };
   await page.clock.fastForward(10_000);
   await expect.poll(countdownSeconds).toBeLessThanOrEqual(50);
@@ -43316,7 +43323,7 @@ test('preserves list and every board-column scroll position across ticket mutati
     const after = await positions();
     for (const [id, scrollTop] of Object.entries(before)) {
       expect(after[id]).toBeGreaterThan(0);
-      expect(Math.abs(after[id] - scrollTop)).toBeLessThanOrEqual(2);
+      expect(Math.abs(defined(after[id]) - scrollTop)).toBeLessThanOrEqual(2);
     }
   }
   await page.screenshot({
@@ -43445,7 +43452,11 @@ test('edits and contains a wrapping attachment group title through the productio
     liveFull = {
       ...liveFull,
       attachments: [
-        { ...liveFull.attachments[0], batch_id: body.batch_id as string, batch_label: body.batch_label as string },
+        {
+          ...defined(liveFull.attachments[0]),
+          batch_id: body.batch_id as string,
+          batch_label: body.batch_label as string,
+        },
       ],
     };
     // A save slower than a couple of frames: focus must still return to the title once the editor
@@ -43695,8 +43706,8 @@ test('autosaves a production attachment label once on blur, page hide, and Enter
   liveFull = {
     ...liveFull,
     attachments: liveFull.attachments.map((item) =>
-      writes[0].attachment_ids.includes(item.id)
-        ? { ...item, batch_id: writes[0].batch_id, batch_label: writes[0].batch_label }
+      defined(writes[0]).attachment_ids.includes(item.id)
+        ? { ...item, batch_id: defined(writes[0]).batch_id, batch_label: defined(writes[0]).batch_label }
         : item,
     ),
   };
@@ -44034,7 +44045,7 @@ test('moves a media thumbnail between batches and removes active media from its 
       ticket = {
         ...ticket,
         attachments: ticket.attachments.map((item) =>
-          body.attachment_ids.includes(item.id)
+          body.attachment_ids.includes(defined(item.id))
             ? { ...item, batch_id: String(body.batch_id), batch_label: String(body.batch_label) }
             : item,
         ),
@@ -44663,12 +44674,12 @@ test('shows recorded completion confidence through the real server (HS2-DWTJ43)'
     await expect(header).toContainText('Confidence 86%');
     await expect(header.locator('[data-band="assumed"] [data-lucide="gauge"]')).toBeVisible();
     // Every scored note keeps its own badge in the Notes list, including the earlier cycle's.
-    await expect(noteBadge(first.id)).toHaveAttribute('data-band', 'partial');
-    await expect(noteBadge(first.id)).toHaveAccessibleName('Confidence 48 percent');
-    await expect(noteBadge(second.id)).toHaveAttribute('data-band', 'assumed');
-    await expect(noteBadge(second.id)).toHaveText('86%');
+    await expect(noteBadge(defined(first).id)).toHaveAttribute('data-band', 'partial');
+    await expect(noteBadge(defined(first).id)).toHaveAccessibleName('Confidence 48 percent');
+    await expect(noteBadge(defined(second).id)).toHaveAttribute('data-band', 'assumed');
+    await expect(noteBadge(defined(second).id)).toHaveText('86%');
     await expect(inspector.locator('[data-confidence-badge]')).toHaveCount(3);
-    await inspector.locator(`article[data-note-id="${second.id}"]`).scrollIntoViewIfNeeded();
+    await inspector.locator(`article[data-note-id="${defined(second).id}"]`).scrollIntoViewIfNeeded();
     await inspector.screenshot({ path: 'target/visual-captures/claude/hs2-dwtj43-inspector-wide.png' });
     // Timeline: each completion carries the score it was completed with.
     await inspector.locator('[data-inspector-tab="timeline"]').click();
@@ -44684,7 +44695,7 @@ test('shows recorded completion confidence through the real server (HS2-DWTJ43)'
     await status.locator('[data-started-phase=""]').click();
     await expect.poll(async () => (await server.request<FullTicket>(`/tickets/${created.id}`)).status).toBe('started');
     await expect(header).toHaveCount(0);
-    await expect(noteBadge(second.id)).toHaveAttribute('data-confidence', '86');
+    await expect(noteBadge(defined(second).id)).toHaveAttribute('data-confidence', '86');
     // Re-completing without a new score must not resurrect the old one.
     await status.locator('[data-inspector-status-menu] > button').click();
     await status.locator('[data-ticket-status="completed"]').click();
@@ -44703,12 +44714,14 @@ test('shows recorded completion confidence through the real server (HS2-DWTJ43)'
     await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
     const reader = ticketReader(page, `Read and edit ${created.slug}`);
     await expect(reader.locator('.ticket-inspector__confidence')).toHaveAttribute('data-confidence', '93');
-    await expect(reader.locator(`article[data-note-id="${first.id}"] [data-confidence-badge]`)).toHaveText('48%');
+    await expect(reader.locator(`article[data-note-id="${defined(first).id}"] [data-confidence-badge]`)).toHaveText(
+      '48%',
+    );
     await settledAnimations(reader);
     await reader.screenshot({ path: 'target/visual-captures/claude/hs2-dwtj43-reader-wide.png' });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(reader.locator('.ticket-inspector__confidence')).toBeVisible();
-    await reader.locator(`article[data-note-id="${second.id}"]`).scrollIntoViewIfNeeded();
+    await reader.locator(`article[data-note-id="${defined(second).id}"]`).scrollIntoViewIfNeeded();
     await reader.screenshot({ path: 'target/visual-captures/claude/hs2-dwtj43-reader-narrow.png' });
   } finally {
     await server.stop(page);
@@ -46673,7 +46686,7 @@ test('bounds app renders during a sustained conversation stream (HS2-0PFQ8V)', a
   await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
-    if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
+    if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
   });
   await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
     sockets.push(route);
@@ -46704,7 +46717,7 @@ test('bounds app renders during a sustained conversation stream (HS2-0PFQ8V)', a
       if (index === 4) await streamPaused;
       await new Promise((resolve) => setTimeout(resolve, 20));
       cursor += 1;
-      sockets[0].send(
+      defined(sockets[0]).send(
         JSON.stringify({
           cursor,
           store: '/work/demo.hs2',
@@ -46750,7 +46763,7 @@ test('streams output into its own bubble without re-rendering the app per chunk 
   await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
-    if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
+    if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
   });
   await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
     sockets.push(route);
@@ -46774,7 +46787,7 @@ test('streams output into its own bubble without re-rendering the app per chunk 
   await expect.poll(() => connectionId).toBeTruthy();
   const send = (event: Record<string, unknown>) => {
     cursor += 1;
-    sockets[0].send(
+    defined(sockets[0]).send(
       JSON.stringify({
         cursor,
         store: '/work/demo.hs2',
@@ -46856,7 +46869,7 @@ test('advances a running turn clock without re-rendering the app each second (HS
   await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
-    if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
+    if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
   });
   await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
     sockets.push(route);
@@ -46899,7 +46912,7 @@ test('advances a running turn clock without re-rendering the app each second (HS
   ).toBe(true);
   // The turn's done event is a real state change, so it still renders the app.
   cursor += 1;
-  sockets[0].send(
+  defined(sockets[0]).send(
     JSON.stringify({
       cursor,
       store: '/work/demo.hs2',
@@ -46922,7 +46935,7 @@ test('updates a running turn tool step without re-rendering the app (HS2-BWXC69)
   await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
-    if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
+    if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
   });
   await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
     sockets.push(route);
@@ -46948,7 +46961,7 @@ test('updates a running turn tool step without re-rendering the app (HS2-BWXC69)
   const step = (summary: string, tool?: { name: string; count: number }) => {
     cursor += 1;
     const now = Date.now();
-    sockets[0].send(
+    defined(sockets[0]).send(
       JSON.stringify({
         cursor,
         store: '/work/demo.hs2',
@@ -46985,7 +46998,7 @@ test('updates a running turn tool step without re-rendering the app (HS2-BWXC69)
   const answer = (content: string, name: string) => {
     cursor += 1;
     const now = Date.now();
-    sockets[0].send(
+    defined(sockets[0]).send(
       JSON.stringify({
         cursor,
         store: '/work/demo.hs2',
@@ -47340,7 +47353,7 @@ test('badges the sidebar chat button with unread AI chat messages and clears it 
   await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
-    if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
+    if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
   });
   await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
     sockets.push(route);
@@ -47356,7 +47369,7 @@ test('badges the sidebar chat button with unread AI chat messages and clears it 
       { type: 'done', reason: 'completed' },
     ]) {
       cursor += 1;
-      sockets[0].send(
+      defined(sockets[0]).send(
         JSON.stringify({
           cursor,
           store: '/work/demo.hs2',
@@ -47440,7 +47453,7 @@ test('counts AI chat replies that settle while the page is hidden and reads them
   await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
-    if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
+    if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
   });
   await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
     sockets.push(route);
@@ -47455,7 +47468,7 @@ test('counts AI chat replies that settle while the page is hidden and reads them
       { type: 'done', reason: 'completed' },
     ]) {
       cursor += 1;
-      sockets[0].send(
+      defined(sockets[0]).send(
         JSON.stringify({
           cursor,
           store: '/work/demo.hs2',
@@ -47725,7 +47738,7 @@ test('HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversatio
       note_kind: 'regular',
       actor: { role: 'ai', id: 'synthetic-session' },
     });
-    const note = withNote.notes[0];
+    const note = defined(withNote.notes[0]);
     await mockProject(page);
     await page.route('**/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout/**', async (route) => {
       const incoming = new URL(route.request().url());
@@ -47796,7 +47809,7 @@ test('HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversatio
     // Close Without Applying ends the discussion and leaves the note as it was.
     await review.getByRole('button', { name: 'Close Without Applying' }).click();
     await expect(conversation).toBeHidden();
-    expect((await server.request<FullTicket>(`/tickets/${created.id}`)).notes[0].kind).toBe('regular');
+    expect((await server.request<FullTicket>(`/tickets/${created.id}`)).notes[0]?.kind).toBe('regular');
     // A second repair asks again; Discuss steps the question aside until the AI answers the next message.
     await card.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'AI Fix This Note' }).click();
@@ -47810,7 +47823,7 @@ test('HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversatio
     await composer.press('Enter');
     await expect(transcript).toContainText('Answered: Dialog turn discuss.');
     await expect(review).toContainText('Correct the synthetic prompt type.');
-    expect((await server.request<FullTicket>(`/tickets/${created.id}`)).notes[0].kind).toBe('regular');
+    expect((await server.request<FullTicket>(`/tickets/${created.id}`)).notes[0]?.kind).toBe('regular');
     await review.getByRole('button', { name: 'Apply Changes' }).click();
     await expect(conversation).toBeHidden();
     await expect(page.locator('.app-toast')).toContainText('Note repair applied.');
@@ -47846,7 +47859,7 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
       note_confidence: 80,
       actor: { role: 'ai', id: 'synthetic-session' },
     });
-    const activity = withActivity.notes[0];
+    const activity = defined(withActivity.notes[0]);
     const withRegular = await server.request<FullTicket>(`/tickets/${created.id}`, 'PATCH', {
       note: 'FEEDBACK NEEDED: choose one.\n\nCHOICE: Which?\n- A\n- B',
       note_kind: 'regular',
@@ -48042,7 +48055,7 @@ test('HS2-WZSFHK resends a note metadata edit after the ticket changed underneat
       note_confidence: 80,
       actor: { role: 'ai', id: 'synthetic-session' },
     });
-    const activity = withActivity.notes[0];
+    const activity = defined(withActivity.notes[0]);
     await mockProject(page);
     await page.route('**/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout/**', async (route) => {
       const incoming = new URL(route.request().url());
@@ -48146,27 +48159,33 @@ test('HS2-J4G9GB links, relinks, and unlinks an existing note as a feedback resp
       });
 
     const rail = page.locator('#app-right-rail');
-    const card = rail.locator(`article[data-note-id="${decision.id}"]`);
+    const card = rail.locator(`article[data-note-id="${defined(decision).id}"]`);
     const linkItem = (noteId: string) =>
       page.getByRole('menuitem', { name: 'Link as Feedback Response' }).and(page.locator(`[data-note-id="${noteId}"]`));
 
     const { dialog, select } = await test.step('Select and inspect the first feedback link', async () => {
       // A request cannot answer another request: visible, disabled, with its reason.
-      await rail.locator(`article[data-note-id="${first.id}"]`).getByRole('button', { name: 'Note Actions' }).click();
-      await expect(linkItem(first.id)).toHaveAttribute('aria-disabled', 'true');
-      await expect(linkItem(first.id)).toHaveAttribute('title', 'Only a regular note can answer a feedback request.');
+      await rail
+        .locator(`article[data-note-id="${defined(first).id}"]`)
+        .getByRole('button', { name: 'Note Actions' })
+        .click();
+      await expect(linkItem(defined(first).id)).toHaveAttribute('aria-disabled', 'true');
+      await expect(linkItem(defined(first).id)).toHaveAttribute(
+        'title',
+        'Only a regular note can answer a feedback request.',
+      );
       await page.keyboard.press('Escape');
 
       // Link: pick the first request for the existing decision note.
       await card.getByRole('button', { name: 'Note Actions' }).click();
-      await linkItem(decision.id).click();
+      await linkItem(defined(decision).id).click();
       const dialog = page.getByRole('dialog', { name: 'Link as feedback response' });
       const select = dialog.locator('[name="note-metadata-response"]');
       await select.locator('.kui-select__trigger').click();
-      await expect(select.locator(`.kui-select__option[data-value="${second.id}"]`)).toContainText(
+      await expect(select.locator(`.kui-select__option[data-value="${defined(second).id}"]`)).toContainText(
         'Which synthetic color?',
       );
-      await select.locator(`.kui-select__option[data-value="${first.id}"]`).click();
+      await select.locator(`.kui-select__option[data-value="${defined(first).id}"]`).click();
       await expect(select.locator('.kui-select__trigger')).toHaveAttribute('aria-expanded', 'false');
       for (const [label, width] of [
         ['wide', 1440],
@@ -48188,15 +48207,18 @@ test('HS2-J4G9GB links, relinks, and unlinks an existing note as a feedback resp
       await expect(dialog).toHaveCount(0);
       const updated = await server.request<FullTicket>(`/tickets/${created.id}`);
       expect(updated.notes).toHaveLength(3);
-      expect(updated.notes.find((note) => note.id === decision.id)).toMatchObject({
-        response_to: first.id,
+      expect(updated.notes.find((note) => note.id === defined(decision).id)).toMatchObject({
+        response_to: defined(first).id,
         human_edited: true,
         actor: { role: 'ai', id: 'synthetic-session' },
         text: 'Decision: synthetic layout A',
       });
       // The answered request now presents as an ordinary note; the second stays open.
-      await expect(rail.locator(`article[data-note-id="${first.id}"]`)).toHaveAttribute('data-kind', 'regular');
-      await expect(rail.locator(`article[data-note-id="${second.id}"]`)).toHaveAttribute(
+      await expect(rail.locator(`article[data-note-id="${defined(first).id}"]`)).toHaveAttribute(
+        'data-kind',
+        'regular',
+      );
+      await expect(rail.locator(`article[data-note-id="${defined(second).id}"]`)).toHaveAttribute(
         'data-kind',
         'feedback_needed',
       );
@@ -48208,14 +48230,14 @@ test('HS2-J4G9GB links, relinks, and unlinks an existing note as a feedback resp
       await rail.getByRole('button', { name: 'Open Ticket Reader' }).click();
       await page.setViewportSize({ width: 390, height: 800 });
       const reader = ticketReader(page, `Read and edit ${created.slug}`);
-      await reader.locator(`article[data-note-id="${decision.id}"]`).focus();
+      await reader.locator(`article[data-note-id="${defined(decision).id}"]`).focus();
       await page.keyboard.press('ContextMenu');
-      await linkItem(decision.id).click();
+      await linkItem(defined(decision).id).click();
       await select.locator('.kui-select__trigger').click();
-      await select.locator(`.kui-select__option[data-value="${second.id}"]`).click();
-      await verifyNoteEditorHandoff(page, dialog, select, second.id, 'response');
+      await select.locator(`.kui-select__option[data-value="${defined(second).id}"]`).click();
+      await verifyNoteEditorHandoff(page, dialog, select, defined(second).id, 'response');
       const beforeSaving = await server.request<FullTicket>(`/tickets/${created.id}`);
-      expect(beforeSaving.notes.find((note) => note.id === decision.id)?.response_to).toBe(first.id);
+      expect(beforeSaving.notes.find((note) => note.id === defined(decision).id)?.response_to).toBe(defined(first).id);
       return reader;
     });
 
@@ -48226,21 +48248,24 @@ test('HS2-J4G9GB links, relinks, and unlinks an existing note as a feedback resp
 
     const updated = await test.step('Read back the persisted relink', async () => {
       const updated = await server.request<FullTicket>(`/tickets/${created.id}`);
-      expect(updated.notes.find((note) => note.id === decision.id)?.response_to).toBe(second.id);
+      expect(updated.notes.find((note) => note.id === defined(decision).id)?.response_to).toBe(defined(second).id);
       return updated;
     });
 
     await test.step('Return to the sidebar and verify the reopened request', async () => {
       await page.keyboard.press('Escape');
       await expect(reader).toHaveCount(0);
-      await expect(rail.locator(`article[data-note-id="${first.id}"]`)).toHaveAttribute('data-kind', 'feedback_needed');
+      await expect(rail.locator(`article[data-note-id="${defined(first).id}"]`)).toHaveAttribute(
+        'data-kind',
+        'feedback_needed',
+      );
     });
 
     await test.step('Save the existing link without another write', async () => {
       // Already linked: saving the same request closes without another write.
       const before = updated.updated_at;
       await card.getByRole('button', { name: 'Note Actions' }).click();
-      await linkItem(decision.id).click();
+      await linkItem(defined(decision).id).click();
       await dialog.getByRole('button', { name: 'Save' }).click();
       await expect(dialog).toHaveCount(0);
       expect((await server.request<FullTicket>(`/tickets/${created.id}`)).updated_at).toBe(before);
@@ -48249,19 +48274,22 @@ test('HS2-J4G9GB links, relinks, and unlinks an existing note as a feedback resp
     await test.step('Unlink the response and verify the stored note', async () => {
       // Unlink, then reload: the stored link is gone.
       await card.getByRole('button', { name: 'Note Actions' }).click();
-      await linkItem(decision.id).click();
+      await linkItem(defined(decision).id).click();
       await select.locator('.kui-select__trigger').click();
       await select.locator('.kui-select__option[data-value="none"]').click();
       await dialog.getByRole('button', { name: 'Save' }).click();
       await expect(dialog).toHaveCount(0);
       const updated = await server.request<FullTicket>(`/tickets/${created.id}`);
-      expect(updated.notes.find((note) => note.id === decision.id)?.response_to).toBeUndefined();
+      expect(updated.notes.find((note) => note.id === defined(decision).id)?.response_to).toBeUndefined();
     });
 
     await test.step('Reload and verify the request remains open', async () => {
       await page.reload();
       await page.locator(`[data-ticket-slug="${created.slug}"]`).first().click();
-      await expect(rail.locator(`article[data-note-id="${first.id}"]`)).toHaveAttribute('data-kind', 'feedback_needed');
+      await expect(rail.locator(`article[data-note-id="${defined(first).id}"]`)).toHaveAttribute(
+        'data-kind',
+        'feedback_needed',
+      );
     });
   } finally {
     await test.step('Stop the isolated ticket fixture', () => server.stop(page));
@@ -48280,7 +48308,7 @@ test('preserves explicit note kinds and infers omitted UI requests through the r
       note: 'Implementation prerequisite, not FEEDBACK NEEDED or a decision.',
       note_kind: 'regular',
     });
-    const original = explicit.notes[0];
+    const original = defined(explicit.notes[0]);
     expect(explicit.feedback_needed).toBe(false);
     await mockProject(page);
     const patches: Record<string, unknown>[] = [];
@@ -49002,9 +49030,9 @@ for (const [endpoint, host] of [
     await setup.getByRole('button', { name: 'Connect provider' }).click();
     await expect(setup).not.toHaveAttribute('open');
     expect(creates).toHaveLength(1);
-    expect(creates[0].settings.credential).toEqual({ secret: 'wv-saved' });
-    expect(creates[0].settings.api_base).toBe(endpoint);
-    expect(creates[0].infer_site).toBe(false);
+    expect(creates[0]?.settings.credential).toEqual({ secret: 'wv-saved' });
+    expect(creates[0]?.settings.api_base).toBe(endpoint);
+    expect(creates[0]?.infer_site).toBe(false);
     expect(signIns).toEqual([]);
     expect(popups).toEqual([]);
   });

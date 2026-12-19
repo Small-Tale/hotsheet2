@@ -1,5 +1,6 @@
 import { chromium, expect, type Locator, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { insecureOriginProxy, remoteOrigin } from './insecure-origin';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { installTerminalFixture, project } from './terminal-feedback-fixture';
@@ -130,7 +131,7 @@ test('keys typed into a silent half-open socket are delivered after recovery (HS
     await page.keyboard.type('held-keys');
     await expect(dedicated).toHaveAttribute('data-input-held', 'true');
     // The held keys never went into the dead socket; only the probe did.
-    const dead = attaches[attaches.length - 1];
+    const dead = defined(attaches[attaches.length - 1]);
     expect(dead.fromPage.some((message) => message.includes('held-keys'))).toBe(false);
     expect(dead.fromPage.some((message) => message.includes('terminal_ping'))).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('hs2-j52zj7-held.png') });

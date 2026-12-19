@@ -28,6 +28,7 @@ import {
   toggleEffectiveTerminalTypeInGroup,
   visibleTerminalTypes,
 } from './terminal-visibility';
+import { defined } from './test-defined';
 
 describe('terminal visibility groups', () => {
   it('parses persisted groups tolerantly and restores invalid scopes to Default', () => {
@@ -164,14 +165,14 @@ describe('workspace visibility type filtering', () => {
     let state = addTerminalVisibilityGroup(initialTerminalVisibilityState(), 'focus').state;
     state = setAllTerminalsVisibleInGroup(state, 'focus', keys(['chat'], 'project:one'), false);
     state = setAllTerminalsVisibleInGroup(state, 'focus', keys([]), true);
-    expect(state.groups[1].hiddenKeys).toEqual(['one:ai-chat:session']);
+    expect(state.groups[1]?.hiddenKeys).toEqual(['one:ai-chat:session']);
     state = setAllTerminalsVisibleInGroup(state, 'focus', keys(['shell']), false);
     state = setAllTerminalsVisibleInGroup(state, 'focus', keys(['chat']), true);
-    expect(state.groups[1].hiddenKeys).toEqual(['one:shell']);
-    expect(state.groups[0].hiddenKeys).toEqual([]);
+    expect(state.groups[1]?.hiddenKeys).toEqual(['one:shell']);
+    expect(state.groups[0]?.hiddenKeys).toEqual([]);
     state = setAllTerminalsVisibleInGroup(state, 'focus', keys(TERMINAL_VISIBILITY_TYPES), true);
     state = setAllTerminalsVisibleInGroup(state, 'focus', keys(['ai']), false);
-    expect(state.groups[1].hiddenKeys).toEqual(['one:agent']);
+    expect(state.groups[1]?.hiddenKeys).toEqual(['one:agent']);
   });
 });
 
@@ -219,25 +220,25 @@ describe('workspace visibility segment availability (HS2-4TKASN)', () => {
   it('toggles from the applied types without trapping a fallback or losing the stored chat choice', () => {
     const available: TerminalVisibilityType[] = ['shell', 'ai'];
     let state: TerminalVisibilityState = { groups: [group(['shell', 'ai'])], activeByScope: {} };
-    const applied = () => effectiveTerminalVisibleTypes(state.groups[0], available);
+    const applied = () => effectiveTerminalVisibleTypes(defined(state.groups[0]), available);
     expect(applied()).toEqual(['shell']);
     // Releasing the fallback stores an explicit nothing-shown choice.
     state = toggleEffectiveTerminalTypeInGroup(state, 'default', 'shell', available);
     expect(applied()).toEqual([]);
-    expect(state.groups[0].hiddenTypes).toEqual(['shell', 'ai', 'chat']);
+    expect(state.groups[0]?.hiddenTypes).toEqual(['shell', 'ai', 'chat']);
     state = toggleEffectiveTerminalTypeInGroup(state, 'default', 'ai', available);
     expect(applied()).toEqual(['ai']);
-    expect(state.groups[0].hiddenTypes).toEqual(['shell', 'chat']);
+    expect(state.groups[0]?.hiddenTypes).toEqual(['shell', 'chat']);
     state = toggleEffectiveTerminalTypeInGroup(state, 'default', 'shell', available);
     expect(applied()).toEqual(['shell', 'ai']);
     // Chat keeps its stored choice while unavailable, and returns with it.
-    expect(state.groups[0].hiddenTypes).toEqual(['chat']);
+    expect(state.groups[0]?.hiddenTypes).toEqual(['chat']);
     state = toggleEffectiveTerminalTypeInGroup(state, 'default', 'chat', available);
-    expect(state.groups[0].hiddenTypes).toEqual(['chat']);
+    expect(state.groups[0]?.hiddenTypes).toEqual(['chat']);
     state = toggleEffectiveTerminalTypeInGroup(state, 'missing', 'shell', available);
     expect(applied()).toEqual(['shell', 'ai']);
     state = toggleEffectiveTerminalTypeInGroup(state, 'default', 'chat', TERMINAL_VISIBILITY_TYPES);
-    expect(effectiveTerminalVisibleTypes(state.groups[0])).toEqual(['shell', 'ai', 'chat']);
+    expect(effectiveTerminalVisibleTypes(defined(state.groups[0]))).toEqual(['shell', 'ai', 'chat']);
   });
 });
 
@@ -261,19 +262,19 @@ describe('project heading toggle (HS2-HC67SP)', () => {
         state,
         'focus',
         keys,
-        projectVisibilityToggleTarget(keys, state.groups[1].hiddenKeys),
+        projectVisibilityToggleTarget(keys, defined(state.groups[1]).hiddenKeys),
       ));
     toggle();
-    expect(state.groups[1].hiddenKeys).toEqual(keys);
+    expect(state.groups[1]?.hiddenKeys).toEqual(keys);
     toggle();
-    expect(state.groups[1].hiddenKeys).toEqual([]);
+    expect(state.groups[1]?.hiddenKeys).toEqual([]);
     state = setTerminalVisibleInGroup(state, 'focus', 'p:b', false);
     state = setTerminalVisibleInGroup(state, 'focus', 'q:other', false);
     toggle();
-    expect(state.groups[1].hiddenKeys).toEqual(['q:other']);
+    expect(state.groups[1]?.hiddenKeys).toEqual(['q:other']);
     toggle();
-    expect(state.groups[1].hiddenKeys).toEqual(['q:other', ...keys]);
-    expect(state.groups[0].hiddenKeys).toEqual([]);
+    expect(state.groups[1]?.hiddenKeys).toEqual(['q:other', ...keys]);
+    expect(state.groups[0]?.hiddenKeys).toEqual([]);
   });
 
   it('names the listed types in title style', () => {
@@ -311,7 +312,7 @@ describe('Show minimized per workspace (HS2-W1XEH7)', () => {
     state = setShowMinimizedInGroup(setShowMinimizedInGroup(reloaded, 'default', true), 'ai', false);
     expect(state.groups.map((group) => Boolean(group.showMinimized))).toEqual([true, false]);
     // Off stores no field, so older saved groups and new ones read the same.
-    expect(Object.hasOwn(state.groups[1], 'showMinimized')).toBe(false);
+    expect(Object.hasOwn(defined(state.groups[1]), 'showMinimized')).toBe(false);
     expect(parseTerminalVisibilityState(JSON.stringify(state)).groups.map((group) => group.showMinimized)).toEqual([
       true,
       undefined,

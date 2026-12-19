@@ -30,6 +30,7 @@ import {
   toolCapacityRows,
   toolchainRows,
 } from './systems-model';
+import { defined } from './test-defined';
 import { hostHealthFixture } from './ux-demo/host-health-fixtures';
 import { systemsDemoCapacity, systemsDemoCpu } from './ux-demo/systems-fixtures';
 
@@ -89,14 +90,14 @@ describe('HS2-DR0ZSQ systemsMachines', () => {
       remoteServers: [server(B, 'https://laptop.example.test')],
       direct: true,
     });
-    expect(machineReadKey(opened[1])).toBe(`remote:${B}:y`);
+    expect(machineReadKey(defined(opened[1]))).toBe(`remote:${B}:y`);
     const closed = systemsMachines({
       projects: [{ id: 'local-1' }],
       remoteServers: [server(B, 'https://laptop.example.test')],
       direct: true,
     });
-    expect(machineReadKey(closed[1])).toBe(`machine:${B}`);
-    expect(machineRowDescription(closed[1], {})).toBe('Paired Remote');
+    expect(machineReadKey(defined(closed[1]))).toBe(`machine:${B}`);
+    expect(machineRowDescription(defined(closed[1]), {})).toBe('Paired Remote');
   });
 
   it('marks a revoked remote even while a tab is open, and adds remotes the list does not name', () => {
@@ -122,11 +123,11 @@ describe('HS2-DR0ZSQ systemsMachines', () => {
 
   it('falls back to this computer when the selected machine went away, and back again when it returns', () => {
     const both = systemsMachines({ projects: [{ id: 'l' }, remoteTab(A)], remoteServers: [] });
-    expect(selectedSystemsMachine(both, remoteMachineId(A)).id).toBe(remoteMachineId(A));
+    expect(selectedSystemsMachine(both, remoteMachineId(A))?.id).toBe(remoteMachineId(A));
     const local = systemsMachines({ projects: [{ id: 'l' }], remoteServers: [] });
-    expect(selectedSystemsMachine(local, remoteMachineId(A)).id).toBe(LOCAL_MACHINE_ID);
-    expect(selectedSystemsMachine(local, undefined).id).toBe(LOCAL_MACHINE_ID);
-    expect(selectedSystemsMachine(both, remoteMachineId(A)).id).toBe(remoteMachineId(A));
+    expect(selectedSystemsMachine(local, remoteMachineId(A))?.id).toBe(LOCAL_MACHINE_ID);
+    expect(selectedSystemsMachine(local, undefined)?.id).toBe(LOCAL_MACHINE_ID);
+    expect(selectedSystemsMachine(both, remoteMachineId(A))?.id).toBe(remoteMachineId(A));
   });
 });
 
@@ -218,7 +219,7 @@ describe('HS2-DR0ZSQ detail tables', () => {
     });
     const one = (capacity: OrchestrationCapacity) => {
       const [row] = aiToolRows(capacity)!;
-      return [row.status.label, row.signedIn, row.description];
+      return [defined(row).status.label, defined(row).signedIn, defined(row).description];
     };
     expect(one(reported({ codex: undefined }))).toEqual(['Installed', undefined, 'Installed · no sessions running']);
     expect(one(reported({ codex: true }))).toEqual(['Signed In', true, 'Signed in · no sessions running']);
@@ -232,7 +233,7 @@ describe('HS2-DR0ZSQ detail tables', () => {
       'Not installed on this machine',
     ]);
     // An older host without capabilities: Installed.
-    expect(aiToolRows({ ...reported({}), capabilities: undefined })![0].status.label).toBe('Installed');
+    expect(aiToolRows({ ...reported({}), capabilities: undefined })![0]?.status.label).toBe('Installed');
   });
 
   it('adds a tool the capabilities name that the tool list omits, and ignores sessions without a tool', () => {
@@ -310,7 +311,7 @@ describe('HS2-DR0ZSQ detail tables', () => {
       { ...systemsDemoCapacity('local'), sessions: [{ session_id: 'x', tool: null, busy: false }] },
       [],
     );
-    expect(anonymous?.[0].title).toBe('AI session');
+    expect(anonymous?.[0]?.title).toBe('AI session');
   });
 
   it('merges AI Tool Capacity across projects by tool and account, first reading winning', () => {
@@ -350,7 +351,7 @@ describe('HS2-DR0ZSQ detail tables', () => {
     ]);
     expect(
       toolCapacityRows([view([{ tool: 'x', state: 'unknown', verified: false, max_sessions: 3, weight: 1 }])])[0]
-        .status,
+        ?.status,
     ).toEqual({ label: 'Unknown', tone: 'neutral' });
   });
 });

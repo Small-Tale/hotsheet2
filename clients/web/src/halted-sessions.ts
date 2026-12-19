@@ -79,9 +79,9 @@ export function projectHaltedSessions(
             : [],
     ),
     ...(chats[project.id] ?? []).flatMap((chat) => {
-      const state = conversations[chat.connectionId] as ConversationState | undefined;
+      const state = conversations[chat.connectionId];
       if (!state) return [];
-      const projectConnections = connections[project.id] as ToolConnection[] | undefined,
+      const projectConnections = connections[project.id],
         assistant = [...state.messages].reverse().find((message) => message.role === 'assistant'),
         connection = projectConnections?.find((item) => item.id === chat.connectionId),
         failure = conversationError(state, connection),
@@ -118,9 +118,9 @@ export function projectAttentionLabel(
 ): string | undefined {
   const waiting = sessions.filter((session) => session.halt || session.question);
   if (waiting.length === 0) return undefined;
-  if (waiting.length === 1) {
-    const [session] = waiting,
-      name = session.title ?? session.id;
+  const [session] = waiting;
+  if (waiting.length === 1 && session) {
+    const name = session.title ?? session.id;
     if (session.halt) return `${name} halted`;
     if (session.question?.delivery === 'pending') return `${name} is sending your answer`;
     if (session.question?.delivery === 'uncertain') return `${name}: answer delivery unconfirmed`;

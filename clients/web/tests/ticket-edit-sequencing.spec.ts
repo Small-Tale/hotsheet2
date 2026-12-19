@@ -579,7 +579,7 @@ test('restores an unsaved edit from its local recovery copy after a reload (HS2-
   await editor.blur();
   await expect.poll(() => details).toBe('Intro\n- typed before the crash\n- and after it');
   expect(patches).toHaveLength(1);
-  expect(patches[0].expected_token).toBe('T0');
+  expect(patches[0]?.expected_token).toBe('T0');
   await expect(page.locator('[data-component="ticket-field-conflict"]')).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('hotsheet.ticket-draft:'))))

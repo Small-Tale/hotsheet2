@@ -309,9 +309,10 @@ export function PermissionRulesSettings({
     const selected = surface === 'preview' ? previewSelected : dialogSelected;
     const selectedRules = ordered.filter((rule) => selected.has(permissionRuleKey(rule)));
     const copyable = selectedRules.some((rule) => rule.exact_action);
+    const [onlyRule] = selectedRules;
     const singleKey =
-      selectedRules.length === 1 && selectedRules[0].exact_action && !selectedRules[0].orchestrator
-        ? permissionRuleKey(selectedRules[0])
+      selectedRules.length === 1 && onlyRule?.exact_action && !onlyRule.orchestrator
+        ? permissionRuleKey(onlyRule)
         : undefined;
     // HS2-XHQ1EH: an orchestrator rule's answer and lifetime are fixed; it can only be deleted.
     const changeable = !selectedRules.some((rule) => rule.orchestrator);

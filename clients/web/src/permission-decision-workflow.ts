@@ -221,8 +221,8 @@ export function createPermissionDecisionWorkflow(dependencies: PermissionDecisio
     const owning = permissionRoute(item);
     if (!owning) return;
     const group = grouped ? inbox.identical(item.key) : [item];
-    if (group.length > 1) {
-      const [first, ...rest] = group;
+    const [first, ...rest] = group;
+    if (first && rest.length > 0) {
       if (scope !== 'once')
         for (const other of rest) if (inbox.resolve(other.key, decision, scope)) timer.remove(other.key);
       await Promise.all([

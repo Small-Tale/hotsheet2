@@ -6,7 +6,8 @@ const scope = self as unknown as {
 };
 
 scope.addEventListener('connect', (event) => {
-  hub.connect(event.ports[0]);
+  const [port] = event.ports;
+  if (port) hub.connect(port);
 });
 setInterval(() => {
   hub.sweep();

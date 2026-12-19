@@ -843,6 +843,7 @@ export function demoTriggers(): TriggerView[] {
 /** HS2-KXKA7X: the overlap state of the design: the 02:00 run still works, later slots were skipped. */
 export function demoOverlapTrigger(): TriggerView {
   const [bump] = demoTriggers();
+  if (!bump) throw new Error('The demo trigger list is empty');
   const HOUR = 60 * MINUTE;
   return {
     ...bump,

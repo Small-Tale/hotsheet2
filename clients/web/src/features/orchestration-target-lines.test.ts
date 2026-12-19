@@ -9,6 +9,7 @@ import { findTimelineItem, machineLabel } from '../orchestration-timeline-board'
 import type { RealtimeSubscriber } from '../realtime-channel';
 import { ORCHESTRATION_TARGET_LINES_TOPIC } from '../realtime-protocol';
 import { remoteHostLabel, remoteProjectTabName } from '../remote-projects/identity';
+import { defined } from '../test-defined';
 import { demoTimeline } from '../ux-demo/orchestration-fixtures';
 import {
   createOrchestrationTargetLines,
@@ -203,7 +204,7 @@ describe('a target project’s orchestration lines (HS2-S3FKJ7)', () => {
     shown.value = project('web');
     expect(scheduled.map((entry) => entry.cancelled)).toEqual([true, false]);
     expect(fake.asked).toEqual([]);
-    scheduled[1].run();
+    defined(scheduled[1]).run();
     await settle();
     expect(fake.asked).toEqual([{ checkout: 'web', after: undefined }]);
     controller.dispose();
@@ -348,10 +349,10 @@ describe('the lines of a remote project’s tab (HS2-3D8D6V, HS2-SHBSQF)', () =>
     expect(own.map((half) => [half.half, half.live])).toEqual([
       ['here', { apiPath: '/api/api', topic: ORCHESTRATION_TARGET_LINES_TOPIC }],
     ]);
-    await own[0].read(undefined, new AbortController().signal);
+    await defined(own[0]).read(undefined, new AbortController().signal);
     const alone = targetLinesHalvesFor(remote, [remote], api);
     expect(alone.map((half) => [half.half, half.live])).toEqual([['there', undefined]]);
-    await alone[0].read(undefined, new AbortController().signal);
+    await defined(alone[0]).read(undefined, new AbortController().signal);
     expect(asked).toEqual(['/api/api api', `/api/remote ${remote.id}`]);
     // With a local project open, this machine's half follows that project's channel under the remote topic.
     const both = targetLinesHalvesFor(remote, [remote, project('owner')], api);
@@ -478,9 +479,11 @@ describe('the machine a remote server’s line runs on (HS2-CW8EY3)', () => {
       ['remote', 'third-box'],
       ['unbound', undefined],
     ]);
-    expect(machineLabel(relabelled.lines[0].item)).toBe('build-box');
+    expect(machineLabel(defined(relabelled.lines[0]).item)).toBe('build-box');
     // A host the tab cannot name reads as a remote server, never as this machine.
-    expect(machineLabel(fromRemoteServer(answer('t1', [at('local')]), undefined).lines[0].item)).toBe('Remote server');
+    expect(machineLabel(defined(fromRemoteServer(answer('t1', [at('local')]), undefined).lines[0]).item)).toBe(
+      'Remote server',
+    );
   });
 
   it('names the host on the remote half only, with and without a local project open', async () => {
@@ -506,10 +509,10 @@ describe('the machine a remote server’s line runs on (HS2-CW8EY3)', () => {
       [waiting.target.native_id, 'build-box'],
     ]);
     const alone = await read([remote]);
-    expect(machineLabel(alone.lines[0].item)).toBe('build-box');
+    expect(machineLabel(defined(alone.lines[0]).item)).toBe('build-box');
     // A local project's own lines stay this machine's.
-    const own = await targetLinesHalvesFor(project('api'), [project('api')], api)[0].read(undefined, signal);
-    expect(machineLabel(own.lines[0].item)).toBe('This machine');
+    const own = await defined(targetLinesHalvesFor(project('api'), [project('api')], api)[0]).read(undefined, signal);
+    expect(machineLabel(defined(own.lines[0]).item)).toBe('This machine');
   });
 
   it('names the host as the tab does: the live host name, else the reviewed origin’s host', () => {

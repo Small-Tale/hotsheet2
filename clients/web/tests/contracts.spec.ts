@@ -15,6 +15,7 @@ import YAML from 'yaml';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { routeMethods } from '../scripts/sync-openapi-routes.mjs';
+import { defined } from '../src/test-defined';
 import { realTicketServer } from './real-ticket-server';
 
 function contract(name: string): Record<string, unknown> {
@@ -107,7 +108,7 @@ test('all HTTP routes have concrete, compilable OpenAPI schemas', () => {
   expect(router.size).toBeGreaterThan(0);
   for (const [path, methods] of router)
     for (const [method] of Object.entries(methods)) {
-      const operation = openapi.paths[path][method];
+      const operation = defined(defined(openapi.paths[path])[method]);
       expect(operation.operationId, `${method.toUpperCase()} ${path}`).toBeTruthy();
       expect(operation.responses, `${method.toUpperCase()} ${path}`).toBeDefined();
       expect(operation['x-hotsheet-contract-depth'], `${method.toUpperCase()} ${path}`).toBeUndefined();
@@ -166,13 +167,15 @@ test('client contracts accept real ticket and replay responses', async () => {
   const poll = ajv.compile(contract('poll-envelope.schema.json'));
   const schema = (name: string) => ({ ...openapi.components.schemas[name], components: openapi.components });
   const validateResponse = (path: string, value: unknown, status = '200') => {
-    const operation = (
-      openapi.paths[path] as Record<
-        string,
-        { responses: Record<string, { content: Record<string, { schema: object }> }> }
-      >
-    ).get;
-    const responseSchema = operation.responses[status].content['application/json'].schema;
+    const operation = defined(
+      (
+        openapi.paths[path] as Record<
+          string,
+          { responses: Record<string, { content: Record<string, { schema: object }> }> }
+        >
+      ).get,
+    );
+    const responseSchema = defined(defined(operation.responses[status]).content['application/json']).schema;
     const validate = ajv.compile({ ...responseSchema, components: openapi.components });
     expect(validate(value), `${path}: ${JSON.stringify(validate.errors)}`).toBe(true);
   };
@@ -203,7 +206,7 @@ test('client contracts accept real ticket and replay responses', async () => {
     ['/terminals/{id}/attach', 'get'],
   ] as const;
   for (const [path, method] of typedTicketRoutes) {
-    const operation = (openapi.paths[path] as Record<string, Record<string, unknown>>)[method];
+    const operation = defined((openapi.paths[path] as Record<string, Record<string, unknown>>)[method]);
     expect(operation['x-hotsheet-contract-depth'], `${method.toUpperCase()} ${path}`).toBeUndefined();
     expect(operation.responses, `${method.toUpperCase()} ${path}`).toBeDefined();
   }
@@ -432,7 +435,7 @@ test('HS2-3KNAPN real worker view and integration strategy responses match the O
   const ajv = contractValidator(true);
   const validator = (path: string) =>
     ajv.compile({
-      ...openapi.paths[path].get.responses['200'].content['application/json'].schema,
+      ...defined(defined(defined(openapi.paths[path]).get.responses['200']).content['application/json']).schema,
       components: openapi.components,
     });
   const workerView = validator('/checkouts/{reference}/workers');
@@ -510,7 +513,7 @@ test('HS2-3KNAPN real worker view and integration strategy responses match the O
         await hs('edit', slug, '--up-next', ...tags.flatMap((tag) => ['--tag', tag]));
         slugs.push(slug);
       }
-      refused = slugs[1];
+      refused = defined(slugs[1]);
       const lease = ['--route', 'human', '--lease-seconds', '3600', '--all-participants-upgraded'];
       await pool(
         'register',
@@ -725,8 +728,8 @@ test('HS2-ZR8B4N real provisional and lost claim standings match the OpenAPI con
       created.push(await server.request<{ id: string; slug: string }>('/tickets', 'POST', { title }));
     const [provisional, lost, exclusive] = created;
     for (const ticket of [provisional, exclusive])
-      await server.request(`/tickets/${ticket.id}/claim`, 'POST', { worker: 'worker-a', lease_minutes: 30 });
-    await server.request(`/tickets/${lost.id}/claim`, 'POST', { worker: 'worker-b', lease_minutes: 30 });
+      await server.request(`/tickets/${defined(ticket).id}/claim`, 'POST', { worker: 'worker-a', lease_minutes: 30 });
+    await server.request(`/tickets/${defined(lost).id}/claim`, 'POST', { worker: 'worker-b', lease_minutes: 30 });
     const gitPath = async (name: string) =>
       (
         await promisify(execFile)('git', ['rev-parse', '--git-path', name], {
@@ -737,14 +740,14 @@ test('HS2-ZR8B4N real provisional and lost claim standings match the OpenAPI con
     const absolute = (path: string) => (path.startsWith('/') ? path : join(server.store, path));
     await writeFile(
       absolute(await gitPath('hotsheet-provisional-claims.json')),
-      JSON.stringify({ [provisional.id]: { claim_id: '01JSYNTHETICATTEMPT0000000', worker: 'worker-a' } }),
+      JSON.stringify({ [defined(provisional).id]: { claim_id: '01JSYNTHETICATTEMPT0000000', worker: 'worker-a' } }),
     );
     await writeFile(
       absolute(await gitPath('hotsheet-claim-conflicts.json')),
       JSON.stringify([
         {
-          ticket: lost.id,
-          slug: lost.slug,
+          ticket: defined(lost).id,
+          slug: defined(lost).slug,
           worker: 'worker-a',
           holder: 'worker-b',
           detected_at: '2026-11-24T12:00:00Z',
@@ -754,19 +757,19 @@ test('HS2-ZR8B4N real provisional and lost claim standings match the OpenAPI con
     const rows = await server.request<Array<{ id: string; claim_standing?: unknown }>>('/tickets');
     for (const value of rows) expect(rowSchema(value), JSON.stringify(rowSchema.errors)).toBe(true);
     const standing = (id: string) => rows.find((value) => value.id === id)?.claim_standing;
-    expect(standing(provisional.id)).toEqual({ kind: 'provisional' });
-    expect(standing(lost.id)).toEqual({
+    expect(standing(defined(provisional).id)).toEqual({ kind: 'provisional' });
+    expect(standing(defined(lost).id)).toEqual({
       kind: 'lost',
       worker: 'worker-a',
       holder: 'worker-b',
       detected_at: '2026-11-24T12:00:00Z',
     });
-    expect(standing(exclusive.id)).toBeUndefined();
+    expect(standing(defined(exclusive).id)).toBeUndefined();
     for (const [ticket, expected] of [
       [provisional, { kind: 'provisional' }],
       [exclusive, undefined],
     ] as const) {
-      const detail = await server.request<{ claim_standing?: unknown }>(`/tickets/${ticket.id}`);
+      const detail = await server.request<{ claim_standing?: unknown }>(`/tickets/${defined(ticket).id}`);
       expect(ticketSchema(detail), JSON.stringify(ticketSchema.errors)).toBe(true);
       expect(detail.claim_standing).toEqual(expected);
     }
@@ -775,14 +778,14 @@ test('HS2-ZR8B4N real provisional and lost claim standings match the OpenAPI con
       `/checkouts/${server.checkoutId}/tickets`,
     );
     const listed = (page.tickets ?? (page as unknown as Array<{ id: string; claim_standing?: unknown }>)).find(
-      (value) => value.id === provisional.id,
+      (value) => value.id === defined(provisional).id,
     );
     expect(listed?.claim_standing).toEqual({ kind: 'provisional' });
     // Released, the provisional record no longer marks the ticket.
-    await server.request(`/tickets/${provisional.id}/release`, 'POST', { worker: 'worker-a' });
-    expect((await server.request<{ claim_standing?: unknown }>(`/tickets/${provisional.id}`)).claim_standing).toBe(
-      undefined,
-    );
+    await server.request(`/tickets/${defined(provisional).id}/release`, 'POST', { worker: 'worker-a' });
+    expect(
+      (await server.request<{ claim_standing?: unknown }>(`/tickets/${defined(provisional).id}`)).claim_standing,
+    ).toBe(undefined);
   } finally {
     await server.stop();
   }
@@ -802,7 +805,9 @@ test('HS2-FMHH9Y real resource-claim responses match the OpenAPI contract', asyn
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: number, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[String(status)].content['application/json'].schema,
+      ...defined(
+        defined(defined(defined(openapi.paths[path])[method]).responses[String(status)]).content['application/json'],
+      ).schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -900,7 +905,8 @@ test('HS2-J8PRTV real target capacity and admission responses match the OpenAPI 
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -970,7 +976,8 @@ test('HS2-W27N1D real project type and orchestration project responses match the
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -1041,7 +1048,8 @@ test('HS2-GDJXGZ real orchestration session and hosted target session responses 
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -1085,7 +1093,7 @@ test('HS2-GDJXGZ real orchestration session and hosted target session responses 
       actor: person,
     };
     const startRequest = ajv.compile({
-      ...openapi.paths[hostedPath].post.requestBody!.content['application/json'].schema,
+      ...defined(defined(defined(openapi.paths[hostedPath]).post).requestBody!.content['application/json']).schema,
       components: openapi.components,
     });
     expect(startRequest(start), JSON.stringify(startRequest.errors)).toBe(true);
@@ -1172,7 +1180,8 @@ test('HS2-WN0MXZ real hosted validation responses match the OpenAPI contract', a
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -1255,7 +1264,8 @@ test('HS2-WDQZ37 real hosted target gate responses match the OpenAPI contract', 
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -1325,7 +1335,8 @@ test('HS2-G3VAK4 real hosted target deployment responses match the OpenAPI contr
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -1385,7 +1396,8 @@ test('HS2-WBREDM real run reconciliation and control responses match the OpenAPI
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -1534,7 +1546,8 @@ test('HS2-42TARA and HS2-2CR7H3 real readiness plan responses match the OpenAPI 
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -1784,7 +1797,8 @@ test('HS2-JSF985 real provisional work responses match the OpenAPI contract', as
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -1879,7 +1893,7 @@ test('HS2-JSF985 real provisional work responses match the OpenAPI contract', as
     });
     expect(linked.status, JSON.stringify(linked.body)).toBe(200);
     const gateId = (linked.body.gate as { gate_id: string }).gate_id;
-    const defined = await act('define', {
+    const definedStep = await act('define', {
       ticket: { native_id: orchestration.id },
       target_id: target,
       connection_id: first.connection_id,
@@ -1888,9 +1902,9 @@ test('HS2-JSF985 real provisional work responses match the OpenAPI contract', as
         { kind: 'ticket', target_id: target, connection_id: first.connection_id, native_id: first.id, gates: 'ci' },
       ],
     });
-    expect(defined.body.level).toBe('provisional');
-    expect(defined.body.speculation).toBeUndefined();
-    const stepId = (defined.body.step as { step_id: string }).step_id;
+    expect(definedStep.body.level).toBe('provisional');
+    expect(definedStep.body.speculation).toBeUndefined();
+    const stepId = (definedStep.body.step as { step_id: string }).step_id;
 
     // Without the orchestration policy's opt-in the refusal is the one it always was.
     const refused = await dispatch(second.id, 'op-contract-provisional');
@@ -2002,7 +2016,8 @@ test('HS2-ECWG50 real scheduler responses match the OpenAPI contract', async () 
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -2047,15 +2062,15 @@ test('HS2-ECWG50 real scheduler responses match the OpenAPI contract', async () 
     const work = await server.request<{ id: string; connection_id: string }>('/tickets', 'POST', {
       title: 'Synthetic ready work',
     });
-    const defined = await send('POST', `${base}/readiness/define`, {
+    const definedStep = await send('POST', `${base}/readiness/define`, {
       ticket: { native_id: orchestration.id },
       target_id: target,
       connection_id: work.connection_id,
       native_id: work.id,
       actor,
     });
-    expect(defined.status, JSON.stringify(defined.body)).toBe(200);
-    const stepId = (defined.body.step as { step_id: string }).step_id;
+    expect(definedStep.status, JSON.stringify(definedStep.body)).toBe(200);
+    const stepId = (definedStep.body.step as { step_id: string }).step_id;
     const act = async (operation: string, body: Record<string, unknown>, schema: string) => {
       const answer = await send('POST', `${base}/scheduler/${operation}`, { ...body, actor });
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);
@@ -2178,7 +2193,8 @@ test('HS2-2FG91X real resource requirement and contention responses match the Op
   const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
-      ...openapi.paths[path][method].responses[status].content['application/json'].schema,
+      ...defined(defined(defined(defined(openapi.paths[path])[method]).responses[status]).content['application/json'])
+        .schema,
       components: openapi.components,
     });
     expect(validate(value), `${method} ${path} ${status}: ${JSON.stringify(validate.errors)}`).toBe(true);
@@ -2226,7 +2242,7 @@ test('HS2-2FG91X real resource requirement and contention responses match the Op
     });
 
     // A step declares the resources its session must hold.
-    const defined = await send('POST', `${base}/readiness/define`, {
+    const definedStep = await send('POST', `${base}/readiness/define`, {
       ticket: { native_id: orchestration.id },
       target_id: target,
       connection_id: work.connection_id,
@@ -2234,9 +2250,9 @@ test('HS2-2FG91X real resource requirement and contention responses match the Op
       resources: [vm, { namespace: 'ports', resource: '8080' }],
       actor,
     });
-    expect(defined.status, JSON.stringify(defined.body)).toBe(200);
-    matches(readinessRoute, 'post', '200', defined.body);
-    const step = defined.body.step as { step_id: string; resources: object[] };
+    expect(definedStep.status, JSON.stringify(definedStep.body)).toBe(200);
+    matches(readinessRoute, 'post', '200', definedStep.body);
+    const step = definedStep.body.step as { step_id: string; resources: object[] };
     shaped('PlanStep', step);
     expect(step.resources).toEqual([{ namespace: 'ports', resource: '8080' }, vm]);
     const ready = await send('POST', `${base}/readiness/ready`, { actor });

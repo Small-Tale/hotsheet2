@@ -12,6 +12,7 @@ import {
   SlotLeases,
   windowPageLifecycle,
 } from './change-poll-slot-leases';
+import { defined } from './test-defined';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -279,10 +280,10 @@ describe('direct-poll slot leases without Web Locks (HS2-QS2P6B)', () => {
     expect(opened).toHaveLength(0);
     const received: SlotLeaseMessage[] = [];
     bus?.listen((message) => received.push(message));
-    expect(opened[0].name).toBe('hotsheet-direct-change-poll-leases');
-    opened[0].onmessage?.({ data: { type: 'bogus', from: 'x' } } as MessageEvent);
-    opened[0].onmessage?.({ data: 'garbage' } as MessageEvent);
-    opened[0].onmessage?.({ data: { type: 'release', from: 'x', id: 'x:1' } } as MessageEvent);
+    expect(opened[0]?.name).toBe('hotsheet-direct-change-poll-leases');
+    defined(opened[0]).onmessage?.({ data: { type: 'bogus', from: 'x' } } as MessageEvent);
+    defined(opened[0]).onmessage?.({ data: 'garbage' } as MessageEvent);
+    defined(opened[0]).onmessage?.({ data: { type: 'release', from: 'x', id: 'x:1' } } as MessageEvent);
     expect(received).toEqual([{ type: 'release', from: 'x', id: 'x:1' }]);
     vi.stubGlobal('BroadcastChannel', undefined);
     expect(broadcastLeaseBus()).toBeNull();

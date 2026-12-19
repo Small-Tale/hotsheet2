@@ -35,17 +35,26 @@ import type { TicketStatus } from './status-badge';
 import { getPriorityPresentation, type TicketPriority } from './ticket-row';
 import { TICKET_STATUS_CHOICES } from './ticket-status-menu';
 
-export const TICKET_CONTEXT_ACTIONS: ReadonlyArray<{
+interface TicketContextAction {
   action: string;
   icon: IconNode;
   iconName: string;
   danger?: boolean;
-}> = [
-  { action: 'Open ticket', icon: SquareArrowOutUpRight, iconName: 'square-arrow-out-up-right' },
+}
+
+const OPEN_TICKET_CONTEXT_ACTION: TicketContextAction = {
+    action: 'Open ticket',
+    icon: SquareArrowOutUpRight,
+    iconName: 'square-arrow-out-up-right',
+  },
+  TOGGLE_UP_NEXT_CONTEXT_ACTION: TicketContextAction = { action: 'Toggle Up Next', icon: Star, iconName: 'star' };
+
+export const TICKET_CONTEXT_ACTIONS: readonly TicketContextAction[] = [
+  OPEN_TICKET_CONTEXT_ACTION,
   { action: 'Change category', icon: Shapes, iconName: 'shapes' },
   { action: 'Change priority', icon: Gauge, iconName: 'gauge' },
   { action: 'Change Status', icon: CircleDot, iconName: 'circle-dot' },
-  { action: 'Toggle Up Next', icon: Star, iconName: 'star' },
+  TOGGLE_UP_NEXT_CONTEXT_ACTION,
   { action: 'Add tag', icon: Tag, iconName: 'tag' },
   { action: 'Remove tag', icon: Tags, iconName: 'tags' },
   { action: 'Duplicate ticket', icon: Copy, iconName: 'copy' },
@@ -357,10 +366,14 @@ export function TicketRowContextMenu({
   // Keep the Up Next toggle at the top of the first action section (HS2-R3ZS3V).
   if (upNextEligible && !hideUpNext)
     entries.push(
-      contextEntry(TICKET_CONTEXT_ACTIONS[4], !canBulkUpdate || Boolean(upNextDisabledReason), upNextDisabledReason),
+      contextEntry(
+        TOGGLE_UP_NEXT_CONTEXT_ACTION,
+        !canBulkUpdate || Boolean(upNextDisabledReason),
+        upNextDisabledReason,
+      ),
     );
   // "Open ticket" opens one ticket; the copy action follows the full selection (HS2-F0XZAX).
-  if (selectionCount <= 1) entries.push(contextEntry(TICKET_CONTEXT_ACTIONS[0]));
+  if (selectionCount <= 1) entries.push(contextEntry(OPEN_TICKET_CONTEXT_ACTION));
   entries.push(
     contextEntry({
       ...COPY_TICKET_IDS_CONTEXT_ACTION,

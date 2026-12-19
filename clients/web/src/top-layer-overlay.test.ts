@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { defined } from './test-defined';
 import {
   dismissLiftedOverlay,
   openModalDialogs,
@@ -142,7 +143,7 @@ describe('top-layer overlays (HS2-Z9PQSC)', () => {
     expect(container.selectors[0]).toBe(`[${TOP_LAYER_OVERLAY_ATTRIBUTE}][popover]`);
     expect(closed.showPopover).toHaveBeenCalledTimes(1);
     expect(closed.dispatchEvent).toHaveBeenCalledTimes(1);
-    expect(closed.dispatchEvent.mock.calls[0][0].type).toBe(TOP_LAYER_PRESENTED_EVENT);
+    expect(defined(closed.dispatchEvent.mock.calls[0])[0].type).toBe(TOP_LAYER_PRESENTED_EVENT);
     expect(alreadyOpen.showPopover).not.toHaveBeenCalled();
     expect(detached.showPopover).not.toHaveBeenCalled();
   });

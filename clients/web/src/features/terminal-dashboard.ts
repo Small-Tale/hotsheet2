@@ -177,7 +177,7 @@ export function createTerminalDashboardController(dependencies: TerminalDashboar
     const generation = quiet ? terminalDashboardGeneration : ++terminalDashboardGeneration,
       openProjects = [...projects.value],
       fetchProjects = targetProject ? openProjects.filter((project) => project.id === targetProject.id) : openProjects,
-      versions = fetchProjects.map((project) => terminalSnapshotRefresh.begin(project.id));
+      fetches = fetchProjects.map((project) => ({ project, version: terminalSnapshotRefresh.begin(project.id) }));
     if (!quiet) {
       terminalDashboardLoading.value = true;
       terminalDashboardMessage.value = '';
@@ -199,13 +199,14 @@ export function createTerminalDashboardController(dependencies: TerminalDashboar
             defaultNames = defaultTerminalNames(owned, aiToolLabel),
             sessions = owned.map((session, index) => {
               const localName = terminalNames()[terminalNameKey(current.id, session.id)];
+              const defaultName = defaultNames[index] ?? '';
               return {
                 ...session,
                 scrollback: '',
                 projectId: current.id,
                 projectName: current.name,
-                title: terminalTitle(localName, session.name, defaultNames[index]),
-                defaultTitle: defaultNames[index],
+                title: terminalTitle(localName, session.name, defaultName),
+                defaultTitle: defaultName,
                 named: Boolean(localName || session.name),
               };
             });
@@ -220,14 +221,14 @@ export function createTerminalDashboardController(dependencies: TerminalDashboar
         }
       }),
     );
-    fetchProjects.forEach((project, index) => {
-      terminalSnapshotRefresh.settle(project.id, versions[index]);
+    fetches.forEach(({ project, version }) => {
+      terminalSnapshotRefresh.settle(project.id, version);
     });
     if (!quiet && generation !== terminalDashboardGeneration) return;
     // A failed fetch is not a resumed session. Keep the last snapshot for still-open projects.
     const merged = terminalSnapshotRefresh.merge(
       terminalGroups.peek(),
-      results.map((group, index) => ({ projectId: fetchProjects[index].id, version: versions[index], group })),
+      fetches.map(({ project, version }, index) => ({ projectId: project.id, version, group: results[index] })),
       projects.value.map((project) => project.id),
     );
     applyAiConnectionStates(merged);

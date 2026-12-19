@@ -44,7 +44,7 @@ if (webkitGuard.warn) console.warn(webkitGuard.warn);
 if (webkitGuard.refuse) throw new Error(webkitGuard.refuse);
 const localWorkers = localPlaywrightWorkers({
   cpus: availableParallelism(),
-  load1: loadavg()[0],
+  load1: loadavg()[0] ?? 0,
   override: process.env.HOTSHEET_PLAYWRIGHT_WORKERS,
   ci: Boolean(process.env.CI),
 });

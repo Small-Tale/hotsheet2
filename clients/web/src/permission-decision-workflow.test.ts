@@ -14,6 +14,7 @@ import {
   type WirePermissionRequest,
 } from './permission-notifications';
 import { remoteProjectId } from './remote-projects/identity';
+import { defined } from './test-defined';
 
 const project = (id: string): Project => ({
   id,
@@ -62,9 +63,9 @@ function deferred<T>() {
 describe('permission decision workflow (HS2-GGJ57M)', () => {
   it('forwards the reviewed matcher only with a remembered decision', async () => {
     const { projects, inbox, send, workflow } = setup();
-    inbox.reconcile(projects.value[0], [request(1)], []);
+    inbox.reconcile(defined(projects.value[0]), [request(1)], []);
     const pattern = { version: 1 as const, kind: 'template' as const, expression: 'npm run {{token}}' };
-    await workflow.resolvePermission(inbox.pending()[0], 'allow', 'chat', false, true, undefined, pattern);
+    await workflow.resolvePermission(defined(inbox.pending()[0]), 'allow', 'chat', false, true, undefined, pattern);
     expect(send).toHaveBeenCalledWith(
       projects.value[0],
       expect.objectContaining({ id: 1 }),
@@ -77,9 +78,9 @@ describe('permission decision workflow (HS2-GGJ57M)', () => {
   });
   it('groups remembered answers into one send and marks rules stale', async () => {
     const { projects, inbox, send, workflow } = setup();
-    inbox.reconcile(projects.value[0], [request(1), request(2)], []);
+    inbox.reconcile(defined(projects.value[0]), [request(1), request(2)], []);
     workflow.freshPermissionRules.value = new Set(['a', 'b']);
-    await workflow.resolvePermission(inbox.pending()[0], 'allow', 'always', false, true, 'safe command');
+    await workflow.resolvePermission(defined(inbox.pending()[0]), 'allow', 'always', false, true, 'safe command');
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
       projects.value[0],
@@ -97,8 +98,17 @@ describe('permission decision workflow (HS2-GGJ57M)', () => {
 
   it('forwards the automatic Allow Once review continuation flag (HS2-WZK2QK)', async () => {
     const { projects, inbox, send, workflow } = setup();
-    inbox.reconcile(projects.value[0], [request(1)], []);
-    await workflow.resolvePermission(inbox.pending()[0], 'allow', 'once', true, false, undefined, undefined, true);
+    inbox.reconcile(defined(projects.value[0]), [request(1)], []);
+    await workflow.resolvePermission(
+      defined(inbox.pending()[0]),
+      'allow',
+      'once',
+      true,
+      false,
+      undefined,
+      undefined,
+      true,
+    );
     expect(send).toHaveBeenCalledWith(
       projects.value[0],
       expect.objectContaining({ id: 1 }),
@@ -113,29 +123,29 @@ describe('permission decision workflow (HS2-GGJ57M)', () => {
 
   it('sends once per grouped one-time answer and restores only a failed request', async () => {
     const { projects, inbox, send, workflow } = setup();
-    inbox.reconcile(projects.value[0], [request(1), request(2)], []);
+    inbox.reconcile(defined(projects.value[0]), [request(1), request(2)], []);
     send.mockImplementation(async (_project, item) => {
       if (item.id === 2) throw new Error('offline');
     });
-    await workflow.resolvePermission(inbox.pending()[0], 'deny', 'once');
+    await workflow.resolvePermission(defined(inbox.pending()[0]), 'deny', 'once');
     expect(send).toHaveBeenCalledTimes(2);
     expect(inbox.pending().map((item) => item.id)).toEqual([2]);
     expect(workflow.permissionResolutionErrors.value['a:2']).toContain('offline');
     send.mockResolvedValue(undefined);
-    await workflow.resolvePermission(inbox.pending()[0], 'deny', 'once');
+    await workflow.resolvePermission(defined(inbox.pending()[0]), 'deny', 'once');
     expect(inbox.pending()).toEqual([]);
     expect(workflow.permissionResolutionErrors.value['a:2']).toBeUndefined();
   });
 
   it('cancels a failed automatic answer and treats a missing request as externally resolved', async () => {
     const { projects, inbox, timer, send, workflow } = setup();
-    inbox.reconcile(projects.value[0], [request(1)], []);
+    inbox.reconcile(defined(projects.value[0]), [request(1)], []);
     send.mockRejectedValueOnce(new Error('disconnected'));
-    await workflow.resolvePermission(inbox.pending()[0], 'allow', 'once', true);
+    await workflow.resolvePermission(defined(inbox.pending()[0]), 'allow', 'once', true);
     expect(timer.isCancelled('a:1')).toBe(true);
     expect(inbox.pending().map((item) => item.key)).toEqual(['a:1']);
     send.mockRejectedValueOnce(new ApiHttpError('Gone', 404));
-    await workflow.resolvePermission(inbox.pending()[0], 'allow', 'once');
+    await workflow.resolvePermission(defined(inbox.pending()[0]), 'allow', 'once');
     expect(inbox.pending()).toEqual([]);
     expect(workflow.permissionResolutionErrors.value['a:1']).toBeUndefined();
   });
@@ -157,7 +167,7 @@ describe('permission decision workflow (HS2-GGJ57M)', () => {
     workflow.freshPermissionRules.value = new Set(['a', 'b']);
     workflow.markPermissionRulesStale('a');
     expect([...workflow.freshPermissionRules.value]).toEqual(['b']);
-    inbox.reconcile(projects.value[0], [request(3)], []);
+    inbox.reconcile(defined(projects.value[0]), [request(3)], []);
     projects.value = [project('b')];
     await workflow.refreshPermissions('a');
     // The full refresh drops requests owned by a closed project.
@@ -191,11 +201,11 @@ describe('permission decision workflow (HS2-GGJ57M)', () => {
 
   it('rejects an out-of-order snapshot after an optimistic decision and refreshes again', async () => {
     const { projects, inbox, load, workflow, send } = setup();
-    inbox.reconcile(projects.value[0], [request(1)], []);
+    inbox.reconcile(defined(projects.value[0]), [request(1)], []);
     const old = deferred<{ requests: WirePermissionRequest[]; connections: [] }>();
     load.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ requests: [], connections: [] });
     const refresh = workflow.refreshPermissions('a');
-    await workflow.resolvePermission(inbox.pending()[0], 'allow', 'once');
+    await workflow.resolvePermission(defined(inbox.pending()[0]), 'allow', 'once');
     expect(send).toHaveBeenCalledTimes(1);
     old.resolve({ requests: [request(1)], connections: [] });
     await refresh;
@@ -231,13 +241,13 @@ describe('unattributed permission requests in machine scope (HS2-VA5MGY)', () =>
     await workflow.refreshPermissions();
     expect(inbox.pending().map((item) => item.key)).toEqual(['machine:local:1', 'machine:local:2', 'machine:local:3']);
     expect(inbox.pending().every((item) => item.machineScope === 'machine:local' && item.projectId === 'a')).toBe(true);
-    expect(inbox.pending()[0].projectName).toBe(THIS_MACHINE_LABEL);
+    expect(inbox.pending()[0]?.projectName).toBe(THIS_MACHINE_LABEL);
     expect([badges(inbox, 'a'), badges(inbox, 'b')]).toEqual([0, 0]);
     expect([shown(inbox, 'a'), shown(inbox, 'b')]).toEqual([3, 3]);
-    expect(automationDecides(inbox.pending()[0])).toBe(false);
+    expect(automationDecides(defined(inbox.pending()[0]))).toBe(false);
 
     // One answer posts once, through the carrier tab's API.
-    await workflow.resolvePermission(inbox.pending()[0], 'deny', 'once');
+    await workflow.resolvePermission(defined(inbox.pending()[0]), 'deny', 'once');
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
       projects.value[0],

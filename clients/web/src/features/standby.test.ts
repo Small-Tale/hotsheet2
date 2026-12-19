@@ -9,6 +9,7 @@ import { createLiveStateStore } from '../live-state';
 import { allProjectLiveStates, createRemoteLiveStates } from '../remote-live-states';
 import { remoteProjectId } from '../remote-projects/identity';
 import type { StandbySettingsView } from '../standby';
+import { defined } from '../test-defined';
 import { createStandbyController, type StandbyApi, type StandbyLiveStates } from './standby';
 
 const view = (enabled: boolean, idle: number, configured: Partial<StandbySettingsView['configured']> = {}) => ({
@@ -434,7 +435,7 @@ describe('standby controller (HS2-EQVZTZ)', () => {
       });
       expect(controller.awayDigest.value?.costUsd).toBe(6.2);
       expect(windowTokens).toHaveBeenCalledTimes(1);
-      const [stores, sinceMs, untilMs] = windowTokens.mock.calls[0];
+      const [stores, sinceMs, untilMs] = defined(windowTokens.mock.calls[0]);
       expect(stores).toEqual([{ projectId: 'p1', store: live(1).store }]);
       expect(untilMs).toBeGreaterThanOrEqual(sinceMs);
     });

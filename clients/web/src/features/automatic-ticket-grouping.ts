@@ -184,7 +184,7 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
   /** One toast for a chunk no tool could answer; a single attempt keeps its original wording. */
   function failureToast({ failures, untried }: { failures: AttemptFailure[]; untried: string[] }): string {
     const [only] = failures;
-    if (failures.length === 1 && untried.length === 0)
+    if (only && failures.length === 1 && untried.length === 0)
       return only.kind === 'turn'
         ? `Automatic grouping failed: ${only.message} No group was changed.`
         : `Automatic grouping could not use ${only.label}’s answer: ${only.message} No group was changed.`;
@@ -206,7 +206,8 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
       return false;
     }
     const candidates = selections();
-    if (candidates.length === 0) {
+    const [firstCandidate] = candidates;
+    if (!firstCandidate) {
       showToast('Automatic grouping needs an AI tool. Set one up in AI settings; no group was changed.');
       return false;
     }
@@ -216,7 +217,7 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
       // The AI answers by slug; each answer applies only to the selected tickets carrying it (HS2-0SB96H).
       keysBySlug = new Map<string, string[]>();
     for (const row of targetRows) keysBySlug.set(row.slug, [...(keysBySlug.get(row.slug) ?? []), row.qualified_id]);
-    const label = toolLabel(candidates[0].tool);
+    const label = toolLabel(firstCandidate.tool);
     busy.value = `Asking ${label} to choose groups…`;
     try {
       // HS2-4H6XJ1: each ticket gets its own group; a large selection is asked about in chunks.

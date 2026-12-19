@@ -4,6 +4,7 @@ import { proxyProjectRequest } from '../src/project-bridge';
 import type { DesktopRemoteServer } from '../src/remote-projects/client';
 import type { CredentialAccessUpdate } from '../src/remote-projects/credential-access';
 import { remoteProjectId } from '../src/remote-projects/identity';
+import { defined } from '../src/test-defined';
 import { routeProjectChangeSocket } from './real-ticket-server';
 import { pairedStartupFixture } from './remote-startup-fixture';
 import { waitForSettledMotion } from './settled-motion';
@@ -14,7 +15,7 @@ test('HS2-286111 names either Mac during restored startup and clears the Keychai
 }) => {
   test.setTimeout(120_000);
   const fixture = await pairedStartupFixture(1);
-  const checkout = fixture.checkouts[0];
+  const checkout = defined(fixture.checkouts[0]);
   const projectId = remoteProjectId(fixture.binding, checkout);
   const opens: Route[] = [];
   const statusReads: Route[] = [];
@@ -51,7 +52,7 @@ test('HS2-286111 names either Mac during restored startup and clears the Keychai
         parts = url.pathname.split('/'),
         path = `/${parts.slice(4).join('/')}${url.search}`;
       const response = await proxyProjectRequest(
-        decodeURIComponent(parts[3]),
+        decodeURIComponent(defined(parts[3])),
         path,
         new Request(url, {
           method: request.method(),

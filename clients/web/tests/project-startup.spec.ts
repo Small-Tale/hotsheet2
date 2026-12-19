@@ -3,6 +3,7 @@ import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
 import type { Capabilities } from '../src/api';
 import type { Project } from '../src/interactions/types';
 import { remoteProjectId } from '../src/remote-projects/identity';
+import { defined } from '../src/test-defined';
 import { projectTab } from './open-mocked-project';
 import { expectDroppedPhoneInspector } from './phone-stack';
 import { waitForSettledMotion } from './settled-motion';
@@ -145,7 +146,7 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
             default: true,
             capabilities,
           },
-          ...(fullTicketGates.has(path.split('/')[3])
+          ...(fullTicketGates.has(defined(path.split('/')[3]))
             ? [
                 {
                   connection_id: 'github-main',
@@ -160,7 +161,7 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
         ],
       });
     if (path.endsWith('/tickets')) {
-      const name = path.split('/')[3];
+      const name = defined(path.split('/')[3]);
       const remoteFixture = decodeURIComponent(name).startsWith('remote:');
       await ticketGates.get(name)?.promise;
       if (url.searchParams.get('source') !== 'git') await fullTicketGates.get(name)?.promise;
@@ -217,7 +218,7 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
       path,
     );
     if (single && ['GET', 'PATCH'].includes(request.method())) {
-      const name = single[1];
+      const name = defined(single[1]);
       if (request.method() === 'PATCH') {
         const body = request.postDataJSON() as Record<string, unknown>;
         patches.push({ project: name, body });
@@ -381,7 +382,7 @@ test('desktop source choice keeps two same-id remote projects in distinct tabs (
     path: 'target/visual-captures/hs2-bt4kn6-two-hosts-returned-wide.png',
     animations: 'disabled',
   });
-  remotes[0].last_failure = 'Synthetic host unavailable';
+  defined(remotes[0]).last_failure = 'Synthetic host unavailable';
   await add().click();
   await choice.getByRole('button', { name: 'Remote Project' }).click();
   await expect(dialog.getByRole('button', { name: 'Retry Studio' })).toBeVisible();
@@ -1378,7 +1379,7 @@ test('lists remote servers and projects as rows with an overflow menu (HS2-A5CKQ
         const lines = [...range.getClientRects()];
         return {
           lineCount: new Set(lines.map((line) => Math.round(line.top))).size,
-          top: lines[0].top,
+          top: lines[0]!.top,
           right: Math.max(...lines.map((line) => line.right)),
           labelBottom: label.bottom,
           commandLeft: command.left,
@@ -1451,13 +1452,13 @@ async function remoteRegistryFixture(page: Page, hosts: Array<{ id: string; labe
     if (path === '/__hotsheet/remotes/selected-projects') return route.fulfill({ json: selected });
     const lifetime = /^\/__hotsheet\/remotes\/([^/]+)\/(session|renew)$/.exec(path);
     if (lifetime) {
-      const failure = failures.get(lifetime[1]);
-      if (lifetime[2] === 'renew' && failure) sessions.set(lifetime[1], { renewal_requested_at: 1 });
+      const failure = failures.get(defined(lifetime[1]));
+      if (lifetime[2] === 'renew' && failure) sessions.set(defined(lifetime[1]), { renewal_requested_at: 1 });
       return route.fulfill({
         json:
           failure && lifetime[2] === 'session'
             ? { binding_id: lifetime[1], failure }
-            : { binding_id: lifetime[1], device: sessions.get(lifetime[1]) },
+            : { binding_id: lifetime[1], device: sessions.get(defined(lifetime[1])) },
       });
     }
     const match = /^\/__hotsheet\/remotes\/([^/]+)\/(?:checkouts|projects\/([^/]+)(\/open)?)$/.exec(path);
@@ -1926,7 +1927,7 @@ for (const [phase, failure, first] of [
       .click();
     const panel = page.locator(`[data-remote-project-placeholder="${phase}"]`);
     const buttons = [panel.getByRole('button', { name: first }), panel.getByRole('button', { name: 'Check Again' })];
-    await expect(buttons[1]).toBeVisible();
+    await expect(defined(buttons[1])).toBeVisible();
     // The Row's `xs` gap, resolved from the public Kerf token in this theme.
     const gap = await page.evaluate(() => {
       const probe = document.createElement('div');
@@ -1946,8 +1947,8 @@ for (const [phase, failure, first] of [
         ['wide-again', 1440, 900],
       ] as const) {
         await page.setViewportSize({ width, height });
-        await expect(buttons[0]).toBeInViewport();
-        await expect(buttons[1]).toBeInViewport();
+        await expect(defined(buttons[0])).toBeInViewport();
+        await expect(defined(buttons[1])).toBeInViewport();
         await page.screenshot({
           path: `target/visual-captures/hs2-2n2f4y-${phase}-${scheme}-${step}.png`,
           animations: 'disabled',

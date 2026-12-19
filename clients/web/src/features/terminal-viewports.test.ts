@@ -9,6 +9,7 @@ import {
   TERMINAL_VIEWPORT_RESUME_EVENT,
   type TerminalFocusRequest,
 } from '../terminal-viewport';
+import { defined } from '../test-defined';
 import { createTerminalViewportsController, terminalViewportConfiguration } from './terminal-viewports';
 
 vi.mock('../terminal-viewport', async (original) => ({
@@ -83,14 +84,14 @@ describe('terminal viewport feature ownership (HS2-DHYGXJ)', () => {
     owner.syncTerminalViewportMounts();
     owner.syncTerminalViewportMounts();
     expect(mount).toHaveBeenCalledTimes(1);
-    expect(mount.mock.calls[0][1]).toMatchObject({
+    expect(defined(mount.mock.calls[0])[1]).toMatchObject({
       url: 'wss://example.test/api/a/terminals/one/attach',
       autoFocus: false,
     });
     expect(pending.terminalId).toBe('different');
-    mount.mock.calls[0][1].onTicketReference?.('HS2-ABC123');
+    defined(mount.mock.calls[0])[1].onTicketReference?.('HS2-ABC123');
     expect(openTicketReference).toHaveBeenCalledWith(first, 'HS2-ABC123', undefined, 'a');
-    mount.mock.calls[0][1].onTicketReference?.('invalid');
+    defined(mount.mock.calls[0])[1].onTicketReference?.('invalid');
     expect(openTicketReference).toHaveBeenCalledTimes(1);
     elements = [];
     owner.syncTerminalViewportMounts();
@@ -103,7 +104,7 @@ describe('terminal viewport feature ownership (HS2-DHYGXJ)', () => {
     elements = [second];
     owner.syncTerminalViewportMounts();
     expect(mount).toHaveBeenCalledTimes(2);
-    expect(mount.mock.calls[1][1]).toMatchObject({
+    expect(defined(mount.mock.calls[1])[1]).toMatchObject({
       url: 'wss://example.test/api/b/terminals/two/attach',
       autoFocus: true,
     });
@@ -135,7 +136,7 @@ describe('terminal viewport feature ownership (HS2-DHYGXJ)', () => {
     const first = viewport('a', 'one', true),
       second = viewport('a', 'two', true);
     const intersect = (target: HTMLElement) => {
-      callbacks[0](
+      defined(callbacks[0])(
         [{ target, isIntersecting: true } as unknown as IntersectionObserverEntry],
         {} as IntersectionObserver,
       );
@@ -156,7 +157,7 @@ describe('terminal viewport feature ownership (HS2-DHYGXJ)', () => {
     intersect(second);
     await paint();
     expect(mount).toHaveBeenCalledTimes(1);
-    expect(mount.mock.calls[0][0]).toBe(second);
+    expect(defined(mount.mock.calls[0])[0]).toBe(second);
     expect(unobserve).toHaveBeenCalledWith(second);
   });
 
@@ -179,12 +180,12 @@ describe('terminal viewport feature ownership (HS2-DHYGXJ)', () => {
     elements = [magnified];
     owner.syncTerminalViewportMounts();
     expect(mount).toHaveBeenCalledWith(magnified, expect.any(Object));
-    expect(mount.mock.results[0].value).toHaveBeenCalledTimes(1);
+    expect(mount.mock.results[0]?.value).toHaveBeenCalledTimes(1);
     await paint();
 
     elements = [restoredPreview];
     owner.syncTerminalViewportMounts();
-    expect(mount.mock.results[1].value).toHaveBeenCalledTimes(1);
+    expect(mount.mock.results[1]?.value).toHaveBeenCalledTimes(1);
     await paint();
     expect(mount).toHaveBeenCalledWith(restoredPreview, expect.any(Object));
     expect(mount).toHaveBeenCalledTimes(3);
@@ -388,7 +389,7 @@ describe('kept-alive terminal viewports across project switches (HS2-WGTQ6X)', (
     // A limit of zero keeps nothing warm: the next parked viewport is disposed at once.
     warmLimit.value = 0;
     owner.enforceWarmTerminalLimit();
-    expect(disposals.get(views[4])).toHaveBeenCalledTimes(1);
+    expect(disposals.get(defined(views[4]))).toHaveBeenCalledTimes(1);
     const again = keepAlive('p0', 'one');
     show(again);
     show();
@@ -484,7 +485,7 @@ describe('live grid viewports survive a re-rendered container (HS2-AMNNBR, HS2-T
       expect(mount, step).toHaveBeenCalledTimes(6);
       for (const [index, placeholder] of placeholders.entries()) {
         expect(placeholder.replacedBy, step).toBe(originals[index]);
-        expect(originals[index].events.at(-1), step).toBe(TERMINAL_VIEWPORT_REPARENT_EVENT);
+        expect(originals[index]?.events.at(-1), step).toBe(TERMINAL_VIEWPORT_REPARENT_EVENT);
       }
       current = placeholders;
     }
@@ -591,7 +592,7 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
     closest(selector: string): FakeNode | null {
       const match = /^\[data-([\w-]+)="([^"]*)"\]$/.exec(selector);
       if (!match) return null;
-      const key = match[1].replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
+      const key = defined(match[1]).replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
       if (this.dataset[key] === match[2]) return this;
       return this.parentElement?.closest(selector) ?? null;
     }
@@ -692,11 +693,11 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
       grid = view.tile('x');
     view.sync();
     await paint();
-    const instance = grid.preview.children[0];
+    const instance = defined(grid.preview.children[0]);
     expect(instance.dataset).toMatchObject({ displayMode: 'interactive', mountPolicy: 'keep-alive' });
     expect(grid.preview.dataset.hostingInstance).toBe('true');
     expect(mount).toHaveBeenCalledTimes(1);
-    expect(mount.mock.calls[0][1]).toMatchObject({ initialTilePresentation: true, autoFocus: false });
+    expect(defined(mount.mock.calls[0])[1]).toMatchObject({ initialTilePresentation: true, autoFocus: false });
 
     const back = view.drawer('x');
     view.sync();
@@ -728,10 +729,10 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
     expect(x.preview.children).toHaveLength(1);
     expect(y.preview.children).toHaveLength(1);
     expect(z.preview.children).toHaveLength(0);
-    const firstInstance = x.preview.children[0];
+    const firstInstance = defined(x.preview.children[0]);
     expect(mount.mock.calls.map(([element]) => element)).toEqual([
-      asElement(x.preview.children[0]),
-      asElement(y.preview.children[0]),
+      asElement(defined(x.preview.children[0])),
+      asElement(defined(y.preview.children[0])),
       asElement(z.preview),
     ]);
 
@@ -804,7 +805,7 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
     expect(grid.preview.style).toEqual({});
     await paint();
     expect(mount).toHaveBeenCalledTimes(2);
-    expect(mount.mock.calls[1][0]).toBe(asElement(grid.preview));
+    expect(defined(mount.mock.calls[1])[0]).toBe(asElement(grid.preview));
 
     // The drawer closes again: the tile's lightweight preview gives way to the instance.
     back.session.remove();
@@ -865,7 +866,7 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
       grid = view.tile('x');
     view.sync();
     await paint();
-    const instance = grid.preview.children[0];
+    const instance = defined(grid.preview.children[0]);
     const magnified = view.tile('x', true);
     view.sync();
     expect(instance.parentElement).toBe(magnified.frame);
@@ -886,8 +887,8 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
       y = view.tile('y');
     view.sync();
     await paint();
-    const instanceX = x.preview.children[0],
-      instanceY = y.preview.children[0];
+    const instanceX = defined(x.preview.children[0]),
+      instanceY = defined(y.preview.children[0]);
     x.card.remove();
     const magnified = view.tile('x', true);
     view.sync();
@@ -912,7 +913,7 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
       grid = view.tile('x');
     view.sync();
     await paint();
-    const instance = grid.preview.children[0],
+    const instance = defined(grid.preview.children[0]),
       magnified = view.tile('x', true);
     view.sync();
     expect(instance.parentElement).toBe(magnified.frame);
@@ -930,8 +931,8 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
       y = view.tile('y');
     view.sync();
     await paint();
-    const instanceX = x.preview.children[0],
-      instanceY = y.preview.children[0];
+    const instanceX = defined(x.preview.children[0]),
+      instanceY = defined(y.preview.children[0]);
     x.card.remove();
     const magnified = view.tile('x', true);
     view.sync();
@@ -960,8 +961,8 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
       y = view.tile('y');
     view.sync();
     await paint();
-    const instanceX = x.preview.children[0],
-      instanceY = y.preview.children[0];
+    const instanceX = defined(x.preview.children[0]),
+      instanceY = defined(y.preview.children[0]);
     const drawer = view.drawer('x');
     view.sync();
     expect(instanceX.parentElement).toBe(drawer.session);
@@ -1098,7 +1099,7 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
       view.sync();
       io.show(grid.card, true);
       await paint();
-      const instance = grid.preview.children[0];
+      const instance = defined(grid.preview.children[0]);
       expect(io.watching(grid.card)).toBe(1);
       io.show(grid.card, false);
       expect(tileEvents(instance)).toEqual(['hs-terminal-viewport-park']);

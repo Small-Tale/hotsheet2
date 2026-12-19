@@ -50,7 +50,7 @@ describe('wireDialogFooterFollow (HS2-H307VR)', () => {
   it('observes style writes under the root, and only those', () => {
     const { observed } = harness();
     expect(observed).toHaveLength(1);
-    expect(observed[0].options).toEqual({ subtree: true, attributes: true, attributeFilter: ['style'] });
+    expect(observed[0]?.options).toEqual({ subtree: true, attributes: true, attributeFilter: ['style'] });
   });
 
   it('follows the dialog whose style Kerf republished, once per batch of records', () => {

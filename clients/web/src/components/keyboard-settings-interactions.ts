@@ -76,7 +76,7 @@ export function wireKeyboardSettings(root: HTMLElement, bindings: KeyboardSettin
   lifetime.add(
     delegate(root, 'click', scoped(COMMANDS_AND_AI_ACTIONS.resetShortcut.selector), (_event, target) => {
       const id = shortcutId(target);
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+
       if (!id || !overrides.value[id]) return;
       save(Object.fromEntries(Object.entries(overrides.value).filter(([entryId]) => entryId !== id)));
       if (capturingId.value === id) setCapturing(undefined);

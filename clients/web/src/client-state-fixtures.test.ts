@@ -12,6 +12,7 @@ import { createWorkspaceSearchController, type SidebarSearchCounts } from './fea
 import type { InlineSearchToken } from './inline-search';
 import type { Project } from './interactions/types';
 import { startProjectChangeStream } from './project-change-poll';
+import { defined } from './test-defined';
 import { projectTicketPatch } from './ticket-mutation';
 import { TicketHistory, type TicketPatch } from './ticket-operations';
 import { selectionAfterTicketViewChange, ticketsForView, type TicketView } from './ticket-views';
@@ -304,8 +305,8 @@ describe('portable client-state v1 fixtures (HS2-H6RRZN)', () => {
         await vi.waitFor(() => {
           expect(polls).toHaveLength(index + 1);
         });
-        if (step.error) polls[index].next.reject(new Error(step.error));
-        else polls[index].next.resolve(step.response!);
+        if (step.error) defined(polls[index]).next.reject(new Error(step.error));
+        else defined(polls[index]).next.resolve(step.response!);
         await vi.waitFor(() => {
           expect(polls).toHaveLength(index + 2);
         });

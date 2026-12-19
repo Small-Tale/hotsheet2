@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { NotificationCenterDemo } from './notification-center-demo';
 import {
   advancePermissionRequestDemoCountdown,
@@ -227,7 +228,7 @@ describe('permission demo pattern editor (HS2-9TA5HH)', () => {
   });
 
   it('wires the same editor in the queue and resets it with the entry', () => {
-    const key = notificationCenterDemo.pending.value[0].key;
+    const key = defined(notificationCenterDemo.pending.value[0]).key;
     changePermissionDemoPatternKind('center', key, 'template');
     expect(String(NotificationCenterDemo())).not.toContain('Reviewed pattern');
     resolveNotificationCenterDemo(key, 'allow', 'chat', false);
@@ -249,7 +250,7 @@ describe('NotificationCenter demo decisions (HS2-RCVZZ9)', () => {
   });
 
   it('moves an answered request to the top of history and resets to the fixture', () => {
-    const key = notificationCenterDemo.pending.value[0].key;
+    const key = defined(notificationCenterDemo.pending.value[0]).key;
     expect(notificationCenterDemo.history.value).toHaveLength(2);
     resolveNotificationCenterDemo(key, 'deny', 'once', false);
     expect(notificationCenterDemo.pending.value).toEqual([]);
@@ -262,7 +263,7 @@ describe('NotificationCenter demo decisions (HS2-RCVZZ9)', () => {
   });
 
   it('confirms Always Allow before answering, and Back keeps the request pending', () => {
-    const key = notificationCenterDemo.pending.value[0].key;
+    const key = defined(notificationCenterDemo.pending.value[0]).key;
     resolveNotificationCenterDemo(key, 'allow', 'always', false);
     expect(String(NotificationCenterDemo())).toContain('Confirm Always Allow');
     cancelNotificationCenterDemoRule(key);
@@ -274,9 +275,9 @@ describe('NotificationCenter demo decisions (HS2-RCVZZ9)', () => {
   });
 
   it('Ignore keeps the request listed, marked ignored, and ignores unknown keys', () => {
-    const key = notificationCenterDemo.pending.value[0].key;
+    const key = defined(notificationCenterDemo.pending.value[0]).key;
     ignoreNotificationCenterDemo(key);
-    expect(notificationCenterDemo.pending.value[0].ignored).toBe(true);
+    expect(notificationCenterDemo.pending.value[0]?.ignored).toBe(true);
     expect(notificationCenterDemo.event.value).toContain('stays here until answered');
     resolveNotificationCenterDemo('missing', 'allow', 'once', false);
     expect(notificationCenterDemo.pending.value).toHaveLength(1);

@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { expect, type Page, test } from '@playwright/test';
 import WebSocket, { type RawData, WebSocketServer } from 'ws';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { installProjects, openBothProjects, projects } from './change-stream-project-fixture';
 import { projectTab } from './open-mocked-project';
@@ -92,7 +93,7 @@ test('two tabs share one bridge socket but keep independent project streams (HS2
     const subscriptions = commands.filter((command) => command.type === 'subscribe');
     const send = (client: string, cursor: number) => {
       const subscription = subscriptions.find((item) => item.client === client)!;
-      [...connected][0].send(
+      defined([...connected][0]).send(
         JSON.stringify({
           version: 2,
           type: 'event',

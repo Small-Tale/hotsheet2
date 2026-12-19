@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { terminalDrawerActivation, terminalProjectOwner } from './terminal-project-scope';
+import { defined } from './test-defined';
 
 describe('terminalProjectOwner', () => {
   const projects = [
@@ -47,7 +48,7 @@ describe('terminalProjectOwner', () => {
   });
 
   it('keeps cwd-less legacy terminals only when ownership is unambiguous', () => {
-    expect(terminalProjectOwner([projects[0]], undefined)).toBe('hotsheet');
+    expect(terminalProjectOwner([defined(projects[0])], undefined)).toBe('hotsheet');
     expect(terminalProjectOwner(projects, undefined)).toBeUndefined();
   });
 });

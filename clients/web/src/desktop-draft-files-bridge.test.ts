@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DESKTOP_DRAFT_FILES_DIRECTORY, desktopStorageBridge } from './desktop-storage-bridge';
 import { DESKTOP_DRAFT_FILE_LIMIT, DESKTOP_DRAFT_FILES_PATH, DESKTOP_STORAGE_PATH } from './desktop-storage-contract';
+import { defined } from './test-defined';
 
 // HS2-R4XTCB: Windows has no POSIX modes; Node reports 0o666 for a writable private entry.
 const privateMode = (posix: number): number => (process.platform === 'win32' ? 0o666 : posix);
@@ -101,7 +102,7 @@ describe('private desktop draft files (HS2-791W19)', () => {
     expect(names).toHaveLength(1);
     expect(names[0]).toMatch(/^[a-f0-9]{64}\.draft$/);
     expect((await stat(drafts)).mode & 0o777).toBe(privateMode(0o700));
-    expect((await stat(join(drafts, names[0]))).mode & 0o777).toBe(privateMode(0o600));
+    expect((await stat(join(drafts, defined(names[0])))).mode & 0o777).toBe(privateMode(0o600));
   });
 
   it('isolates projects, draft kinds, and storage roots, and removes the record', async () => {
@@ -176,7 +177,7 @@ describe('private desktop draft files (HS2-791W19)', () => {
     expect(await draft(app, key)).toEqual({ name: 'first.bin', bytes: [1, 1] });
     expect(await records(root)).toHaveLength(1);
     // A crash that leaves its temporary behind is ignored and replaced by the next save.
-    const name = (await records(root))[0].replace('.draft', '');
+    const name = defined((await records(root))[0]).replace('.draft', '');
     await writeFile(join(root, DESKTOP_DRAFT_FILES_DIRECTORY, `${name}.crashed.tmp`), 'partial');
     expect(await draft(app, key)).toEqual({ name: 'first.bin', bytes: [1, 1] });
     await app.request(draftUrl(key), putDraft(new Uint8Array([3]), 'third.bin'));
@@ -247,7 +248,7 @@ describe('private desktop draft files (HS2-791W19)', () => {
       app = desktopStorageBridge(root),
       key = 'composer:project-a:file';
     await app.request(draftUrl(key), putDraft(new Uint8Array([1])));
-    const path = join(root, DESKTOP_DRAFT_FILES_DIRECTORY, (await records(root))[0]),
+    const path = join(root, DESKTOP_DRAFT_FILES_DIRECTORY, defined((await records(root))[0])),
       intact = await readFile(path);
     for (const corrupt of [
       intact.subarray(0, 2),

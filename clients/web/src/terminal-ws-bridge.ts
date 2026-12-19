@@ -48,9 +48,10 @@ export async function browserTerminalAttachTarget(
   if (!requestUrl) return undefined;
   const request = new URL(requestUrl, 'http://localhost'),
     match = request.pathname.match(browserAttach);
-  if (!match) return undefined;
+  const [, project, terminal] = match ?? [];
+  if (project === undefined || terminal === undefined) return undefined;
   try {
-    const target = await resolveTarget(decodeURIComponent(match[1]), decodeURIComponent(match[2]));
+    const target = await resolveTarget(decodeURIComponent(project), decodeURIComponent(terminal));
     return target === undefined ? undefined : withTerminalReplayParams(target, request.searchParams);
   } catch {
     return undefined;
@@ -91,7 +92,7 @@ export async function browserProjectWebSocketTarget(
     // use the server-side session's checkout; the terminal channel has none. A terminal-control
     // scope (HS2-3Z0TNH) only ever names the terminal channel.
     const [, project, terminalControl, channel] = realtime;
-    if (terminalControl && channel !== 'terminal') return undefined;
+    if (project === undefined || (terminalControl && channel !== 'terminal')) return undefined;
     try {
       const resolved = await resolveSync(decodeURIComponent(project));
       if (resolved === undefined) return undefined;
@@ -104,9 +105,10 @@ export async function browserProjectWebSocketTarget(
       return undefined;
     }
   }
-  if (sync) {
+  const syncProject = sync?.[1];
+  if (syncProject !== undefined) {
     try {
-      return await resolveSync(decodeURIComponent(sync[1]), url.searchParams.get('client') ?? undefined);
+      return await resolveSync(decodeURIComponent(syncProject), url.searchParams.get('client') ?? undefined);
     } catch {
       return undefined;
     }
@@ -273,6 +275,8 @@ function serveChangeMux(
       return;
     }
     const members = [...group.members.values()];
+    const [first] = members;
+    if (!first) return;
     const projects = members
       .map((member) => member.project)
       .sort()
@@ -281,15 +285,15 @@ function serveChangeMux(
       for (const member of members) ack(member);
       return;
     }
-    const url = new URL(members[0].target);
+    const url = new URL(first.target);
     url.searchParams.delete('checkout');
     for (const member of members) {
       const checkout = new URL(member.target).searchParams.get('checkout');
       if (checkout) url.searchParams.append('checkout', checkout);
     }
     const candidate = new WebSocket(url.toString(), {
-      headers: members[0].options?.headers ?? upstreamHeaders,
-      ...members[0].options,
+      headers: first.options?.headers ?? upstreamHeaders,
+      ...first.options,
     });
     group.candidate = candidate;
     candidate.on('open', () => {
@@ -312,7 +316,7 @@ function serveChangeMux(
           group.legacy = true;
           reconcile(group);
         } else {
-          const member = members[0];
+          const member = first;
           const key = keyOf(member.client, member.project);
           if (group.members.get(key) === member) {
             group.members.delete(key);

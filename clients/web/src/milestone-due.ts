@@ -28,7 +28,8 @@ function zoneOffsetMs(formatter: Intl.DateTimeFormat, at: number): number {
   const parts = Object.fromEntries(
     formatter.formatToParts(new Date(at)).map((part) => [part.type, Number(part.value)]),
   ) as Record<string, number>;
-  const wall = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts[type] ?? Number.NaN;
+  const wall = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'));
   return wall - Math.floor(at / 1000) * 1000;
 }
 

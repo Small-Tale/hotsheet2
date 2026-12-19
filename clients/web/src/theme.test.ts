@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { defined } from './test-defined';
+
 const sourceRoot = import.meta.dirname;
 const tokenPath = resolve(sourceRoot, 'hot-sheet-tokens.css');
 const productionCss = [
@@ -140,7 +142,9 @@ describe('shared client theme', () => {
 
     expect(new Set(definitions)).toEqual(new Set(required));
     for (const token of required) expect(definitions.filter((definition) => definition === token)).toHaveLength(1);
-    expect(new Set(references.filter((token) => !inlineCommandPalette(token)))).toEqual(new Set(cssReferences));
+    expect(new Set(references.filter((token) => !inlineCommandPalette(defined(token))))).toEqual(
+      new Set(cssReferences),
+    );
     // Rows always render; WebKit painted content-visibility rows late while scrolling (HS2-S3RGM8).
     expect(allCss).not.toContain('content-visibility');
   });
@@ -263,8 +267,10 @@ describe('shared client theme', () => {
     for (const path of clientCss) {
       const source = css(path);
       for (const match of source.matchAll(/font-size:\s*([^;}]+)/g)) {
-        const value = match[1].trim().replace(/\s*!important$/, '');
-        expect(value, `${path} contains arbitrary font-size ${match[1].trim()}`).toMatch(allowedSize);
+        const value = defined(match[1])
+          .trim()
+          .replace(/\s*!important$/, '');
+        expect(value, `${path} contains arbitrary font-size ${defined(match[1]).trim()}`).toMatch(allowedSize);
       }
       expect(source, `${path} contains an arbitrary size in a font shorthand`).not.toMatch(
         /font:\s*(?:\d+\s+)?\d*\.?\d+(?:px|rem|em)\b/,

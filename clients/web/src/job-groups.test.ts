@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { JobView } from './api';
 import { followSelectedRow, groupJobsByRun, jobGroupTitle, jobRowOf } from './job-groups';
+import { defined } from './test-defined';
 import { demoJob } from './ux-demo/jobs-fixtures';
 
 const ci = (id: string, sha: string, run: string | undefined, overrides: Partial<JobView> = {}) =>
@@ -23,9 +24,9 @@ describe('HS2-0NYXW7 CI-watch Jobs that share a run', () => {
   it('shows two commits covered by one run as one Job led by the newest commit', () => {
     const groups = groupJobsByRun([ci(older, '857dc0c', '4776'), ci(newer, '8c88cd7', '4776')]);
     expect(groups).toHaveLength(1);
-    expect(groups[0].lead.id).toBe(newer);
-    expect(groups[0].members.map((job) => job.id)).toEqual([newer, older]);
-    expect(jobGroupTitle(groups[0])).toBe('CI on main for 8c88cd7 +1');
+    expect(groups[0]?.lead.id).toBe(newer);
+    expect(groups[0]?.members.map((job) => job.id)).toEqual([newer, older]);
+    expect(jobGroupTitle(defined(groups[0]))).toBe('CI on main for 8c88cd7 +1');
   });
   it('splits them when a newer run covers only the later commit', () => {
     const jobs = [ci(older, '857dc0c', '4776'), ci(newer, '8c88cd7', '4776')];
@@ -87,7 +88,7 @@ describe('HS2-DNG7BQ a selected merged row follows its members', () => {
   it('names a row by its merge key and its members', () => {
     const row = jobRowOf(merged(), older);
     expect(row?.members).toEqual([third, newer, older]);
-    expect(row?.key).toBe(groupJobsByRun(merged())[0].key);
+    expect(row?.key).toBe(defined(groupJobsByRun(merged())[0]).key);
     expect(jobRowOf(merged(), 'missing')).toBeUndefined();
   });
 

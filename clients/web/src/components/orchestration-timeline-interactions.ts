@@ -305,14 +305,15 @@ export function adjacentOrchestrationCard(
 ): string | undefined {
   const column = columns.findIndex((cards) => current !== undefined && cards.includes(current));
   if (column < 0) return columns.find((cards) => cards.length > 0)?.[0];
-  const cards = columns[column],
-    index = cards.indexOf(current!);
+  const cards = columns[column];
+  if (!cards) return current;
+  const index = cards.indexOf(current!);
   if (key === 'ArrowUp') return cards[Math.max(0, index - 1)];
   if (key === 'ArrowDown') return cards[Math.min(cards.length - 1, index + 1)];
   const step = key === 'ArrowLeft' ? -1 : 1;
   for (let next = column + step; next >= 0 && next < columns.length; next += step) {
     const target = columns[next];
-    if (target.length > 0) return target[Math.min(index, target.length - 1)];
+    if (target && target.length > 0) return target[Math.min(index, target.length - 1)];
   }
   return current;
 }

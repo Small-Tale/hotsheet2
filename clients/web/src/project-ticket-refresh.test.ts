@@ -291,7 +291,7 @@ describe('loadBoardColumnRefresh (HS2-HNZZHC)', () => {
     const client = fakeClient({ completed: rows('completed', 900), not_started: rows('not_started', 3) });
     const result = await loadBoardColumnRefresh(client, 'demo', {}, columns.slice(0, 3), { completed: 620 });
     expect(result.tickets.filter((ticket) => ticket.status === 'completed')).toHaveLength(620);
-    expect(result.pages.completed.streams?.completed).toEqual({ cursor: '620', exhausted: false });
+    expect(result.pages.completed?.streams?.completed).toEqual({ cursor: '620', exhausted: false });
     const completedSizes = [...client.checkoutTicketPage.mock.calls, ...client.checkoutTicketRowsPage.mock.calls]
       .filter((call) => call[3].status === 'completed')
       .map((call) => call[1]);
@@ -323,7 +323,7 @@ describe('loadBoardColumnRefresh (HS2-HNZZHC)', () => {
     );
     expect(long.tickets.filter((ticket) => ticket.status === 'completed')).toHaveLength(150);
     expect(long.tickets.filter((ticket) => ticket.status === 'verified')).toHaveLength(5);
-    expect(long.pages.completed.streams).toEqual({ completed: { exhausted: true }, verified: { exhausted: true } });
+    expect(long.pages.completed?.streams).toEqual({ completed: { exhausted: true }, verified: { exhausted: true } });
     // Verified rows the column already showed remain loaded alongside Completed.
     const restored = await loadBoardColumnRefresh(
       fakeClient({ completed: rows('completed', 150), verified: rows('verified', 5) }),

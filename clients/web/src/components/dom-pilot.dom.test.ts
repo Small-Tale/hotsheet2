@@ -173,7 +173,7 @@ describe('HS2-3FQNGT DOM pilot', () => {
     await Promise.resolve();
     expect(mutations).toHaveLength(1);
     expect(seen).toHaveLength(1);
-    expect(seen[0].path).toContain(input);
+    expect(seen[0]?.path).toContain(input);
     input!.value = '';
     input!.value = 'again';
     input!.dispatchEvent(new Event('input', { bubbles: true, composed: true }));

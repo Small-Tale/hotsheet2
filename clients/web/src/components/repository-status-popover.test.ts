@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { RepositoryFile, RepositoryFileChange, RepositoryStatus } from '../api';
+import { defined } from '../test-defined';
 import { ChangeEvidenceDialog } from './change-evidence-dialog';
 import { repositoryFileStatusLetter } from './repository-file-rows';
 import {
@@ -294,7 +295,12 @@ describe('RepositoryStatusPopover', () => {
 
   it('renders bounded detail pages with an infinite-scroll sentinel', () => {
     const markup = String(
-      RepositoryStatusPopover({ status: status(), view: 'staged', detailFiles: [files[0]], detailHasMore: true }),
+      RepositoryStatusPopover({
+        status: status(),
+        view: 'staged',
+        detailFiles: [defined(files[0])],
+        detailHasMore: true,
+      }),
     );
     expect(markup).toContain('data-item-id="src/staged.ts"');
     expect(markup).not.toContain('data-item-id="src/new name.ts"');

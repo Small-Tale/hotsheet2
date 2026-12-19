@@ -21,10 +21,11 @@ function statusTransitionTitle(source: string, destination: string): string {
 }
 
 function noteEntry(note: Note, confidence?: number): TimestampedTimelineEntry {
-  const [title] = note.text.split('\n');
-  const transition = title.match(statusTransition);
+  const [title = ''] = note.text.split('\n');
+  const [, fromStatus, toStatus] = title.match(statusTransition) ?? [];
   const phaseTransition = title.match(startedPhaseTransition);
-  const conciseStatus = transition ? statusTransitionTitle(transition[1], transition[2]) : undefined;
+  const conciseStatus =
+    fromStatus !== undefined && toStatus !== undefined ? statusTransitionTitle(fromStatus, toStatus) : undefined;
   const concisePhase = phaseTransition?.[2] === 'Unspecified' ? 'Phase cleared' : phaseTransition?.[2];
   const headline = conciseStatus || concisePhase || timelineHeadline(note.summary?.trim() || title);
   return {
@@ -51,7 +52,7 @@ export function timelineDuration(start: string, end: string): string | undefined
 
 function transitionDestination(note: Note): string | undefined {
   if (note.kind !== 'activity') return undefined;
-  return note.text.split('\n')[0].match(statusTransition)?.[2];
+  return note.text.split('\n')[0]?.match(statusTransition)?.[2];
 }
 
 /** A reopen starts a new completion cycle: an automatic move back to active work or a
@@ -136,10 +137,10 @@ export function ticketTimelineEntries(ticket: FullTicket): TimestampedTimelineEn
       (noteOrder.get(left.id) ?? -1) - (noteOrder.get(right.id) ?? -1) ||
       left.id.localeCompare(right.id),
   );
-  return sorted.map((entry, index) => ({
-    ...entry,
-    durationToNext: sorted[index + 1] && timelineDuration(entry.timestamp, sorted[index + 1].timestamp),
-  }));
+  return sorted.map((entry, index) => {
+    const next = sorted[index + 1];
+    return { ...entry, durationToNext: next && timelineDuration(entry.timestamp, next.timestamp) };
+  });
 }
 
 /** A timeline step's slice of the ticket's total time, as fractions of that total (HS2-TE86WX). */

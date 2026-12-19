@@ -80,8 +80,8 @@ describe('HostResourceSummary (HS2-JS0ZQW)', () => {
     expect(polyline(first)).not.toBe(polyline(second));
     // The line starts at the left edge and ends at the newest complete minute, the one that ended at
     // `start`: 22 s of a 360 s, 120-unit window short of the right edge (HS2-2W0XBE).
-    expect(polyline(second).split(' ')[0]).toMatch(/^0,/u);
-    expect(polyline(second).split(' ').at(-1)).toMatch(/^112\.67,/u);
+    expect(polyline(second)?.split(' ')[0]).toMatch(/^0,/u);
+    expect(polyline(second)?.split(' ').at(-1)).toMatch(/^112\.67,/u);
     expect(label(first)).toBe(label(second));
     expect(first.match(/aria-label="AI: [^"]+"/u)![0]).toBe(second.match(/aria-label="AI: [^"]+"/u)![0]);
     // Without a tick time (a static demo), the whole minutes are spaced evenly as before.

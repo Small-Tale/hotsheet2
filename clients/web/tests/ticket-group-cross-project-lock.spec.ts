@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { capabilities } from './mobile-project-fixture';
 
@@ -82,7 +83,7 @@ async function installProjects(page: Page) {
       deleteSeen();
       await released;
       const { group } = request.postDataJSON() as { group: string };
-      groupsOf[item.id] = groupsOf[item.id].filter((entry) => entry.id !== group);
+      groupsOf[item.id] = defined(groupsOf[item.id]).filter((entry) => entry.id !== group);
       return route.fulfill({ json: { name: 'Alpha later', updated: 0 } });
     }
     if (path.endsWith('/groups') && request.method() === 'GET')

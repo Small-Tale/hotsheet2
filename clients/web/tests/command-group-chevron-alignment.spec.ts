@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
@@ -134,7 +135,7 @@ function columns(page: Page) {
     return {
       arrows: headers.map((button) => {
         const glyphs = [...button.querySelectorAll('svg')];
-        return right(glyphs[glyphs.length - 1]);
+        return right(glyphs[glyphs.length - 1]!);
       }),
       trailing: [...root.querySelectorAll('.command-navigation__type svg')].map(right),
       rows: [...root.querySelectorAll('.command-navigation__command')].map(right),
@@ -165,7 +166,7 @@ test('aligns sidebar group disclosure arrows with command trailing icons (HS2-F3
     expect(measured.arrows).toHaveLength(3);
     expect(measured.trailing.length).toBeGreaterThan(0);
     // Both columns sit inside the rows' bordered edge, on the rows' nested-content inset.
-    for (const row of measured.rows) expect(row - measured.trailing[0]).toBeGreaterThan(0);
+    for (const row of measured.rows) expect(row - defined(measured.trailing[0])).toBeGreaterThan(0);
     for (const arrow of measured.arrows)
       for (const icon of measured.trailing)
         expect(Math.abs(arrow - icon), `${label} arrow vs icon`).toBeLessThanOrEqual(0.5);
@@ -177,7 +178,12 @@ test('keeps command order aligned with Project Settings after a group drag (HS2-
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 2048, height: 1152 });
-  await mockProject(page, [commands[1], commands[2], { ...commands[0], title: 'Cleanup' }, ...commands.slice(3)]);
+  await mockProject(page, [
+    defined(commands[1]),
+    defined(commands[2]),
+    { ...defined(commands[0]), title: 'Cleanup' },
+    ...commands.slice(3),
+  ]);
   await page.goto('/');
   await openMockedProject(page);
   const navigation = page.locator('[data-component="command-navigation"]'),

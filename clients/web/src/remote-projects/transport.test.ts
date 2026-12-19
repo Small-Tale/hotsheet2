@@ -15,6 +15,7 @@ import {
   proxyProjectRequest,
 } from '../project-bridge';
 import { installProjectWebSocketBridge } from '../terminal-ws-bridge';
+import { defined } from '../test-defined';
 import { type RemoteServerView, useRemoteRegistryServer } from './host';
 import { remoteProjectId } from './identity';
 
@@ -99,7 +100,7 @@ describe('HS2-BT4KN6 private two-server transport', () => {
     for (const [id, origin, token, csrf] of [
       [first, leftOrigin, 'left-token', 'left-csrf'],
       [second, rightOrigin, 'right-token', 'right-csrf'],
-    ]) {
+    ] as const) {
       projectSessionRegistry().set(remoteProjectId(id, 'same'), {
         url: origin,
         secret: '',
@@ -109,11 +110,11 @@ describe('HS2-BT4KN6 private two-server transport', () => {
           checkoutId: 'same',
           connection: {
             binding: {
-              id,
+              id: id,
               label: id,
               revision: 1,
               revoked: false,
-              origin,
+              origin: origin,
               identity: { server_id: id, ca_fingerprint: null },
               last_failure: null,
               last_confirmed_checkouts: [],
@@ -208,7 +209,7 @@ describe('HS2-BT4KN6 private two-server transport', () => {
     for (const [id, origin, token, csrf] of [
       [first, leftOrigin, 'left-token', 'left-csrf'],
       [second, rightOrigin, 'right-token', 'right-csrf'],
-    ]) {
+    ] as const) {
       projectSessionRegistry().set(remoteProjectId(id, 'same'), {
         url: origin,
         secret: '',
@@ -218,11 +219,11 @@ describe('HS2-BT4KN6 private two-server transport', () => {
           checkoutId: 'same',
           connection: {
             binding: {
-              id,
+              id: id,
               label: id,
               revision: 1,
               revoked: false,
-              origin,
+              origin: origin,
               identity: { server_id: id, ca_fingerprint: null },
               last_failure: null,
               last_confirmed_checkouts: [],
@@ -306,7 +307,7 @@ async function fakeTerminalHost(
       response.setHeader('content-type', 'application/json');
       const checkout = /^\/checkouts\/([^/?]+)$/.exec(path);
       if (checkout) {
-        const id = decodeURIComponent(checkout[1]);
+        const id = decodeURIComponent(defined(checkout[1]));
         response.end(JSON.stringify({ id, root: roots[id], alias: id, stores: [] }));
       } else if (path === '/rt/terminal/poll') {
         if (beforeControlPoll) void beforeControlPoll().then(() => response.end(JSON.stringify({ events: [] })));
@@ -627,7 +628,7 @@ it('HS2-3Z0TNH admits one desktop control scope per reviewed remote credential g
     expect(shared.upgrades[0]).toEqual(shared.upgrades[1]);
     expect(separate.upgrades[0]?.cookie).not.toBe(shared.upgrades[0]?.cookie);
 
-    entries[0] = { ...entries[0], revision: 2 };
+    entries[0] = { ...defined(entries[0]), revision: 2 };
     await setRegistry();
     const stale = openControl(api.apiPath, api.remoteTerminalControlId!);
     const [error] = (await once(stale, 'error')) as [Error];

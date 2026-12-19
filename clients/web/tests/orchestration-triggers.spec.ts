@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { resizeTo, syntheticTool } from './orchestration-real-fixtures';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -123,7 +124,7 @@ async function captureSizes(
     [1440, 900],
     [1100, 800],
   ]) {
-    await resizeTo(page, { width, height });
+    await resizeTo(page, { width: defined(width), height: defined(height) });
     await capture(page, `${name}-${width}-light`);
     await page.emulateMedia({ colorScheme: 'dark' });
     await capture(page, `${name}-${width}-dark`);
@@ -198,7 +199,9 @@ test('HS2-KXKA7X Triggers… sets up a dry run, records a delivery, turns it on,
     await expect(row.locator('[data-trigger-badge="dry_run"]')).toHaveText('Dry Run');
     await expect(dialog.locator('[data-trigger-banner="dry_run"]')).toContainText('0 events so far');
     const listed = await send(server, 'POST', `${base}/list`, { actor: person });
-    const trigger = (listed.triggers as Array<{ trigger_id: string; state: string; source: { kind: string } }>)[0];
+    const trigger = defined(
+      (listed.triggers as Array<{ trigger_id: string; state: string; source: { kind: string } }>)[0],
+    );
     expect(trigger).toMatchObject({ state: 'dry_run', source: { kind: 'schedule' } });
 
     // A manual delivery while it is a dry run records what would have run, and writes nothing.
@@ -313,7 +316,7 @@ async function savedSchedule(server: Server) {
     trigger_id: string;
     source: { kind: string; schedule: { local_time: string; time_zone: string; recurrence: Recurrence } };
   }>;
-  return trigger.source.schedule;
+  return defined(trigger).source.schedule;
 }
 
 /** Pick one option of a Kerf select (its listbox opens in the page's top layer); the select then shows it. */
@@ -497,7 +500,7 @@ test('HS2-40GPZK Triggers… gives fixed template inputs Use Template…’s typ
         actor: person,
       });
       const [trigger] = listed.triggers as Array<{ action: { template?: { inputs?: Record<string, unknown> } } }>;
-      return trigger.action.template?.inputs;
+      return defined(trigger).action.template?.inputs;
     };
     expect(await inputs()).toEqual({ feature: 'Nightly', project: TARGET, urgent: true, size: 'large', attempts: 3 });
 

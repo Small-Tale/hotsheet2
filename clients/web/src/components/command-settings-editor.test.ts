@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import type { CommandDefinition } from '../api';
+import { defined } from '../test-defined';
 import { CommandNavigation } from './command-navigation';
 import { COMMAND_EDITOR_DIALOG_ID, CommandSettingsEditor } from './command-settings-editor';
 
@@ -19,7 +20,7 @@ describe('CommandSettingsEditor', () => {
     for (const [commands, expected] of [
       [stored, ['cleanup', 'check', 'report', 'build']],
       [
-        [stored[1], stored[3], stored[2], stored[0]],
+        [defined(stored[1]), defined(stored[3]), defined(stored[2]), defined(stored[0])],
         ['cleanup', 'build', 'report', 'check'],
       ],
     ] as const) {
@@ -35,7 +36,7 @@ describe('CommandSettingsEditor', () => {
         [editor, 'data-command-id'],
         [sidebar, 'data-item-id'],
       ]) {
-        const offsets = expected.map((id) => markup.indexOf(`${attribute}="${id}"`));
+        const offsets = expected.map((id) => defined(markup).indexOf(`${attribute}="${id}"`));
         expect(offsets.every((offset) => offset >= 0)).toBe(true);
         expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
       }

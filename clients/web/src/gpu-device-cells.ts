@@ -54,8 +54,8 @@ export function gpuDeviceGrid(row: HostHardwareRow): GpuDeviceGrid {
     ...(same ? { caption: `${names.length} × ${names[0]}` } : {}),
     cells: row.devices.map((device, index) => ({
       id: device.id,
-      label: same ? `GPU ${index + 1}` : names[index],
-      name: names[index],
+      label: same ? `GPU ${index + 1}` : device.name.trim(),
+      name: device.name.trim(),
       percent: device.readings.find((reading) => reading.label === 'Activity')?.raw,
       ...(anyDedicated ? { vram: cellVram(device.vram) } : {}),
     })),

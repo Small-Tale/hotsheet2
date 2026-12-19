@@ -11,6 +11,7 @@ import {
 import { createHostPollFeed, type HostCpuFeed, type HostCpuFeedState, type HostCpuFrame } from './host-cpu-feed';
 import type { HostHardwareFrame } from './host-hardware-feed';
 import type { RealtimeStatus, RealtimeSubscriber } from './realtime-channel';
+import { defined } from './test-defined';
 import { demoHardwareFrame } from './ux-demo/host-gauge-fixtures';
 
 const frame = (seq: number, busy = 10): HostCpuFrame => ({
@@ -198,7 +199,7 @@ describe('createChannelHostHardwareFeed (HS2-5K3XFW)', () => {
     host.setStatus('incompatible');
     expect(host.followers(HOST_HARDWARE_TOPIC)).toBe(1);
     expect(fetchFrame).toHaveBeenCalledOnce();
-    const [, abort] = fetchFrame.mock.calls[0];
+    const [, abort] = defined(fetchFrame.mock.calls[0]);
     expect(abort.aborted).toBe(false);
     feed.stop();
     expect(abort.aborted).toBe(true);

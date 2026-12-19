@@ -15,7 +15,7 @@ export const CHANGE_CURSOR_HEADER = 'x-hotsheet-change-cursor';
 
 /** Whether a request reads a ticket collection, whose stamp bounds what the client shows. */
 export function isTicketCollectionRead(method: string, path: string): boolean {
-  return method.toUpperCase() === 'GET' && path.split('?')[0].endsWith('/tickets');
+  return method.toUpperCase() === 'GET' && (path.split('?')[0] ?? '').endsWith('/tickets');
 }
 
 /** A response's change-cursor stamp, or undefined from a server that does not send one. */

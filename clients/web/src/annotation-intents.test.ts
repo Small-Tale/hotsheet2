@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { annotationDefaultIntent, annotationIntentColor, annotationPrimaryIntent } from './annotation-intents';
 import type { MediaAnnotation } from './api';
+import { defined } from './test-defined';
 
 const annotation = (shape?: MediaAnnotation['shape'], intents?: string[]): MediaAnnotation => ({
   id: 'mark',
@@ -41,7 +42,7 @@ describe('media annotation intents', () => {
       ['move', 'teal'],
       ['question', 'yellow'],
     ]) {
-      expect(annotationIntentColor(annotation(undefined, [intent]))).toBe(color);
+      expect(annotationIntentColor(annotation(undefined, [defined(intent)]))).toBe(color);
     }
     const future = annotation(undefined, ['comment', 'future_focus']);
     expect(annotationPrimaryIntent(future)).toBe('future_focus');

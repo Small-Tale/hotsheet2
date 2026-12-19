@@ -7,6 +7,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { stepOfCard } from '../src/orchestration-timeline-board';
+import { defined } from '../src/test-defined';
 import { fakeGithubActions } from './fake-github-actions';
 import {
   capture,
@@ -305,7 +306,7 @@ test('HS2-9XJEZC Run Validation asks through the permission prompt and shows eac
     const evidence = (await send(server, 'POST', `${base}/validations/list`, {
       ticket: { native_id: plan.goal.id },
     })) as unknown as Array<{ history?: unknown[] }>;
-    expect(evidence[0].history).toHaveLength(1);
+    expect(evidence[0]?.history).toHaveLength(1);
     // HS2-ZYM6ZT: the audit names the orchestrator as the actor and this browser's person as requested_by.
     const person = await page.evaluate(() => localStorage.getItem('hotsheet.orchestrationPersonId'));
     expect(person).toMatch(/^person-[0-9a-f]+$/);
@@ -439,13 +440,13 @@ async function checkBuiltAhead(page: Page, legacy: boolean) {
           }
         >;
       };
-      const [record] = Object.values(saved.owners[server.checkoutId].ledger.records);
-      expect(record.gates).toHaveLength(1);
-      const [gate] = record.gates;
-      delete gate.qualified_basis;
-      gate.result = 'green';
-      record.state = 'confirmed';
-      record.gates.push({ ...gate });
+      const [record] = Object.values(defined(saved.owners[server.checkoutId]).ledger.records);
+      expect(record?.gates).toHaveLength(1);
+      const [gate] = defined(record).gates;
+      delete defined(gate).qualified_basis;
+      defined(gate).result = 'green';
+      defined(record).state = 'confirmed';
+      defined(record).gates.push({ ...defined(gate) });
       const replacement = `${ledgerPath}.fixture`;
       await writeFile(replacement, JSON.stringify(saved));
       await rename(replacement, ledgerPath);
@@ -2380,7 +2381,7 @@ test('HS2-NY0MRJ a Run Validation that waits for permission is kept across a rel
     const evidence = (await send(server, 'POST', `${base}/validations/list`, {
       ticket: { native_id: plan.goal.id },
     })) as unknown as Array<{ history?: unknown[] }>;
-    expect(evidence[0].history).toHaveLength(1);
+    expect(evidence[0]?.history).toHaveLength(1);
     await capture(page, 'hs2-ny0mrj', 'passed-after-reload-1440');
     await page.emulateMedia({ colorScheme: 'dark' });
     await capture(page, 'hs2-ny0mrj', 'passed-after-reload-1440-dark');
@@ -2531,12 +2532,12 @@ test('HS2-V7C7MM a Done card whose deployment failed reads as needing repair, CI
       'Its ticket is completed, but its CI failed, so the work needs a fix: repair it as the Gates section says.';
 
     // 1. The released commit's CI passes and the ticket is completed: plainly Done.
-    await ci(31, released, 'success');
+    await ci(31, defined(released), 'success');
     await server.request(`/tickets/${plan.first.id}`, 'PATCH', { status: 'completed' });
     await send(server, 'POST', `${base}/runs/${run.run_id}/sync`, { actor: scheduler });
     await expect(view.locator('[aria-label="Done Column"]')).toContainText(plan.first.slug, { timeout: 30_000 });
     await card.click();
-    await expect(row(gates, `CI · ${released.slice(0, 7)}`)).toHaveText('Passed', { timeout: 60_000 });
+    await expect(row(gates, `CI · ${defined(released).slice(0, 7)}`)).toHaveText('Passed', { timeout: 60_000 });
     await expect(inspector).toContainText('Done');
     await expect(line).toHaveCount(0);
 
@@ -2564,8 +2565,8 @@ test('HS2-V7C7MM a Done card whose deployment failed reads as needing repair, CI
     });
 
     // 4. A newer commit's CI fails while the failed deployment stands: CI is named first.
-    await ci(32, change, 'failure');
-    await expect(row(gates, `CI · ${change.slice(0, 7)}`)).toHaveText('Failed', { timeout: 60_000 });
+    await ci(32, defined(change), 'failure');
+    await expect(row(gates, `CI · ${defined(change).slice(0, 7)}`)).toHaveText('Failed', { timeout: 60_000 });
     await expect(line).toHaveText('CI failed', { timeout: 30_000 });
     await expect(line).toHaveAttribute('data-tone', 'warning');
     await expect(inspector).toContainText('Done · CI failed');
@@ -2578,9 +2579,9 @@ test('HS2-V7C7MM a Done card whose deployment failed reads as needing repair, CI
     });
 
     // 5. The fix's CI passes: the CI warning goes and the failed deployment is named again.
-    await ci(33, fix, 'success');
-    await expect(row(gates, `CI · ${fix.slice(0, 7)}`)).toHaveText('Passed', { timeout: 60_000 });
-    await expect(row(gates, `CI · ${change.slice(0, 7)}`)).toHaveCount(0);
+    await ci(33, defined(fix), 'success');
+    await expect(row(gates, `CI · ${defined(fix).slice(0, 7)}`)).toHaveText('Passed', { timeout: 60_000 });
+    await expect(row(gates, `CI · ${defined(change).slice(0, 7)}`)).toHaveCount(0);
     await expect(line).toHaveText('Deploy failed', { timeout: 30_000 });
     await expect(inspector).toContainText('Done · Deploy failed');
     await expect(nextRow).toHaveText(deployNext);

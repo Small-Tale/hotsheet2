@@ -31,8 +31,9 @@ export function TicketGroupSettingsMenu({ x, y, groups, selected, busyReason }: 
     deleteIcon = <LucideIcon icon={Trash2} name="trash-2" color={uiColor('danger-on-quiet')} />,
     mergeIcon = <LucideIcon icon={GitMerge} name="git-merge" />;
   let label: string, items: PopupMenuEntry[];
-  if (selected.length === 1) {
-    const [group] = selected,
+  const [only] = selected;
+  if (selected.length === 1 && only) {
+    const group = only,
       attributes = { 'data-group-id': group.id },
       destinations = groups.filter((other) => other.id !== group.id && !other.legacy);
     label = `${group.name} Group Actions`;

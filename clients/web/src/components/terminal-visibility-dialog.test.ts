@@ -9,6 +9,7 @@ import {
   setTerminalTypeVisibleInGroup,
   setTerminalVisibleInGroup,
 } from '../terminal-visibility';
+import { defined } from '../test-defined';
 import { TerminalVisibilityDialog } from './terminal-visibility-dialog';
 import { TerminalVisibilityNameDialog } from './terminal-visibility-name-dialog';
 
@@ -108,10 +109,10 @@ describe('TerminalVisibilityDialog', () => {
           groups: [
             ...groups,
             {
-              ...groups[0],
+              ...defined(groups[0]),
               projectId: 'other',
               projectName: 'Other',
-              sessions: [{ ...groups[0].sessions[0], projectId: 'other', projectName: 'Other' }],
+              sessions: [{ ...defined(defined(groups[0]).sessions[0]), projectId: 'other', projectName: 'Other' }],
             },
           ],
           chatFeatureOn: true,
@@ -184,7 +185,7 @@ describe('TerminalVisibilityDialog', () => {
         scope: 'dashboard',
         groups: [
           {
-            ...groups[0],
+            ...defined(groups[0]),
             chats: [{ id: 'ai-chat:c', projectId: 'project', projectName: 'Project', name: 'Chat', tool: 'Codex' }],
           },
         ],
@@ -198,10 +199,10 @@ describe('TerminalVisibilityDialog', () => {
   it('makes each project heading a named show-all or hide-all action (HS2-HC67SP)', () => {
     const twoAgents = [
       {
-        ...groups[0],
+        ...defined(groups[0]),
         sessions: [
-          { ...groups[0].sessions[0], kind: 'ai' as const },
-          { ...groups[0].sessions[0], id: 'two', kind: 'ai' as const, title: 'Second' },
+          { ...defined(defined(groups[0]).sessions[0]), kind: 'ai' as const },
+          { ...defined(defined(groups[0]).sessions[0]), id: 'two', kind: 'ai' as const, title: 'Second' },
         ],
       },
     ];

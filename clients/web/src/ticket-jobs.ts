@@ -32,6 +32,7 @@ export function ticketJobIndicator(jobs: readonly JobView[]) {
   if (!jobs.length) return;
   const ordered = [...jobs].sort((a, b) => b.created_ms - a.created_ms || b.id.localeCompare(a.id));
   const leading = ordered.find((job) => job.liveness !== 'finished') ?? ordered[0];
+  if (!leading) return;
   const view = jobPresentation(leading, 0);
   return {
     leading,

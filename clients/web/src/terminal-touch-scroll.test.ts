@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createTerminalLineScroller, createTouchScrollController } from './terminal-touch-scroll';
+import { defined } from './test-defined';
 
 function harness() {
   const wheels: number[] = [];
@@ -71,7 +72,7 @@ describe('terminal touch scrolling (HS2-KFBRSB)', () => {
     const glide = wheels.slice(flicked);
     expect(glide.length).toBe(3);
     expect(glide.every((delta) => delta < 0)).toBe(true);
-    expect(Math.abs(glide[2])).toBeLessThan(Math.abs(glide[0]));
+    expect(Math.abs(defined(glide[2]))).toBeLessThan(Math.abs(defined(glide[0])));
     // A new touch stops the glide immediately.
     controller.start({ y: 400, time: 200 });
     expect(cancelled()).toBe(1);

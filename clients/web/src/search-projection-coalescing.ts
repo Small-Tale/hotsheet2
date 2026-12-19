@@ -51,7 +51,7 @@ export function issuedSearchCovers(
 export function isStructuralSearchChange(previous: SearchProjectionState, next: SearchProjectionState): boolean {
   if (previous.query.trim() && !next.query.trim()) return true;
   if (previous.tokens.length !== next.tokens.length) return true;
-  return previous.tokens.some((token, index) => token.raw !== next.tokens[index].raw);
+  return previous.tokens.some((token, index) => token.raw !== next.tokens[index]?.raw);
 }
 
 /**

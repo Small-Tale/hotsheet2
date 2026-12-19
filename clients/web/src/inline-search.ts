@@ -96,11 +96,14 @@ export function sameInlineSearchState(
   rightTokens: readonly InlineSearchToken[],
 ): boolean {
   if (leftText !== rightText || leftTokens.length !== rightTokens.length) return false;
-  return leftTokens.every(
-    (token, index) =>
-      token.raw === rightTokens[index].raw &&
-      (token.offset ?? leftText.length) === (rightTokens[index].offset ?? rightText.length),
-  );
+  return leftTokens.every((token, index) => {
+    const right = rightTokens[index];
+    return (
+      right !== undefined &&
+      token.raw === right.raw &&
+      (token.offset ?? leftText.length) === (right.offset ?? rightText.length)
+    );
+  });
 }
 
 const dateFields: readonly SearchDateField[] = ['created', 'completed', 'started', 'verified', 'archived', 'updated'];
@@ -174,15 +177,16 @@ export function parseSearchDate(value: string, locale?: string, now = new Date()
   const relative = source.match(/^(\d+(?:\.\d+)?)\s*(m|h|d|w)\s+ago$/i);
   if (relative) {
     const units: { [key: string]: number } = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
-    return new Date(now.getTime() - Number(relative[1]) * units[relative[2].toLowerCase()]).toISOString();
+    const unit = units[(relative[2] ?? '').toLowerCase()];
+    if (unit === undefined) return undefined;
+    return new Date(now.getTime() - Number(relative[1]) * unit).toISOString();
   }
   const numbers = [...source.matchAll(/\p{Number}+/gu)];
   if (numbers.length < 3 || numbers.length > 5) return undefined;
   const order = localDateOrder(locale),
-    parts = Object.fromEntries(order.map((key, index) => [key, latinNumber(numbers[index][0], locale)])) as Record<
-      'year' | 'month' | 'day',
-      number
-    >;
+    parts = Object.fromEntries(
+      order.map((key, index) => [key, latinNumber(numbers[index]?.[0] ?? '', locale)]),
+    ) as Record<'year' | 'month' | 'day', number>;
   let hour = numbers[3] ? latinNumber(numbers[3][0], locale) : 0;
   const minute = numbers[4] ? latinNumber(numbers[4][0], locale) : 0;
   const timeSuffix = numbers[3] ? source.slice(numbers[3].index + numbers[3][0].length).toLocaleLowerCase(locale) : '',
@@ -234,7 +238,7 @@ export function dateTokenFromInput(
   timeValue = '',
   locale?: string,
 ): InlineSearchToken | undefined {
-  const [year, month, day] = dateValue.split('-').map(Number),
+  const [year = NaN, month = NaN, day = NaN] = dateValue.split('-').map(Number),
     [hour = 0, minute = 0] = timeValue.split(':').map(Number),
     date = validLocalDate(year, month, day, hour, minute);
   if (!date) return undefined;
@@ -268,9 +272,10 @@ export function parseDueBound(input: string): SearchDueBound | undefined {
   const comparison = DUE_COMPARISON.exec(input.trim());
   if (!comparison) return undefined;
   const op = comparison[1] as SearchDueOp,
-    days = /^(\d+)d$/i.exec(comparison[2]);
+    bound = comparison[2] ?? '',
+    days = /^(\d+)d$/i.exec(bound);
   if (days) return { op, days: Number(days[1]) };
-  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(comparison[2]);
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(bound);
   if (!parts) return undefined;
   const [year, month, day] = [Number(parts[1]), Number(parts[2]), Number(parts[3])],
     date = new Date(Date.UTC(year, month - 1, day));
@@ -304,60 +309,62 @@ export function tokenFromRaw(raw: string): InlineSearchToken | undefined {
     return { kind: 'overdue', value: 'overdue', raw: 'is:overdue', label: 'is:overdue' };
   const due = source.match(/^due:(.+)$/i);
   if (due) {
-    const bound = parseDueBound(unquote(due[1].trim()));
+    const bound = parseDueBound(unquote((due[1] ?? '').trim()));
     if (!bound) return undefined;
     const value = dueBoundText(bound);
     return { kind: 'due', value, bound, raw: `due:${value}`, label: `due:${value}` };
   }
   const lifecycle = source.match(new RegExp(`^is:(${SEARCH_LIFECYCLE_PATTERN})$`, 'i'));
   if (lifecycle) {
-    const value = lifecycle[1].toLowerCase() as SearchLifecycle;
+    const value = (lifecycle[1] ?? '').toLowerCase() as SearchLifecycle;
     return { kind: 'is', value, raw: `is:${value}`, label: `is:${value}` };
   }
   const presence = source.match(/^has:(attachment|media-annotation|commit|group|milestone)$/i);
   if (presence) {
-    const value = presence[1].toLowerCase() as SearchPresence;
+    const value = (presence[1] ?? '').toLowerCase() as SearchPresence;
     return { kind: 'has', value, raw: `has:${value}`, label: `has ${value.replace('-', ' ')}` };
   }
   const tag = source.match(/^tag:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (tag) {
-    const value = unquote(tag[1]);
+    const value = unquote(tag[1] ?? '');
     return value ? { kind: 'tag', value, raw: `tag:${quoteIfNeeded(value)}`, label: `tag:${value}` } : undefined;
   }
   const group = source.match(/^group:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (group) {
-    const value = unquote(group[1]).trim().replace(/\s+/gu, ' ');
+    const value = unquote(group[1] ?? '')
+      .trim()
+      .replace(/\s+/gu, ' ');
     return value ? { kind: 'group', value, raw: `group:${quoteIfNeeded(value)}`, label: `group:${value}` } : undefined;
   }
   // HS2-Q5RDD1: `type:` names a category id; `category:` is the same filter.
   const type = source.match(/^(?:type|category):("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (type) {
-    const value = ticketTypeKey(unquote(type[1]));
+    const value = ticketTypeKey(unquote(type[1] ?? ''));
     return value ? { kind: 'type', value, raw: `type:${value}`, label: `type:${value}` } : undefined;
   }
   const milestone = source.match(/^milestone:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (milestone) {
-    const value = unquote(milestone[1]).trim();
+    const value = unquote(milestone[1] ?? '').trim();
     return value
       ? { kind: 'milestone', value, raw: `milestone:${quoteIfNeeded(value)}`, label: `milestone:${value}` }
       : undefined;
   }
   const branch = source.match(/^branch:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (branch) {
-    const value = unquote(branch[1]).trim();
-    return value ? { kind: 'branch', value, raw: `branch:${branch[1]}`, label: `branch:${value}` } : undefined;
+    const value = unquote(branch[1] ?? '').trim();
+    return value ? { kind: 'branch', value, raw: `branch:${branch[1] ?? ''}`, label: `branch:${value}` } : undefined;
   }
   // HS2-F3WJ5Z: before the date terms, which share the `created-` prefix.
   const creator = source.match(/^created-by:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (creator) {
-    const value = unquote(creator[1]).trim();
+    const value = unquote(creator[1] ?? '').trim();
     return value
       ? { kind: 'created-by', value, raw: `created-by:${quoteIfNeeded(value)}`, label: `created-by:${value}` }
       : undefined;
   }
   const attachment = source.match(/^attachment:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (attachment) {
-    const value = unquote(attachment[1]);
+    const value = unquote(attachment[1] ?? '');
     return value
       ? { kind: 'attachment', value, raw: `attachment:${quoteIfNeeded(value)}`, label: `attachment:${value}` }
       : undefined;
@@ -365,17 +372,17 @@ export function tokenFromRaw(raw: string): InlineSearchToken | undefined {
   const date = source.match(new RegExp(`^(${dateFields.join('|')})-(before|after):(.+)$`, 'i'));
   if (date) {
     // A relative value may arrive quoted (`updated-after:"4h ago"`), the canonical chip form (HS2-5JXBQY).
-    const input = unquote(date[3].trim()),
+    const input = unquote((date[3] ?? '').trim()),
       value = parseSearchDate(input);
     if (!value) return undefined;
-    const field = date[1].toLowerCase() as SearchDateField,
-      direction = date[2].toLowerCase() as SearchDateDirection;
+    const field = (date[1] ?? '').toLowerCase() as SearchDateField,
+      direction = (date[2] ?? '').toLowerCase() as SearchDateDirection;
     return {
       kind: 'date',
       field,
       direction,
       value,
-      raw: `${field}-${direction}:${date[3].trim()}`,
+      raw: `${field}-${direction}:${(date[3] ?? '').trim()}`,
       label: searchDateLabel(field, direction, input),
     };
   }
@@ -411,8 +418,9 @@ export function consumeSearchTokens(
   let text = '',
     cursor = 0;
   for (const match of input.matchAll(pattern)) {
-    const raw = match[1],
-      start = match.index + match[0].lastIndexOf(raw),
+    const raw = match[1];
+    if (raw === undefined) continue;
+    const start = match.index + match[0].lastIndexOf(raw),
       end = start + raw.length;
     if (end === input.length && !force && !/\s$/.test(input)) continue;
     const token = tokenFromRaw(raw);
@@ -432,7 +440,7 @@ export type SearchDatePrefix = `${SearchDateField}-${SearchDateDirection}`;
 export function activeDatePrefix(input: string): SearchDatePrefix | undefined {
   const match = input.match(/(?:^|\s)((?:created|completed|started|verified|archived|updated)-(?:before|after)):.*$/i);
   if (!match) return undefined;
-  return match[1].toLowerCase() as SearchDatePrefix;
+  return match[1]?.toLowerCase() as SearchDatePrefix | undefined;
 }
 
 /** Split the editable text around the committed, atomic tokens that live inside it. */
@@ -463,9 +471,8 @@ export function orderedSearchText(
 ) {
   const parts = inlineSearchParts(input, tokens).filter((part) => part.kind === 'text' || include(part.token));
   let result = '';
-  for (let index = 0; index < parts.length; index += 1) {
-    const part = parts[index],
-      value = part.kind === 'text' ? part.value : part.token.raw;
+  for (const [index, part] of parts.entries()) {
+    const value = part.kind === 'text' ? part.value : part.token.raw;
     if (!value) continue;
     const previous = result.at(-1),
       next = parts.at(index + 1),

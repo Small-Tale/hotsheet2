@@ -46,13 +46,12 @@ function diffHunks(base: readonly string[], side: readonly string[]): Hunk[] {
   if (a.length === 0 || b.length === 0 || a.length * b.length > MAX_LCS_CELLS)
     return [{ start: prefix, end: prefix + a.length, lines: [...b] }];
   const width = b.length + 1,
-    table = new Uint32Array((a.length + 1) * width);
+    table = new Uint32Array((a.length + 1) * width),
+    // The extra row and column past the ends are the LCS base case: zero.
+    cell = (row: number, column: number) => table[row * width + column] ?? 0;
   for (let i = a.length - 1; i >= 0; i -= 1)
     for (let j = b.length - 1; j >= 0; j -= 1)
-      table[i * width + j] =
-        a[i] === b[j]
-          ? table[(i + 1) * width + j + 1] + 1
-          : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+      table[i * width + j] = a[i] === b[j] ? cell(i + 1, j + 1) + 1 : Math.max(cell(i + 1, j), cell(i, j + 1));
   const hunks: Hunk[] = [];
   let i = 0,
     j = 0,
@@ -62,13 +61,15 @@ function diffHunks(base: readonly string[], side: readonly string[]): Hunk[] {
     open = undefined;
   };
   while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) {
+    const removed = a[i],
+      added = b[j];
+    if (removed !== undefined && added !== undefined && removed === added) {
       close();
       i += 1;
       j += 1;
-    } else if (j < b.length && (i === a.length || table[i * width + j + 1] >= table[(i + 1) * width + j])) {
+    } else if (added !== undefined && (removed === undefined || cell(i, j + 1) >= cell(i + 1, j))) {
       open ??= { start: prefix + i, end: prefix + i, lines: [] };
-      open.lines.push(b[j]);
+      open.lines.push(added);
       j += 1;
     } else {
       open ??= { start: prefix + i, end: prefix + i, lines: [] };
@@ -120,10 +121,10 @@ function mergeTokens(
   const output: string[] = [];
   let position = 0,
     index = 0;
-  while (index < tagged.length) {
-    const cluster = [tagged[index]];
-    let start = tagged[index].hunk.start,
-      end = tagged[index].hunk.end;
+  for (let first = tagged[index]; first; first = tagged[index]) {
+    const cluster = [first];
+    let start = first.hunk.start,
+      end = first.hunk.end;
     index += 1;
     // A hunk joins the cluster when it overlaps it, or when both are insertions at the same point.
     // Lines keep "edit this line, append after it" apart; words are tighter, so with
@@ -133,19 +134,21 @@ function mergeTokens(
       hunk.start < end ||
       (hunk.start === end && hunk.start === hunk.end && (start === end || strictAdjacency)) ||
       (strictAdjacency && hunk.start === end && start === end);
-    while (index < tagged.length && joins(tagged[index].hunk)) {
-      end = Math.max(end, tagged[index].hunk.end);
-      start = Math.min(start, tagged[index].hunk.start);
-      cluster.push(tagged[index]);
+    for (let next = tagged[index]; next && joins(next.hunk); next = tagged[index]) {
+      end = Math.max(end, next.hunk.end);
+      start = Math.min(start, next.hunk.start);
+      cluster.push(next);
       index += 1;
     }
     output.push(...base.slice(position, start));
-    const sides = [0, 1].map((side) => cluster.filter((item) => item.side === side).map((item) => item.hunk));
-    if (sides[0].length === 0 || sides[1].length === 0) {
-      output.push(...applyWithin(base, start, end, sides[0].length ? sides[0] : sides[1]));
+    const hunksOf = (side: number) => cluster.filter((item) => item.side === side).map((item) => item.hunk),
+      mineHunks = hunksOf(0),
+      theirHunks = hunksOf(1);
+    if (mineHunks.length === 0 || theirHunks.length === 0) {
+      output.push(...applyWithin(base, start, end, mineHunks.length ? mineHunks : theirHunks));
     } else {
-      const ours = applyWithin(base, start, end, sides[0]),
-        theirsTokens = applyWithin(base, start, end, sides[1]);
+      const ours = applyWithin(base, start, end, mineHunks),
+        theirsTokens = applyWithin(base, start, end, theirHunks);
       if (sameLines(ours, theirsTokens)) output.push(...ours);
       else {
         const resolved = resolve?.(base.slice(start, end), ours, theirsTokens);

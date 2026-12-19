@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { findTimelineItem } from '../orchestration-timeline-board';
+import { defined } from '../test-defined';
 import {
   demoClock,
   demoDecisions,
@@ -741,7 +742,7 @@ describe('OrchestrationInspector (HS2-J89JC7)', () => {
       OrchestrationInspector({
         item: item('step-3'),
         timeline: demoTimeline('running'),
-        details: { loading: false, validations: [steps[0]] },
+        details: { loading: false, validations: [defined(steps[0])] },
       }),
     );
     expect(done).toContain('Every step passed or is running');
@@ -1179,11 +1180,11 @@ describe('arrow keys on the Orchestration board (HS2-T4V1TX)', () => {
     let prevented = 0;
     const press = (target: HTMLElement, key: string, init: Partial<KeyboardEvent> = {}) =>
       keydown.handle({ key, preventDefault: () => (prevented += 1), ...init } as unknown as Event, target);
-    press(columns[0][0], 'ArrowDown');
-    press(columns[0][1], 'ArrowRight');
-    press(columns[1][0], 'ArrowRight');
-    press(columns[1][0], 'ArrowLeft', { shiftKey: true });
-    press(columns[1][0], 'Enter');
+    press(defined(defined(columns[0])[0]), 'ArrowDown');
+    press(defined(defined(columns[0])[1]), 'ArrowRight');
+    press(defined(defined(columns[1])[0]), 'ArrowRight');
+    press(defined(defined(columns[1])[0]), 'ArrowLeft', { shiftKey: true });
+    press(defined(defined(columns[1])[0]), 'Enter');
     expect(focused).toEqual(['a2', 'b1']);
     expect(selected).toEqual(['a2 moved', 'b1 moved', 'b1']);
     // The edge press is consumed (no page scroll) but moves nothing; the Shift press is not consumed.

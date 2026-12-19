@@ -80,7 +80,7 @@ export function ProjectTabBar({
           leading={
             <>
               <ProjectDashboardModes mode={mode} projectStats={projectStats} />
-              {choosable.length > 0 && (
+              {active && (
                 <ToolbarControlGroup single appearance="borderless" size="compact">
                   <Select
                     presentation="toolbar-borderless"
@@ -140,7 +140,7 @@ export function ProjectTabBar({
                   />
                 </ToolbarControlGroup>
               )}
-              {choosable.length > 0 && !active.pending && !active.restoreFailure && (
+              {active && !active.pending && !active.restoreFailure && (
                 // Kerf's default PopupMenu inset, like the Restore Project menu (HS2-7DWS3S); `none`
                 // ran these rows and their highlight edge to edge (HS2-W68526).
                 <ToolbarControlGroup
@@ -191,7 +191,7 @@ export function ProjectTabBar({
                   />
                 </ToolbarControlGroup>
               )}
-              {choosable.length > 0 && active.restoreFailure && (
+              {active?.restoreFailure && (
                 <ToolbarControlGroup single appearance="borderless" size="compact" content="icon">
                   <button
                     type="button"

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/unbound-method -- DOM method spies are intentionally extracted for assertions. (HS2-FP6MS6) */
 import { describe, expect, it, vi } from 'vitest';
 
+import { defined } from './test-defined';
 import {
   animateTicketMotion,
   captureTicketMotion,
@@ -227,7 +228,7 @@ describe('ticket motion', () => {
       // Selection or an in-place edit re-rendered every row and even moved them on screen.
       current = previous.map((_, index) => row(`HS2-SAME${index}`, 'started', rect(10, 40 + index * 80))),
       measured = current.map((item) => vi.spyOn(item.container, 'getBoundingClientRect')),
-      styled = vi.spyOn(current[0].document.defaultView as Window, 'getComputedStyle');
+      styled = vi.spyOn(defined(current[0]).document.defaultView as Window, 'getComputedStyle');
     animateTicketMotion(before, root(current), false);
     for (const spy of measured) expect(spy).not.toHaveBeenCalled();
     expect(styled).not.toHaveBeenCalled();
@@ -238,7 +239,8 @@ describe('ticket motion', () => {
     const reparented = current.map((item, index) =>
       index === 0 ? row('HS2-SAME0', 'completed', rect(210, 20)) : item,
     );
-    (reparented[0].container as unknown as { cloneNode: () => HTMLElement }).cloneNode = () => ghost('HS2-SAME0');
+    (defined(reparented[0]).container as unknown as { cloneNode: () => HTMLElement }).cloneNode = () =>
+      ghost('HS2-SAME0');
     animateTicketMotion(before, root(reparented), false);
     expect(measured[1]).toHaveBeenCalled();
   });
@@ -280,7 +282,9 @@ describe('ticket motion', () => {
       overlay = ghost('HS2-A', document);
     (current.container as unknown as { cloneNode: () => HTMLElement }).cloneNode = () => overlay;
     animateTicketMotion(snapshot([['HS2-A', previous, 'started']]), root([current]), false);
-    const layer = (document.body.append as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0] as HTMLElement;
+    const layer = defined(
+      (document.body.append as unknown as ReturnType<typeof vi.fn>).mock.calls[0],
+    )[0] as HTMLElement;
     expect(current.container.style.visibility).toBe('hidden');
     expect(layer.dataset.ticketMotionLayer).toBe('');
     expect(layer.style.cssText).toContain('overflow:hidden');
@@ -332,7 +336,9 @@ describe('ticket motion', () => {
       overlay = ghost('HS2-A', document);
     (current.container as unknown as { cloneNode: () => HTMLElement }).cloneNode = () => overlay;
     animateTicketMotion(snapshot([['HS2-A', previous, 'started']]), root([current]), false);
-    const layer = (document.body.append as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0] as HTMLElement;
+    const layer = defined(
+      (document.body.append as unknown as ReturnType<typeof vi.fn>).mock.calls[0],
+    )[0] as HTMLElement;
     expect(layer.style.cssText).toContain('top:10px');
     expect(layer.style.cssText).toContain('height:270px');
     expect(layer.style.cssText).toContain('overflow:hidden');
@@ -389,7 +395,7 @@ describe('ticket motion', () => {
       incomingGhost = ghost('HS2-B', document);
     (incoming.container as unknown as { cloneNode: () => HTMLElement }).cloneNode = () => incomingGhost;
     animateTicketMotion(snapshot([['HS2-A', old, 'started']]), root([incoming, retained]), false);
-    const first = retained.animate.mock.results[0].value as Animation;
+    const first = defined(retained.animate.mock.results[0]).value as Animation;
     const secondIncoming = row('HS2-D', 'started', rect(10, 80), undefined, document),
       secondGhost = ghost('HS2-D', document),
       beforeSecond = row('HS2-A', 'started', rect(10, 80), undefined, document);

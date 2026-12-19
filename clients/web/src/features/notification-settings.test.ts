@@ -8,6 +8,7 @@ import type {
   NotifierDescriptor,
 } from '../api';
 import { CHANNEL_FIELD, RULE_FIELD } from '../notification-settings-model';
+import { defined } from '../test-defined';
 import { createNotificationSettings, type NotificationSettingsApi } from './notification-settings';
 
 const ntfy: NotifierDescriptor = {
@@ -74,7 +75,7 @@ function fakeApi(options: { failSave?: string; testOutcome?: NotificationDeliver
     },
     trustNotificationChannel: (id) => {
       calls.push(`POST trust ${id}`);
-      return Promise.resolve(config.channels[0]);
+      return Promise.resolve(defined(config.channels[0]));
     },
     saveNotificationRule: (id, rule) => {
       calls.push(`PUT rule ${id} ${rule.events.join(',')}`);
@@ -325,23 +326,23 @@ describe('HS2-YAME3D notification settings save and refresh races', () => {
     const fake = fakeApi();
     const reads = [gate<NotificationConfig>(), gate<NotificationConfig>()];
     let read = 0;
-    fake.api.notificationConfig = () => reads[read++].promise;
+    fake.api.notificationConfig = () => defined(reads[read++]).promise;
     const settings = createNotificationSettings({ api: () => fake.api });
     const older = settings.refresh(),
       newer = settings.refresh();
-    reads[1].release(configWith('Newer'));
+    defined(reads[1]).release(configWith('Newer'));
     await newer;
     expect(settings.config.value?.channels[0]?.label).toBe('Newer');
-    reads[0].release(configWith('Older'));
+    defined(reads[0]).release(configWith('Older'));
     await older;
     expect(settings.config.value?.channels[0]?.label).toBe('Newer');
     // An older refresh that fails after a newer one succeeded reports nothing.
     reads.push(gate<NotificationConfig>(), gate<NotificationConfig>());
     const failing = settings.refresh(),
       latest = settings.refresh();
-    reads[3].release(configWith('Latest'));
+    defined(reads[3]).release(configWith('Latest'));
     await latest;
-    reads[2].fail(new Error('connection reset'));
+    defined(reads[2]).fail(new Error('connection reset'));
     await failing;
     expect(settings.message.value).toBe('');
     expect(settings.config.value?.channels[0]?.label).toBe('Latest');
@@ -381,9 +382,9 @@ describe('HS2-YAME3D notification settings save and refresh races', () => {
     // Both writes are in flight, in the order typed.
     expect(fake.calls).toEqual(['PUT timing {"grace_seconds":5}', 'PUT timing {"grace_seconds":7}']);
     // The later write answers first; the earlier one still reports when it lands.
-    writes[1].release(undefined);
+    defined(writes[1]).release(undefined);
     expect(await second).toBe(true);
-    writes[0].release(undefined);
+    defined(writes[0]).release(undefined);
     expect(await first).toBe(true);
     expect(settings.status.value).toBe('Project timing saved.');
     expect(settings.message.value).toBe('');
@@ -392,7 +393,7 @@ describe('HS2-YAME3D notification settings save and refresh races', () => {
     expect(settings.message.value).toBe('Enter a whole number.');
     const third = settings.saveOption('grace', '9');
     expect(settings.message.value).toBe('');
-    writes[2].release(undefined);
+    defined(writes[2]).release(undefined);
     expect(await third).toBe(true);
     expect(notify.mock.calls.map(([text]) => text as string)).toEqual([
       'Project timing saved.',
@@ -425,11 +426,11 @@ describe('HS2-YAME3D notification settings save and refresh races', () => {
       ];
       const runs = [settings.testChannel('phone'), settings.trustChannel('phone')];
       expect(settings.busyChannels.value).toEqual(['phone', 'phone']);
-      settle[firstDone]();
-      await runs[firstDone];
+      defined(settle[defined(firstDone)])();
+      await runs[defined(firstDone)];
       expect(settings.busyChannels.value).toEqual(['phone']);
-      settle[lastDone]();
-      await runs[lastDone];
+      defined(settle[defined(lastDone)])();
+      await runs[defined(lastDone)];
       expect(settings.busyChannels.value).toEqual([]);
     }
   });

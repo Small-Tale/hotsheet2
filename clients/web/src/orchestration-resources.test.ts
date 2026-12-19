@@ -102,6 +102,8 @@ describe('resource contention in words (HS2-5GRXFN)', () => {
         waiting: ['a'],
       },
     ]);
-    expect(parseContention({ contention: [{ namespace: 'vm', resource: 'r', state: 'held' }] })[0].waiting).toEqual([]);
+    expect(parseContention({ contention: [{ namespace: 'vm', resource: 'r', state: 'held' }] })[0]?.waiting).toEqual(
+      [],
+    );
   });
 });

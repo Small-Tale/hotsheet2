@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import {
   type AttachmentGalleryControlBindings,
   wireAttachmentGalleryControls,
@@ -279,19 +280,19 @@ describe('wireGalleryVolumeSurface (HS2-HTRFDS)', () => {
     expect(surfaces).toHaveLength(0);
     open.value = true;
     expect(surfaces).toHaveLength(1);
-    expect(surfaces[0].anchor).toBe(trigger);
-    expect(surfaces[0].options).toMatchObject({ tone: 'dark', label: 'Volume Controls' });
+    expect(surfaces[0]?.anchor).toBe(trigger);
+    expect(surfaces[0]?.options).toMatchObject({ tone: 'dark', label: 'Volume Controls' });
     // Repeated true is not a second surface; false closes it; refill opens a fresh one.
     open.value = true;
     expect(surfaces).toHaveLength(1);
     open.value = false;
-    expect(surfaces[0].close).toHaveBeenCalledTimes(1);
+    expect(surfaces[0]?.close).toHaveBeenCalledTimes(1);
     open.value = true;
     expect(surfaces).toHaveLength(2);
     // Escape/outside dismissal clears the open state without a second close.
-    surfaces[1].options.onDismiss?.();
+    defined(surfaces[1]).options.onDismiss?.();
     expect(open.value).toBe(false);
-    expect(surfaces[1].close).not.toHaveBeenCalled();
+    expect(surfaces[1]?.close).not.toHaveBeenCalled();
     // The slider and mute row on the surface reach the bindings and stop at the surface.
     open.value = true;
     const stop = vi.fn(),
@@ -307,7 +308,7 @@ describe('wireGalleryVolumeSurface (HS2-HTRFDS)', () => {
     expect(bindings.toggleMuted).toHaveBeenCalledTimes(1);
     expect(stop).toHaveBeenCalledTimes(3);
     dispose();
-    expect(surfaces[2].close).toHaveBeenCalledTimes(1);
+    expect(surfaces[2]?.close).toHaveBeenCalledTimes(1);
     // A missing trigger opens nothing.
     const empty = signal(true);
     surfaces.length = 0;

@@ -34,7 +34,12 @@ test('demonstrates adjacent full-width A-B push/pop with chrome crossfades and r
       side.getBoundingClientRect(),
     );
     const frame = node.getBoundingClientRect();
-    return { frameWidth: frame.width, aWidth: a.width, bWidth: b.width, seam: b.left - a.right };
+    return {
+      frameWidth: frame.width,
+      aWidth: a!.width,
+      bWidth: b!.width,
+      seam: b!.left - a!.right,
+    };
   });
   expect(geometry.aWidth).toBeCloseTo(geometry.frameWidth, 0);
   expect(geometry.bWidth).toBeCloseTo(geometry.frameWidth, 0);

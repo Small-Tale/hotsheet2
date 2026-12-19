@@ -14,7 +14,7 @@ export function normalizeMobileTerminalColumns(value: unknown): number {
 export function nextMobileTerminalColumns(current: number): number {
   const options: readonly number[] = MOBILE_TERMINAL_COLUMN_OPTIONS,
     index = options.indexOf(normalizeMobileTerminalColumns(current));
-  return options[(index + 1) % options.length];
+  return options[(index + 1) % options.length] ?? DEFAULT_MOBILE_TERMINAL_COLUMNS;
 }
 
 export function loadMobileTerminalColumns(storage: Pick<Storage, 'getItem'>): number {

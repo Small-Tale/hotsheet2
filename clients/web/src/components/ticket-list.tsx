@@ -137,20 +137,19 @@ export function TicketList({
                     memberKeys={segment.items.map((ticket) => ticket.qualifiedId ?? ticket.slug)}
                   >
                     <List gap="none" rootAttributes={{ role: 'none' }}>
-                      {ticketRows(segmentRows[segmentIndex], eachKey(`group/${eachKeyPart(segment.key)}`))}
+                      {ticketRows(segmentRows[segmentIndex] ?? [], eachKey(`group/${eachKeyPart(segment.key)}`))}
                     </List>
                   </TicketGroup>
                 );
               }
+              const [first] = segment.items;
+              if (!first) return null;
               return (
-                <div
-                  class="ticket-list__segment"
-                  data-key={`ticket-list-segment:${segment.items[0].qualifiedId ?? segment.items[0].slug}`}
-                >
+                <div class="ticket-list__segment" data-key={`ticket-list-segment:${first.qualifiedId ?? first.slug}`}>
                   <List gap="none" rootAttributes={{ role: 'none' }}>
                     {ticketRows(
-                      segmentRows[segmentIndex],
-                      eachKey(`segment/${eachKeyPart(ticketRowItemKey(segment.items[0]))}`),
+                      segmentRows[segmentIndex] ?? [],
+                      eachKey(`segment/${eachKeyPart(ticketRowItemKey(first))}`),
                     )}
                   </List>
                 </div>

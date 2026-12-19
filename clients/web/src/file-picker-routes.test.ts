@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { routeFilePicker } from './file-picker-routes';
+import { defined } from './test-defined';
 
 const wired = vi.hoisted(() => ({
   calls: [] as Array<{ root: unknown; onFiles: (selection: { id?: string; files: File[] }) => void }>,
@@ -30,7 +31,7 @@ describe('routeFilePicker (HS2-RB7KXZ)', () => {
     const disposeA = routeFilePicker(root, 'a', a),
       disposeB = routeFilePicker(root, 'b', b);
     expect(wired.calls).toHaveLength(1);
-    const onFiles = wired.calls[0].onFiles;
+    const onFiles = defined(wired.calls[0]).onFiles;
     onFiles({ id: 'a', files: [file] });
     onFiles({ id: 'b', files: [file] });
     onFiles({ id: 'other', files: [file] });
@@ -58,7 +59,7 @@ describe('routeFilePicker (HS2-RB7KXZ)', () => {
     const disposeFirst = routeFilePicker(root, 'a', first);
     routeFilePicker(root, 'a', second);
     disposeFirst();
-    wired.calls[0].onFiles({ id: 'a', files: [file] });
+    defined(wired.calls[0]).onFiles({ id: 'a', files: [file] });
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
     expect(wired.disposed).toBe(0);

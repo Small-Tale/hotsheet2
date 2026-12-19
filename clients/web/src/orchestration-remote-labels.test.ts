@@ -8,6 +8,7 @@ import {
   withRemoteLabels,
 } from './orchestration-remote-labels';
 import type { OrchestrationTimeline, TimelineItem } from './orchestration-timeline';
+import { defined } from './test-defined';
 import { demoTimeline } from './ux-demo/orchestration-fixtures';
 
 /** The running demo with its items made remote and untitled from `from` on (or all of them). */
@@ -43,7 +44,7 @@ describe('remote target labels on the timeline (HS2-HDHT5E)', () => {
 
   it('fills a remote item’s title and missing slug, and leaves everything else as it was', () => {
     const view = remote();
-    const first = items(view)[0];
+    const first = defined(items(view)[0]);
     const key = remoteLabelKey(first.target);
     const labelled = withRemoteLabels(view, { [key]: { title: 'Remote title', slug: 'API-9' } })!;
     const filled = items(labelled).find((item) => item.step_id === first.step_id)!;
@@ -59,7 +60,7 @@ describe('remote target labels on the timeline (HS2-HDHT5E)', () => {
     // A label without a title fills nothing; a local item is never relabelled.
     expect(withRemoteLabels(view, { [key]: { slug: 'API-9' } })).toBe(view);
     const local = demoTimeline('running');
-    expect(withRemoteLabels(local, { [remoteLabelKey(items(local)[0].target)]: { title: 'x' } })).toBe(local);
+    expect(withRemoteLabels(local, { [remoteLabelKey(defined(items(local)[0]).target)]: { title: 'x' } })).toBe(local);
   });
 
   it('reads a label from a ticket read, and nothing from an answer without a title', () => {
@@ -77,7 +78,7 @@ describe('the remote label reader (HS2-HDHT5E)', () => {
   /** A target with `count` remote, untitled items, each its own ticket. */
   function many(count: number): OrchestrationTimeline {
     const view = demoTimeline('running'),
-      base = view.waves.flatMap((wave) => wave.items)[0];
+      base = defined(view.waves.flatMap((wave) => wave.items)[0]);
     return {
       ...view,
       waves: [
@@ -118,18 +119,18 @@ describe('the remote label reader (HS2-HDHT5E)', () => {
     const view = many(30);
     reader.fill(view);
     expect(pending.map((call) => call.ref.native_id)).toEqual(['remote-0', 'remote-1', 'remote-2', 'remote-3']);
-    pending[0].resolve({ title: 'First', slug: 'API-0' });
-    pending[1].reject();
-    pending[2].resolve({});
+    defined(pending[0]).resolve({ title: 'First', slug: 'API-0' });
+    defined(pending[1]).reject();
+    defined(pending[2]).resolve({});
     await settle();
     // Three settled, so three more started; only the titled answer became a label.
     expect(pending).toHaveLength(7);
     expect(seen.at(-1)).toEqual({
-      [remoteLabelKey(view.waves[0].items[0].target)]: { title: 'First', slug: 'API-0' },
+      [remoteLabelKey(defined(defined(view.waves[0]).items[0]).target)]: { title: 'First', slug: 'API-0' },
     });
     // This version queued 24; draining them reads nothing more until the next version asks.
     for (let index = 3; index < 24; index += 1) {
-      pending[index].resolve({ title: `T${index}` });
+      defined(pending[index]).resolve({ title: `T${index}` });
       await settle();
     }
     expect(pending).toHaveLength(24);
@@ -137,7 +138,7 @@ describe('the remote label reader (HS2-HDHT5E)', () => {
     reader.fill(view);
     for (let index = 24; index < 30; index += 1) {
       await settle();
-      pending[index].resolve({ title: `T${index}` });
+      defined(pending[index]).resolve({ title: `T${index}` });
     }
     await settle();
     expect(pending.map((call) => call.ref.native_id)).toEqual(Array.from({ length: 30 }, (_, n) => `remote-${n}`));
@@ -161,13 +162,13 @@ describe('the remote label reader (HS2-HDHT5E)', () => {
     reader.fill(view);
     reader.reset();
     expect(signals.every((signal) => signal.aborted)).toBe(true);
-    pending[0]({ title: 'Late' });
+    defined(pending[0])({ title: 'Late' });
     for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
     expect(seen).toEqual([]);
     // Empty, then refilled: the same tickets are read again.
     reader.fill(view);
     expect(pending).toHaveLength(4);
-    pending[2]({ title: 'Again' });
+    defined(pending[2])({ title: 'Again' });
     for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
     expect(seen).toHaveLength(1);
   });

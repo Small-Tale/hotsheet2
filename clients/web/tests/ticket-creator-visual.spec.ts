@@ -67,7 +67,7 @@ test('quietly paints ordinary AI ticket surfaces without dimming content', async
             const context = canvas.getContext('2d')!;
             context.fillStyle = getComputedStyle(node).backgroundColor;
             context.fillRect(0, 0, 1, 1);
-            return context.getImageData(0, 0, 1, 1).data[3];
+            return context.getImageData(0, 0, 1, 1).data[3] ?? null;
           });
           return alpha;
         })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { TicketRow as WireTicketRow } from '../api';
+import { defined } from '../test-defined';
 import type { WorkerView } from '../worker-view-model';
 import type { TicketRowProps } from './ticket-row';
 import { WorkerColumns } from './worker-columns';
@@ -54,7 +55,7 @@ const view: WorkerView = {
   source_id: 'one',
   connection_coverage: true,
   uncovered_sources: ['GitHub Issues'],
-  workers: [worker('A', rows[0]), worker('B', rows[1])],
+  workers: [worker('A', defined(rows[0])), worker('B', defined(rows[1]))],
 };
 const row = (ticket: WireTicketRow): TicketRowProps => ({
   slug: ticket.slug,
@@ -127,7 +128,7 @@ describe('HS2-E9SR7R Workers composition', () => {
 
   it('HS2-YCYXQ3 orders the tickets inside a worker group by the Workers sort', () => {
     const titled = (native_id: string, title: string): WireTicketRow => ({
-        ...rows[0],
+        ...defined(rows[0]),
         native_id,
         qualified_id: `one:${native_id}`,
         id: native_id,
@@ -136,8 +137,8 @@ describe('HS2-E9SR7R Workers composition', () => {
       }),
       tickets = [titled('b', 'Bravo'), titled('a', 'Alpha'), titled('c', 'Charlie')],
       single = {
-        ...worker('A', tickets[0]),
-        tickets: tickets.map((item) => ({ ...worker('A', item).tickets[0], assignment_id: item.native_id })),
+        ...worker('A', defined(tickets[0])),
+        tickets: tickets.map((item) => ({ ...defined(worker('A', item).tickets[0]), assignment_id: item.native_id })),
       },
       order = (sort: 'title' | 'updated', sortDirection: 'ascending' | 'descending') =>
         [
@@ -187,7 +188,7 @@ describe('HS2-E9SR7R Workers composition', () => {
     expect(one).not.toContain('No assigned or planned tickets');
     expect(one).toMatch(/Offered · 1/);
     // An idle worker keeps its own empty state during a search.
-    const idle = render(new Set(['one:same']), [{ ...view, workers: [{ ...view.workers[0], tickets: [] }] }]);
+    const idle = render(new Set(['one:same']), [{ ...view, workers: [{ ...defined(view.workers[0]), tickets: [] }] }]);
     expect(idle).toContain('No assigned or planned tickets');
     expect(idle).not.toContain('data-worker-no-matches');
   });
@@ -231,7 +232,7 @@ describe('HS2-E9SR7R Workers composition', () => {
   });
 
   it('HS2-D5KXBA removes a completed card and count while keeping its worker header', () => {
-    const completed = { ...rows[0], status: 'completed' };
+    const completed = { ...defined(rows[0]), status: 'completed' };
     const markup = String(
       WorkerColumns({
         views: [view],
@@ -254,13 +255,13 @@ describe('HS2-E9SR7R Workers composition', () => {
 
   it('HS2-NEY1QH shows the integrator session strategy only on the integrator card', () => {
     const integrator = {
-      ...worker('Integrator', rows[0]),
+      ...worker('Integrator', defined(rows[0])),
       role: 'integrator' as const,
       integration_strategy: 'serial',
     };
     const markup = String(
       WorkerColumns({
-        views: [{ ...view, workers: [integrator, worker('B', rows[1])] }],
+        views: [{ ...view, workers: [integrator, worker('B', defined(rows[1]))] }],
         details: {},
         ticketRow: row,
         loading: false,
@@ -287,7 +288,7 @@ describe('HS2-E9SR7R Workers composition', () => {
 
   it('HS2-6WFCZR shows preference chips, the pending or refused request and the idle reason', () => {
     const picky = {
-      ...worker('Picky', rows[0]),
+      ...worker('Picky', defined(rows[0])),
       tickets: [],
       preferences: {
         prefer: ['category:bug'],
@@ -314,7 +315,7 @@ describe('HS2-E9SR7R Workers composition', () => {
           layout: 'grid',
         }),
       );
-    const markup = render([picky, worker('B', rows[1])]);
+    const markup = render([picky, worker('B', defined(rows[1]))]);
     expect(markup.match(/data-worker-preference=/g)).toHaveLength(3);
     expect(markup).toContain('data-worker-filter="tag:glance"');
     expect(markup).toContain('only: glance');
@@ -334,9 +335,9 @@ describe('HS2-E9SR7R Workers composition', () => {
     expect(refused).toContain('Request HS2-WANT refused: not ready (not in Up Next)');
     expect(refused).not.toContain('Requested HS2-WANT');
     // A disconnected worker shows no idle reason; a worker stating nothing shows no chips.
-    const quiet = render([{ ...picky, availability: 'disconnected' }, worker('B', rows[1])]);
+    const quiet = render([{ ...picky, availability: 'disconnected' }, worker('B', defined(rows[1]))]);
     expect(quiet).not.toContain('Idle:');
-    expect(render([worker('B', rows[1])])).not.toContain('data-worker-preference');
+    expect(render([worker('B', defined(rows[1]))])).not.toContain('data-worker-preference');
   });
 
   it('pages the phone layout and keeps unknown separate from a genuine zero-worker state', () => {

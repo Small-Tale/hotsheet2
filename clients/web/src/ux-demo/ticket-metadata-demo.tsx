@@ -41,8 +41,7 @@ export const statusMenuDemoStatus = signal<
   'not_started' | 'started' | 'completed' | 'verified' | 'backlog' | 'archive'
 >('started');
 export const statusMenuDemoStartedPhase = signal<StartedPhase | ''>('planning');
-export const demoImages = [
-  {
+export const wideDemoImage = {
     id: 'wide',
     name: 'wide-layout.svg',
     url: '/ux-gallery-preview.svg',
@@ -52,7 +51,7 @@ export const demoImages = [
     actor: { display_name: 'Brian', role: 'human' as const },
     purpose: 'problem_evidence' as const,
   },
-  {
+  narrowDemoImage = {
     id: 'narrow',
     name: 'narrow-layout.svg',
     url: '/ux-gallery-preview.svg?variant=narrow',
@@ -61,7 +60,7 @@ export const demoImages = [
     actor: { display_name: 'Brian', role: 'human' as const },
     purpose: 'problem_evidence' as const,
   },
-  {
+  videoDemoImage = {
     id: 'video',
     name: 'walkthrough.mp4',
     url: '/ux-gallery-video.mp4',
@@ -71,9 +70,9 @@ export const demoImages = [
     batch_label: 'Corrected implementation',
     actor: { identity: 'codex', role: 'ai' as const },
     purpose: 'correctness_evidence' as const,
-  },
-];
-export const galleryDemoUrl = signal<string | undefined>(demoImages[0].url);
+  };
+export const demoImages = [wideDemoImage, narrowDemoImage, videoDemoImage];
+export const galleryDemoUrl = signal<string | undefined>(wideDemoImage.url);
 export const galleryDemoScale = signal<number | undefined>(undefined);
 export const galleryDemoMarkup = signal(false),
   galleryDemoDrawMode = signal(false),
@@ -156,7 +155,7 @@ export function galleryDemoGeometry() {
   };
 }
 export function setGalleryDemo(open: boolean) {
-  galleryDemoUrl.value = open ? demoImages[0].url : undefined;
+  galleryDemoUrl.value = open ? wideDemoImage.url : undefined;
   galleryDemoScale.value = undefined;
   galleryDemoMarkup.value = false;
   galleryDemoDrawMode.value = false;
@@ -177,7 +176,7 @@ function seekGalleryDemoVideo(milliseconds: number) {
 }
 export function shiftGalleryDemo(delta: number) {
   const index = demoImages.findIndex((image) => image.url === galleryDemoUrl.value);
-  galleryDemoUrl.value = demoImages[(Math.max(0, index) + delta + demoImages.length) % demoImages.length].url;
+  galleryDemoUrl.value = demoImages[(Math.max(0, index) + delta + demoImages.length) % demoImages.length]?.url;
   galleryDemoScale.value = undefined;
   galleryDemoPlayhead.value = 1500;
   // Leaving the clip removes its element, which stops playback without a pause event here.
@@ -291,17 +290,17 @@ export const attachmentDemoLabelEditor = createAttachmentLabelEditor({
 const appendOnlyAttachmentDemoItems: TicketAttachmentItem[] = [
   { id: 'gh-trace', name: 'trace.log', url: 'data:text/plain,trace', batch_id: 'gh', batch_label: 'Repro' },
   // An append-only provider projects no annotations (HS2-HSA64D).
-  { ...demoImages[0], id: 'gh-shot', annotationCount: 0, batch_id: 'gh', batch_label: 'Repro' },
+  { ...wideDemoImage, id: 'gh-shot', annotationCount: 0, batch_id: 'gh', batch_label: 'Repro' },
 ];
 /** A delete-only provider's rows (Jira, HS2-51ADSG): read-only links whose menu offers only Remove-class actions. */
 const deleteOnlyAttachmentDemoItems: TicketAttachmentItem[] = [
   { id: 'jira-log', name: 'server.log', url: 'data:text/plain,server', batch_id: 'jira', batch_label: 'Evidence' },
-  { ...demoImages[0], id: 'jira-shot', annotationCount: 0, batch_id: 'jira', batch_label: 'Evidence' },
+  { ...wideDemoImage, id: 'jira-shot', annotationCount: 0, batch_id: 'jira', batch_label: 'Evidence' },
 ];
 /** Distinct items for the remote-device specimen, so its rows never collide with the editable example (HS2-NWWF1Z). */
 const remoteAttachmentDemoItems: TicketAttachmentItem[] = [
   { id: 'remote-notes', name: 'notes.txt', url: 'data:text/plain,notes', batch_id: 'remote', batch_label: 'Evidence' },
-  { ...demoImages[0], id: 'remote-shot', batch_id: 'remote', batch_label: 'Evidence' },
+  { ...wideDemoImage, id: 'remote-shot', batch_id: 'remote', batch_label: 'Evidence' },
 ];
 export function TicketAttachmentsDemo() {
   const menu = attachmentDemoMenu.value;
@@ -475,6 +474,7 @@ function wireTicketMetadataDemo(root: HTMLElement): () => void {
     finishRange: () => undefined,
     nudgeRange: (_annotationId, endpoint, deltaMs) => {
       const annotation = galleryDemoVideoAnnotations.value[0];
+      if (!annotation) return;
       setGalleryDemoAnnotationEndpoint(
         endpoint,
         (endpoint === 'start' ? annotation.start_ms : annotation.end_ms) + deltaMs,

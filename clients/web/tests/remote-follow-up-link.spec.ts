@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { Capabilities, CodeReview } from '../src/api';
 import type { Project } from '../src/interactions/types';
 import { remoteProjectId } from '../src/remote-projects/identity';
+import { defined } from '../src/test-defined';
 
 /**
  * HS2-4SPTA4: a ticket in a remote project tab records its follow-ups with the remote host's native
@@ -101,13 +102,13 @@ const codeReview = (id: string): CodeReview => ({
     id === source.native_id
       ? [
           {
-            target: source.follow_ups[0],
+            target: defined(source.follow_ups[0]),
             state: 'resolved',
             slug: target.slug,
             title: target.title,
           },
           {
-            target: source.follow_ups[1],
+            target: defined(source.follow_ups[1]),
             state: 'resolved',
             slug: 'HS2-RMTOTH',
             title: 'Synthetic follow-up in a project not open here',
@@ -208,12 +209,12 @@ async function remoteFixture(page: Page) {
       );
     const review = /\/tickets\/([^/]+)\/code-review$/.exec(path);
     if (review && request.method() === 'GET') {
-      const id = decodeURIComponent(review[1]);
+      const id = decodeURIComponent(defined(review[1]));
       return route.fulfill({ json: codeReview(id.replace(/^git-local:/, '')) });
     }
     const single = /\/checkouts\/[^/]+\/tickets\/([^/]+)$/.exec(path);
     if (single && request.method() === 'GET') {
-      const id = decodeURIComponent(single[1]);
+      const id = decodeURIComponent(defined(single[1]));
       ticketReads.push(id);
       const ticket = (elsewhere ? [other] : [source, target]).find((item) =>
         [item.id, item.qualified_id, item.native_id, item.slug].includes(id),

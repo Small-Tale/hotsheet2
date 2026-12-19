@@ -5,6 +5,7 @@ import { createSearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { allFeaturesOn, featureSettings, resetFeatureSettings } from '../feature-areas';
+import { defined } from '../test-defined';
 import { AIConversation, type AIConversationProps } from './ai-conversation';
 import { AIConversationToolbar } from './ai-conversation-toolbar';
 import type { TerminalDashboardSession } from './terminal-dashboard';
@@ -54,7 +55,7 @@ const render = (selectedId: string = 'grid') =>
 describe('TerminalDrawer', () => {
   it('HS2-JRQG1T keeps a failed AI launch tab and its output viewport inspectable', () => {
     const failed: TerminalDashboardSession = {
-      ...sessions[0],
+      ...defined(sessions[0]),
       id: 'failed-ai',
       kind: 'ai',
       alive: false,
@@ -100,15 +101,16 @@ describe('TerminalDrawer', () => {
           selectedId: 'grid',
         }),
       );
-    const tab = (markup: string, id: string) => markup.split(`data-terminal-id="${id}"`)[1].split('</button>')[1];
-    const run = { ...sessions[0], id: 'run', title: 'Release train: run Q69G5FB0', orchestrator };
+    const tab = (markup: string, id: string) =>
+      defined(markup.split(`data-terminal-id="${id}"`)[1]).split('</button>')[1];
+    const run = { ...defined(sessions[0]), id: 'run', title: 'Release train: run Q69G5FB0', orchestrator };
     const renamed = { ...run, id: 'renamed', title: 'Build watcher', named: true };
     for (const width of [900, 390]) {
       const markup = String(
         TerminalDrawer({
           projectId: 'project',
           projectName: 'Project',
-          sessions: [run, renamed, sessions[1]],
+          sessions: [run, renamed, defined(sessions[1])],
           chatTabs: [
             { id: 'chat:one', name: 'A deliberately long Codex chat name', tool: 'codex', content: '' as never },
           ],
@@ -161,7 +163,10 @@ describe('TerminalDrawer', () => {
     expect(resolving).toContain('data-mode="pending"');
     expect(resolving).not.toContain('data-component="terminal-dashboard"');
     // Arrived: the live tab replaces the placeholder.
-    const arrived = pending('three', 'three', [...sessions, { ...sessions[1], id: 'three', title: 'Claude 1' }]);
+    const arrived = pending('three', 'three', [
+      ...sessions,
+      { ...defined(sessions[1]), id: 'three', title: 'Claude 1' },
+    ]);
     expect(arrived).toContain('data-mode="dedicated"');
     expect(arrived).not.toContain('data-pending-tab-id');
     // An unselected pending tab leaves the current view alone.
@@ -226,7 +231,7 @@ describe('TerminalDrawer', () => {
       TerminalDrawer({
         projectId: 'project',
         projectName: 'Project',
-        sessions: [{ ...sessions[0], canMessage: true }],
+        sessions: [{ ...defined(sessions[0]), canMessage: true }],
         width: 900,
         height: 320,
         fitAcross: 2,
@@ -1012,7 +1017,7 @@ describe('halted AI sessions (HS2-HJ4D1H)', () => {
         TerminalDrawer({
           projectId: 'project',
           projectName: 'Project',
-          sessions: [{ ...sessions[0], busy, ...(withHalt ? { halt } : {}) }],
+          sessions: [{ ...defined(sessions[0]), busy, ...(withHalt ? { halt } : {}) }],
           width: 900,
           height: 320,
           fitAcross: 2,
@@ -1044,7 +1049,7 @@ describe('an orchestrator session waiting on its tool (HS2-G2X7RT)', () => {
       TerminalDrawer({
         projectId: 'project',
         projectName: 'Project',
-        sessions: [{ ...sessions[0], kind: 'ai', busy: false, orchestrator, ...session }],
+        sessions: [{ ...defined(sessions[0]), kind: 'ai', busy: false, orchestrator, ...session }],
         width: 900,
         height: 320,
         fitAcross: 2,
@@ -1077,7 +1082,7 @@ describe('AI connection to Hot Sheet (HS2-EV1XK3)', () => {
       TerminalDrawer({
         projectId: 'project',
         projectName: 'Project',
-        sessions: [{ ...sessions[0], ...session }],
+        sessions: [{ ...defined(sessions[0]), ...session }],
         width: 900,
         height: 320,
         fitAcross: 2,
@@ -1125,7 +1130,7 @@ describe('AI connection to Hot Sheet (HS2-EV1XK3)', () => {
           projectId: 'project',
           projectName: 'Project',
           sessions: primary.map((feedback_primary, index) => ({
-            ...sessions[0],
+            ...defined(sessions[0]),
             id: `claude-${index + 1}`,
             title: `Claude ${index + 1}`,
             tool: 'claude',

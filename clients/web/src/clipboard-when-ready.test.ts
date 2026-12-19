@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { copyWhenReady } from './clipboard-when-ready';
+import { defined } from './test-defined';
 
 describe('copyWhenReady (HS2-1JT25R)', () => {
   afterEach(() => {
@@ -28,7 +29,7 @@ describe('copyWhenReady (HS2-1JT25R)', () => {
     resolve('ABCD-EFGH');
     expect(await copied).toBe(true);
     const blob = await (writes[0] as unknown as FakeItem).items['text/plain'];
-    expect(await blob.text()).toBe('ABCD-EFGH');
+    expect(await defined(blob).text()).toBe('ABCD-EFGH');
   });
 
   it('falls back to writeText once the text resolves', async () => {

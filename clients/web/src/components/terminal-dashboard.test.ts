@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { FixedAspectTerminalCard } from './fixed-aspect-terminal-card';
 import { TerminalDashboard, type TerminalDashboardGroup } from './terminal-dashboard';
 import { TerminalDashboardControls } from './terminal-dashboard-controls';
@@ -60,10 +61,10 @@ describe('TerminalDashboard', () => {
           ...props,
           groups: [
             {
-              ...groups[0],
+              ...defined(groups[0]),
               sessions: [
                 {
-                  ...groups[0].sessions[0],
+                  ...defined(defined(groups[0]).sessions[0]),
                   halt: { error_type: 'rate_limit', message: 'Rate limit reached.', at: '2026-10-06T01:00:00Z' },
                 },
               ],
@@ -79,7 +80,7 @@ describe('TerminalDashboard', () => {
     const menuFor = (session: Partial<(typeof groups)[0]['sessions'][0]>, actions?: ('open' | 'feedback-primary')[]) =>
       String(
         TerminalDashboard({
-          groups: [{ ...groups[0], sessions: [{ ...groups[0].sessions[0], ...session }] }],
+          groups: [{ ...defined(groups[0]), sessions: [{ ...defined(defined(groups[0]).sessions[0]), ...session }] }],
           width: 1200,
           height: 700,
           fitAcross: 4,
@@ -203,11 +204,11 @@ describe('TerminalDashboard', () => {
   it('keeps an orchestrator session’s run suffix in its grid caption through Kerf Text (HS2-3RBYJK)', () => {
     const orchestrated: TerminalDashboardGroup[] = [
       {
-        ...groups[0],
+        ...defined(groups[0]),
         chats: [],
         sessions: [
           {
-            ...groups[0].sessions[0],
+            ...defined(defined(groups[0]).sessions[0]),
             title: 'Release train: run Q69G5FB0',
             orchestrator: {
               checkout_id: 'one',
@@ -217,7 +218,7 @@ describe('TerminalDashboard', () => {
               paused: false,
             },
           },
-          { ...groups[0].sessions[0], id: 'term-2', title: 'Plain shell: one' },
+          { ...defined(defined(groups[0]).sessions[0]), id: 'term-2', title: 'Plain shell: one' },
         ],
       },
     ];
@@ -237,9 +238,9 @@ describe('TerminalDashboard', () => {
     expect(css).not.toMatch(/\.terminal-tile__identity(:hover)? strong/);
   });
   it('keeps fixed 80x24 sizing in dashboard previews and magnified terminals', () => {
-    const session = groups[0].sessions[0],
-      preview = String(FixedAspectTerminalCard({ session })),
-      magnified = String(FixedAspectTerminalCard({ session, mode: 'magnified' }));
+    const session = defined(groups[0]).sessions[0],
+      preview = String(FixedAspectTerminalCard({ session: defined(session) })),
+      magnified = String(FixedAspectTerminalCard({ session: defined(session), mode: 'magnified' }));
     for (const markup of [preview, magnified]) {
       expect(markup).toContain('terminal-tile__viewport-frame');
       expect(markup).toContain('data-geometry-ready="false"');
@@ -257,19 +258,23 @@ describe('TerminalDashboard', () => {
     expect(magnified).not.toContain('data-mobile-grid-policy="80xm"');
   });
   it('keeps the phone magnified toolbar compatible with its fixed grid', () => {
-    const session = groups[0].sessions[0],
+    const session = defined(groups[0]).sessions[0],
       mobile = { viewport: { left: 0, top: 0, width: 360, height: 640 }, keyboardVisible: false, columns: 60 },
-      markup = String(FixedAspectTerminalCard({ session, mode: 'magnified', mobile }));
+      markup = String(FixedAspectTerminalCard({ session: defined(session), mode: 'magnified', mobile }));
     expect(markup).not.toContain('data-action="cycle-mobile-terminal-columns"');
     expect(markup).not.toContain('data-grid-policy="dashboard-80x24"');
     expect(markup).not.toContain('aria-hidden="true">60<');
     // HS2-FRB545: the phone toolbar carries Copy and Paste beside text size.
     expect(markup).toContain('data-action="copy-terminal-text"');
     expect(markup).toContain('data-action="paste-terminal-text"');
-    expect(String(FixedAspectTerminalCard({ session, mode: 'magnified' }))).not.toContain('copy-terminal-text');
+    expect(String(FixedAspectTerminalCard({ session: defined(session), mode: 'magnified' }))).not.toContain(
+      'copy-terminal-text',
+    );
     // HS2-5DHHPV: a touch-first desktop's magnified toolbar adds Copy and Paste but keeps the desktop
     // identity and open-in-drawer button; previews never carry them.
-    const tablet = String(FixedAspectTerminalCard({ session, mode: 'magnified', touchClipboard: true }));
+    const tablet = String(
+      FixedAspectTerminalCard({ session: defined(session), mode: 'magnified', touchClipboard: true }),
+    );
     expect(tablet.match(/class="terminal-tile__clipboard"/g)).toHaveLength(2);
     expect(tablet).toContain('Open Codex in Project Terminal Drawer');
     // HS2-XHA5QA: the icon actions sit in one borderless Kerf group, compact on desktop and default on the
@@ -287,7 +292,9 @@ describe('TerminalDashboard', () => {
     expect(markup).toMatch(/data-appearance="borderless"[^>]*>\s*<button[^>]*class="terminal-tile__close"/);
     expect(tablet).not.toContain('terminal-tile__identity-project');
     expect(tablet).not.toContain('cycle-mobile-terminal-columns');
-    expect(String(FixedAspectTerminalCard({ session, touchClipboard: true }))).not.toContain('copy-terminal-text');
+    expect(String(FixedAspectTerminalCard({ session: defined(session), touchClipboard: true }))).not.toContain(
+      'copy-terminal-text',
+    );
     expect(
       String(
         TerminalDashboard({
@@ -306,7 +313,7 @@ describe('TerminalDashboard', () => {
     expect(markup).not.toContain('in project Terminal Drawer');
     expect(markup).toContain('data-action="open-terminal-context-menu"');
     expect(markup).toContain('data-action="open-terminal-project"');
-    expect(String(FixedAspectTerminalCard({ session, mode: 'magnified' }))).toContain(
+    expect(String(FixedAspectTerminalCard({ session: defined(session), mode: 'magnified' }))).toContain(
       'Open Codex in Project Terminal Drawer',
     );
   });
@@ -330,10 +337,10 @@ describe('TerminalDashboard', () => {
     expect(magnified).not.toContain('Restore terminal grid');
   });
   it('pauses only the matching grid preview while a terminal is magnified', () => {
-    const second = { ...groups[0].sessions[0], id: 'term-2', title: 'Shell' },
+    const second = { ...defined(defined(groups[0]).sessions[0]), id: 'term-2', title: 'Shell' },
       markup = String(
         TerminalDashboard({
-          groups: [{ ...groups[0], sessions: [groups[0].sessions[0], second] }],
+          groups: [{ ...defined(groups[0]), sessions: [defined(defined(groups[0]).sessions[0]), second] }],
           width: 1200,
           height: 700,
           fitAcross: 4,

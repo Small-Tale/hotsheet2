@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
 // HS2-HSFVHC: the shipped app answers an AI question asked in a terminal of a remote project. The
@@ -83,7 +84,7 @@ for (const width of [1440, 900, 390])
         method: 'POST',
         headers: { 'content-type': 'application/json', 'X-Hotsheet-Secret': server.secret },
         body: JSON.stringify({
-          question: questions[0].question,
+          question: defined(questions[0]).question,
           tool_use_id: 'tool-remote',
           session_id: 'session-remote',
           questions,

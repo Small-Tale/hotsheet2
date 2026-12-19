@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { defined } from './test-defined';
 import { completionDayStarts, ticketCompletionTrend } from './ticket-completion-trend';
 
 function localTimestamp(day: number, hour = 12): string {
@@ -70,7 +71,7 @@ describe('ticket completion trend', () => {
     try {
       // Check the window edges and both midnights bounding the short or long day.
       const completions = [starts[0], starts[5], starts[6], starts[7]].flatMap((midnight) => [
-        { completed_at: new Date(Date.parse(midnight) - 1).toISOString() },
+        { completed_at: new Date(Date.parse(defined(midnight)) - 1).toISOString() },
         { completed_at: midnight },
       ]);
       expect({

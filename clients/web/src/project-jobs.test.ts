@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Api, type ChangeEvent } from './api';
 import { createProjectJobs } from './project-jobs';
 import { remoteCheckoutPath, remoteProjectId } from './remote-projects/identity';
+import { defined } from './test-defined';
 import { demoJob } from './ux-demo/jobs-fixtures';
 
 const urlOf = (input: RequestInfo | URL) =>
@@ -33,8 +34,8 @@ describe('HS2-JR20NM hosting-project Job routing', () => {
     try {
       await jobs.resync(a);
       await jobs.resync(b);
-      expect(jobs.resources.value[a.id]?.state.value.page?.jobs[0].title).toBe('Host A');
-      expect(jobs.resources.value[b.id]?.state.value.page?.jobs[0].title).toBe('Host B');
+      expect(jobs.resources.value[a.id]?.state.value.page?.jobs[0]?.title).toBe('Host A');
+      expect(jobs.resources.value[b.id]?.state.value.page?.jobs[0]?.title).toBe('Host B');
       expect(seen).toContain('Host A');
       // HS2-DYQ20F: the path names the browser project, which the remote bridge translates.
       expect(fetch.mock.calls.map(([input]) => urlOf(input))).toEqual([
@@ -47,7 +48,7 @@ describe('HS2-JR20NM hosting-project Job routing', () => {
       await jobs.resync(a);
       expect(jobs.resources.peek()[a.id]).not.toBe(old);
       await jobs.resync({ ...a, apiPath: '/host-b' });
-      expect(jobs.resources.peek()[a.id]?.state.peek().page?.jobs[0].title).toBe('Host B');
+      expect(jobs.resources.peek()[a.id]?.state.peek().page?.jobs[0]?.title).toBe('Host B');
       jobs.dispose();
       await jobs.resync(a);
       expect(jobs.resources.value).toEqual({});
@@ -80,7 +81,7 @@ describe('HS2-JR20NM hosting-project Job routing', () => {
       const observed = vi.fn();
       await api.jobs('project / name', observed);
       const feed = await api.jobFeed('project / name', job.id, 7);
-      expect(feed.entries[0].stream).toBe('err');
+      expect(feed.entries[0]?.stream).toBe('err');
       await api.cancelJob('project / name', job.id);
       await api.dismissJob('project / name', job.id);
       expect(observed).toHaveBeenCalledOnce();
@@ -106,11 +107,11 @@ describe('HS2-DYQ20F remote project Jobs through the bridge', () => {
       const url = urlOf(input);
       // The real bridge's translation refuses any path not naming this tab (the 403 this ticket fixes).
       const [pathname, query] = url.slice('/remote'.length).split('?', 2);
-      if (!remoteCheckoutPath(pathname, query, project.id, 'native'))
+      if (!remoteCheckoutPath(defined(pathname), query, project.id, 'native'))
         return new Response(JSON.stringify({ error: 'This tab belongs to a different remote project.' }), {
           status: 403,
         });
-      if (pathname.endsWith('/dismiss')) return new Response(JSON.stringify({ id: job.id, dismissed: true }));
+      if (defined(pathname).endsWith('/dismiss')) return new Response(JSON.stringify({ id: job.id, dismissed: true }));
       return new Response(
         JSON.stringify({ checkout_id: 'native', epoch: 'e', cursor: 1, unreadable: [], jobs: [{ ...job, title }] }),
       );
@@ -120,14 +121,14 @@ describe('HS2-DYQ20F remote project Jobs through the bridge', () => {
       await jobs.resync(project);
       const resource = jobs.resources.peek()[project.id]!;
       expect(resource.state.peek().error).toBeUndefined();
-      expect(resource.state.peek().page?.jobs[0].title).toBe('First read');
+      expect(resource.state.peek().page?.jobs[0]?.title).toBe('First read');
       title = 'After event';
       await jobs.events(project, [{ kind: 'jobs_changed', store: 'native', cursor: 2 } as ChangeEvent]);
-      expect(resource.state.peek().page?.jobs[0].title).toBe('After event');
+      expect(resource.state.peek().page?.jobs[0]?.title).toBe('After event');
       await jobs.events(project, [{ kind: 'jobs_changed', store: project.id, cursor: 3 } as ChangeEvent]);
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(await resource.act(job.id, 'dismiss')).toBeUndefined();
-      expect(urlOf(fetch.mock.calls[2][0])).toBe(
+      expect(urlOf(defined(fetch.mock.calls[2])[0])).toBe(
         `/remote/checkouts/${encodeURIComponent(project.id)}/jobs/${job.id}/dismiss`,
       );
     } finally {

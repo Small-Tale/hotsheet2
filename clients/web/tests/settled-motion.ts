@@ -12,7 +12,7 @@ export async function waitForSettledMotion(page: Page): Promise<void> {
   await page.waitForFunction(() => {
     const roots: Array<Document | ShadowRoot> = [document];
     for (let index = 0; index < roots.length; index += 1)
-      for (const element of roots[index].querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
+      for (const element of roots[index]!.querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
     return roots
       .flatMap((root) => root.getAnimations())
       .every(

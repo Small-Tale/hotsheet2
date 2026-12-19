@@ -141,7 +141,7 @@ export function applyBoardColumnFetch(
 ): BoardColumnPage {
   const streams: Record<string, BoardColumnStream> = { ...(page?.streams ?? {}) };
   streams[status] = { cursor: nextCursor, exhausted: !nextCursor };
-  const exhausted = statuses.every((item) => (streams[item] as BoardColumnStream | undefined)?.exhausted === true);
+  const exhausted = statuses.every((item) => streams[item]?.exhausted === true);
   return { loaded, ...(page?.visible === undefined ? {} : { visible: page.visible }), exhausted, streams };
 }
 

@@ -99,7 +99,7 @@ describe('HS2-YHNKK0 shared change-stream page heartbeat and disposal', () => {
     expect(errors).toEqual([]);
     vi.advanceTimersByTime(20_000);
     expect(errors).toHaveLength(1);
-    expect(errors[0].type).toBe('error');
+    expect(errors[0]?.type).toBe('error');
     // While unanswered it keeps reporting instead of heartbeating.
     const sent = heartbeats(port);
     vi.advanceTimersByTime(20_000);

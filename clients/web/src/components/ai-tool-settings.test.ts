@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { AiToolSettings } from './ai-tool-settings';
 
 const tools = [
@@ -44,7 +45,7 @@ describe('AiToolSettings (HS2-SW5S13, HS2-EK24KF)', () => {
   });
 
   it('HS2-83KTJF renders backups as ordered list rows with a "…" Remove and no Up, Down or inline add', () => {
-    const three = [...tools, { ...tools[1], id: 'gemini', display_name: 'Gemini' }];
+    const three = [...tools, { ...defined(tools[1]), id: 'gemini', display_name: 'Gemini' }];
     const markup = String(
       AiToolSettings({ tools: three, selection: { tool: 'claude', fallback_tools: ['gemini', 'codex'] } }),
     );
@@ -157,14 +158,14 @@ describe('AiToolSettings (HS2-SW5S13, HS2-EK24KF)', () => {
 describe('AiToolSettings permission modes (HS2-NHRDMW)', () => {
   const moded = [
     {
-      ...tools[0],
+      ...defined(tools[0]),
       permission_modes: [
         { id: 'acceptEdits', label: 'Accept edits', description: 'Edits run without asking.' },
         { id: 'bypassPermissions', label: 'Bypass permissions', warning: 'Runs everything without asking.' },
       ],
       default_permission_mode: 'acceptEdits',
     },
-    tools[1],
+    defined(tools[1]),
   ];
   it('offers each declared mode, explains the selected one, and warns for a risky one', () => {
     const plain = String(AiToolSettings({ tools: moded, selection: { tool: 'claude', model: 'sonnet' } }));

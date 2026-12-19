@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { grantClipboardAccess, readClipboardText } from './clipboard-text';
 import { focusTabKey } from './engine-input';
 import { waitForSettledMotion } from './settled-motion';
@@ -248,7 +249,7 @@ test('keeps orchestrator caption suffixes whole in narrow tiles (HS2-4BY5TT)', a
     for (const caption of captions) {
       expect(caption).toMatchObject({ priority: 'suffix', tailClipped: false, tailInside: true, headCut: true });
     }
-    expect(captions[1].headRoomEm).toBeLessThan(1);
+    expect(captions[1]?.headRoomEm).toBeLessThan(1);
   }
 });
 
@@ -273,9 +274,9 @@ test('centers the TerminalDashboard empty, loading, and message copy without cli
           scroller = node.closest('.terminal-dashboard__content')!.getBoundingClientRect();
         return {
           // The title and copy stay together, centered in the grid's content box.
-          gap: lines[1].top - lines[0].bottom,
-          centered: Math.abs((lines[0].top + lines[1].bottom) / 2 - (box.top + box.bottom) / 2),
-          contained: lines[0].top >= scroller.top - 0.5 && lines[1].bottom <= scroller.bottom + 0.5,
+          gap: lines[1]!.top - lines[0]!.bottom,
+          centered: Math.abs((lines[0]!.top + lines[1]!.bottom) / 2 - (box.top + box.bottom) / 2),
+          contained: lines[0]!.top >= scroller.top - 0.5 && lines[1]!.bottom <= scroller.bottom + 0.5,
         };
       });
       expect(geometry.gap).toBeLessThanOrEqual(5);
@@ -316,7 +317,7 @@ test('previews project loading and ticket update progress in the app indicator (
     ['complete', 'Updating tickets… 2 of 2'],
   ]) {
     await page.locator(`[data-app-loading-demo="${action}"]`).click();
-    await expect(indicator).toContainText(text);
+    await expect(indicator).toContainText(defined(text));
     if (action === 'progress') {
       await page.screenshot({ path: test.info().outputPath('hs2-tpf3eb-progress-1280.png') });
       await page.setViewportSize({ width: 390, height: 844 });
@@ -823,7 +824,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     page.evaluate(() => (window as unknown as { hs2Y45srzReplaceStates: number }).hs2Y45srzReplaceStates);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`/ux-demo?component=${examples[0][0]}`);
+    await page.goto(`/ux-demo?component=${defined(examples[0])[0]}`);
     for (const [index, [component, count, expectedLabels]] of examples.entries()) {
       events.length = 0;
       const started = Date.now();
@@ -1340,7 +1341,7 @@ test('demos every NotificationCard elevation, footer layout, and details appeara
       ),
     );
   const [stackQuiet, stackEnd] = await groupTops(page.locator('article[data-footer-layout="stack"]'));
-  expect(stackEnd).toBeGreaterThan(stackQuiet);
+  expect(stackEnd).toBeGreaterThan(defined(stackQuiet));
   const [wrapQuiet, wrapEnd] = await groupTops(page.locator('article[data-elevation="popup"]'));
   expect(wrapEnd).toBe(wrapQuiet);
   await page.getByRole('button', { name: 'Allow', exact: true }).first().click();
@@ -1508,8 +1509,8 @@ test('uses canonical spacing in the HS1 migration dialog (HS2-4Y6SM9, HS2-0KZJ2S
         rows = [...list.children].filter((child) => child.matches('[data-component="row"]'));
       return {
         dialogGap: getComputedStyle(list).rowGap,
-        introGap: getComputedStyle(rows[0]).columnGap,
-        destinationGap: getComputedStyle(rows[1]).columnGap,
+        introGap: getComputedStyle(rows[0]!).columnGap,
+        destinationGap: getComputedStyle(rows[1]!).columnGap,
         footerGap: getComputedStyle(rows.at(-1)!).columnGap,
         appLayoutClasses: node.querySelectorAll('[class*="hs1-migration-dialog"]').length,
       };
@@ -1544,7 +1545,7 @@ test('represents the shared repository-status composition in the UX catalog', as
   expect(
     await headingActions.evaluate((node) => {
       const groups = [...node.children].map((child) => child.getBoundingClientRect());
-      return groups[1].left - groups[0].right;
+      return groups[1]!.left - groups[0]!.right;
     }),
   ).toBe(8);
   await expect(dialog).toHaveAttribute('data-presentation', 'embedded');
@@ -1576,8 +1577,8 @@ test('represents the shared repository-status composition in the UX catalog', as
     return {
       wrappers: node.querySelectorAll('.repository-status-popover__navigation, .repository-status-popover__values')
         .length,
-      headerAboveItems: items[0].top >= header.bottom,
-      rowGaps: items.slice(1).map((item, index) => Math.round(item.top - items[index].bottom)),
+      headerAboveItems: items[0]!.top >= header.bottom,
+      rowGaps: items.slice(1).map((item, index) => Math.round(item.top - items[index]!.bottom)),
     };
   });
   expect(paneSpacing).toEqual({ wrappers: 0, headerAboveItems: true, rowGaps: [0, 0, 0, 0] });
@@ -4560,19 +4561,19 @@ async function codeChipContrast(code: Locator) {
       };
     };
     let container = node.parentElement!;
-    while (parse(getComputedStyle(container).backgroundColor).alpha < 1) container = container.parentElement!;
+    while (parse(getComputedStyle(container).backgroundColor).alpha! < 1) container = container.parentElement!;
     const base = parse(getComputedStyle(container).backgroundColor).rgb,
       chip = parse(getComputedStyle(node).backgroundColor),
       text = parse(getComputedStyle(node).color).rgb,
-      fill = base.map((channel, index) => chip.rgb[index] * chip.alpha + channel * (1 - chip.alpha)),
+      fill = base.map((channel, index) => chip.rgb[index]! * chip.alpha! + channel * (1 - chip.alpha!)),
       luminance = (rgb: number[]) => {
         const [r, g, b] = rgb.map((channel) =>
           channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
         );
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
       },
       [light, dark] = [luminance(text), luminance(fill)].sort((a, b) => b - a);
-    return (light + 0.05) / (dark + 0.05);
+    return (light! + 0.05) / (dark! + 0.05);
   });
 }
 
@@ -4610,7 +4611,9 @@ test('keeps feedback Markdown list spacing compact', async ({ page }) => {
   const feedbackItems = feedbackNote.locator('li');
   await expect(feedbackItems).toHaveCount(3);
   const itemGaps = await feedbackItems.evaluateAll((items) =>
-    items.slice(1).map((item, index) => item.getBoundingClientRect().top - items[index].getBoundingClientRect().bottom),
+    items
+      .slice(1)
+      .map((item, index) => item.getBoundingClientRect().top - items[index]!.getBoundingClientRect().bottom),
   );
   expect(Math.max(...itemGaps)).toBeLessThanOrEqual(8);
   await feedbackNote.screenshot({ path: 'target/visual-captures/hs2-8dd2dg-feedback-list-spacing.png' });
@@ -4631,9 +4634,9 @@ test('spaces paragraphs and de-emphasizes email-style quoted Markdown at wide an
       })),
     ),
   );
-  expect(typography[0].fontSize).toBeLessThan(typography[1].fontSize);
-  expect(typography[0].lineHeight).toBeLessThan(typography[1].lineHeight);
-  expect(typography[0].marginLeft).toBe('0px');
+  expect(typography[0]?.fontSize).toBeLessThan(defined(typography[1]).fontSize);
+  expect(typography[0]?.lineHeight).toBeLessThan(defined(typography[1]).lineHeight);
+  expect(typography[0]?.marginLeft).toBe('0px');
   await expect(body).toHaveCSS('margin-top', '16px');
   await expect(body).toHaveCSS('margin-bottom', '16px');
   await expect(quote).toHaveCSS('padding', '4px 0px 4px 8px');
@@ -6405,12 +6408,12 @@ test('navigates, toggles, closes, and reopens TicketInspector', async ({ page })
   );
   expect(sectionRhythm).toHaveLength(3);
   expect(sectionRhythm.map((section) => section.gap)).toEqual(['8px', '6px', '8px']);
-  expect(sectionRhythm[0].headerHeight).toBeUndefined();
+  expect(sectionRhythm[0]?.headerHeight).toBeUndefined();
   const categoryLabelHeight = await inspector
     .locator('kui-select[name="inspector-category"]')
     .evaluate((node) => node.querySelector('.kui-select__label')!.getBoundingClientRect().height);
-  expect(sectionRhythm[1].headerHeight).toBeCloseTo(categoryLabelHeight + 16, 1);
-  expect(sectionRhythm[2].headerHeight).toBeCloseTo(44, 1);
+  expect(sectionRhythm[1]?.headerHeight).toBeCloseTo(categoryLabelHeight + 16, 1);
+  expect(sectionRhythm[2]?.headerHeight).toBeCloseTo(44, 1);
   await expect(inspector.getByRole('button', { name: 'Block ticket' })).toBeVisible();
   await inspector.getByRole('button', { name: 'Block ticket' }).click();
   const blockedReason = inspector.getByRole('textbox', { name: 'Blocked Reason' });
@@ -7682,7 +7685,7 @@ test('keeps the DriveControl label at WCAG AA contrast in both states and scheme
         };
         const style = getComputedStyle(element),
           [light, dark] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
-        return (light + 0.05) / (dark + 0.05);
+        return (light! + 0.05) / (dark! + 0.05);
       });
       expect(ratio, `${colorScheme} running=${running}`).toBeGreaterThanOrEqual(4.5);
     }
@@ -7829,7 +7832,7 @@ test('composes and operates the complete ProjectSidebar demo', async ({ page }) 
     .locator('[data-component="list-header"]')
     .evaluateAll((headers) => headers.map((header) => header.getBoundingClientRect().left));
   expect(menuHeaderLefts).toHaveLength(4);
-  for (const left of menuHeaderLefts.slice(1)) expect(Math.abs(left - menuHeaderLefts[0])).toBeLessThan(1);
+  for (const left of menuHeaderLefts.slice(1)) expect(Math.abs(left - defined(menuHeaderLefts[0]))).toBeLessThan(1);
   // Beta.123 aligns ListHeader actions with the shared trailing edge (KF-78N7HE, HS2-T8SPNP).
   const viewActionAlignment = await projectPanel.evaluate((node) => {
     const action = node
@@ -7851,9 +7854,9 @@ test('composes and operates the complete ProjectSidebar demo', async ({ page }) 
   );
   expect(alignedRows).toHaveLength(3);
   for (const row of alignedRows.slice(1)) {
-    expect(row.left).toBeCloseTo(alignedRows[0].left, 0);
-    expect(row.icon).toBeCloseTo(alignedRows[0].icon, 0);
-    expect(row.label).toBeCloseTo(alignedRows[0].label, 0);
+    expect(row.left).toBeCloseTo(defined(alignedRows[0]).left, 0);
+    expect(row.icon).toBeCloseTo(defined(alignedRows[0]).icon, 0);
+    expect(row.label).toBeCloseTo(defined(alignedRows[0]).label, 0);
   }
   // A colored command keeps its own fill and text color on hover: Kerf beta.64 ListItems inherit
   // the tone tokens the app-owned wrapper declares (KF-XD6YH1, HS2-C3SPM6).
@@ -9876,7 +9879,7 @@ test('labels completed AIConversation activity at wide size (HS2-HYABT6)', async
   expect(
     await feedback.evaluate((node) => {
       const buttons = [...node.querySelectorAll('button.kui-button')],
-        glyph = buttons[0].querySelector('svg')!.getBoundingClientRect();
+        glyph = buttons[0]!.querySelector('svg')!.getBoundingClientRect();
       return {
         buttons: buttons.map((button) => [button.getAttribute('data-emphasis'), button.getAttribute('data-size')]),
         glyphFitsButton: glyph.height >= 9 && glyph.height <= 13,
@@ -10634,8 +10637,10 @@ test('renders the ProjectCloseDialog and ConversationExportDialog demos (HS2-QKK
     [672, 8],
     [673, 16],
   ]) {
-    await page.setViewportSize({ width, height: 844 });
-    await expect.poll(() => projectClose.evaluate((node) => node.getBoundingClientRect().left)).toBeCloseTo(gutter, 0);
+    await page.setViewportSize({ width: defined(width), height: 844 });
+    await expect
+      .poll(() => projectClose.evaluate((node) => node.getBoundingClientRect().left))
+      .toBeCloseTo(defined(gutter), 0);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
 
@@ -10859,8 +10864,8 @@ test('keeps equal notification card gaps across pending and history groups (HS2-
         return { top: rect.top, bottom: rect.bottom };
       }),
     );
-    expect(geometry[1].top - geometry[0].bottom).toBeCloseTo(12, 1);
-    expect(geometry[2].top - geometry[1].bottom).toBeCloseTo(12, 1);
+    expect(defined(geometry[1]).top - defined(geometry[0]).bottom).toBeCloseTo(12, 1);
+    expect(defined(geometry[2]).top - defined(geometry[1]).bottom).toBeCloseTo(12, 1);
     await expect(center.locator(':scope > [data-component="list"]')).toHaveCSS('gap', '12px');
     await center.screenshot({
       path: `target/visual-captures/hs2-d38kzf-notification-spacing-${width}.png`,
@@ -11674,7 +11679,7 @@ test('aligns TicketAttachments text on the inset edge and bordered elements on t
       range.selectNodeContents(node.querySelector('.ticket-attachments__batch h3')!);
       return {
         // Nested text and icons share the inset text edge (HS2-KRFY2H, HS2-K9HSXZ).
-        text: [Math.round(range.getClientRects()[0].left - base), left('.ticket-attachments__item svg')],
+        text: [Math.round(range.getClientRects()[0]!.left - base), left('.ticket-attachments__item svg')],
         // Bordered and filled elements share the attachment rows' border edge (HS2-HMX9YH).
         bordered: [
           left('.ticket-attachments__item [data-component="content-item"]'),
@@ -11687,7 +11692,7 @@ test('aligns TicketAttachments text on the inset edge and bordered elements on t
             grid = node.querySelector<HTMLElement>('.ticket-attachments__image-grid')!,
             tiles = [...grid.querySelectorAll('button')].map((tile) => tile.getBoundingClientRect()),
             columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length,
-            firstRow = tiles.filter((tile) => Math.round(tile.top) === Math.round(tiles[0].top));
+            firstRow = tiles.filter((tile) => Math.round(tile.top) === Math.round(tiles[0]!.top));
           return {
             columns,
             full: firstRow.length === columns,
@@ -11699,7 +11704,7 @@ test('aligns TicketAttachments text on the inset edge and bordered elements on t
     });
     expect(new Set(edges.text).size).toBe(1);
     expect(new Set(edges.bordered).size).toBe(1);
-    expect(edges.text[0]).toBeGreaterThan(edges.bordered[0]);
+    expect(edges.text[0]).toBeGreaterThan(defined(edges.bordered[0]));
     if (edges.rightEdges.full) expect(edges.rightEdges.tile).toBe(edges.rightEdges.row);
   }
 });
@@ -11741,7 +11746,7 @@ test('aligns TicketCloseDialog copy with its field labels (HS2-0CTEP7)', async (
       const textLeft = (element: Element) => {
         const range = document.createRange();
         range.selectNodeContents(element);
-        return Math.round(range.getClientRects()[0].left);
+        return Math.round(range.getClientRects()[0]!.left);
       };
       const label = node.querySelector('kui-select')!.querySelector('.kui-select__label')!;
       return [...node.querySelectorAll('p'), label].map(textLeft);
@@ -11930,7 +11935,7 @@ test('scrolls the AIConversation dialog transcript beneath its floating composer
     [1440, 900],
     [390, 844],
   ]) {
-    await page.setViewportSize({ width, height });
+    await page.setViewportSize({ width: defined(width), height: defined(height) });
     await page.goto('/ux-demo?component=ai-conversation');
     const dialog = page.locator('dialog[data-dialog-component="ai-conversation"]').first();
     const transcript = dialog.locator('.ai-conversation__transcript');

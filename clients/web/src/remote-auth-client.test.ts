@@ -11,6 +11,7 @@ import {
   requestBrowserPairing,
   requestBrowserRenewal,
 } from './remote-auth-client';
+import { defined } from './test-defined';
 
 const PAIRING = { id: 'p1', server_id: 's1', challenge: 'c1', expires_at: 1_800_000_000 };
 const GRANTS = { local: false, admin: false };
@@ -52,7 +53,7 @@ describe('remote-auth client (HS2-D2J7X7)', () => {
     const pending = readRemoteSession({ fetcher, signal: controller.signal });
     controller.abort();
     expect(await pending).toBe('unreachable');
-    expect(fetcher.mock.calls[0][1]?.signal).toBe(controller.signal);
+    expect(defined(fetcher.mock.calls[0])[1]?.signal).toBe(controller.signal);
   });
 
   it('requests a renewal: accepted with its body, a 401 with its screen, anything else refused', async () => {
@@ -74,7 +75,7 @@ describe('remote-auth client (HS2-D2J7X7)', () => {
   it('requests a pairing and refuses an invalid or rate-limited answer with its message', async () => {
     const ok = answer(200, PAIRING);
     expect(await requestBrowserPairing('Synthetic laptop', { fetcher: ok })).toEqual(PAIRING);
-    expect(JSON.parse(ok.mock.calls[0][1]?.body as string)).toEqual({ label: 'Synthetic laptop' });
+    expect(JSON.parse(defined(ok.mock.calls[0])[1]?.body as string)).toEqual({ label: 'Synthetic laptop' });
     await expect(requestBrowserPairing('x', { fetcher: answer(429) })).rejects.toThrow(
       'Too many requests. Wait a minute and try again.',
     );
@@ -88,7 +89,7 @@ describe('remote-auth client (HS2-D2J7X7)', () => {
   it('redeems an approved pairing, records the grants, and names each refusal', async () => {
     const ok = answer(200, GRANTS);
     await redeemBrowserPairing(PAIRING, { fetcher: ok });
-    expect(JSON.parse(ok.mock.calls[0][1]?.body as string)).toEqual({ id: 'p1', challenge: 'c1' });
+    expect(JSON.parse(defined(ok.mock.calls[0])[1]?.body as string)).toEqual({ id: 'p1', challenge: 'c1' });
     expect(browserSessionGrants()).toBeDefined();
     resetBrowserSessionGrants();
     await expect(redeemBrowserPairing(PAIRING, { fetcher: answer(409) })).rejects.toThrow('Waiting for host approval.');

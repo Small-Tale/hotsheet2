@@ -55,7 +55,7 @@ describe('inline boot guard (HS2-C10P75)', () => {
   it('ships one classic inline guard before the entry module, with its failure parts hidden', () => {
     const scripts = [...shipped.querySelectorAll('script')];
     expect(scripts.map((script) => script.getAttribute('src'))).toEqual([null, '/src/main.tsx']);
-    expect(scripts[0].getAttribute('type')).toBeNull();
+    expect(scripts[0]?.getAttribute('type')).toBeNull();
     expect(shipped.querySelector<HTMLElement>('[data-launch-detail]')?.hidden).toBe(true);
     expect(shipped.querySelector<HTMLElement>('[data-launch-reload]')?.hidden).toBe(true);
     expect(shipped.querySelector('[data-launch-reload]')?.getAttribute('type')).toBe('button');

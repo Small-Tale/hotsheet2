@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { resizeTo } from './orchestration-real-fixtures';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -349,7 +350,7 @@ test('HS2-1XCW6N edits a template with compare-and-set, reloads after a change e
       ],
     };
     const set = await send(server, 'POST', `${base}/set`, { templates: [definition], actor: person });
-    const templateId = (set.templates as Array<{ template_id: string }>)[0].template_id;
+    const templateId = defined((set.templates as Array<{ template_id: string }>)[0]).template_id;
     await resizeTo(page, { width: 1440, height: 900 });
     await openProject(page, server);
     const section = await showTemplatesSettings(page);
@@ -397,7 +398,7 @@ test('HS2-1XCW6N edits a template with compare-and-set, reloads after a change e
     await expect(confirm).toContainText('Discard your changes?');
     await confirm.getByRole('button', { name: 'Discard Changes' }).click();
     await expect(editor).toBeHidden();
-    expect((await list(server)).templates[0].name).toBe('Feature in Self, renamed');
+    expect((await list(server)).templates[0]?.name).toBe('Feature in Self, renamed');
 
     // Retire asks first, then the row says Retired and the template opens read-only.
     await row.getByRole('button', { name: /Actions for Feature in Self/ }).click();
@@ -407,7 +408,7 @@ test('HS2-1XCW6N edits a template with compare-and-set, reloads after a change e
     await confirm.getByRole('button', { name: 'Retire Template' }).click();
     await expect(toast(page, 'Retired Feature in Self, renamed.')).toBeVisible();
     await expect(row).toContainText('Retired');
-    expect((await list(server)).templates[0].state).toBe('retired');
+    expect((await list(server)).templates[0]?.state).toBe('retired');
     await row.locator('button[data-item-id]').click();
     await expect(editor).toContainText('A retired template can no longer be applied');
     await expect(fieldOf(editor, 'name').locator('input')).toBeDisabled();

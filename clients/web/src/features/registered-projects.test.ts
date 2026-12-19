@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { REGISTERED_PROJECTS_PATH, type RegisteredProject } from '../registered-projects-model';
 import { sourceTokens } from '../source-format-matchers';
+import { defined } from '../test-defined';
 import { createRegisteredProjects } from './registered-projects';
 
 const sample = (): RegisteredProject[] => [
@@ -141,13 +142,13 @@ describe('HS2-R806FZ registered projects controller', () => {
       expect(projects.state.value).toBe('loading');
       expect(replies).toHaveLength(2);
       const [old, reopened] = replies;
-      reopened(Response.json(sample()));
+      defined(reopened)(Response.json(sample()));
       await vi.advanceTimersByTimeAsync(0);
       const fresh = projects.list.value;
       expect(fresh?.map((row) => row.id)).toEqual(['api-1', 'web-2']);
       expect(projects.state.value).toBe('ready');
 
-      old(Response.json(status === 200 ? [] : { error: 'superseded host read' }, { status }));
+      defined(old)(Response.json(status === 200 ? [] : { error: 'superseded host read' }, { status }));
       await vi.advanceTimersByTimeAsync(0);
       expect(projects.list.value).toBe(fresh);
       expect(projects.state.value).toBe('ready');

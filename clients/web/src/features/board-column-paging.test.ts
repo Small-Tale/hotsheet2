@@ -79,7 +79,7 @@ describe('board column paging owner (HS2-H2R2JB)', () => {
     bindings.tickets.value = Array.from({ length: 60 }, (_, index) => row(`S${index}`, 'started'));
     bindings.boardColumnPages.value = { started: { loaded: 60, visible: 50 } };
     await paging.loadBoardColumnMore('started');
-    expect(bindings.boardColumnPages.value.started.visible).toBe(150);
+    expect(bindings.boardColumnPages.value.started?.visible).toBe(150);
   });
 
   it('continues a column with the query its cursor was issued for and recovers a stale cursor (HS2-38MPMC)', async () => {

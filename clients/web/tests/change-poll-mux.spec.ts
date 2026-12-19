@@ -1,6 +1,7 @@
 import { expect, type Page, type Request, test, type WebSocketRoute } from '@playwright/test';
 
 import type { ChangeEvent, Ticket } from '../src/api';
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { realTicketServer } from './real-ticket-server';
@@ -155,7 +156,7 @@ async function installBridge(
     }
     if (path === '/__hotsheet/folders/choose') {
       chosen += 1;
-      return route.fulfill({ json: { path: projects[chosen].root } });
+      return route.fulfill({ json: { path: defined(projects[chosen]).root } });
     }
     if (path === MUX) {
       const polls = (request.postDataJSON() as { polls: MuxPoll[] }).polls;
@@ -291,7 +292,7 @@ async function installBridge(
 async function openAllProjects(page: Page) {
   await page.goto('/');
   await openMockedProject(page);
-  await expect(page.getByRole('tab', { name: projects[0].name })).toBeVisible();
+  await expect(page.getByRole('tab', { name: defined(projects[0]).name })).toBeVisible();
   for (const project of projects.slice(1)) {
     await page.getByRole('button', { name: 'Add Project' }).click();
     await page.getByRole('button', { name: 'Local Project' }).click();
@@ -310,14 +311,14 @@ test('one live bridge WebSocket serves open projects through add, remove, and re
   await expect.poll(() => bridge.subscriptions.size).toBe(projects.length);
   expect(bridge.directPolls).toEqual([]);
 
-  const target = projects[3];
+  const target = defined(projects[3]);
   const delta2 = row('DELTA2', 'Delta second');
   bridge.rows.set(target.id, [...bridge.rows.get(target.id)!, delta2]);
   bridge.emit(target.id, ticketChangeEvent('created', delta2));
   await page.getByRole('tab', { name: target.name }).click();
   await expect(page.locator('[data-ticket-slug="HS2-DELTA2"]')).toBeVisible();
 
-  const closing = projects[2];
+  const closing = defined(projects[2]);
   await page.getByRole('tab', { name: closing.name }).click();
   await page.getByRole('button', { name: `Close ${closing.name}` }).click();
   await page.getByRole('button', { name: 'Close Project' }).click();
@@ -343,16 +344,19 @@ test('dense live ticket events use bounded collection reads across active and ba
   await openAllProjects(page);
   await expect.poll(() => bridge.subscriptions.size).toBe(projects.length);
   const active = projects.at(-1)!;
-  const background = projects[2];
+  const background = defined(projects[2]);
   const before = new Map(bridge.ticketLoads);
   const started = Date.now();
   for (const [target, prefix] of [
     [active, 'HOTEL'],
     [background, 'CHARLIE'],
   ] as const) {
-    bridge.rows.set(target.id, [...bridge.rows.get(target.id)!, row(`${prefix}2`, `${prefix} latest`)]);
+    bridge.rows.set(defined(target).id, [
+      ...bridge.rows.get(defined(target).id)!,
+      row(`${prefix}2`, `${prefix} latest`),
+    ]);
     for (let index = 0; index < 24; index += 1)
-      bridge.emit(target.id, ticketChangeEvent('updated', row(`${prefix}${index}`, `${prefix} ${index}`)));
+      bridge.emit(defined(target).id, ticketChangeEvent('updated', row(`${prefix}${index}`, `${prefix} ${index}`)));
   }
   await expect(page.locator('[data-ticket-slug="HS2-HOTEL2"]')).toContainText('HOTEL latest');
   await expect
@@ -372,7 +376,7 @@ test('dense changes reconcile the latest real-server ticket collection within th
   const server = await realTicketServer();
   try {
     await server.request(`/checkouts/${server.checkoutId}/tickets`, 'POST', { title: 'First live ticket' });
-    const target = projects[0];
+    const target = defined(projects[0]);
     const bridge = await installBridge(page, true, {
       projectId: target.id,
       page: (query) => server.request(`/checkouts/${server.checkoutId}/tickets${query}`),
@@ -437,7 +441,7 @@ for (const mode of ['main thread', 'worker'] as const)
     expect(bridge.maxOpen()).toBeLessThanOrEqual(2);
 
     // An event for one background project reaches that project only.
-    const target = projects[3];
+    const target = defined(projects[3]);
     const loadsBefore = new Map(bridge.ticketLoads);
     const delta2 = row('DELTA2', 'Delta second');
     bridge.rows.set(target.id, [...bridge.rows.get(target.id)!, delta2]);
@@ -454,12 +458,12 @@ for (const mode of ['main thread', 'worker'] as const)
 
     // An ordinary request is answered at once while the shared poll is held.
     const started = Date.now();
-    await page.getByRole('tab', { name: projects[1].name }).click();
-    await expect(page.locator(`[data-ticket-slug="HS2-${projects[1].name.toUpperCase()}1"]`)).toBeVisible();
+    await page.getByRole('tab', { name: defined(projects[1]).name }).click();
+    await expect(page.locator(`[data-ticket-slug="HS2-${defined(projects[1]).name.toUpperCase()}1"]`)).toBeVisible();
     expect(Date.now() - started).toBeLessThan(5_000);
 
     // Closing a project removes it from the shared poll while the others continue.
-    const closing = projects[2];
+    const closing = defined(projects[2]);
     await page.getByRole('tab', { name: closing.name }).click();
     await page.getByRole('button', { name: `Close ${closing.name}` }).click();
     await page.getByRole('button', { name: 'Close Project' }).click();
@@ -472,7 +476,7 @@ for (const mode of ['main thread', 'worker'] as const)
     const afterClose = bridge.muxBodies.length;
     // Any delivery, here a server-shaped activity event, wakes the shared poll (HS2-F3S1ZZ).
     bridge.emit(
-      projects[0].id,
+      defined(projects[0]).id,
       activityEvent('git', {
         id: 'activity-after-close',
         ts: '2026-11-01T01:01:00Z',
@@ -536,7 +540,7 @@ for (const advertisesMux of [true, false]) {
       }
       if (path === '/__hotsheet/folders/choose') {
         chosen += 1;
-        return route.fulfill({ json: { path: projects[chosen].root } });
+        return route.fulfill({ json: { path: defined(projects[chosen]).root } });
       }
       // The older bridge has no such route.
       if (path === MUX) {
@@ -627,7 +631,7 @@ for (const locks of ['with Web Locks', 'without Web Locks'] as const)
       }
       if (path === '/__hotsheet/folders/choose') {
         chosen += 1;
-        return route.fulfill({ json: { path: projects[chosen].root } });
+        return route.fulfill({ json: { path: defined(projects[chosen]).root } });
       }
       if (path.endsWith('/ws/poll')) {
         const timeout = Number(url.searchParams.get('timeout_ms') ?? 0),
@@ -677,7 +681,7 @@ for (const locks of ['with Web Locks', 'without Web Locks'] as const)
     await openMockedProject(page);
     await page.getByRole('button', { name: 'Add Project' }).click();
     await page.getByRole('button', { name: 'Local Project' }).click();
-    await expect(page.getByRole('tab', { name: projects[1].name })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: defined(projects[1]).name })).toHaveAttribute('aria-selected', 'true');
     // The WebSocket-first transport replays through windows that double from 1 s while its
     // socket keeps failing (bounded backoff). Measure once both projects hold a window of 8 s.
     const longWindow = () =>

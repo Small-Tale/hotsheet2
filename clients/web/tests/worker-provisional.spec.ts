@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import { defined } from '../src/test-defined';
 import { fakeGithubActions } from './fake-github-actions';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -39,7 +40,17 @@ test('HS2-N8H97X a worker’s provisional ticket turns at risk when its base gat
         ['integrator', 'integrator', 'root'],
         ['worker', workerId, 'w1'],
       ])
-        await pool('register', '--role', role, '--id', id, '--session', session, '--lease-seconds', '600');
+        await pool(
+          'register',
+          '--role',
+          defined(role),
+          '--id',
+          defined(id),
+          '--session',
+          defined(session),
+          '--lease-seconds',
+          '600',
+        );
       await pool('speculation-policy', '--enable', '--base-branch', 'main');
     },
   });

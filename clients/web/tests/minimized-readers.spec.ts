@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { phoneBack, phoneTopReader } from './phone-stack';
@@ -286,8 +287,8 @@ test('HS2-BF02AC opens and restores a long ticket reader with its header and bot
     [390, 844],
     [2048, 1152],
   ]) {
-    await page.setViewportSize({ width, height });
-    if (width < 1024) {
+    await page.setViewportSize({ width: defined(width), height: defined(height) });
+    if (defined(width) < 1024) {
       const phone = phoneTopReader(page);
       await expect(dialog).toHaveCount(0);
       await expect(phone).toBeInViewport({ ratio: 1 });
@@ -296,7 +297,7 @@ test('HS2-BF02AC opens and restores a long ticket reader with its header and bot
       await page.screenshot({ path: testInfo.outputPath(`hs2-bf02ac-phone-${width}.png`), animations: 'disabled' });
     } else {
       await expect(dialog).toBeVisible();
-      await assertFrame('resized', width);
+      await assertFrame('resized', defined(width));
     }
   }
   await dialog.locator('.kui-pane__content').hover();

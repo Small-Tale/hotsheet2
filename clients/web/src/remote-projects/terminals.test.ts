@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { remoteProjectId } from './identity';
 import {
   remoteTerminalItem,
@@ -58,12 +59,12 @@ describe('HS2-JJKVJJ remote terminal ownership', () => {
     expect(remoteTerminalOwner(scopes, { cwd: '/srv/api/bin' })).toBe(api);
     expect(remoteTerminalOwner(scopes, { launch_cwd: '/home/someone', cwd: '/srv/api/bin' })).toBe(api);
     expect(remoteTerminalOwner(scopes, {})).toBeUndefined();
-    expect(remoteTerminalOwner([scopes[0]], {})).toBe(app);
-    expect(remoteTerminalOwner([scopes[0]], { launch_cwd: '', cwd: '' })).toBe(app);
+    expect(remoteTerminalOwner([defined(scopes[0])], {})).toBe(app);
+    expect(remoteTerminalOwner([defined(scopes[0])], { launch_cwd: '', cwd: '' })).toBe(app);
   });
 
   it('never lets the only open tab on a server claim a terminal launched outside it', () => {
-    const only = [scopes[0]];
+    const only = [defined(scopes[0])];
     expect(remoteTerminalOwner(only, { launch_cwd: '/home/someone' })).toBeUndefined();
     expect(remoteTerminalOwner(only, { cwd: '/home/someone' })).toBeUndefined();
     expect(remoteTerminalList([{ id: 'stray', launch_cwd: '/home/someone' }], app, only)).toEqual([]);

@@ -28,19 +28,19 @@ function attachmentUrlInfo(
   href: string,
   title?: string | null,
 ): { ticket: string; filename: string; id?: string } | undefined {
-  const match = /\/tickets\/([^/]+)\/attachments\/by-name\/([^/?#]+)/.exec(href);
-  if (match) {
+  const [, namedTicket, namedFile] = /\/tickets\/([^/]+)\/attachments\/by-name\/([^/?#]+)/.exec(href) ?? [];
+  if (namedTicket !== undefined && namedFile !== undefined) {
     try {
-      return { ticket: decodeURIComponent(match[1]), filename: decodeURIComponent(match[2]) };
+      return { ticket: decodeURIComponent(namedTicket), filename: decodeURIComponent(namedFile) };
     } catch {
       return undefined;
     }
   }
-  const direct = /\/tickets\/([^/]+)\/attachments\/([^/?#]+)(?:[/?#]|$)/.exec(href),
+  const [, directTicket, directId] = /\/tickets\/([^/]+)\/attachments\/([^/?#]+)(?:[/?#]|$)/.exec(href) ?? [],
     reference = title && parseAttachmentReference(title);
-  if (!direct || direct[2] === 'by-name' || !reference) return undefined;
+  if (directTicket === undefined || directId === undefined || directId === 'by-name' || !reference) return undefined;
   try {
-    return { ticket: decodeURIComponent(direct[1]), filename: reference.filename, id: decodeURIComponent(direct[2]) };
+    return { ticket: decodeURIComponent(directTicket), filename: reference.filename, id: decodeURIComponent(directId) };
   } catch {
     return undefined;
   }
@@ -63,6 +63,7 @@ export function linkTicketReferences(html: string): string {
     output: string[] = [];
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
+    if (part === undefined) continue;
     if (part.startsWith('<')) {
       const codeText = parts[index + 1],
         reference =

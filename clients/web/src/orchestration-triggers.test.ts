@@ -133,7 +133,7 @@ describe('HS2-KXKA7X trigger parsing', () => {
       turn_on: 'person',
     });
     expect(review.problems).toHaveLength(1);
-    expect(review.permissions[1].need).toBe('asks');
+    expect(review.permissions[1]?.need).toBe('asks');
     expect(review.next.overlap).toBe('queue_latest');
     expect(review.turn_on).toBe('person');
     expect(review.template_version).toBe(3);
@@ -234,9 +234,9 @@ describe('HS2-KXKA7X trigger wording', () => {
     view.history = [entry({ delivery_key: 'c', operation_id: 'trg-1', reason: 'permission_required' })];
     view.active_operation = 'trg-1';
     view.running_goal = 'LCH-9';
-    expect(historyRows(view, NOW)[0].value).toBe('CI failed on a commit · Ran · goal LCH-9');
+    expect(historyRows(view, NOW)[0]?.value).toBe('CI failed on a commit · Ran · goal LCH-9');
     view.active_operation = 'trg-2';
-    expect(historyRows(view, NOW)[0].value).toBe('CI failed on a commit · Ran · waits for permission');
+    expect(historyRows(view, NOW)[0]?.value).toBe('CI failed on a commit · Ran · waits for permission');
   });
 
   it('shows the overlap banner only while the skipped run still works', () => {
@@ -277,8 +277,8 @@ describe('HS2-KXKA7X trigger wording', () => {
       review: { role: 'human', actor_id: 'me', at_ms: NOW - 1000 },
     };
     const status = statusRows(view, labels, NOW, 'UTC');
-    expect(status[0].value).toMatch(/^On · reviewed by you Today/);
-    expect(status[1].value).toBe('Applies Repair failing CI');
+    expect(status[0]?.value).toMatch(/^On · reviewed by you Today/);
+    expect(status[1]?.value).toBe('Applies Repair failing CI');
     expect(status[2]).toEqual({ label: 'Watches', value: 'When API’s CI fails on main' });
     const paused = statusRows(
       {
@@ -293,8 +293,8 @@ describe('HS2-KXKA7X trigger wording', () => {
       labels,
       NOW,
     );
-    expect(paused[1].value).toBe('Starts orchestration');
-    expect(paused[2].value).toBe('Not while paused');
+    expect(paused[1]?.value).toBe('Starts orchestration');
+    expect(paused[2]?.value).toBe('Not while paused');
     const review = parseTriggerReview({
       scope: {
         watches: {

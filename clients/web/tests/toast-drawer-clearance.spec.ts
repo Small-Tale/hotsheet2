@@ -75,7 +75,7 @@ test('keeps the app toast clear of the terminal drawer restore button (HS2-T90WC
       const box = (await restore.boundingBox())!;
       expect(
         await page.evaluate(
-          ([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label') ?? null,
+          ([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.getAttribute('aria-label') ?? null,
           [box.x + box.width / 2, box.y + box.height / 2],
         ),
       ).toBe('Show Terminal Drawer');

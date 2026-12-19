@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import { type CommandSettingsEditorBindings, wireCommandSettingsEditor } from './command-settings-editor-interactions';
 
 interface Registration {
@@ -79,14 +80,14 @@ describe('wireCommandSettingsEditor (HS2-RWY78R)', () => {
     const state = bindings(['c', 'a']);
     wireCommandSettingsEditor(root, state);
     const transfer = { setData: vi.fn(), effectAllowed: '' };
-    handler('dragstart', rowSelector)(plainEvent({ dataTransfer: transfer }), rows[0]);
+    handler('dragstart', rowSelector)(plainEvent({ dataTransfer: transfer }), defined(rows[0]));
     expect(transfer.setData).toHaveBeenCalledWith('text/plain', 'a,c');
-    expect(rows[0].dataset.dragging).toBe('true');
+    expect(rows[0]?.dataset.dragging).toBe('true');
     expect(state.selectOnly).not.toHaveBeenCalled();
     const drop = handler('drop', '.command-settings-editor__list');
-    drop(plainEvent({ clientY: 25, target: rows[1] }), rows[1]);
+    drop(plainEvent({ clientY: 25, target: rows[1] }), defined(rows[1]));
     expect(state.reorder).toHaveBeenCalledWith(['a', 'c'], { kind: 'row', id: 'b', position: 'before' });
-    drop(plainEvent({ clientY: 25, target: rows[1] }), rows[1]);
+    drop(plainEvent({ clientY: 25, target: rows[1] }), defined(rows[1]));
     expect(state.reorder).toHaveBeenCalledOnce();
   });
 
@@ -100,9 +101,9 @@ describe('wireCommandSettingsEditor (HS2-RWY78R)', () => {
   it('selects a lone dragged row and ignores a drop on a dragged row', () => {
     const state = bindings();
     wireCommandSettingsEditor(root, state);
-    handler('dragstart', rowSelector)(plainEvent(), rows[2]);
+    handler('dragstart', rowSelector)(plainEvent(), defined(rows[2]));
     expect(state.selectOnly).toHaveBeenCalledWith('c');
-    handler('drop', '.command-settings-editor__list')(plainEvent({ clientY: 45, target: rows[2] }), rows[2]);
+    handler('drop', '.command-settings-editor__list')(plainEvent({ clientY: 45, target: rows[2] }), defined(rows[2]));
     expect(state.reorder).not.toHaveBeenCalled();
   });
 

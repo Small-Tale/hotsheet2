@@ -13,6 +13,7 @@ import {
   workersLive,
   workersLiveTitle,
 } from './project-live-summary';
+import { defined } from './test-defined';
 import { createTurnClock } from './turn-clock';
 import { DEMO_LIVE_NOW_MS, demoHostHealth, demoLiveState } from './ux-demo/live-section-fixtures';
 
@@ -69,7 +70,7 @@ describe('projectLiveSummary (HS2-F788GW)', () => {
       later = {
         ...attention,
         store: 'third',
-        claims: [{ ...attention.claims[0], slug: 'HS2-LATER1', eta_at_ms: NOW - 45 * MINUTE }],
+        claims: [{ ...defined(attention.claims[0]), slug: 'HS2-LATER1', eta_at_ms: NOW - 45 * MINUTE }],
       };
     const combined = summary(attention, stuck, later);
     expect(combined.state).toBe('may_be_stuck');
@@ -82,7 +83,11 @@ describe('projectLiveSummary (HS2-F788GW)', () => {
     expect(combined.tokensPerMinute).toBe(4800);
     expect(combined.workersLive).toBe(6);
     expect(combined.progressAgeMs).toBe(2 * MINUTE);
-    expect(combined.overrun).toEqual({ slug: 'HS2-LATER1', title: attention.claims[0].title, ms: 45 * MINUTE });
+    expect(combined.overrun).toEqual({
+      slug: 'HS2-LATER1',
+      title: defined(attention.claims[0]).title,
+      ms: 45 * MINUTE,
+    });
     expect(combined.overrunCount).toBe(2);
   });
 
@@ -119,7 +124,10 @@ describe('liveChips (HS2-F788GW, docs/34-glance-surfaces.md §34.4)', () => {
 
   it('names how many claims are late when more than one is', () => {
     const attention = demoLiveState('attention');
-    const twice = summary({ ...attention, claims: [...attention.claims, { ...attention.claims[0], slug: 'HS2-X' }] });
+    const twice = summary({
+      ...attention,
+      claims: [...attention.claims, { ...defined(attention.claims[0]), slug: 'HS2-X' }],
+    });
     expect(liveChips(twice).find((chip) => chip.kind === 'overrun')?.title).toBe(
       'HS2-R76MMW past ETA by 18m · 2 claims past ETA',
     );

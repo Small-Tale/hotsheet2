@@ -274,8 +274,7 @@ export function regionSize(id: string): number {
 }
 
 export function setRegionSize(id: string, size: number): void {
-  // `id` is an arbitrary string, so the lookup can miss even though the index type omits undefined.
-  const bounds = regionBounds[id] as { min: number; max: number } | undefined;
+  const bounds = regionBounds[id];
   if (!bounds) return;
   const next = clampRegionSize(size, bounds.min, bounds.max);
   if (id === 'resize-demo-horizontal') resizeDemoWidth.value = next;
@@ -297,7 +296,8 @@ export function closeProjectTab(id: string): void {
   minimizedProjectTabs.value = minimizedProjectTabs.value.filter((candidate) => candidate !== id);
   const closing = projectTabs.value.find((tab) => tab.id === id);
   const remaining = projectTabs.value.filter((tab) => tab.id !== id);
-  if (closing?.selected && remaining.length > 0) remaining[0] = { ...remaining[0], selected: true };
+  const [next] = remaining;
+  if (closing?.selected && next) remaining[0] = { ...next, selected: true };
   projectTabs.value = remaining;
   shellEvent.value = `${closing?.name ?? 'Project'} closed.`;
 }
@@ -580,7 +580,7 @@ export function AppShellDemo() {
             ? systemsInspectorPanel(
                 systemsDemoInspector(systemsDemoSettings.machine.value, systemsDemoSettings.scenario.value),
               )
-            : projectSettings
+            : projectSettings || !ticket
               ? ticketInspectorPlaceholderPanel({ selectionCount: 0 })
               : ticketInspectorPanel({
                   slug: ticket.slug,
@@ -606,7 +606,7 @@ export function AppShellDemo() {
         inspectorVisible={inspectorOpen.value}
         mobile={appShellSettings.phoneStack.value}
         compactNavigation={
-          appShellSettings.phoneStack.value && !globalMode && !projectSettings
+          appShellSettings.phoneStack.value && !globalMode && !projectSettings && ticket
             ? {
                 backLabel: 'Back to Queue',
                 views: [

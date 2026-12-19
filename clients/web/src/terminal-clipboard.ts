@@ -76,10 +76,11 @@ export function terminalBufferText(buffer: TerminalBufferLike): string {
     const line = buffer.getLine(y);
     if (!line) continue;
     const text = line.translateToString(!buffer.getLine(y + 1)?.isWrapped);
-    if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
+    const previous = line.isWrapped ? lines.at(-1) : undefined;
+    if (previous !== undefined) lines[lines.length - 1] = previous + text;
     else lines.push(text);
   }
-  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+  while (lines.at(-1)?.trim() === '') lines.pop();
   return lines.join('\n');
 }
 

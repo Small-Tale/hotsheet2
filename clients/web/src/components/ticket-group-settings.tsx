@@ -48,7 +48,7 @@ const tickets = (count: number) => `${count} ticket${count === 1 ? '' : 's'}`;
 
 /** The legacy-group notice's title: the one group by name, or how many (HS2-9MDX5N). */
 export function legacyTicketGroupTitle(legacy: readonly CheckoutGroupSummary[]): string {
-  return legacy.length === 1
+  return legacy.length === 1 && legacy[0]
     ? `“${legacy[0].name}” still uses a stored name`
     : `${legacy.length} groups still use stored names`;
 }

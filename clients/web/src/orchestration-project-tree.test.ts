@@ -62,16 +62,16 @@ describe('the Projects tree (HS2-M1T6KN)', () => {
       ['Docs', 'single'],
     ]);
     const [api, docs] = tree;
-    expect(api.label).toBe('API');
-    expect(api.description).toBe('3 sites · This Computer, Build Host, Studio Mac');
-    expect(api.status).toEqual({ label: '1 Unreachable', tone: 'danger' });
-    expect(api.children?.map((node) => [node.id, node.kind, node.description, node.status?.label])).toEqual([
+    expect(api?.label).toBe('API');
+    expect(api?.description).toBe('3 sites · This Computer, Build Host, Studio Mac');
+    expect(api?.status).toEqual({ label: '1 Unreachable', tone: 'danger' });
+    expect(api?.children?.map((node) => [node.id, node.kind, node.description, node.status?.label])).toEqual([
       ['API', 'home', 'Home Site · Local on This Computer · macOS 27.2, arm64', 'Bound'],
       ['Build · API', 'site', 'Site · Remote on Build Host', 'Bound'],
       ['Studio · API', 'site', 'Site · Remote on Studio Mac', 'Unreachable'],
     ]);
-    expect(docs.description).toBe('Local on This Computer');
-    expect(docs.children).toBeUndefined();
+    expect(docs?.description).toBe('Local on This Computer');
+    expect(docs?.children).toBeUndefined();
     expect(flattenProjectTree(tree).map((node) => node.id)).toEqual([
       'project:API',
       'API',

@@ -14,6 +14,7 @@ import {
   restoreAttachmentLabelEdit,
 } from './attachment-label-editing';
 import { groupAttachments, TicketAttachments } from './components/ticket-attachments';
+import { defined } from './test-defined';
 
 interface FakeBatch {
   dataset: { attachmentBatchKey?: string };
@@ -98,14 +99,14 @@ describe('attachment label editing state (HS2-SG0AZY)', () => {
         { id: 'b', name: 'b.png', batch_id: 'two', batch_label: 'Two' },
       ],
       [, second] = groupAttachments(attachments),
-      markup = String(TicketAttachments({ attachments, editingLabelBatch: second.key }));
-    expect(markup).toContain(`data-attachment-batch-key="${second.key}"`);
+      markup = String(TicketAttachments({ attachments, editingLabelBatch: defined(second).key }));
+    expect(markup).toContain(`data-attachment-batch-key="${defined(second).key}"`);
     expect(markup.match(/data-editing-label="true"/g)).toHaveLength(1);
     expect(markup).toMatch(/data-attachment-batch-key="two"[^>]*data-editing-label="true"/);
     expect(String(TicketAttachments({ attachments }))).not.toContain('data-editing-label');
-    expect(String(TicketAttachments({ attachments, editable: false, editingLabelBatch: second.key }))).not.toContain(
-      'data-editing-label',
-    );
+    expect(
+      String(TicketAttachments({ attachments, editable: false, editingLabelBatch: defined(second).key })),
+    ).not.toContain('data-editing-label');
   });
 
   it('renders the label conflict card on its own batch only, never for a read-only provider (HS2-9DQXGY)', () => {

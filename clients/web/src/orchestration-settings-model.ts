@@ -376,12 +376,12 @@ export function newUlid(now = Date.now(), random: (bytes: Uint8Array) => Uint8Ar
   let time = '';
   let rest = Math.max(0, Math.floor(now));
   for (let index = 0; index < 10; index += 1) {
-    time = alphabet[rest % 32] + time;
+    time = alphabet.charAt(rest % 32) + time;
     rest = Math.floor(rest / 32);
   }
   const bytes = random(new Uint8Array(16));
   let tail = '';
-  for (let index = 0; index < 16; index += 1) tail += alphabet[bytes[index] % 32];
+  for (const byte of bytes.subarray(0, 16)) tail += alphabet.charAt(byte % 32);
   return time + tail;
 }
 
@@ -577,22 +577,23 @@ export function changePolicyDraft(draft: PolicyDraft, field: string, value: stri
   const machineField = /^machine\.(.+)$/u.exec(field)?.[1];
   if (machineField && (MACHINE_FIELDS as readonly string[]).includes(machineField))
     return { ...draft, machine: { ...draft.machine, [machineField]: value } };
-  const tool = /^tool\.(.+)\.(max_sessions|weight)$/u.exec(field);
-  if (tool)
+  const [, toolName, toolField] = /^tool\.(.+)\.(max_sessions|weight)$/u.exec(field) ?? [];
+  if (toolName !== undefined && toolField !== undefined)
     return {
       ...draft,
-      tools: draft.tools.map((item) => (item.tool === tool[1] ? { ...item, [tool[2]]: value } : item)),
+      tools: draft.tools.map((item) => (item.tool === toolName ? { ...item, [toolField]: value } : item)),
     };
-  const account = /^account\.(.+)\.(\d+)\.(account|max_sessions|budget)$/u.exec(field);
-  if (account)
+  const [, accountTool, accountIndex, accountField] =
+    /^account\.(.+)\.(\d+)\.(account|max_sessions|budget)$/u.exec(field) ?? [];
+  if (accountTool !== undefined && accountIndex !== undefined && accountField !== undefined)
     return {
       ...draft,
       tools: draft.tools.map((item) =>
-        item.tool === account[1]
+        item.tool === accountTool
           ? {
               ...item,
               accounts: item.accounts.map((row, index) =>
-                index === Number(account[2]) ? { ...row, [account[3]]: value } : row,
+                index === Number(accountIndex) ? { ...row, [accountField]: value } : row,
               ),
             }
           : item,
@@ -655,7 +656,7 @@ export function parseDollars(value: string, label: string): number | string {
   return Number(dollars) * 100 + Number((cents ?? '').padEnd(2, '0'));
 }
 
-const LABELS: Readonly<Record<string, string>> = {
+const LABELS: Readonly<Record<MachineField | 'idle_minutes' | 'keep_warm', string>> = {
   max_sessions: 'Sessions per Machine',
   min_free_ram_mb: 'Free Memory Floor',
   max_cpu_percent: 'CPU Ceiling',

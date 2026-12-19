@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { TicketRow } from './api';
+import { defined } from './test-defined';
 import {
   filterWorkerGroups,
   integrationStrategyLabel,
@@ -119,19 +120,19 @@ describe('HS2-E9SR7R worker view projection', () => {
       },
     } as unknown as WorkerRow;
     const [picky, plain] = parseWorkerView(view('s', [raw, worker('plain')])).workers;
-    expect(picky.preferences).toEqual({
+    expect(picky?.preferences).toEqual({
       prefer: [],
       only: ['tag:glance'],
       avoid: [],
       request: 'HS2-A',
       refusal: { slug: 'HS2-A', reason: 'claimed', detail: null },
     });
-    expect(picky.matching).toEqual({
+    expect(picky?.matching).toEqual({
       candidates: [{ slug: 'HS2-B', preferred: true }],
       idle_reason: null,
       request: { slug: 'HS2-A', reasons: ['claimed'] },
     });
-    expect([plain.preferences, plain.matching]).toEqual([null, null]);
+    expect([defined(plain).preferences, defined(plain).matching]).toEqual([null, null]);
     expect(() =>
       parseWorkerView(view('s', [{ ...worker('x'), preferences: { only: 'tag:x' } } as unknown as WorkerRow])),
     ).toThrow('invalid worker view');
@@ -140,17 +141,17 @@ describe('HS2-E9SR7R worker view projection', () => {
         view('s', [{ ...worker('x'), matching: { candidates: [{ slug: 'a' }] } } as unknown as WorkerRow]),
       ),
     ).toThrow('invalid worker view');
-    expect(workerPreferenceChips(picky.preferences).map((chip) => chip.label)).toEqual(['only: glance']);
+    expect(workerPreferenceChips(defined(picky).preferences).map((chip) => chip.label)).toEqual(['only: glance']);
     expect(workerPreferenceChips(null)).toEqual([]);
-    expect(workerRequestStatus(picky)).toBe('Request HS2-A refused: claimed');
-    expect(workerRequestStatus({ ...picky, preferences: { ...picky.preferences!, refusal: null } })).toBe(
-      'Requested HS2-A',
-    );
+    expect(workerRequestStatus(defined(picky))).toBe('Request HS2-A refused: claimed');
+    expect(
+      workerRequestStatus({ ...defined(picky), preferences: { ...defined(picky).preferences!, refusal: null } }),
+    ).toBe('Requested HS2-A');
     // A refusal of an earlier request never labels a newer one.
-    expect(workerRequestStatus({ ...picky, preferences: { ...picky.preferences!, request: 'HS2-NEW' } })).toBe(
-      'Requested HS2-NEW',
-    );
-    expect(workerRequestStatus(plain)).toBeNull();
+    expect(
+      workerRequestStatus({ ...defined(picky), preferences: { ...defined(picky).preferences!, request: 'HS2-NEW' } }),
+    ).toBe('Requested HS2-NEW');
+    expect(workerRequestStatus(defined(plain))).toBeNull();
   });
 
   it('deduplicates one worker across sources, keeps the integrator first and its background child adjacent', () => {
@@ -193,9 +194,9 @@ describe('HS2-E9SR7R worker view projection', () => {
     expect(rows.map((row) => row.id)).toEqual(['Integrator', 'Other worker', 'Worker']);
     const groups = (row: WorkerRow) =>
       workerGroups(row).map(({ kind, tickets }) => [kind, tickets.map(({ ref }) => qualifiedWorkerTicket(ref))]);
-    expect(groups(rows[0])).toEqual([['integrating', ['git:same']]]);
-    expect(groups(rows[1])).toEqual([['unresolved', ['other:same']]]);
-    expect(groups(rows[2])).toEqual([
+    expect(groups(defined(rows[0]))).toEqual([['integrating', ['git:same']]]);
+    expect(groups(defined(rows[1]))).toEqual([['unresolved', ['other:same']]]);
+    expect(groups(defined(rows[2]))).toEqual([
       ['assigned', ['git:active']],
       ['remote-ci', ['git:ship']],
     ]);
@@ -267,7 +268,7 @@ describe('HS2-E9SR7R worker view projection', () => {
       ]),
     ]);
     expect(
-      workerGroups({ ...merged, role: 'integrator' }, 100).map((group) => [
+      workerGroups({ ...defined(merged), role: 'integrator' }, 100).map((group) => [
         group.kind,
         group.tickets.map((item) => qualifiedWorkerTicket(item.ref)),
       ]),

@@ -9,6 +9,7 @@ import {
   type PermissionRule,
   permissionRuleKey,
 } from '../permission-notifications';
+import { defined } from '../test-defined';
 import { TOP_LAYER_DISMISS_ATTRIBUTE, TOP_LAYER_OVERLAY_ATTRIBUTE } from '../top-layer-overlay';
 import { NotificationCenter } from './notification-center';
 import { NotificationNavigation } from './notification-navigation';
@@ -545,7 +546,7 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
 
   it('omits the redundant Allowed text while keeping its shield and accessible decision (HS2-0HKES8)', () => {
     for (const dialog of [undefined, { query: '', visibleCount: 100 }]) {
-      const markup = String(PermissionRulesSettings({ rules: [rules[0]], dialog }));
+      const markup = String(PermissionRulesSettings({ rules: [defined(rules[0])], dialog }));
       expect(markup).toContain('data-lucide="shield-check"');
       expect(markup).toContain('; allowed"');
       expect(markup).not.toContain('>Allowed<');
@@ -564,7 +565,9 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
                 expression: match_type === 'template' ? 'command-{{token}}' : '^command-[0-9]{8,8}$',
               }
             : undefined;
-        const markup = String(PermissionRulesSettings({ rules: [{ ...rules[0], match_type, pattern }], dialog }));
+        const markup = String(
+          PermissionRulesSettings({ rules: [{ ...defined(rules[0]), match_type, pattern }], dialog }),
+        );
         expect(markup).not.toContain('Exact match');
         expect(markup).not.toContain('Persistent · </span>');
         expect(markup).toContain('data-action="open-permission-rule-editor"');
@@ -586,7 +589,7 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
         { query: '', visibleCount: 100, lifetime: scope === 'always' ? ('permanent' as const) : ('session' as const) },
       ]) {
         const tool = 'VeryLongToolName'.repeat(10);
-        const markup = String(PermissionRulesSettings({ rules: [{ ...rules[0], tool, scope }], dialog }));
+        const markup = String(PermissionRulesSettings({ rules: [{ ...defined(rules[0]), tool, scope }], dialog }));
         expect(markup).toContain('data-permission-rule-badges');
         expect(markup).toContain('data-wrap="true"');
         expect(markup).toContain('data-rule-tool-badge');
@@ -599,7 +602,7 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
   });
 
   it('uses the action as a plain monospace two-line title with controlled expansion (HS2-Y8FYVY)', () => {
-    const rule = rules[0],
+    const rule = defined(rules[0]),
       key = permissionRuleKey(rule);
     for (const surface of ['preview', 'dialog'] as const) {
       for (const expanded of [false, true, false]) {
@@ -632,7 +635,11 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
 
   it('separates AI-session reach from restart lifetime without origin inference (HS2-AT46VG)', () => {
     for (const scope of ['chat', 'session', 'always'] as const) {
-      const rule = { ...rules[0], scope, connection: scope === 'chat' ? 'opaque-terminal-or-chat-id' : undefined };
+      const rule = {
+        ...defined(rules[0]),
+        scope,
+        connection: scope === 'chat' ? 'opaque-terminal-or-chat-id' : undefined,
+      };
       const markup = String(PermissionRulesSettings({ rules: [rule] }));
       expect(markup).toContain(scope === 'chat' ? 'Applies to: This AI session only' : 'Applies to: All AI sessions');
       expect(markup).toContain('Legacy ticket-source answer: /p');
@@ -653,9 +660,9 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
 
   it('names the code project in preview, full dialog, and editor without assigning legacy rules to it (HS2-7T5GPN)', () => {
     const owner = { id: 'one', name: 'Shared Name', root: '/code/one' };
-    const current: PermissionRule = { ...rules[0], project: 'checkout:one' };
-    const legacy: PermissionRule = { ...rules[1], project: '/shared/ticket-store' };
-    const other: PermissionRule = { ...rules[2], project: 'checkout:two' };
+    const current: PermissionRule = { ...defined(rules[0]), project: 'checkout:one' };
+    const legacy: PermissionRule = { ...defined(rules[1]), project: '/shared/ticket-store' };
+    const other: PermissionRule = { ...defined(rules[2]), project: 'checkout:two' };
     const items = [current, legacy, other];
     for (const props of [
       { rules: items, owner },
@@ -679,7 +686,7 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
   it('names the owning remote project without displaying its composite identity (HS2-35G9QN)', () => {
     const id = 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:one';
     const owner = { id, name: 'Studio · Workspace', root: id };
-    const rule: PermissionRule = { ...rules[0], project: 'checkout:one' };
+    const rule: PermissionRule = { ...defined(rules[0]), project: 'checkout:one' };
     const markup = String(PermissionRulesSettings({ rules: [rule], owner }));
     expect(markup).toContain('Code project: Studio · Workspace');
     expect(markup).not.toContain(id);
@@ -687,7 +694,7 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
   });
 
   it('renders one dedicated controlled match editor with every mode, busy state, and validation (HS2-400WZZ)', () => {
-    const rule = rules[0],
+    const rule = defined(rules[0]),
       ruleKey = permissionRuleKey(rule);
     for (const kind of ['exact', 'template', 'regex'] as const) {
       for (const busy of [false, true]) {
@@ -725,7 +732,7 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
   });
 
   it('marks denied, selected, and busy answers in both row compositions', () => {
-    const selectedKey = permissionRuleKey(rules[11]);
+    const selectedKey = permissionRuleKey(defined(rules[11]));
     const preview = String(PermissionRulesSettings({ rules }));
     expect(preview).toContain('data-permission-rule-decision="deny"');
     const dialog = String(
@@ -764,7 +771,7 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
 
   it('filters safe labels and moves through 100-row batches across shrink and refill', () => {
     const many = Array.from({ length: 205 }, (_, index) => ({
-      ...rules[index % rules.length],
+      ...defined(rules[index % rules.length]),
       action: `hmac-sha256:v2:${'a'.repeat(16)}:${'0'.repeat(56)}${index.toString().padStart(8, '0')}`,
       exact_action: `command-${index.toString().padStart(8, '0')}`,
     }));
@@ -778,13 +785,16 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
     expect(permissionRulesList(many, '', 100).rows).toHaveLength(100);
     expect(permissionRulesList(rules, '00000010', 100).rows).toHaveLength(1);
     expect(
-      permissionRulesList([{ ...rules[0], action: 'opaque-key', exact_action: 'secret-shell-command' }], 'secret', 100)
-        .rows,
+      permissionRulesList(
+        [{ ...defined(rules[0]), action: 'opaque-key', exact_action: 'secret-shell-command' }],
+        'secret',
+        100,
+      ).rows,
     ).toHaveLength(1);
   });
 
   it('combines lifetime, decision, and search before batching (HS2-7Z3VWR)', () => {
-    const chatRule = { ...rules[0], connection: 'chat-a', scope: 'chat' as const };
+    const chatRule = { ...defined(rules[0]), connection: 'chat-a', scope: 'chat' as const };
     const listRules = [...rules, chatRule];
     expect(permissionRulesList(listRules, '', 100, { lifetime: 'permanent', decision: 'allow' }).matches).toHaveLength(
       6,

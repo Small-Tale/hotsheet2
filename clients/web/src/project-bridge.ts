@@ -2557,7 +2557,7 @@ export async function proxyProjectRequest(
       if (control) {
         if (target.remote.terminalControlId !== control[1] || sessions.get(projectId) !== target)
           return Response.json({ error: PROJECT_SESSION_LOST_MESSAGE }, { status: 404 });
-        path = control[2];
+        path = control[2] ?? path;
       }
       if (path.split('?')[0] === '/close') {
         sessions.delete(projectId);
@@ -2586,7 +2586,7 @@ export async function proxyProjectRequest(
         headers.set('origin', credentials.session_origin);
         headers.set('x-hotsheet-csrf', credentials.session_csrf);
       }
-      const [pathname, query] = path.split('?', 2);
+      const [pathname = '', query] = path.split('?', 2);
       const terminalPath = pathname === '/terminals' || /^\/terminals\/[^/]+$/.test(pathname);
       const connectionList =
         request.method === 'GET' && (pathname === '/connections' || pathname === '/drive/sessions');
@@ -2681,10 +2681,11 @@ export async function proxyProjectRequest(
   headers.delete('host');
   const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.arrayBuffer();
   const serverPath = projectScopedServerPath(projectId, path);
+  const [serverPathname = ''] = serverPath.split('?');
   const sourceMutation =
-    /\/checkouts\/[^/]+\/sources\/[^/]+(?:\/relink)?$/.test(serverPath.split('?')[0]) &&
+    /\/checkouts\/[^/]+\/sources\/[^/]+(?:\/relink)?$/.test(serverPathname) &&
     (request.method === 'PUT' || request.method === 'DELETE' || request.method === 'PATCH') &&
-    !serverPath.split('?')[0].endsWith('/color');
+    !serverPathname.endsWith('/color');
   const forward = async () => {
     mark?.('dispatch');
     const response = await fetch(
@@ -2738,7 +2739,7 @@ function isProjectCheckoutTicketsTopic(topic: string): boolean {
 /** Route project-owned settings through checkout-scoped server APIs. Ticket and host-wide
  * endpoints retain their existing paths; this boundary also works for source-free projects. */
 export function projectScopedServerPath(projectId: string, path: string): string {
-  const [pathname, ...query] = path.split('?'),
+  const [pathname = '', ...query] = path.split('?'),
     scoped =
       pathname === '/close' ||
       pathname === '/commands' ||

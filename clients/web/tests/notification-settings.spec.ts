@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -79,7 +80,7 @@ test('manages notifier channels and rules through App Settings → Notifications
     await expect
       .poll(async () => (await server.request<Config>('/notification-config')).channels)
       .toEqual([expect.objectContaining({ id: 'desk-voice', notifier: 'speak', label: 'Desk Voice', enabled: true })]);
-    const saved = (await server.request<Config>('/notification-config')).channels[0];
+    const saved = defined((await server.request<Config>('/notification-config')).channels[0]);
     expect(saved.settings.command).toEqual(['true']);
     await expect(page.locator('.app-toast').filter({ hasText: 'Channel added.' })).toBeVisible();
 
@@ -605,7 +606,7 @@ test('a rapid double Save on the channel dialog writes the channel once', async 
     // Enter in a field while the write is held sends nothing either.
     await dialog.getByLabel('Name').press('Enter');
     await expect(dialog).toBeVisible();
-    await puts[0].release();
+    await defined(puts[0]).release();
     await expect(dialog).toBeHidden();
     await expect(page.locator('.app-toast').filter({ hasText: 'Channel added.' })).toBeVisible();
     await expect(settings.locator('[data-notification-channel="desk-voice"]')).toBeVisible();
@@ -630,7 +631,7 @@ test('a channel save failing after its dialog was dismissed or replaced shows a 
     await expect.poll(() => puts.length).toBe(1);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await puts[0].fail(500, 'The notifier store is read-only.');
+    await defined(puts[0]).fail(500, 'The notifier store is read-only.');
     await expect(page.locator('.app-toast').filter({ hasText: 'The notifier store is read-only.' })).toBeVisible();
     await expect(dialog).toBeHidden();
     await expect(settings.getByText('No channels yet.')).toBeVisible();
@@ -642,7 +643,7 @@ test('a channel save failing after its dialog was dismissed or replaced shows a 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     dialog = await fillSpeechChannel(page, settings, 'Pager');
-    await puts[1].fail(500, 'The second write was refused.');
+    await defined(puts[1]).fail(500, 'The second write was refused.');
     await expect(page.locator('.app-toast').filter({ hasText: 'The second write was refused.' })).toBeVisible();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('Name')).toHaveValue('Pager');
@@ -654,7 +655,7 @@ test('a channel save failing after its dialog was dismissed or replaced shows a 
     // The dialog now shown still saves normally.
     await dialog.getByRole('button', { name: 'Add Channel' }).click();
     await expect.poll(() => puts.length).toBe(3);
-    await puts[2].release();
+    await defined(puts[2]).release();
     await expect(dialog).toBeHidden();
     await expect
       .poll(async () => (await server.request<Config>('/notification-config')).channels)
@@ -685,10 +686,10 @@ test('a channel stays busy until the last of two overlapping actions finishes', 
     await rowMenu(page, 'Desk Voice', 'Disable');
     await expect.poll(() => puts.length).toBe(1);
     // The first action finishes; the second is still in flight, so the row stays busy.
-    await tests[0].release();
+    await defined(tests[0]).release();
     await expect(page.locator('.app-toast').filter({ hasText: 'Test notification sent.' })).toBeVisible();
     await expect(row).toHaveAttribute('aria-busy', 'true');
-    await puts[0].release();
+    await defined(puts[0]).release();
     await expect(page.locator('.app-toast').filter({ hasText: 'Channel disabled.' })).toBeVisible();
     await expect(row).not.toHaveAttribute('aria-busy', 'true');
     await expect(settings.getByText('Disabled', { exact: true })).toBeVisible();

@@ -12,6 +12,7 @@ import {
   liveWorkSummary,
   triageOrder,
 } from './grid-sidebar-live';
+import { defined } from './test-defined';
 
 const MINUTE = 60_000;
 const NOW = 1_800_000_000_000;
@@ -82,7 +83,7 @@ describe('gridSidebarLive (HS2-E1AQE8)', () => {
       store: 's2',
       state: 'may_be_stuck',
       activity: { ...store().activity, word: 'may_be_stuck', last_progress_ms: NOW - 40 * MINUTE },
-      claims: [{ ...store().claims[0], slug: 'HS2-B', phase: 'working', claimed_at_ms: NOW - MINUTE }],
+      claims: [{ ...defined(store().claims[0]), slug: 'HS2-B', phase: 'working', claimed_at_ms: NOW - MINUTE }],
       waiting: { count: 1, tickets: [{ ticket: 't9', slug: 'HS2-W', title: 'Q', reason: 'feedback' }] },
     });
     const live = gridSidebarLive([store(), second], NOW)!;

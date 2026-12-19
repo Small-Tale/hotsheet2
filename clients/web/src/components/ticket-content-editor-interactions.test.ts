@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import { wireMarkdownDetailsEditor, wireNoteComposer, wireNoteEditor } from './ticket-content-editor-interactions';
 
 interface Registration {
@@ -266,9 +267,9 @@ describe('ticket content editor wiring (HS2-KM3DNM)', () => {
     const [pressDetails, clickDetails] = registrations.slice(before, before + 2).map((item) => item.handle),
       preview = { id: 'preview' };
     entry.press = { surface: preview };
-    pressDetails({}, {});
+    defined(pressDetails)({}, {});
     entry.shifted = preview;
-    clickDetails({}, {});
+    defined(clickDetails)({}, {});
     entry.shifted = undefined;
     entry.press = undefined;
     expect(details.begin).toHaveBeenCalledExactlyOnceWith(preview);

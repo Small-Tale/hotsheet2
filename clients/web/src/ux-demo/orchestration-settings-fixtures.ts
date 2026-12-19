@@ -63,7 +63,8 @@ export const demoToolLabel = (tool: string) => ({ claude: 'Claude', codex: 'Code
  */
 const DEMO_STORES: Readonly<Record<string, string>> = { api: 'a', mobile: 'a', web: 'b', docs: 'd', billing: 'e' };
 export function demoStore(checkoutId: string): string {
-  return (DEMO_STORES[checkoutId.split('-')[0]] ?? 'f').repeat(64);
+  const [prefix = ''] = checkoutId.split('-');
+  return (DEMO_STORES[prefix] ?? 'f').repeat(64);
 }
 
 export function demoBinding(target: keyof typeof DEMO_TARGETS): OrchestrationBinding {
@@ -214,12 +215,20 @@ export function createDemoOrchestrationApi({ empty = false }: { empty?: boolean 
     active_projects: active(),
     changed,
   });
+  const unboundBinding = (): OrchestrationBinding => ({
+    revision: 0,
+    destination: null,
+    checked_at_ms: null,
+    confirmed_at_ms: null,
+    last_failure: null,
+    stale: true,
+  });
   const resolution = (target: string) => {
     const declaration = manifest.targets.find((item) => item.target_id === target)!,
       unreachable = target === DEMO_TARGETS.docs;
     return {
       declaration,
-      binding: bindings[target],
+      binding: bindings[target] ?? unboundBinding(),
       state: unreachable ? ('unreachable' as const) : ('reachable' as const),
       reason: unreachable ? 'unreachable' : null,
       stale: false,
@@ -234,17 +243,7 @@ export function createDemoOrchestrationApi({ empty = false }: { empty?: boolean 
       return Promise.resolve(typeView(changed));
     },
     orchestrationTargets: () => Promise.resolve(structuredClone(manifest)),
-    orchestrationBinding: (_owner, target) =>
-      Promise.resolve(
-        bindings[target] ?? {
-          revision: 0,
-          destination: null,
-          checked_at_ms: null,
-          confirmed_at_ms: null,
-          last_failure: null,
-          stale: true,
-        },
-      ),
+    orchestrationBinding: (_owner, target) => Promise.resolve(bindings[target] ?? unboundBinding()),
     orchestrationResolve: (_owner, target) => Promise.resolve(resolution(target)),
     // HS2-D4G81Q: each project with its sites; every bound site reads as the synthetic machine.
     orchestrationSites: () => {
@@ -539,7 +538,11 @@ export const DEMO_SITE_ROWS: readonly OrchestrationProjectRow[] = [
 ];
 
 /** HS2-1XCW6N: synthetic checked-in templates for Settings › Orchestration › Templates. */
-export function demoCheckedInTemplates(): Array<Record<string, unknown>> {
+export function demoCheckedInTemplates(): [
+  Record<string, unknown>,
+  Record<string, unknown>,
+  ...Array<Record<string, unknown>>,
+] {
   return [
     {
       template_id: '01JTEMPLATE00000000000FEAT',
@@ -587,7 +590,7 @@ export function demoCheckedInTemplates(): Array<Record<string, unknown>> {
  * shapes (list, validate with a few of the validator's codes, set with the revision, retire).
  */
 export function createDemoTemplateEditing() {
-  let templates = demoCheckedInTemplates(),
+  let templates: Array<Record<string, unknown>> = demoCheckedInTemplates(),
     revision = 1;
   const api = {
     orchestrationTemplates: (
@@ -615,6 +618,7 @@ export function createDemoTemplateEditing() {
         }
         case 'set': {
           const incoming = (body.templates as Array<Record<string, unknown>>)[0];
+          if (!incoming) return Promise.reject(new ApiHttpError('templates must contain one template', 400, 'invalid'));
           const id =
             typeof incoming.template_id === 'string'
               ? incoming.template_id

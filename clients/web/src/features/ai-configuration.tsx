@@ -636,13 +636,12 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
       override = conversationSelections.value[connectionId],
       tool = chat?.tool ?? connection?.tool ?? aiDefaults.value.tool,
       descriptor = aiTools.value.find((item) => item.id === tool),
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
       model = override?.model ?? chat?.model ?? connection?.model ?? descriptor?.default_model,
       modelDescriptor = descriptor?.models.find((item) => item.id === model),
       efforts = modelDescriptor?.effort_levels ?? [],
       effort = compatibleAiEffort(
         efforts,
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+
         override?.effort,
         chat?.effort,
         connection?.effort,
@@ -653,7 +652,7 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
       permissionModes = descriptor?.permission_modes ?? [],
       permissionMode = compatiblePermissionMode(
         descriptor,
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+
         override?.permission_mode,
         chat?.permissionMode,
         connection?.permission_mode,

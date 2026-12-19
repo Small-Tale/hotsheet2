@@ -21,6 +21,7 @@ import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notificati
 import { KEYBOARD_SHORTCUT_STORAGE_KEY, type ShortcutChord } from '../keyboard-shortcuts';
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import { initialTerminalVisibilityState } from '../terminal-visibility';
+import { defined } from '../test-defined';
 import { togglePastWorkersFor } from '../worker-view-model';
 import {
   type AttachmentAndGalleryInteractionsDependencies,
@@ -128,7 +129,8 @@ describe('extracted handlers retain live application bindings', () => {
     wireRepositoryInteractions(bindings);
     const click = handler('click', '[data-action="select-repository-file"]');
     const rows = ['a', 'b', 'c', 'd'].map((itemId) => target({ itemId }));
-    const row = (index: number) => Object.assign(rows[index], { closest: () => ({ querySelectorAll: () => rows }) });
+    const row = (index: number) =>
+      Object.assign(defined(rows[index]), { closest: () => ({ querySelectorAll: () => rows }) });
     click(new Event('click'), row(0));
     expect(selected.value).toEqual(['a']);
     expect(anchor).toBe('a');
@@ -464,7 +466,7 @@ describe('shortcut capture ownership transitions (HS2-835BZD)', () => {
       expect(state.keyboardShortcutOverrides.value).toEqual({});
       click('edit-shortcut', { shortcutId: 'open-search' });
       press('open-search', 'q', { ctrlKey: true });
-      expect(state.keyboardShortcutOverrides.value['open-search'].key).toBe('q');
+      expect(state.keyboardShortcutOverrides.value['open-search']?.key).toBe('q');
     });
   }
 
@@ -732,7 +734,7 @@ it('coalesces annotation-note keystrokes into one model update per pause or blur
     type('Hello world!');
     blur(new Event('focusout'), field);
     expect(writes).toBe(2);
-    expect(annotations.value[0].text).toBe('Hello world!');
+    expect(annotations.value[0]?.text).toBe('Hello world!');
     vi.advanceTimersByTime(500);
     expect(writes).toBe(2);
     // A repeated blur with nothing pending, and an edit with no selection, change nothing.
@@ -748,7 +750,7 @@ it('coalesces annotation-note keystrokes into one model update per pause or blur
     type('Again');
     vi.advanceTimersByTime(150);
     expect(writes).toBe(4);
-    expect(annotations.value[0].text).toBe('Again');
+    expect(annotations.value[0]?.text).toBe('Again');
     // Interleaved: a pending draft for one annotation lands before typing targets another.
     type('Again!');
     selected.value = 'b';
@@ -986,10 +988,10 @@ describe('HS2-NQ1W4Q Timeline tab ownership', () => {
       expect(readerTab.value).toBe('timeline');
       expect(refreshTicketUsage).toHaveBeenCalledTimes(3);
       select('timeline', true, 'linked-reader');
-      expect(linkedReaderStack.value[0].activeTab).toBe('timeline');
+      expect(linkedReaderStack.value[0]?.activeTab).toBe('timeline');
       expect(refreshTicketUsage).toHaveBeenCalledTimes(3);
       select('code-review', true, 'linked-reader');
-      expect(linkedReaderStack.value[0].activeTab).toBe('code-review');
+      expect(linkedReaderStack.value[0]?.activeTab).toBe('code-review');
       expect(refreshLinkedCodeReview).toHaveBeenCalledWith('linked-reader');
     } finally {
       dispose();

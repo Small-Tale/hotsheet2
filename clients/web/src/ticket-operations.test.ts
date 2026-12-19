@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { defined } from './test-defined';
 import {
   deduplicateTitle,
   MAX_TICKET_HISTORY_TRANSACTIONS,
@@ -90,7 +91,7 @@ describe('ticket operation history', () => {
     const history = new TicketHistory(
       (key) => rows[key],
       async (key, patch) => {
-        Object.assign(rows[key], patch);
+        Object.assign(defined(rows[key]), patch);
         applied.push([key, patch]);
         return true;
       },

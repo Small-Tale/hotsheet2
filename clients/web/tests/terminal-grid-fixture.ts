@@ -40,7 +40,7 @@ export async function openGridWorkspace(
         setTimeout(() => {
           this.readyState = 1;
           this.dispatchEvent(new Event('open'));
-          const id = decodeURIComponent(url.split('/terminals/')[1].split('/')[0]);
+          const id = decodeURIComponent(url.split('/terminals/')[1]!.split('/')[0]!);
           this.dispatchEvent(
             new MessageEvent('message', { data: new TextEncoder().encode(`output of ${id}\r\n% `).buffer }),
           );

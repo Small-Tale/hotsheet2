@@ -48,7 +48,7 @@ export interface TerminalRailSurfaceDependencies {
   ticketGroups: Pick<TicketGroupsController, 'collectionProps'>;
   activeWorkspaceSort: () => WorkspaceSortPreference;
   allTicketsSearchAvailable: () => boolean;
-  capabilitiesFor: (connectionId: string) => Capabilities;
+  capabilitiesFor: (connectionId: string) => Capabilities | undefined;
   /** A connection's ticket source display name, for the Up Next disabled reason (HS2-Y32T8A). */
   sourceNameFor?: (connectionId: string) => string | undefined;
   customViewsFor: (projectId?: string) => CustomView[];

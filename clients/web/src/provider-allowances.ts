@@ -146,7 +146,7 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
 };
 
 export function providerName(provider: string): string {
-  return PROVIDER_NAMES[provider] ?? (provider ? provider[0].toUpperCase() + provider.slice(1) : 'AI provider');
+  return PROVIDER_NAMES[provider] ?? (provider ? provider.charAt(0).toUpperCase() + provider.slice(1) : 'AI provider');
 }
 
 /** Window periods a provider may name instead of giving a duration (Antigravity sends `weekly`). */
@@ -208,7 +208,7 @@ export function windowName(bucket: string | undefined, minutes: number | null, w
 }
 
 /** The app's own clause, sentence style when it stands alone: "resets Dec 16" reads "Resets Dec 16". */
-const sentenceStart = (text: string) => text[0].toUpperCase() + text.slice(1);
+const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** A clock time today, else the weekday within a week, else the date. */
 export function allowanceTime(ms: number, now: number, locale?: string): string {

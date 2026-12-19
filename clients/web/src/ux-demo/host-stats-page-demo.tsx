@@ -74,16 +74,23 @@ export function HostStatsPageDemo() {
     ),
   };
   // HS2-R5W6CP: one interface of each best-guess type; only the physical ones count toward the total.
-  const kinds = ['wifi', 'ethernet', 'cellular', 'vpn', 'virtual', 'other'] as const;
+  const interfaces = [
+    ['wifi', 'en0'],
+    ['ethernet', 'en7'],
+    ['cellular', 'pdp_ip0'],
+    ['vpn', 'utun8'],
+    ['virtual', 'bridge100'],
+    ['other', 'xyz0'],
+  ] as const;
   const everyNetworkTypeReadings = {
     ...hostGaugeDemoReadings,
     hardware: hostGaugeDemoReadings.hardware?.map((row) =>
       row.kind === 'network'
         ? {
             ...row,
-            devices: kinds.map((kind, index) => ({
+            devices: interfaces.map(([kind, name], index) => ({
               id: `network-${kind}`,
-              name: ['en0', 'en7', 'pdp_ip0', 'utun8', 'bridge100', 'xyz0'][index],
+              name,
               kind,
               counted: kind === 'wifi' || kind === 'ethernet',
               readings: [

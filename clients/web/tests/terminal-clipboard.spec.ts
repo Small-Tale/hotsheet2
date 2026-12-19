@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { readClipboardText } from './clipboard-text';
 import { openMockedProject } from './open-mocked-project';
 import { waitForSettledMotion } from './settled-motion';
@@ -841,7 +842,7 @@ test('auto-scrolls a touch selection held at the top edge into the scrollback', 
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('scrollback');
   const copied = await page.evaluate(() => navigator.clipboard.readText()),
     numbers = [...copied.matchAll(/line-(\d{3})/g)].map((match) => Number(match[1])),
-    firstCopied = numbers[0];
+    firstCopied = defined(numbers[0]);
   // The viewport moved at least six rows during the hold. Selection updates can trail a painted
   // viewport under load, so require the copied range to reach newly revealed history instead of
   // assuming it advanced by that same fixed number of rows before touchEnd.

@@ -17,6 +17,7 @@ import {
   hostHealthThresholdsSchema,
   hostHealthThresholdValuesSchema,
 } from './host-health-response-schema';
+import { defined } from './test-defined';
 
 const contract = parse(readFileSync(new URL('../../../docs/contracts/v1/openapi.yaml', import.meta.url), 'utf8')) as {
   components: { schemas: Record<string, { required?: string[]; properties: Record<string, unknown> }> };
@@ -37,7 +38,7 @@ describe('HS2-D3SXNB host health response schemas', () => {
     { name: 'ConfiguredHostHealthThresholds', schema: hostHealthConfiguredThresholdSchema },
     { name: 'HostHealthThresholdsView', schema: hostHealthThresholdsSchema },
   ])('matches the OpenAPI $name properties and required fields', ({ name, schema }) => {
-    const documented = contract.components.schemas[name];
+    const documented = defined(contract.components.schemas[name]);
     const required = Object.entries(schema.shape)
       .filter(([, field]) => !field.safeParse(undefined).success)
       .map(([key]) => key);

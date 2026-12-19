@@ -50,6 +50,7 @@ export function scanBrowserDependencies(
     for (const match of source.matchAll(IMPORT_PATTERN)) {
       // Group 1 is a static import or re-export; group 2 a dynamic import(). Unmatched groups are undefined.
       const specifier = match[1] || match[2];
+      if (!specifier) continue;
       if (specifier.startsWith('.')) {
         const next = resolveSource(file, specifier);
         if (next && !visited.has(next)) pending.push(next);

@@ -417,6 +417,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     scripts/format-sources.test.mjs # Unit scope/error checks and real npm-script clean-checkout formatting regression
     scripts/vitest-binary-suites.mjs # The binary-launching Vitest files (the `binaries` project) + guard detector (HS2-3PX1E4)
     src/test-quarantine.ts   #   Vitest `quarantined(slug)` and Playwright `@quarantine` grepInvert helpers (HS2-3PX1E4; docs/test-quarantine.md)
+    src/test-defined.ts      #   Test-only `defined()` assertion for indexed reads under noUncheckedIndexedAccess (HS2-SZ8J5G)
     ai/component-catalog-extension.json # Generated Hot Sheet component/composition purpose, use, public-hook, and geometry-ownership metadata for AI and human consumers
     src/api.ts               #   Typed server client for providers, checkout-scoped ticket/repository operations, client-owned AI drive, and terminal discovery/snapshots; preserves Retry-After and makes one stable-code-gated bounded provider-rate-limit retry (HS2-P6VGDC)
     src/advisory-claim-resource.ts # Selected external ticket advisory status, stale-response guard, and action resource (HS2-2MZWZT)

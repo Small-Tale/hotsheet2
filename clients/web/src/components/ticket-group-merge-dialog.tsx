@@ -56,8 +56,7 @@ function mergeSelectionCopy(others: number, moving: number): string {
  */
 export function TicketGroupMergeDialog({ state }: { state?: TicketGroupMergeDialogState }) {
   if (!state) return <></>;
-  const [only] = state.groups,
-    single = state.groups.length === 1,
+  const single = state.groups.length === 1 ? state.groups[0] : undefined,
     moving = ticketGroupMergeSources(state).reduce((sum, group) => sum + group.count, 0);
   return (
     <div data-key="ticket-group-merge-dialog">
@@ -72,13 +71,13 @@ export function TicketGroupMergeDialog({ state }: { state?: TicketGroupMergeDial
           'data-controlled-open': 'true',
         }}
       >
-        <form {...TICKET_GROUP_SETTINGS_ACTIONS.submitGroupMerge.attrs} data-group-id={single ? only.id : undefined}>
+        <form {...TICKET_GROUP_SETTINGS_ACTIONS.submitGroupMerge.attrs} data-group-id={single?.id}>
           <List gap="m">
             <ListInsetText sides="trl">
               {single ? (
                 <Text flush>
-                  Move {ticketCount(only.count)} from <strong>{only.name}</strong> into another group. The source group
-                  will be removed.
+                  Move {ticketCount(single.count)} from <strong>{single.name}</strong> into another group. The source
+                  group will be removed.
                 </Text>
               ) : (
                 <Text flush>{mergeSelectionCopy(state.groups.length - 1, moving)}</Text>

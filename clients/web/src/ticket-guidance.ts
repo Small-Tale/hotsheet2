@@ -113,7 +113,7 @@ function row(
 
 const categoryName = (key: string) => {
   const words = key.replaceAll(/[_-]+/g, ' ').trim();
-  return words ? words[0].toUpperCase() + words.slice(1) : key;
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
 };
 
 /**

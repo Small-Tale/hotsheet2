@@ -1461,20 +1461,20 @@ function initializeTerminalViewport(
         },
       }),
       touchStart = (event: TouchEvent) => {
-        if (event.touches.length !== 1) {
+        const touch = event.touches.length === 1 ? event.touches[0] : undefined;
+        if (!touch) {
           touchScroll.cancel();
           longPress.cancel();
           return;
         }
-        const touch = event.touches[0];
         // A new touch on the terminal drops an earlier touch selection, as tapping elsewhere does in text.
         if (terminal.hasSelection()) touchSelection.clear();
         touchScroll.start({ y: touch.clientY, time: event.timeStamp });
         longPress.start({ x: touch.clientX, y: touch.clientY });
       },
       touchMove = (event: TouchEvent) => {
-        if (event.touches.length !== 1) return;
-        const touch = event.touches[0];
+        const touch = event.touches.length === 1 ? event.touches[0] : undefined;
+        if (!touch) return;
         longPress.move({ x: touch.clientX, y: touch.clientY });
         // A finger that already long-pressed extends its selection and never also scrolls the terminal.
         if (longPress.fired) {
@@ -1488,7 +1488,7 @@ function initializeTerminalViewport(
         }
       },
       touchEnd = (event: TouchEvent) => {
-        const touch = event.changedTouches[0] as Touch | undefined;
+        const touch = event.changedTouches[0];
         touchScroll.end(touch ? { y: touch.clientY, time: event.timeStamp } : undefined);
         // The lift that ends a long press must not also tap-focus the terminal and raise the keyboard;
         // it opens the edit menu where the finger lifted.

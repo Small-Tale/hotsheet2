@@ -277,7 +277,7 @@ test.describe('standby (HS2-EQVZTZ)', () => {
     await expect(screen).toHaveAttribute('data-cursor-hidden', 'true');
     expect(
       await page.evaluate(
-        ([x, y]) => getComputedStyle(document.elementFromPoint(x, y)!).cursor,
+        ([x, y]) => getComputedStyle(document.elementFromPoint(x!, y!)!).cursor,
         [box.x + box.width / 2, box.y + box.height / 2],
       ),
     ).toBe('none');

@@ -151,10 +151,13 @@ export function TicketBoardColumn({
             this column sorts, so one group can appear in several columns (HS2-HV8S4Y). */}
             {segments.map((segment, segmentIndex) => {
               if (segment.kind === 'ungrouped') {
-                return ticketRows(
-                  segmentRows[segmentIndex],
-                  eachKey(`segment/${eachKeyPart(ticketRowItemKey(segment.items[0]))}`),
-                );
+                const [first] = segment.items;
+                return first
+                  ? ticketRows(
+                      segmentRows[segmentIndex] ?? [],
+                      eachKey(`segment/${eachKeyPart(ticketRowItemKey(first))}`),
+                    )
+                  : null;
               }
               const selectedCount = selectedTicketGroupCount(segment.items);
               return (
@@ -170,7 +173,7 @@ export function TicketBoardColumn({
                   memberKeys={segment.items.map((ticket) => ticket.qualifiedId ?? ticket.slug)}
                   draggable={boardColumnStatus(id) !== undefined}
                 >
-                  {ticketRows(segmentRows[segmentIndex], eachKey(`group/${eachKeyPart(segment.key)}`))}
+                  {ticketRows(segmentRows[segmentIndex] ?? [], eachKey(`group/${eachKeyPart(segment.key)}`))}
                 </TicketGroup>
               );
             })}

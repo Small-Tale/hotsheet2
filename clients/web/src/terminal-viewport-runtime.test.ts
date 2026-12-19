@@ -22,6 +22,7 @@ import {
   TERMINAL_VIEWPORT_RESUME_EVENT,
 } from './terminal-viewport';
 import { mountStaticTerminalViewportRuntime, mountTerminalViewportRuntime } from './terminal-viewport-runtime';
+import { defined } from './test-defined';
 
 const allocated = vi.hoisted(() => ({
   proposed: { cols: 80, rows: 24 },
@@ -369,14 +370,14 @@ describe('live terminal history changes (HS2-ZWVDTZ)', () => {
         { remote: true, phone: false },
       );
     expect(allocated.terminals).toHaveLength(3);
-    expect(dedicatedTerminal.options.scrollback).toBe(5_000);
-    expect(magnifiedTerminal.options.scrollback).toBe(1_000);
-    expect(staticTerminal.options.scrollback).toBe(1_000);
+    expect(dedicatedTerminal?.options.scrollback).toBe(5_000);
+    expect(magnifiedTerminal?.options.scrollback).toBe(1_000);
+    expect(staticTerminal?.options.scrollback).toBe(1_000);
     setHistory(20_000);
     expect([
-      dedicatedTerminal.options.scrollback,
-      magnifiedTerminal.options.scrollback,
-      staticTerminal.options.scrollback,
+      defined(dedicatedTerminal).options.scrollback,
+      defined(magnifiedTerminal).options.scrollback,
+      defined(staticTerminal).options.scrollback,
     ]).toEqual([20_000, 4_000, 4_000]);
     expect([
       dedicated.dataset.scrollbackLimit,
@@ -385,21 +386,21 @@ describe('live terminal history changes (HS2-ZWVDTZ)', () => {
     ]).toEqual(['20000', '4000', '4000']);
     setHistory(2_500);
     expect([
-      dedicatedTerminal.options.scrollback,
-      magnifiedTerminal.options.scrollback,
-      staticTerminal.options.scrollback,
+      defined(dedicatedTerminal).options.scrollback,
+      defined(magnifiedTerminal).options.scrollback,
+      defined(staticTerminal).options.scrollback,
     ]).toEqual([2_500, 500, 500]);
     disposeMagnified();
     setHistory(12_000);
-    expect(dedicatedTerminal.options.scrollback).toBe(12_000);
-    expect(magnifiedTerminal.options.scrollback).toBe(500);
-    expect(staticTerminal.options.scrollback).toBe(2_400);
+    expect(dedicatedTerminal?.options.scrollback).toBe(12_000);
+    expect(magnifiedTerminal?.options.scrollback).toBe(500);
+    expect(staticTerminal?.options.scrollback).toBe(2_400);
     expect(allocated.terminals).toHaveLength(3);
     disposeDedicated();
     disposeStatic();
     applyTerminalLimits(undefined, { remote: true, phone: false });
-    expect(dedicatedTerminal.options.scrollback).toBe(12_000);
-    expect(staticTerminal.options.scrollback).toBe(2_400);
+    expect(dedicatedTerminal?.options.scrollback).toBe(12_000);
+    expect(staticTerminal?.options.scrollback).toBe(2_400);
   });
 });
 
@@ -461,7 +462,7 @@ describe('terminal search (HS2-TWZSZF)', () => {
       .map(([event]) => event as Event)
       .filter((event) => event.type === TERMINAL_SEARCH_READY_EVENT);
     expect(ready).toHaveLength(1);
-    expect(ready[0].bubbles).toBe(true);
+    expect(ready[0]?.bubbles).toBe(true);
     const search = listeners.mock.calls.find(([name]) => name === TERMINAL_SEARCH_EVENT)?.[1] as (event: Event) => void;
     const ask = (query: string, direction: 'next' | 'previous' = 'next', incremental = true) => {
       const detail: TerminalSearchDetail = { query, direction, incremental };
@@ -485,11 +486,11 @@ describe('terminal search (HS2-TWZSZF)', () => {
     expect(appended).toHaveLength(1);
     const scope = (viewport as unknown as { dataset: Record<string, string> }).dataset.terminalSearchContrast;
     expect(scope).toMatch(/^\d+$/);
-    expect(appended[0].textContent).toContain(
+    expect(appended[0]?.textContent).toContain(
       `[data-terminal-search-contrast="${scope}"] .xterm-rows span.xterm-fg-257`,
     );
-    expect(appended[0].textContent).toContain('background-color:#fde68a');
-    expect(appended[0].textContent).toContain('background-color:#f59e0b');
+    expect(appended[0]?.textContent).toContain('background-color:#fde68a');
+    expect(appended[0]?.textContent).toContain('background-color:#f59e0b');
     expect(ask('nano', 'next', false)).toBe(true);
     expect(ask('nano', 'previous', false)).toBe(true);
     expect(ask('missing')).toBe(false);
@@ -497,10 +498,10 @@ describe('terminal search (HS2-TWZSZF)', () => {
     expect(searchAddons).toHaveLength(1);
     // A manual step that misses once (stepping back from a single match) retries and wraps; an
     // absent query fails both tries, and a typed (incremental) miss is not retried.
-    searchAddons[0].findPrevious.mockReturnValueOnce(false);
+    defined(searchAddons[0]).findPrevious.mockReturnValueOnce(false);
     expect(ask('nano', 'previous', false)).toBe(true);
-    expect(searchAddons[0].findNext.mock.calls.filter(([query]) => query === 'missing')).toHaveLength(3);
-    const addon = searchAddons[0];
+    expect(searchAddons[0]?.findNext.mock.calls.filter(([query]) => query === 'missing')).toHaveLength(3);
+    const addon = defined(searchAddons[0]);
     expect(addon.options).toEqual({ highlightLimit: TERMINAL_SEARCH_HIGHLIGHT_LIMIT });
     expect(addon.findNext).toHaveBeenNthCalledWith(1, 'nano', expect.objectContaining({ incremental: true }));
     expect(addon.findNext).toHaveBeenNthCalledWith(2, 'nano', expect.objectContaining({ incremental: false }));
@@ -512,7 +513,7 @@ describe('terminal search (HS2-TWZSZF)', () => {
     });
     // The addon's results (including re-counts after new output) bubble out of the viewport.
     dispatched.mockClear();
-    addon.resultsListeners[0]({ resultIndex: 2, resultCount: 12 });
+    defined(addon.resultsListeners[0])({ resultIndex: 2, resultCount: 12 });
     const reported = dispatched.mock.calls[0]?.[0] as CustomEvent<unknown>;
     expect(reported.type).toBe(TERMINAL_SEARCH_RESULTS_EVENT);
     expect(reported.bubbles).toBe(true);
@@ -526,8 +527,8 @@ describe('terminal search (HS2-TWZSZF)', () => {
     expect(addon.clearDecorations).toHaveBeenCalledTimes(1);
     // The same style follows the new colors.
     expect(appended).toHaveLength(1);
-    expect(appended[0].textContent).toContain('background-color:#5c4813');
-    expect(appended[0].textContent).not.toContain('background-color:#fde68a');
+    expect(appended[0]?.textContent).toContain('background-color:#5c4813');
+    expect(appended[0]?.textContent).not.toContain('background-color:#fde68a');
     expect(addon.findNext).toHaveBeenCalledWith('nano', {
       incremental: true,
       decorations: { matchBackground: '#5c4813', activeMatchBackground: '#b45309' },
@@ -539,7 +540,7 @@ describe('terminal search (HS2-TWZSZF)', () => {
     expect(terminal.clearSelection).toHaveBeenCalledTimes(1);
     expect(addon.clearDecorations).toHaveBeenCalledTimes(1);
     // The contrast style leaves with the highlights.
-    expect(appended[0].remove).toHaveBeenCalledTimes(1);
+    expect(appended[0]?.remove).toHaveBeenCalledTimes(1);
     // The terminal's own contrast setting returns, and a refill raises it again.
     expect(terminal.options.minimumContrastRatio).toBe(1);
     expect(ask('nano')).toBe(true);
@@ -551,7 +552,7 @@ describe('terminal search (HS2-TWZSZF)', () => {
     addon.findNext.mockClear();
     watcher.apply();
     expect(addon.findNext).not.toHaveBeenCalled();
-    expect(appended[1].remove).toHaveBeenCalledTimes(1);
+    expect(appended[1]?.remove).toHaveBeenCalledTimes(1);
     dispose();
     expect(addon.resultsSubscription.dispose).toHaveBeenCalledTimes(1);
     expect(watcher.stop).toHaveBeenCalledTimes(1);
@@ -592,10 +593,10 @@ describe('terminal search (HS2-TWZSZF)', () => {
     // A fake addon over three matches: each search reports the match it selects, as xterm's does.
     let selected = -1;
     const report = (resultIndex: number) => {
-      for (const listener of searchAddons[0].resultsListeners) listener({ resultIndex, resultCount: 3 });
+      for (const listener of defined(searchAddons[0]).resultsListeners) listener({ resultIndex, resultCount: 3 });
     };
     expect(ask('File')).toBe(true);
-    const addon = searchAddons[0];
+    const addon = defined(searchAddons[0]);
     addon.findNext.mockImplementation(() => {
       selected = (selected + 1) % 3;
       report(selected);
@@ -692,10 +693,10 @@ describe('terminal search re-applied to a resumed terminal (HS2-7HPXCY)', () => 
     // A fake addon over three matches that steps from the terminal's selection, as xterm's does.
     let selected = -1;
     const report = (resultIndex: number) => {
-      for (const listener of searchAddons[0].resultsListeners) listener({ resultIndex, resultCount: 3 });
+      for (const listener of defined(searchAddons[0]).resultsListeners) listener({ resultIndex, resultCount: 3 });
     };
     expect(ask('File')).toBe(true);
-    const addon = searchAddons[0];
+    const addon = defined(searchAddons[0]);
     addon.findNext.mockImplementation(() => {
       selected = (selected + 1) % 3;
       report(selected);
@@ -763,14 +764,16 @@ describe('terminal search after a resize (HS2-X96PS0)', () => {
     const select = (index: number) => {
       selected = index;
       terminal.selectionPosition =
-        index < 0 ? undefined : { start: { x: 0, y: rowsOf[index] }, end: { x: 4, y: rowsOf[index] } };
+        index < 0
+          ? undefined
+          : { start: { x: 0, y: defined(rowsOf[index]) }, end: { x: 4, y: defined(rowsOf[index]) } };
     };
     const report = (resultIndex: number) => {
-      for (const listener of searchAddons[0].resultsListeners) listener({ resultIndex, resultCount: 3 });
+      for (const listener of defined(searchAddons[0]).resultsListeners) listener({ resultIndex, resultCount: 3 });
     };
     terminal.buffer.active.viewportY = 30;
     ask();
-    const addon = searchAddons[0];
+    const addon = defined(searchAddons[0]);
     addon.findNext.mockImplementation(() => {
       select((selected + 1) % 3);
       report(selected);
@@ -836,12 +839,12 @@ describe('transactional terminal initialization (HS2-3ZBQDG)', () => {
     expect(() => mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'one' })).toThrow(
       'socket failed',
     );
-    expect(allocated.terminals[0].dispose).toHaveBeenCalledTimes(1);
+    expect(allocated.terminals[0]?.dispose).toHaveBeenCalledTimes(1);
     // Two render subscriptions, each disposed once: the paint listener and the HS2-7JS89G viewport re-sync.
-    expect(allocated.terminals[0].render).toHaveBeenCalledTimes(2);
-    expect(allocated.terminals[0].input).toHaveBeenCalledTimes(1);
-    expect(resize[0].disconnect).toHaveBeenCalledTimes(1);
-    expect(intersections[0].disconnect).toHaveBeenCalledTimes(1);
+    expect(allocated.terminals[0]?.render).toHaveBeenCalledTimes(2);
+    expect(allocated.terminals[0]?.input).toHaveBeenCalledTimes(1);
+    expect(resize[0]?.disconnect).toHaveBeenCalledTimes(1);
+    expect(intersections[0]?.disconnect).toHaveBeenCalledTimes(1);
     // The HS2-KRQRWH page-lifecycle reconnect hooks, rail and drawer resize-end, and the HS2-WMN626 mobile
     // column-change listener.
     expect(windowMock.removeEventListener.mock.calls.map(([name]) => name as string)).toEqual([
@@ -892,10 +895,10 @@ describe('transactional terminal initialization (HS2-3ZBQDG)', () => {
     const dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'two' });
     dispose();
     dispose();
-    expect(allocated.terminals[1].dispose).toHaveBeenCalledTimes(1);
-    expect(resize[1].disconnect).toHaveBeenCalledTimes(1);
-    expect(intersections[1].disconnect).toHaveBeenCalledTimes(1);
-    expect(sockets[0].close).toHaveBeenCalledTimes(1);
+    expect(allocated.terminals[1]?.dispose).toHaveBeenCalledTimes(1);
+    expect(resize[1]?.disconnect).toHaveBeenCalledTimes(1);
+    expect(intersections[1]?.disconnect).toHaveBeenCalledTimes(1);
+    expect(sockets[0]?.close).toHaveBeenCalledTimes(1);
   });
 
   it('turns a still touch hold into a bubbling edit-menu request and suppresses its tap (HS2-KKP8YJ)', () => {
@@ -1001,35 +1004,37 @@ describe('transactional terminal initialization (HS2-3ZBQDG)', () => {
   it('cleans a static mount when observation fails after terminal/render allocation, then supports refill', () => {
     throwObservation = true;
     expect(() => mountStaticTerminalViewportRuntime(element().viewport, { output: 'hello' })).toThrow('observe failed');
-    expect(allocated.terminals[0].dispose).toHaveBeenCalledTimes(1);
-    expect(allocated.terminals[0].render).toHaveBeenCalledTimes(1);
-    expect(resize[0].disconnect).toHaveBeenCalledTimes(1);
+    expect(allocated.terminals[0]?.dispose).toHaveBeenCalledTimes(1);
+    expect(allocated.terminals[0]?.render).toHaveBeenCalledTimes(1);
+    expect(resize[0]?.disconnect).toHaveBeenCalledTimes(1);
     throwObservation = false;
     const dispose = mountStaticTerminalViewportRuntime(element().viewport, { output: 'recovered' });
     dispose();
     dispose();
-    expect(allocated.terminals[1].dispose).toHaveBeenCalledTimes(1);
-    expect(resize[1].disconnect).toHaveBeenCalledTimes(1);
+    expect(allocated.terminals[1]?.dispose).toHaveBeenCalledTimes(1);
+    expect(resize[1]?.disconnect).toHaveBeenCalledTimes(1);
     expect(windowMock.cancelAnimationFrame).toHaveBeenCalledWith(1);
   });
 
   it('atomically replaces emulator state with explicit lag and reconnect replay bytes (HS2-BQR774)', () => {
     const { viewport } = element(),
       dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' }),
-      terminal = allocated.terminals[0],
+      terminal = defined(allocated.terminals[0]),
       replay = new TextEncoder().encode('authoritative replay\r\n').buffer;
-    sockets[0].readyState = 1;
-    sockets[0].dispatchEvent(new Event('open'));
-    sockets[0].dispatchEvent(new MessageEvent('message', { data: replay }));
+    defined(sockets[0]).readyState = 1;
+    defined(sockets[0]).dispatchEvent(new Event('open'));
+    defined(sockets[0]).dispatchEvent(new MessageEvent('message', { data: replay }));
     expect(terminal.reset).not.toHaveBeenCalled();
     expect(terminal.write).toHaveBeenCalledTimes(1);
 
-    sockets[0].dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ terminal_replay: 'replace' }) }));
-    sockets[0].dispatchEvent(new MessageEvent('message', { data: replay }));
+    defined(sockets[0]).dispatchEvent(
+      new MessageEvent('message', { data: JSON.stringify({ terminal_replay: 'replace' }) }),
+    );
+    defined(sockets[0]).dispatchEvent(new MessageEvent('message', { data: replay }));
     expect(terminal.reset).not.toHaveBeenCalled();
     expect(terminal.write).toHaveBeenCalledTimes(2);
     const reset = [0x1b, 0x63, 0x1b, 0x5b, 0x33, 0x4a, 0x1b, 0x5b, 0x32, 0x4a, 0x1b, 0x5b, 0x48];
-    expect([...terminal.write.mock.calls[1][0]]).toEqual([...reset, ...new Uint8Array(replay)]);
+    expect([...defined(terminal.write.mock.calls[1])[0]]).toEqual([...reset, ...new Uint8Array(replay)]);
 
     for (let cycle = 0; cycle < 2; cycle += 1) {
       sockets.at(-1)!.dispatchEvent(new Event('close'));
@@ -1040,24 +1045,24 @@ describe('transactional terminal initialization (HS2-3ZBQDG)', () => {
     }
     expect(terminal.reset).not.toHaveBeenCalled();
     expect(terminal.write).toHaveBeenCalledTimes(4);
-    expect([...terminal.write.mock.calls[2][0]]).toEqual([...reset, ...new Uint8Array(replay)]);
-    expect([...terminal.write.mock.calls[3][0]]).toEqual([...reset, ...new Uint8Array(replay)]);
+    expect([...defined(terminal.write.mock.calls[2])[0]]).toEqual([...reset, ...new Uint8Array(replay)]);
+    expect([...defined(terminal.write.mock.calls[3])[0]]).toEqual([...reset, ...new Uint8Array(replay)]);
 
     sockets.at(-1)!.dispatchEvent(new Event('close'));
     scheduledTimeouts.at(-1)!();
     sockets.at(-1)!.readyState = 1;
     sockets.at(-1)!.dispatchEvent(new Event('open'));
     sockets.at(-1)!.dispatchEvent(new MessageEvent('message', { data: new ArrayBuffer(0) }));
-    expect([...terminal.write.mock.calls[4][0]]).toEqual(reset);
+    expect([...defined(terminal.write.mock.calls[4])[0]]).toEqual(reset);
     dispose();
   });
 
   it('ignores repeated size heartbeats and anchors a scrolled viewport across a real resize (HS2-CJBZPW)', () => {
     const { viewport } = element();
     mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' });
-    const terminal = allocated.terminals[0],
+    const terminal = defined(allocated.terminals[0]),
       size = (cols: number, rows: number) =>
-        sockets[0].dispatchEvent(
+        defined(sockets[0]).dispatchEvent(
           new MessageEvent('message', {
             data: JSON.stringify({ pty_size: { cols, rows }, driven_by: 'viewer' }),
           }),
@@ -1072,7 +1077,7 @@ describe('transactional terminal initialization (HS2-3ZBQDG)', () => {
     expect(terminal.registerMarker).toHaveBeenCalledWith(-32);
     expect(terminal.resize).toHaveBeenCalledWith(100, 30);
     expect(terminal.scrollToLine).toHaveBeenCalledWith(8);
-    expect(terminal.registerMarker.mock.results[0].value.dispose).toHaveBeenCalledTimes(1);
+    expect(terminal.registerMarker.mock.results[0]?.value.dispose).toHaveBeenCalledTimes(1);
 
     terminal.buffer.active = { baseY: 40, cursorY: 4, viewportY: 40 };
     allocated.proposed = { cols: 120, rows: 35 };
@@ -1268,27 +1273,27 @@ describe('initial terminal auto-focus retries (HS2-Y9VK3C)', () => {
   it('ignores an automatic focus request in the mobile layout (HS2-YD7RZ7)', () => {
     const { terminal, runRetries, dispose } = mountAutoFocused(390);
     runRetries();
-    expect(terminal.focus).not.toHaveBeenCalled();
+    expect(terminal?.focus).not.toHaveBeenCalled();
     dispose();
   });
 
   it('stops retrying once the requested focus landed, so an unmounted Exit control cannot pull focus back', () => {
     const { terminal, doc, body, runRetries, focusLanded, dispose } = mountAutoFocused();
-    expect(terminal.focus).toHaveBeenCalledTimes(1);
+    expect(terminal?.focus).toHaveBeenCalledTimes(1);
     focusLanded();
     // The user taps Exit; the pill unmounts and focus falls back to <body> before the settle retry.
     doc.activeElement = body;
     runRetries();
     runRetries();
-    expect(terminal.focus).toHaveBeenCalledTimes(1);
+    expect(terminal?.focus).toHaveBeenCalledTimes(1);
     dispose();
   });
 
   it('keeps retrying while the requested focus has not landed yet', () => {
     const { terminal, runRetries, dispose } = mountAutoFocused();
-    expect(terminal.focus).toHaveBeenCalledTimes(1);
+    expect(terminal?.focus).toHaveBeenCalledTimes(1);
     runRetries();
-    expect(terminal.focus.mock.calls.length).toBeGreaterThan(1);
+    expect(terminal?.focus.mock.calls.length).toBeGreaterThan(1);
     dispose();
   });
 });
@@ -1345,10 +1350,10 @@ describe('newly created terminal focus versus its creating menu (HS2-FB4DKM)', (
 
   it('retries focus while a menu item of the creating menu still holds it', () => {
     const { terminal, doc, holder, runFrames, dispose } = mount();
-    expect(terminal.focus).toHaveBeenCalledTimes(1);
+    expect(terminal?.focus).toHaveBeenCalledTimes(1);
     doc.activeElement = holder({ selector: '[role="menuitem"]', value: {} });
     runFrames();
-    expect(terminal.focus).toHaveBeenCalledTimes(2);
+    expect(terminal?.focus).toHaveBeenCalledTimes(2);
     dispose();
   });
 
@@ -1356,7 +1361,7 @@ describe('newly created terminal focus versus its creating menu (HS2-FB4DKM)', (
     const { terminal, doc, holder, runFrames, dispose } = mount();
     doc.activeElement = holder();
     runFrames();
-    expect(terminal.focus).toHaveBeenCalledTimes(1);
+    expect(terminal?.focus).toHaveBeenCalledTimes(1);
     dispose();
   });
 
@@ -1370,11 +1375,11 @@ describe('newly created terminal focus versus its creating menu (HS2-FB4DKM)', (
       querySelector: () => ({ getAttribute: (name: string) => (name === 'aria-expanded' ? String(expanded) : null) }),
     });
     reclaim?.({ target: holder({ selector: '[data-component="popup-menu"]', value: menuRoot(true) }) });
-    expect(terminal.focus).toHaveBeenCalledTimes(1);
+    expect(terminal?.focus).toHaveBeenCalledTimes(1);
     reclaim?.({ target: holder({ selector: '[data-component="popup-menu"]', value: menuRoot(false) }) });
-    expect(terminal.focus).toHaveBeenCalledTimes(2);
+    expect(terminal?.focus).toHaveBeenCalledTimes(2);
     reclaim?.({ target: holder() });
-    expect(terminal.focus).toHaveBeenCalledTimes(2);
+    expect(terminal?.focus).toHaveBeenCalledTimes(2);
     dispose();
     expect(documentListeners.has('focusin')).toBe(false);
   });
@@ -1385,7 +1390,7 @@ describe('newly created terminal focus versus its creating menu (HS2-FB4DKM)', (
       focusLanded();
       documentListeners.get(type)?.({ target: holder() });
       expect(documentListeners.has('focusin')).toBe(false);
-      expect(terminal.focus).toHaveBeenCalledTimes(1);
+      expect(terminal?.focus).toHaveBeenCalledTimes(1);
       dispose();
       allocated.terminals.length = 0;
     }
@@ -1414,7 +1419,7 @@ describe('parked terminal viewports (HS2-WGTQ6X)', () => {
         if (name === type) handler(new CustomEvent(type));
     };
     const open = (index: number) => {
-      const socket = sockets[index];
+      const socket = defined(sockets[index]);
       socket.readyState = 1;
       socket.dispatchEvent(new Event('open'));
       return socket;
@@ -1431,16 +1436,16 @@ describe('parked terminal viewports (HS2-WGTQ6X)', () => {
     };
 
     const initial = open(0);
-    replay(initial, 'tail');
+    replay(defined(initial), 'tail');
     fire(TERMINAL_VIEWPORT_PARK_EVENT);
-    replay(initial, 'replace');
+    replay(defined(initial), 'replace');
     fire(TERMINAL_VIEWPORT_RESUME_EVENT);
-    expect(new URL(sockets[1].url).searchParams.get('resume_from')).toBeNull();
+    expect(new URL(defined(sockets[1]).url).searchParams.get('resume_from')).toBeNull();
 
-    replay(open(1), 'replace');
+    replay(defined(open(1)), 'replace');
     fire(TERMINAL_VIEWPORT_PARK_EVENT);
     fire(TERMINAL_VIEWPORT_RESUME_EVENT);
-    expect(new URL(sockets[2].url).searchParams.get('resume_from')).toBe('123456789abcdef0:200');
+    expect(new URL(defined(sockets[2]).url).searchParams.get('resume_from')).toBe('123456789abcdef0:200');
     dispose();
   });
 
@@ -1480,8 +1485,8 @@ describe('parked terminal viewports (HS2-WGTQ6X)', () => {
     expect(viewport.dataset.renderer).toBe('dom');
     expect(viewport.dataset.presentation).toBe('tile');
     expect(viewport.inert).toBe(true);
-    expect(allocated.terminals[0].options.disableStdin).toBe(true);
-    expect(allocated.terminals[0].focus).not.toHaveBeenCalled();
+    expect(allocated.terminals[0]?.options.disableStdin).toBe(true);
+    expect(allocated.terminals[0]?.focus).not.toHaveBeenCalled();
     expect(webglAddons).toHaveLength(0);
     expect(sockets).toHaveLength(1);
 
@@ -1557,13 +1562,13 @@ describe('parked terminal viewports (HS2-WGTQ6X)', () => {
         dispatchEvent: (event: Event) => dispatched.push(event.type),
       } as unknown as HTMLElement,
       dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' }),
-      socket = sockets[0];
+      socket = defined(sockets[0]);
     expect(viewport.dataset.renderer).toBe('webgl');
     socket.readyState = 1;
     socket.dispatchEvent(new Event('open'));
 
     handlers.get(TERMINAL_VIEWPORT_PARK_EVENT)!(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
-    expect(webglAddons[0].disposed).toBe(true);
+    expect(webglAddons[0]?.disposed).toBe(true);
     expect(viewport.dataset.renderer).toBe('dom');
     expect(viewport.dataset.connection).toBe('parked');
     expect(socket.close).toHaveBeenCalledTimes(1);
@@ -1575,7 +1580,7 @@ describe('parked terminal viewports (HS2-WGTQ6X)', () => {
       new CustomEvent(TERMINAL_VIEWPORT_RESUME_EVENT, { detail: { focus: true } }),
     );
     expect(viewport.dataset.renderer).toBe('dom');
-    expect(allocated.terminals[0].focus).toHaveBeenCalled();
+    expect(allocated.terminals[0]?.focus).toHaveBeenCalled();
     expect(sockets).toHaveLength(2);
     expect(viewport.dataset.connection).toBe('connecting');
     // The previous transport can deliver its close after the new one was created.
@@ -1589,9 +1594,9 @@ describe('parked terminal viewports (HS2-WGTQ6X)', () => {
 
     // A fast second hide closes the new socket even while its handshake is pending.
     handlers.get(TERMINAL_VIEWPORT_PARK_EVENT)!(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
-    expect(sockets[1].close).toHaveBeenCalledTimes(1);
-    sockets[1].dispatchEvent(new Event('open'));
-    sockets[1].dispatchEvent(new Event('close'));
+    expect(sockets[1]?.close).toHaveBeenCalledTimes(1);
+    defined(sockets[1]).dispatchEvent(new Event('open'));
+    defined(sockets[1]).dispatchEvent(new Event('close'));
     expect(viewport.dataset.connection).toBe('parked');
     expect(scheduledTimeouts, 'no background reconnect').toHaveLength(0);
     expect(sockets).toHaveLength(2);
@@ -1601,9 +1606,9 @@ describe('parked terminal viewports (HS2-WGTQ6X)', () => {
   it('keeps reconnecting a visible viewport whose socket closes', () => {
     const { viewport } = element();
     mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' });
-    sockets[0].readyState = 1;
-    sockets[0].dispatchEvent(new Event('open'));
-    sockets[0].dispatchEvent(new Event('close'));
+    defined(sockets[0]).readyState = 1;
+    defined(sockets[0]).dispatchEvent(new Event('open'));
+    defined(sockets[0]).dispatchEvent(new Event('close'));
     expect(viewport.dataset.connection).toBe('reconnecting');
     scheduledTimeouts.at(-1)!();
     expect(sockets).toHaveLength(2);
@@ -1825,7 +1830,7 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
         { viewport } = previewElement();
       Object.assign(viewport as unknown as Record<string, unknown>, { clientWidth: 1280, clientHeight: 768 });
       const dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'close-preview' }),
-        terminal = allocated.terminals[0],
+        terminal = defined(allocated.terminals[0]),
         sent: string[] = [];
       giveScreen(terminal);
       const socket = sockets[0] as unknown as EventTarget & { readyState: number; send: (value: string) => void };
@@ -1872,17 +1877,17 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
       expect(viewport.dataset.ptySize).toBe('132x40');
       expect(viewport.dataset.driving).toBe('false');
       // A later layout pass keeps the mirrored grid instead of refitting 177 columns, and re-claims it.
-      resize[0].callback();
+      defined(resize[0]).callback();
       runFrames();
       expect(terminal.resize).toHaveBeenLastCalledWith(132, 40);
       expect(claims(sent).at(-1)).toMatchObject({ cols: 132, rows: 40, focus: false, interacting: false });
       // A repeated report is a no-op; a narrower PTY shrinks the grid back.
-      const calls = terminal.resize.mock.calls.length;
+      const calls = defined(terminal).resize.mock.calls.length;
       await size(132, 40);
       expect(terminal.resize.mock.calls.length).toBe(calls);
       await size(80, 24);
       expect(terminal.resize).toHaveBeenLastCalledWith(80, 24);
-      resize[0].callback();
+      defined(resize[0]).callback();
       runFrames();
       expect(viewport.dataset.gridSize).toBe('80x24');
       expect(viewport.style.transform).toBe(`scale(${mirrorFrameScale(318, 240)})`);
@@ -1908,7 +1913,7 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
       expect(preview.dataset.gridAspect).toBe('1.6667');
       expect(container.style.setProperty).toHaveBeenCalledWith('--terminal-preview-grid-aspect', '1.6667');
       const published = container.style.setProperty.mock.calls.length;
-      resize[0].callback();
+      defined(resize[0]).callback();
       live.runFrames();
       expect(container.style.setProperty.mock.calls.length).toBe(published);
       // A differently shaped mirrored grid republishes its new aspect.
@@ -1916,7 +1921,7 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
         querySelector: () => ({ offsetWidth: 721, offsetHeight: 450 }),
       });
       await live.size(80, 24);
-      resize[0].callback();
+      defined(resize[0]).callback();
       live.runFrames();
       expect(preview.dataset.gridAspect).toBe('1.6022');
       expect(container.style.setProperty).toHaveBeenLastCalledWith('--terminal-preview-grid-aspect', '1.6022');
@@ -1939,7 +1944,7 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
       const runFrames = captureFrames(),
         { viewport } = previewElement(),
         dispose = mountStaticTerminalViewportRuntime(viewport, { output: 'PASS\r\n' }),
-        terminal = allocated.terminals[0];
+        terminal = defined(allocated.terminals[0]);
       giveScreen(terminal);
       runFrames();
       expect(terminal.options).toMatchObject({ cols: 80, rows: 24, fontSize: 24 });
@@ -1987,7 +1992,7 @@ describe('a closed socket reconnects on user activity instead of waiting out its
     view.close();
     expect(view.viewport.dataset.connection).toBe('reconnecting');
     expect(scheduledTimeouts).toHaveLength(1);
-    const timer = windowMock.setTimeout.mock.results[0].value;
+    const timer = defined(windowMock.setTimeout.mock.results[0]).value;
     view.fireWindow('focus');
     expect(sockets, 'the backoff timer is cancelled and a new socket opens now').toHaveLength(2);
     expect(windowMock.clearTimeout).toHaveBeenCalledWith(timer);
@@ -3016,7 +3021,7 @@ describe('one emulator moves between the drawer and a grid tile (HS2-EYD24K)', (
       view.flush();
       expect(sockets).toHaveLength(round + 1);
       view.fire(TERMINAL_VIEWPORT_PARK_EVENT);
-      expect(sockets[round].close).toHaveBeenCalledTimes(1);
+      expect(sockets[round]?.close).toHaveBeenCalledTimes(1);
       view.fire(TERMINAL_VIEWPORT_PRESENTATION_EVENT, { tile: false });
       view.fire(TERMINAL_VIEWPORT_RESUME_EVENT);
       view.flush();

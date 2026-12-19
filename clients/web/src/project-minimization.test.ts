@@ -9,6 +9,7 @@ import {
   saveMinimizedProjects,
   visibleProjectIds,
 } from './project-minimization';
+import { defined } from './test-defined';
 
 describe('HS2-4Q9DVS project minimization', () => {
   const order = ['studio', 'docs', 'analytics', 'design'];
@@ -63,12 +64,12 @@ describe('HS2-4Q9DVS project minimization', () => {
       { id: 'two', name: 'Shared', root: '/two', remoteHost: 'Host B' },
       { id: 'three', name: 'Unique', root: '/three' },
     ];
-    expect(minimizedProjectDescription(projects[0], projects)).toBe('Host A');
-    expect(minimizedProjectDescription(projects[2], projects)).toBeUndefined();
+    expect(minimizedProjectDescription(defined(projects[0]), projects)).toBe('Host A');
+    expect(minimizedProjectDescription(defined(projects[2]), projects)).toBeUndefined();
     expect(
-      minimizedProjectDescription({ ...projects[1], remoteHost: 'Host A' }, [
-        projects[0],
-        { ...projects[1], remoteHost: 'Host A' },
+      minimizedProjectDescription({ ...defined(projects[1]), remoteHost: 'Host A' }, [
+        defined(projects[0]),
+        { ...defined(projects[1]), remoteHost: 'Host A' },
       ]),
     ).toBe('/two');
   });

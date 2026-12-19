@@ -6,6 +6,7 @@ import WebSocket from 'ws';
 
 import { isRecord, tryParseJson } from '../src/json-value';
 import { ORCHESTRATION_RUN_EVENTS_TOPIC, ORCHESTRATION_TIMELINE_TOPIC } from '../src/realtime-protocol';
+import { defined } from '../src/test-defined';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { resizeTo, syntheticTool, visibleShare } from './orchestration-real-fixtures';
 import { setLeftRail } from './project-sidebar-layout';
@@ -184,7 +185,7 @@ test('HS2-BRRSYM switching back to an orchestration project shows its Orchestrat
     let opened = 0;
     await page.route(/\/__hotsheet\/folders\/choose$/, (route) => route.fulfill({ json: { path: software.root } }));
     await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) => {
-      const { server, name } = servers[Math.min(opened++, 1)];
+      const { server, name } = defined(servers[Math.min(opened++, 1)]);
       const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
       return route.fulfill({
         status: 201,
@@ -370,10 +371,10 @@ test('HS2-J89JC7 the timeline opens on current work, drives the inspector, and p
     const [later] = await columnTitles(page);
     await view.locator('[data-component="column-track"]').hover();
     await page.mouse.wheel(-2000, 0);
-    await expect.poll(() => visibleShare(page, later)).toBeGreaterThan(0.95);
+    await expect.poll(() => visibleShare(page, defined(later))).toBeGreaterThan(0.95);
     await resizeTo(page, { width: 1370, height: 900 });
     await expect(view).toHaveAttribute('data-layout', 'grid');
-    await expect.poll(() => visibleShare(page, later)).toBeGreaterThan(0.95);
+    await expect.poll(() => visibleShare(page, defined(later))).toBeGreaterThan(0.95);
     await capture(page, 'user-scroll-1370', 'hs2-fqck92');
 
     // A project group collapses in this view's own scope.
@@ -396,7 +397,7 @@ async function waitOnPermission(server: Server, plan: Awaited<ReturnType<typeof 
   const items = (timeline.waves as Array<{ items: Array<{ step_id: string; target: { native_id: string } }> }>)
     .flatMap((wave) => wave.items)
     .filter((item) => item.target.native_id === plan.first.id);
-  const step = items[0].step_id,
+  const step = defined(items[0]).step_id,
     operation = `sched-run-${step}`;
   const response = await fetch(`${server.url}${base}/runs`, {
     method: 'POST',
@@ -487,7 +488,7 @@ test('HS2-DBQSWB Show Request opens that exact orchestrator request in Pending a
       // Nothing covers it: on a phone the inspector sheet that held Show Request closes.
       const box = (await targeted.boundingBox())!;
       const hit = await page.evaluate(
-        ([x, y]) => document.elementFromPoint(x, y)?.closest('[data-targeted="true"]') !== null,
+        ([x, y]) => document.elementFromPoint(x!, y!)?.closest('[data-targeted="true"]') !== null,
         [box.x + box.width / 2, box.y + Math.min(box.height / 2, 40)],
       );
       expect(hit).toBe(true);
@@ -556,7 +557,7 @@ test('HS2-T4V1TX arrow keys move between cards within and across columns and sel
     const expectAt = async (slug: string) => {
       await expect(card(slug)).toBeFocused();
       await expect(card(slug)).toHaveAttribute('aria-selected', 'true');
-      await expect(inspector).toContainText(titles[slug]);
+      await expect(inspector).toContainText(defined(titles[slug]));
     };
 
     for (const width of [1440, 1100]) {

@@ -258,7 +258,8 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
         );
         return;
       }
-      if ((action === 'open' || action === 'reveal') && paths.length === 1) bindings.onFileAction(paths[0], action);
+      if ((action === 'open' || action === 'reveal') && paths.length === 1 && paths[0] !== undefined)
+        bindings.onFileAction(paths[0], action);
     }),
   );
   lifetime.add(

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import type { PermissionRequest, PollResponse, TerminalInfo } from '../src/api';
+import { defined } from '../src/test-defined';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
 import { waitForSettledMotion } from './settled-motion';
@@ -113,7 +114,7 @@ test('reconciles independent hook and MCP attribution without guessing terminal 
     const waitForAsk = async () => {
       await expect.poll(async () => (await app.server.request<PermissionRequest[]>('/permissions')).length).toBe(1);
       await expect(page.locator('[data-component="permission-request-popup"]')).toContainText('synthetic-attribution');
-      return (await app.server.request<PermissionRequest[]>('/permissions'))[0].id;
+      return defined((await app.server.request<PermissionRequest[]>('/permissions'))[0]).id;
     };
     const deny = async (id: number, answer: Promise<{ decision: string }>) => {
       await api(`/permissions/${id}`, 'POST', { decision: 'deny', scope: 'once' });

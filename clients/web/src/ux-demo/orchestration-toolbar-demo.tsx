@@ -100,7 +100,7 @@ function templateState(change: Partial<OrchestrationTemplateDialogState> = {}): 
   return {
     loading: false,
     templates,
-    selected: templates[0].template_id,
+    selected: templates[0]?.template_id,
     mode: 'template',
     detailActive: false,
     inputs: { feature: 'Rate limits', priority: 'high', api: 'api', web: 'web', contract: true },
@@ -228,7 +228,7 @@ function triggerState(change: Partial<OrchestrationTriggerDialogState> = {}): Or
   return {
     loading: false,
     triggers,
-    selected: triggers[1].trigger_id,
+    selected: triggers[1]?.trigger_id,
     mode: 'detail',
     detailActive: false,
     form: newTriggerForm({ tool: 'claude', target: 'api' }),
@@ -258,7 +258,7 @@ function OrchestrationTriggerDialogDemo() {
     event: 'branch_ci_failed' as const,
     repository: 'small/api',
     workflow: 'ci.yml',
-    template: demoTemplates()[0].template_id,
+    template: demoTemplates()[0]?.template_id ?? '',
     eventInputs: { feature: 'commit' as const },
   };
   // HS2-SEEMXR: a schedule trigger offers every recurrence field the command-schedule dialog has.
@@ -295,18 +295,18 @@ function OrchestrationTriggerDialogDemo() {
       triggerState({ mode: 'setup', form: scheduled, detailActive: true, review: undefined }),
       false,
     ],
-    ['Triggers…: On', triggerState({ selected: triggers[0].trigger_id }), false],
+    ['Triggers…: On', triggerState({ selected: triggers[0]?.trigger_id }), false],
     ['Triggers…: Dry Run', triggerState(), false],
     [
       'Triggers…: Overlapping Run Skipped',
       triggerState({
         triggers: [demoOverlapTrigger(), ...triggers.slice(1)],
-        selected: triggers[0].trigger_id,
+        selected: triggers[0]?.trigger_id,
       }),
       false,
     ],
-    ['Triggers…: Needs Review', triggerState({ selected: triggers[3].trigger_id }), false],
-    ['Triggers…: Paused', triggerState({ selected: triggers[2].trigger_id }), false],
+    ['Triggers…: Needs Review', triggerState({ selected: triggers[3]?.trigger_id }), false],
+    ['Triggers…: Paused', triggerState({ selected: triggers[2]?.trigger_id }), false],
     ['Triggers…: No Triggers Yet', triggerState({ triggers: [], selected: undefined, review: undefined }), false],
     ['Triggers…: Loading', triggerState({ loading: true, triggers: [], selected: undefined }), false],
     ['Triggers…: Phone', triggerState({ detailActive: true }), true],

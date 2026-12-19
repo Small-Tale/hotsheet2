@@ -10,6 +10,7 @@ import {
   loadAnnouncerSettings,
   saveAnnouncerSettings,
 } from './announcer-settings';
+import { defined } from './test-defined';
 
 const memory = (initial?: string) => {
   const values = new Map<string, string>(initial === undefined ? [] : [['hotsheet.announcer.settings', initial]]);
@@ -107,24 +108,30 @@ describe('announcer settings menu (HS2-PRCC6V)', () => {
 
   it('checks the current engine, voice, and speed', () => {
     const [voice, speed] = items(menu());
-    expect(checked(voice.submenu ?? [])).toEqual(['Browser voice', 'Zed']);
-    expect(items(voice.submenu ?? []).map((entry) => entry.label)).toEqual([
+    expect(checked(defined(voice).submenu ?? [])).toEqual(['Browser voice', 'Zed']);
+    expect(items(defined(voice).submenu ?? []).map((entry) => entry.label)).toEqual([
       'Browser voice',
       'Mac voice on server',
       'Default voice',
       'Alex',
       'Zed',
     ]);
-    expect(checked(speed.submenu ?? [])).toEqual([announcerRateLabel(1.25)]);
-    expect(items(speed.submenu ?? []).map((entry) => entry.label)).toEqual(['0.75×', 'Normal', '1.25×', '1.5×', '2×']);
-    const zed = items(voice.submenu ?? []).find((entry) => entry.label === 'Zed');
+    expect(checked(defined(speed).submenu ?? [])).toEqual([announcerRateLabel(1.25)]);
+    expect(items(defined(speed).submenu ?? []).map((entry) => entry.label)).toEqual([
+      '0.75×',
+      'Normal',
+      '1.25×',
+      '1.5×',
+      '2×',
+    ]);
+    const zed = items(defined(voice).submenu ?? []).find((entry) => entry.label === 'Zed');
     expect(zed?.attributes).toEqual({ 'data-announcer-setting': 'voice', 'data-announcer-value': 'Zed' });
   });
 
   it('offers only the default voice for a server engine without listed voices and disables an empty clear', () => {
     const [voice, , , clear] = items(menu({ provider: 'macos-say', voices: [], voice: '', hasHistory: false }));
-    expect(checked(voice.submenu ?? [])).toEqual(['Mac voice on server', 'Default voice']);
-    expect(items(voice.submenu ?? []).some((entry) => entry.label === 'Alex')).toBe(false);
+    expect(checked(defined(voice).submenu ?? [])).toEqual(['Mac voice on server', 'Default voice']);
+    expect(items(defined(voice).submenu ?? []).some((entry) => entry.label === 'Alex')).toBe(false);
     expect(clear).toMatchObject({ disabled: true, disabledReason: 'No activity to clear' });
   });
 
@@ -132,15 +139,15 @@ describe('announcer settings menu (HS2-PRCC6V)', () => {
     const [voice] = items(
       menu({ provider: 'macos-say', voices: ['Albert', 'Anna (German (Germany))'], voice: 'Albert' }),
     );
-    expect(checked(voice.submenu ?? [])).toEqual(['Mac voice on server', 'Albert']);
-    expect(items(voice.submenu ?? []).map((entry) => entry.label)).toEqual([
+    expect(checked(defined(voice).submenu ?? [])).toEqual(['Mac voice on server', 'Albert']);
+    expect(items(defined(voice).submenu ?? []).map((entry) => entry.label)).toEqual([
       'Browser voice',
       'Mac voice on server',
       'Default voice',
       'Albert',
       'Anna (German (Germany))',
     ]);
-    const anna = items(voice.submenu ?? []).find((entry) => entry.label === 'Anna (German (Germany))');
+    const anna = items(defined(voice).submenu ?? []).find((entry) => entry.label === 'Anna (German (Germany))');
     expect(anna?.attributes).toEqual({
       'data-announcer-setting': 'voice',
       'data-announcer-value': 'Anna (German (Germany))',

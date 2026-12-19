@@ -36,6 +36,7 @@ export function parseHostFeatures(
     for (const name of featureNames(fromEnvironment, HOST_FEATURES_ENVIRONMENT)) features.add(name);
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
+    if (argument === undefined) continue;
     let value: string | undefined;
     if (argument === FEATURE_FLAG) {
       value = argv.at(index + 1);

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { resizeTo, syntheticTool } from './orchestration-real-fixtures';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -79,7 +80,7 @@ async function checkInTemplate(server: Server) {
     ],
     actor: person,
   });
-  return (set.templates as Array<{ template_id: string }>)[0].template_id;
+  return defined((set.templates as Array<{ template_id: string }>)[0]).template_id;
 }
 
 async function openProject(page: Page, server: Server) {
@@ -199,7 +200,9 @@ test('HS2-A4RVYA Use Template… previews a template, applies it once and hands 
     const listed = await send(server, 'POST', `/checkouts/${server.checkoutId}/orchestration/templates/list`, {
       actor: person,
     });
-    const applied = (listed.applies as Array<{ state: string; template_id: string; goal?: { slug?: string } }>)[0];
+    const applied = defined(
+      (listed.applies as Array<{ state: string; template_id: string; goal?: { slug?: string } }>)[0],
+    );
     // The planner took it once: the apply is recorded as planning, under the template applied.
     expect(applied).toMatchObject({ state: 'planning', template_id: templateId });
     const slug = applied.goal?.slug ?? '';
@@ -280,7 +283,9 @@ test('HS2-A4RVYA Save a Goal as Template… saves a goal’s plan steps and sele
       'Find or create “Add the synthetic login page” · after step 1 once it is finished',
     );
     const listed = await send(server, 'POST', `${base}/templates/list`, { actor: person });
-    const saved = (listed.templates as Array<{ name: string; steps: unknown[]; inputs: Array<{ kind: string }> }>)[0];
+    const saved = defined(
+      (listed.templates as Array<{ name: string; steps: unknown[]; inputs: Array<{ kind: string }> }>)[0],
+    );
     expect(saved.name).toBe('Sign-on again');
     expect(saved.steps).toHaveLength(2);
     expect(saved.inputs.map((input) => input.kind)).toEqual(['target']);
@@ -379,7 +384,7 @@ test('HS2-4BQACQ Use Template… says why the machine refused the planner, with 
     const listed = await send(server, 'POST', `/checkouts/${server.checkoutId}/orchestration/templates/list`, {
       actor: person,
     });
-    const [{ operation_id }] = listed.applies as Array<{ operation_id: string }>;
+    const { operation_id } = defined((listed.applies as Array<{ operation_id: string }>)[0]);
     // HS2-DMA5DR: the server's resume pass never asks again for an apply still asking, so the record is settled at once.
     const shown = await send(server, 'POST', `/checkouts/${server.checkoutId}/orchestration/templates/apply_show`, {
       operation_id,

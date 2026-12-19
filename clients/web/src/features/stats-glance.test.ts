@@ -9,6 +9,7 @@ import type { HostHealthChannel, HostHealthResourceState } from '../host-health-
 import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
 import type { RealtimeSubscriber } from '../realtime-channel';
+import { defined } from '../test-defined';
 import { hostHealthFixture } from '../ux-demo/host-health-fixtures';
 import { GLANCE_FIXTURE_NOW as NOW, glanceScenario } from '../ux-demo/live-state-fixtures';
 import { createStatsGlanceController, STATS_GLANCE_TICK_MS, type StatsGlanceDependencies } from './stats-glance';
@@ -118,7 +119,7 @@ describe('HS2-ERTNJ7 stats glance controller', () => {
     const test = setup();
     expect(test.controller.rightNow().asOfMs).toBeUndefined();
     expect(test.controller.rightNow().stores).toBe(0);
-    const [first] = glanceScenario();
+    const first = defined(glanceScenario()[0]);
     test.liveStates.apply(first);
     expect(test.controller.rightNow().asOfMs).toBe(NOW);
     test.advance(5_000);
@@ -189,17 +190,22 @@ describe('HS2-ERTNJ7 stats glance controller', () => {
     const pageVisible = signal(true);
     const selectChannel = vi.fn((path: string) => (path === '/second' ? secondChannel : firstChannel));
     const test = setup('project', { pageVisible, hostLiveState: selectChannel });
-    const [firstProject, secondProject] = test.projects.value;
+    const firstProject = defined(test.projects.value[0]),
+      secondProject = defined(test.projects.value[1]);
     const remoteProject = { ...project('remote:paired:host-checkout', 'Synthetic remote'), apiPath: '/remote' };
     test.projects.value = [
       { ...firstProject, apiPath: '/first' },
       { ...secondProject, apiPath: '/second' },
       remoteProject,
     ];
-    const [first, second, shared, remote] = glanceScenario().map((state, index) => ({
+    const states = glanceScenario().map((state, index) => ({
       ...state,
       store: String(index + 1).repeat(16),
     }));
+    const first = defined(states[0]),
+      second = defined(states[1]),
+      shared = defined(states[2]),
+      remote = defined(states[3]);
     const bothProjects = { ...shared, checkouts: [firstProject.id, secondProject.id] };
     for (const state of [
       { ...first, checkouts: [firstProject.id] },
@@ -215,13 +221,13 @@ describe('HS2-ERTNJ7 stats glance controller', () => {
     expect(firstChannel.subscribe).toHaveBeenCalledTimes(3);
     expect(secondChannel.topics).toEqual([]);
 
-    const oldScope = firstChannel.subscribers.get(topics[2])!;
+    const oldScope = firstChannel.subscribers.get(defined(topics[2]))!;
     test.statsProjectId.value = secondProject.id;
     expect(firstChannel.topics).toEqual([]);
     expect(secondChannel.topics).toEqual(topics.slice(1));
-    const receive = (revision: number, subscriber = secondChannel.subscribers.get(topics[2])!) =>
+    const receive = (revision: number, subscriber = secondChannel.subscribers.get(defined(topics[2]))!) =>
       subscriber.onLatest?.({
-        topic: topics[2],
+        topic: defined(topics[2]),
         version: revision,
         data: { kind: 'live_state', store: shared.store, live: { ...bothProjects, revision } },
       });
@@ -614,7 +620,7 @@ describe('HS2-2396Q3 Stats host sections for all projects', () => {
     t.projects.value = t.projects.value.filter((item) => item !== second);
     expect(t.stops.get(build2)).toHaveBeenCalledOnce();
     expect(heads(t.controller.hosts())).toEqual(['studio', 'Analysis Lab']);
-    t.projects.value = [launch];
+    t.projects.value = [defined(launch)];
     expect(heads(t.controller.hosts())).toEqual(['studio']);
     expect(t.stops.get(lab)).toHaveBeenCalledOnce();
     // Hiding Stats releases every follow; showing it again follows only what is open.

@@ -26,6 +26,7 @@ import {
   rulesyncSourceUpdateSchema,
   rulesyncUpdateReportSchema,
 } from './guidance-response-schema';
+import { defined } from './test-defined';
 
 interface ContractShape {
   required: string[];
@@ -60,7 +61,7 @@ describe('HS2-D3SXNB guidance response schemas', () => {
     { name: 'RulesyncSourceUpdate', schema: rulesyncSourceUpdateSchema },
     { name: 'RulesyncUpdateReport', schema: rulesyncUpdateReportSchema },
   ])('matches the OpenAPI $name properties and required fields', ({ name, schema }) => {
-    const documented = contract.components.schemas[name];
+    const documented = defined(contract.components.schemas[name]);
     const required = Object.entries(schema.shape)
       .filter(([, field]) => !field.safeParse(undefined).success)
       .map(([key]) => key);
@@ -69,7 +70,7 @@ describe('HS2-D3SXNB guidance response schemas', () => {
   });
 
   it('matches the OpenAPI fields required in each available source ref', () => {
-    const documented = contract.components.schemas.SourceUpdate.properties.other_refs.items!;
+    const documented = defined(defined(contract.components.schemas.SourceUpdate).properties.other_refs).items!;
     const schema = guidanceSourceUpdateSchema.shape.other_refs.element;
     const required = Object.entries(schema.shape)
       .filter(([, field]) => !field.safeParse(undefined).success)

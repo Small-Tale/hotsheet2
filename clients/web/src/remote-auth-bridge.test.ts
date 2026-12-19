@@ -14,6 +14,7 @@ import {
 import { createLocalHostApp } from './local-host';
 import type { MigrationJobApi } from './migration-job-bridge';
 import { openRegisteredProject, type ProjectSession, UnregisteredRemoteProjectError } from './project-bridge';
+import { defined } from './test-defined';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -239,7 +240,7 @@ describe('HS2-ZVSMTZ remote change-poll multiplexer', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ results: [{ project: 'synthetic-a1b2', status: 200 }] });
     expect(forward).toHaveBeenCalledTimes(1);
-    const browser = forward.mock.calls[0][3];
+    const browser = defined(forward.mock.calls[0])[3];
     expect(changePollSessionHeaders(browser).get('cookie')).toBe(cookie);
     expect([...changePollSessionHeaders(browser).keys()]).toEqual(['cookie']);
   });

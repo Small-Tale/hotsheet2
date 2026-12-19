@@ -20,6 +20,7 @@ import {
   synchronizeHaltedSessionSeen,
 } from './halted-sessions';
 import type { Project } from './interactions/types';
+import { defined } from './test-defined';
 
 const episode = (key: string): HaltedSessionEpisode => ({
   key,
@@ -51,8 +52,8 @@ describe('halted session inbox (HS2-E6KAWY)', () => {
         },
       };
     synchronizeHaltedSessionSeen(inbox, '["peer"]', storage);
-    expect(JSON.parse(writes[0])).toEqual(['local', 'peer']);
-    synchronizeHaltedSessionSeen(inbox, writes[0], storage);
+    expect(JSON.parse(defined(writes[0]))).toEqual(['local', 'peer']);
+    synchronizeHaltedSessionSeen(inbox, defined(writes[0]), storage);
     synchronizeHaltedSessionSeen(inbox, null, storage);
     expect(writes).toHaveLength(1);
   });
@@ -170,7 +171,7 @@ describe('halt episode projection', () => {
     const groups = [
       { projectId: 'p', sessions: [{ id: 't', title: 'Claude', halt: { at: 'one', message: 'Stopped' } }] },
     ] as TerminalDashboardGroup[];
-    expect(projectHaltedSessions(projects, groups, {}, {}, {})[0].key).toBe(
+    expect(projectHaltedSessions(projects, groups, {}, {}, {})[0]?.key).toBe(
       JSON.stringify(['terminal', 'p', 't', 'one']),
     );
     expect(projectHaltedSessions([], groups, {}, {}, {})).toEqual([]);
@@ -191,11 +192,11 @@ describe('halt episode projection', () => {
     ] as TerminalDashboardGroup[];
     const episodes = projectHaltedSessions(projects, groups, {}, {}, {});
     expect(episodes).toMatchObject([{ kind: 'question', message: 'Which direction?' }]);
-    expect(episodes[0].key).toBe(JSON.stringify(['question', 'p', 't', 'tool-1', 'now']));
+    expect(episodes[0]?.key).toBe(JSON.stringify(['question', 'p', 't', 'tool-1', 'now']));
     const inbox = new HaltedSessionInbox();
     inbox.reconcile(episodes);
     expect(inbox.visible(false, false)?.kind).toBe('question');
-    groups[0].sessions[0].question = undefined;
+    defined(defined(groups[0]).sessions[0]).question = undefined;
     inbox.reconcile(projectHaltedSessions(projects, groups, {}, {}, {}));
     expect(inbox.visible(false, false)).toBeUndefined();
   });
@@ -209,7 +210,7 @@ describe('halt episode projection', () => {
       },
     ] as TerminalDashboardGroup[];
     const snapshot = () => projectHaltedSessions(projects, groups, {}, {}, {}),
-      first = snapshot()[0],
+      first = defined(snapshot()[0]),
       inbox = new HaltedSessionInbox();
     inbox.reconcile([first]);
     expect(inbox.minimize(first.key, 10)).toBe(true);
@@ -222,8 +223,8 @@ describe('halt episode projection', () => {
 
     const legacy = JSON.stringify(['question', 'p', 't', 'tool-1']);
     const legacyInbox = new HaltedSessionInbox([legacy], [[legacy, 10]]);
-    groups[0].sessions[0].question = { ...initial, at: 'replacement' };
-    const next = snapshot()[0];
+    defined(defined(groups[0]).sessions[0]).question = { ...initial, at: 'replacement' };
+    const next = defined(snapshot()[0]);
     expect(next.key).not.toBe(first.key);
     inbox.reconcile([next]);
     inbox.dismiss(first.key);
@@ -291,7 +292,7 @@ describe('halt episode projection', () => {
         { p: [{ id: 'c', busy, last_error: 'Old failure' } as ToolConnection] },
         { c: state },
       );
-    expect(project(failed)[0].key).toBe(JSON.stringify(['chat', 'p', 'chat', 'assistant-1']));
+    expect(project(failed)[0]?.key).toBe(JSON.stringify(['chat', 'p', 'chat', 'assistant-1']));
     expect(project({ ...failed, activeAssistantId: 'retry' })).toEqual([]);
     expect(project(failed, true)).toEqual([]);
     expect(

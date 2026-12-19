@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiHttpError, type ChangeEvent, type ProviderQueueObservation } from './api';
 import type { ChangeEventKind } from './change-stream-protocol';
 import { createProviderQueueObservation } from './provider-queue-observation';
+import { defined } from './test-defined';
 
 const source = { projectId: 'checkout', connectionId: 'github', apiPath: '/project-api', locator: 'synthetic/issues' };
 const snapshot = { items: [], truncated: false, watch_ready: true };
@@ -62,7 +63,7 @@ describe('HS2-53Q87P linked provider queue observation', () => {
     const observation = createProviderQueueObservation({ read, publish });
     observation.select(source);
     observation.select({ ...source, locator: 'synthetic/relinked' });
-    expect(read.mock.calls[0][1].aborted).toBe(true);
+    expect(defined(read.mock.calls[0])[1].aborted).toBe(true);
     resolveFirst?.(snapshot);
     await vi.waitFor(() => {
       expect(publish).toHaveBeenLastCalledWith({ kind: 'disabled' });

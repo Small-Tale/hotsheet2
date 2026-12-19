@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createGuidanceSearchModel } from '../guidance-search-model';
+import { defined } from '../test-defined';
 import { GuidanceSettings } from './guidance-settings';
 
 const emptyGuidanceSearch = createGuidanceSearchModel(() => undefined).state.value;
@@ -28,7 +29,7 @@ describe('GuidanceSettings rule summaries', () => {
         batchReview: {
           requests: [
             { id: 'one', repository: base.repository, refs: ['main', 'v1.*'] },
-            { id: 'two', repository: base.batchRows[0].repository, refs: ['release'] },
+            { id: 'two', repository: defined(base.batchRows[0]).repository, refs: ['release'] },
           ],
           pins: [
             {
@@ -43,7 +44,7 @@ describe('GuidanceSettings rule summaries', () => {
             {
               id: 'two',
               group_id: 'two',
-              repository: base.batchRows[0].repository,
+              repository: defined(base.batchRows[0]).repository,
               requested_ref: 'release',
               commit: 'b'.repeat(40),
               rules: 1,
@@ -410,7 +411,7 @@ describe('GuidanceSettings rule summaries', () => {
         recommendations: {
           ...recommendations,
           changes: [],
-          candidates: [{ ...recommendations.candidates[0], state: 'dismissed' as const }],
+          candidates: [{ ...defined(recommendations.candidates[0]), state: 'dismissed' as const }],
         },
       }),
     );
@@ -459,7 +460,7 @@ describe('GuidanceSettings rule summaries', () => {
     const update = {
       id: 'fixture',
       requested_ref: 'main',
-      pinned_commit: base.overview.sources[0].commit,
+      pinned_commit: defined(base.overview.sources[0]).commit,
       observed_commit: '2222222222222222222222222222222222222222',
       state: 'revision_changed' as const,
       other_refs: [{ reference: 'refs/tags/v2', commit: '3333333333333333333333333333333333333333' }],

@@ -1,11 +1,12 @@
 import { Gauge } from 'lucide';
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { effortGaugeIcon } from './effort-gauge-icon';
 
 describe('effortGaugeIcon', () => {
   it('moves the needle progressively from left to right while retaining the Lucide arc', () => {
-    expect(['low', 'medium', 'high', 'xhigh', 'max'].map((level) => effortGaugeIcon(level)[0][1].d)).toEqual([
+    expect(['low', 'medium', 'high', 'xhigh', 'max'].map((level) => defined(effortGaugeIcon(level)[0])[1].d)).toEqual([
       'M12 14 8 10',
       'M12 14 10 9',
       'M12 14 12 8',

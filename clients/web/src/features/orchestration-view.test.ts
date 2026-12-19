@@ -7,6 +7,7 @@ import type { Project } from '../interactions/types';
 import type { OrchestrationTimeline } from '../orchestration-timeline';
 import type { RealtimeSubscriber } from '../realtime-channel';
 import { ORCHESTRATION_RUN_EVENTS_TOPIC } from '../realtime-protocol';
+import { defined } from '../test-defined';
 import { demoTimeline } from '../ux-demo/orchestration-fixtures';
 import type { OrchestrationProjectViewMode } from '../workspace-view-memory';
 import {
@@ -325,16 +326,19 @@ describe('the selected run’s details (HS2-XM692S)', () => {
       ['unknown', 'unknown'],
     ])
       expect(
-        parseOrchestrationDetails({ gates: [gate('review', state)] }, undefined, undefined, 'api').gates?.[0].state,
+        parseOrchestrationDetails({ gates: [gate('review', defined(state))] }, undefined, undefined, 'api').gates?.[0]
+          ?.state,
       ).toBe(words);
     // HS2-507DGZ: an unknown CI gate says why its watch is not running; another reason keeps the state.
     const ci = (reason?: string) =>
-      parseOrchestrationDetails(
-        { gates: [{ ...gate('ci', 'unknown'), ...(reason ? { reason } : {}) }] },
-        undefined,
-        undefined,
-        'api',
-      ).gates?.[0].state;
+      defined(
+        parseOrchestrationDetails(
+          { gates: [{ ...gate('ci', 'unknown'), ...(reason ? { reason } : {}) }] },
+          undefined,
+          undefined,
+          'api',
+        ).gates?.[0],
+      ).state;
     expect(ci('watch_gone')).toBe(
       'unknown: the CI provider kept ending the watch; check the provider’s credentials and repository, then link the gate again',
     );
@@ -590,7 +594,7 @@ describe('Link Again through the view (HS2-A7YCB2)', () => {
     });
     t.controller.select('step-3');
     await vi.waitFor(() => {
-      expect(t.controller.details.value?.gates?.[0].relink).toBeDefined();
+      expect(t.controller.details.value?.gates?.[0]?.relink).toBeDefined();
     });
     // An unknown gate id, or a second press while the first is on its way, sends nothing more.
     await t.controller.linkGate('gate-unknown');
@@ -623,13 +627,13 @@ describe('Link Again through the view (HS2-A7YCB2)', () => {
     });
     t.controller.select('step-3');
     await vi.waitFor(() => {
-      expect(t.controller.details.value?.gates?.[0].relink).toBeDefined();
+      expect(t.controller.details.value?.gates?.[0]?.relink).toBeDefined();
     });
     await t.controller.linkGate('gate-9');
     expect(t.toasts).toHaveLength(1);
     expect(t.toasts[0]).toMatch(/^The gate could not be linked again: /);
     expect(t.controller.busy.value).toBe(false);
-    expect(t.controller.details.value?.gates?.[0].relink).toBeDefined();
+    expect(t.controller.details.value?.gates?.[0]?.relink).toBeDefined();
     t.controller.dispose();
   });
 });
@@ -1320,7 +1324,7 @@ describe('Use Template… through the view (HS2-A4RVYA)', () => {
     await vi.waitFor(() => {
       expect(t.calls.filter(([operation]) => operation === 'preview')).toHaveLength(2);
     });
-    expect(t.calls.filter(([operation]) => operation === 'preview')[1][1].inputs).toEqual({
+    expect(defined(t.calls.filter(([operation]) => operation === 'preview')[1])[1].inputs).toEqual({
       feature: 'Search',
       flag: false,
     });
@@ -1338,7 +1342,7 @@ describe('Use Template… through the view (HS2-A4RVYA)', () => {
     expect(state().mode).toBe('result');
     expect(state().result?.goal?.slug).toBe('LCH-9');
     const applies = t.calls.filter(([operation]) => operation === 'apply');
-    expect(applies[0][1]).toMatchObject({
+    expect(defined(applies[0])[1]).toMatchObject({
       template_id: 'T1',
       inputs: { feature: 'Search', flag: false },
       tool: 'claude',

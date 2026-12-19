@@ -91,7 +91,7 @@ describe('work built ahead of a pending gate (HS2-0D60T8)', () => {
       { label: 'Depth', value: '1' },
       { label: 'Shipping', value: 'Held off the shipping branch for now' },
     ]);
-    expect(builtAheadRows(view({ gates: [gate({ result: 'novel' })], state: 'novel_state' }), timeline)[0].value).toBe(
+    expect(builtAheadRows(view({ gates: [gate({ result: 'novel' })], state: 'novel_state' }), timeline)[0]?.value).toBe(
       'WEB-33 · novel on 3f9c2a1',
     );
   });

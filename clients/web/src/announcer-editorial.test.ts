@@ -12,6 +12,7 @@ import {
 import { announcerItem, mergeAnnouncerReel } from './announcer-reel';
 import { announcerStep } from './announcer-speech';
 import type { ActivityEvent } from './api';
+import { defined } from './test-defined';
 
 const BASE = Date.parse('2026-11-01T10:00:00Z');
 const at = (seconds: number) => new Date(BASE + seconds * 1000).toISOString();
@@ -135,7 +136,7 @@ describe('announcer editorial reel (HS2-RKYCTP)', () => {
     const entries = editAnnouncerReel(reel, settledLater);
     // 150 seconds of searching in 45-second windows: four summaries.
     expect(entries.map((entry) => entry.members.length)).toEqual([9, 9, 9, 3]);
-    expect(entries[0].spoken).toBe('I looked through the code.');
+    expect(entries[0]?.spoken).toBe('I looked through the code.');
   });
 
   it('keeps agents apart and the order stable as entries grow', () => {
@@ -155,7 +156,7 @@ describe('announcer editorial reel (HS2-RKYCTP)', () => {
       [b.key, 1, true],
       [b2.key, 1, true],
     ]);
-    expect(second[0].spoken).toBe('I looked through the code for alpha.');
+    expect(second[0]?.spoken).toBe('I looked through the code for alpha.');
     // Same input, same output.
     expect(editAnnouncerReel([a, b, a2, b2], { now: BASE + 4_000 })).toEqual(second);
     // Another project or session is another agent.
@@ -170,10 +171,10 @@ describe('announcer editorial reel (HS2-RKYCTP)', () => {
     const a = command(0, 'rg -n alpha');
     const b = command(10, 'rg -n beta');
     const open = editAnnouncerReel([a, b], { now: BASE + 20_000 });
-    expect(open[0].settled).toBe(false);
+    expect(open[0]?.settled).toBe(false);
     expect(nextSettleAt(open, { now: BASE + 20_000 })).toBe(BASE + ANNOUNCER_GROUP_WINDOW_MS);
     const closed = editAnnouncerReel([a, b], { now: BASE + ANNOUNCER_GROUP_WINDOW_MS });
-    expect(closed[0].settled).toBe(true);
+    expect(closed[0]?.settled).toBe(true);
     expect(nextSettleAt(closed, { now: BASE + ANNOUNCER_GROUP_WINDOW_MS })).toBeUndefined();
     // Live items run on this device's clock, not the recorder's.
     const receivedAt = new Map([
@@ -181,8 +182,8 @@ describe('announcer editorial reel (HS2-RKYCTP)', () => {
       [b.key, 5_010_000],
     ]);
     const live = editAnnouncerReel([a, b], { now: 5_020_000, receivedAt: (key) => receivedAt.get(key) });
-    expect(live[0].members).toHaveLength(2);
-    expect(live[0].settled).toBe(false);
+    expect(live[0]?.members).toHaveLength(2);
+    expect(live[0]?.settled).toBe(false);
     expect(nextSettleAt(live, { now: 5_020_000, receivedAt: (key) => receivedAt.get(key) })).toBe(
       5_000_000 + ANNOUNCER_GROUP_WINDOW_MS,
     );
@@ -200,21 +201,21 @@ describe('announcer editorial reel (HS2-RKYCTP)', () => {
     const odd = { ...command(0, 'rg -n alpha') };
     odd.event = { ...odd.event, ts: 'not a time' };
     const entries = editAnnouncerReel([odd], { now: BASE });
-    expect(entries[0].settled).toBe(true);
-    expect(nextSettleAt([{ ...entries[0], settled: false }], { now: BASE })).toBe(ANNOUNCER_GROUP_WINDOW_MS);
+    expect(entries[0]?.settled).toBe(true);
+    expect(nextSettleAt([{ ...defined(entries[0]), settled: false }], { now: BASE })).toBe(ANNOUNCER_GROUP_WINDOW_MS);
   });
 
   it('shows a group as its summary over a bounded list of its steps', () => {
     const reel = Array.from({ length: 14 }, (_, index) => command(index, `sed -n 1p f${index}.ts`));
     const [entry] = editAnnouncerReel(reel, settledLater);
-    expect(entry.narration.split('\n')[0]).toBe('codex looked through the code.');
-    expect(entry.narration).toContain('- codex ran `sed -n 1p f0.ts`');
-    expect(entry.narration).toContain('- and 2 more');
-    expect(entry.narration).not.toContain('f13.ts');
-    expect(entry.change).toBeUndefined();
-    expect(entry.event).toBe(reel[13].event);
+    expect(entry?.narration.split('\n')[0]).toBe('codex looked through the code.');
+    expect(entry?.narration).toContain('- codex ran `sed -n 1p f0.ts`');
+    expect(entry?.narration).toContain('- and 2 more');
+    expect(entry?.narration).not.toContain('f13.ts');
+    expect(entry?.change).toBeUndefined();
+    expect(entry?.event).toBe(defined(reel[13]).event);
     // A lone step keeps its own display and speech.
-    const lone = editAnnouncerReel([edit(0, 'src/sample.ts')], settledLater)[0];
+    const lone = defined(editAnnouncerReel([edit(0, 'src/sample.ts')], settledLater)[0]);
     expect(lone.narration).toBe('codex edited src/sample.ts');
     expect(lone.spoken).toBe('I edited sample.ts.');
     expect(lone.change?.path).toBe('src/sample.ts');
@@ -278,8 +279,8 @@ describe('live narration says headlines, not minutiae (HS2-G3HJZH)', () => {
 
   it('shows a group with the tool name while speaking it in the first person', () => {
     const [entry] = editAnnouncerReel([command(0, 'rg -n alpha src'), command(1, 'rg -n alpha lib')], settledLater);
-    expect(entry.spoken).toBe('I looked through the code for alpha.');
-    expect(entry.narration.split('\n')[0]).toBe('codex looked through the code for alpha.');
+    expect(entry?.spoken).toBe('I looked through the code for alpha.');
+    expect(entry?.narration.split('\n')[0]).toBe('codex looked through the code for alpha.');
   });
 });
 
@@ -301,15 +302,15 @@ describe('announcer ticket highlights (HS2-G3HJZH)', () => {
     );
     expect(entries.map((entry) => entry.level)).toEqual(['routine', 'headline', 'routine']);
     const [, told] = entries;
-    expect(told.narration).toBe('Started **HS2-QXVHPB** Code organization. Initial thoughts: files are long');
-    expect(told.spoken).toBe('I started investigating a ticket focusing on Code organization (QXVHPB).');
-    expect(announcerSpeaks(told)).toBe(true);
+    expect(told?.narration).toBe('Started **HS2-QXVHPB** Code organization. Initial thoughts: files are long');
+    expect(told?.spoken).toBe('I started investigating a ticket focusing on Code organization (QXVHPB).');
+    expect(announcerSpeaks(defined(told))).toBe(true);
   });
 
   it('says a highlight only when the server selected it, whatever its importance', () => {
     const [quiet] = editAnnouncerReel([highlight(0, 'started', false)], settledLater);
-    expect(quiet.level).toBe('headline');
-    expect(announcerSpeaks(quiet)).toBe(false);
+    expect(quiet?.level).toBe('headline');
+    expect(announcerSpeaks(defined(quiet))).toBe(false);
   });
 
   it('leaves ticket commands, builds and installs to the highlights unless they fail', () => {

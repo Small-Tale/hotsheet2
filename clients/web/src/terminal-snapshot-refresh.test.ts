@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 
 import type { TerminalDashboardGroup } from './components/terminal-dashboard';
 import { sameTerminalDashboardSnapshot, TerminalSnapshotRefresh } from './terminal-snapshot-refresh';
+import { defined } from './test-defined';
 
 const group = (projectId: string, id: string): TerminalDashboardGroup => ({
   projectId,
@@ -15,12 +16,12 @@ it('merges independent project resyncs and retains failed snapshots without reso
     b = refresh.begin('b'),
     before = [group('a', 'old'), group('b', 'old')],
     updated = refresh.merge(before, [{ projectId: 'b', version: b, group: group('b', 'new') }], ['a', 'b']);
-  expect(updated.map((g) => g.sessions[0].id)).toEqual(['old', 'new']);
+  expect(updated.map((g) => defined(g.sessions[0]).id)).toEqual(['old', 'new']);
   expect(refresh.merge(updated, [{ projectId: 'a', version: a }], ['a', 'b'])).toEqual(updated);
   expect(
     refresh
       .merge(updated, [{ projectId: 'a', version: a, group: group('a', 'new') }], ['a', 'b'])
-      .map((g) => g.sessions[0].id),
+      .map((g) => defined(g.sessions[0]).id),
   ).toEqual(['new', 'new']);
 });
 
@@ -33,7 +34,7 @@ it('rejects stale same-project snapshots, accepts authoritative empty state and 
       [{ projectId: 'a', version: latest, group: { ...group('a', 'new'), sessions: [] } }],
       ['a'],
     );
-  expect(updated[0].sessions).toEqual([]);
+  expect(updated[0]?.sessions).toEqual([]);
   expect(refresh.merge(updated, [{ projectId: 'a', version: stale, group: group('a', 'stale') }], ['a'])).toEqual(
     updated,
   );
@@ -72,13 +73,13 @@ it('publishes only changed terminal snapshots across empty, refill, and connecti
   expect(
     sameTerminalDashboardSnapshot(
       [session],
-      [{ ...session, sessions: [{ ...session.sessions[0], scrollback: 'new' }] }],
+      [{ ...session, sessions: [{ ...defined(session.sessions[0]), scrollback: 'new' }] }],
     ),
   ).toBe(false);
   expect(
     sameTerminalDashboardSnapshot(
       [session],
-      [{ ...session, sessions: [{ ...session.sessions[0], aiConnection: 'connected' }] }],
+      [{ ...session, sessions: [{ ...defined(session.sessions[0]), aiConnection: 'connected' }] }],
     ),
   ).toBe(false);
   expect(sameTerminalDashboardSnapshot([session], [empty])).toBe(false);

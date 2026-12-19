@@ -483,9 +483,8 @@ export function admissionRow(
       status: { label: 'Unknown', tone: 'neutral' },
       description: `Admission is not available. ${state.message}`,
     };
-  if (state.admissions.length === 0)
-    return { key, label: site.label, status: { label: 'No AI tool allowed here', tone: 'neutral' } };
   const best = [...state.admissions].sort((a, b) => b.admitted - a.admitted)[0];
+  if (!best) return { key, label: site.label, status: { label: 'No AI tool allowed here', tone: 'neutral' } };
   const status =
     best.admitted === 0
       ? { label: 'Refused', tone: 'warning' as const }

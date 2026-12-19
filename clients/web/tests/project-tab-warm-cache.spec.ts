@@ -2,6 +2,7 @@ import { expect, type Page, type Route, test, type WebSocketRoute } from '@playw
 
 import type { ChangeEvent } from '../src/api';
 import { PROJECT_WARM_CACHE_CAPACITY } from '../src/project-warm-cache';
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { permissionAskedEvent, ticketChangeEvent } from './server-event-fixtures';
 import { waitForSettledMotion } from './settled-motion';
@@ -125,7 +126,7 @@ async function installWorkspace(page: Page) {
   await page.addInitScript(
     ({ roots }) => {
       localStorage.setItem('hotsheet.open-projects', JSON.stringify(roots));
-      localStorage.setItem('hotsheet.workspace.active-project-root.v1', roots[0]);
+      localStorage.setItem('hotsheet.workspace.active-project-root.v1', roots[0]!);
       localStorage.setItem('hotsheet.show-loading-activity', 'true');
       localStorage.setItem('hotsheet.terminals.drawer-open', 'true');
       // Record every moment the global busy bars or loading-activity label become visible.
@@ -173,23 +174,25 @@ async function installWorkspace(page: Page) {
       return route.continue();
     }
     const [, id, rest] = api;
-    if (!rest.endsWith('/ws/poll')) requests.push({ project: id, rest });
-    const gate = [...gates].find((key) => key.startsWith(`${id}/`) && rest.endsWith(key.slice(id.length)));
+    if (!defined(rest).endsWith('/ws/poll')) requests.push({ project: defined(id), rest: defined(rest) });
+    const gate = [...gates].find(
+      (key) => key.startsWith(`${id}/`) && defined(rest).endsWith(key.slice(defined(id).length)),
+    );
     if (gate && request.method() === 'GET') {
       gates.delete(gate);
       gated.set(gate, route);
       return;
     }
-    if (rest.endsWith('/ws/poll')) {
-      cursor.set(id, cursor.get(id) ?? 1);
+    if (defined(rest).endsWith('/ws/poll')) {
+      cursor.set(defined(id), cursor.get(defined(id)) ?? 1);
       const since = url.searchParams.get('since');
-      if (since !== null && catchupHolds.delete(id)) {
-        heldCatchups.set(id, route);
+      if (since !== null && catchupHolds.delete(defined(id))) {
+        heldCatchups.set(defined(id), route);
         return;
       }
-      return route.fulfill({ json: pollPage(id, since) });
+      return route.fulfill({ json: pollPage(defined(id), since) });
     }
-    if (rest.endsWith('/providers'))
+    if (defined(rest).endsWith('/providers'))
       return route.fulfill({
         json: [
           {
@@ -202,20 +205,21 @@ async function installWorkspace(page: Page) {
           },
         ],
       });
-    if (rest.endsWith('/ai-tools')) return route.fulfill({ json: aiTools });
-    if (rest.endsWith('/ai-settings')) return route.fulfill({ json: { tool: 'codex', model: 'gpt-6' } });
-    if (rest.endsWith('/repository/status'))
+    if (defined(rest).endsWith('/ai-tools')) return route.fulfill({ json: aiTools });
+    if (defined(rest).endsWith('/ai-settings')) return route.fulfill({ json: { tool: 'codex', model: 'gpt-6' } });
+    if (defined(rest).endsWith('/repository/status'))
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (rest.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (rest.endsWith('/tickets') && request.method() === 'GET') {
-      if (holds.has(id)) {
-        holds.delete(id);
-        held.set(id, route);
+    if (defined(rest).endsWith('/terminal-settings'))
+      return route.fulfill({ json: { inherit_global_shell_history: false } });
+    if (defined(rest).endsWith('/tickets') && request.method() === 'GET') {
+      if (holds.has(defined(id))) {
+        holds.delete(defined(id));
+        held.set(defined(id), route);
         return;
       }
-      if (pagedProjects.has(id)) {
+      if (pagedProjects.has(defined(id))) {
         const order = `${url.searchParams.get('sort')}:${url.searchParams.get('direction')}`,
           sent = url.searchParams.get('cursor');
         if (sent) {
@@ -226,9 +230,9 @@ async function installWorkspace(page: Page) {
           cursorPages.push(`${id} ${order}`);
           return route.fulfill({ json: ticketPage([row(`${projects.find((item) => item.id === id)!.name}B`)]) });
         }
-        return route.fulfill({ json: { ...ticketPage(rows[id] ?? []), next_cursor: `next:${order}` } });
+        return route.fulfill({ json: { ...ticketPage(rows[defined(id)] ?? []), next_cursor: `next:${order}` } });
       }
-      return route.fulfill({ json: ticketPage(rows[id] ?? []) });
+      return route.fulfill({ json: ticketPage(rows[defined(id)] ?? []) });
     }
     if (request.method() === 'GET') return route.fulfill({ json: [] });
     return route.fulfill({ status: 204 });
@@ -257,7 +261,7 @@ async function installWorkspace(page: Page) {
       await expect.poll(() => held.has(id)).toBe(true);
       const route = held.get(id)!;
       held.delete(id);
-      await route.fulfill({ json: ticketPage(rows[id]) });
+      await route.fulfill({ json: ticketPage(defined(rows[id])) });
     },
     gate: (index: number, suffix: string) => {
       gates.add(`${projectId(index)}${suffix}`);

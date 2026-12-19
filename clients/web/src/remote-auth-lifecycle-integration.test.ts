@@ -12,6 +12,7 @@ import { cargoDebugBinary } from '../scripts/cargo-debug-binary.mjs';
 import { execFileAsync } from './child-process';
 import { startLocalHost } from './local-host';
 import { createLocalGitTicketStore, openLocalProject } from './project-bridge';
+import { defined } from './test-defined';
 
 // HS2-HFEZ96: the remote-mode browser's renewal reminder, expired → renewal-requested → renewed,
 // revoked, and host-not-answering screens, reached through the shipped app on a real remote-mode
@@ -122,11 +123,12 @@ describe.skipIf(!live)('HS2-HFEZ96 remote-mode renewal, revoked and host-not-ans
     const redeemed = await post('/remote-auth/redeem', { id, challenge });
     expect(redeemed.status).toBe(200);
     const value = (name: string) =>
-      redeemed.headers
-        .getSetCookie()
-        .find((line) => line.startsWith(`${name}=`))!
-        .split(';')[0]
-        .slice(name.length + 1);
+      defined(
+        redeemed.headers
+          .getSetCookie()
+          .find((line) => line.startsWith(`${name}=`))!
+          .split(';')[0],
+      ).slice(name.length + 1);
     const device = (await redeemed.json()) as { id: string };
     return { id: device.id, session: value('hs2_remote_session'), csrf: value('hs2_remote_csrf') };
   }

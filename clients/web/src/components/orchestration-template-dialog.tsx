@@ -430,9 +430,7 @@ export function OrchestrationTemplateDialog({
               disabled={state.busy || problems.length > 0}
               icon={state.busy ? <LoadingSpinner size="s" /> : undefined}
               title={
-                problems.length > 0
-                  ? problemText(template, problems[0], preview)
-                  : 'Open a new goal and hand it to the planner'
+                problems[0] ? problemText(template, problems[0], preview) : 'Open a new goal and hand it to the planner'
               }
             >
               Apply Template

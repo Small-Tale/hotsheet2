@@ -39,9 +39,10 @@ export function groupJobsByRun(jobs: readonly JobView[]): KeyedJobGroup[] {
     if (members) members.push(job);
     else groups.set(key, [job]);
   }
-  return Array.from(groups, ([key, members]) => {
-    const ordered = [...members].sort((a, b) => b.created_ms - a.created_ms || b.id.localeCompare(a.id));
-    return { lead: ordered[0], members: ordered, key };
+  return Array.from(groups).flatMap(([key, members]) => {
+    const ordered = [...members].sort((a, b) => b.created_ms - a.created_ms || b.id.localeCompare(a.id)),
+      [lead] = ordered;
+    return lead ? [{ lead, members: ordered, key }] : [];
   });
 }
 
@@ -87,6 +88,7 @@ export function followSelectedRow(
         b.group.lead.created_ms - a.group.lead.created_ms ||
         b.group.lead.id.localeCompare(a.group.lead.id),
     )[0];
+  if (!choice) return;
   const { group } = choice;
   return { selected: group.lead.id, row: { key: group.key, members: group.members.map((member) => member.id) } };
 }

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import componentCatalogExtension from '../../ai/component-catalog-extension.json';
 import { createDevApp } from '../dev-server';
+import { defined } from '../test-defined';
 import {
   aiConversationChatHeight,
   AIConversationDemo,
@@ -721,7 +722,7 @@ describe('UX demo catalog', () => {
       if (catalogIds.has(base)) continue;
       const source = readFileSync(`${componentsDir}/${file}`, 'utf8');
       const exports = [...source.matchAll(/export (?:function|const) ([A-Z]\w*)/g)].map((match) => match[1]);
-      if (exports.some((name) => catalogNames.has(name))) continue;
+      if (exports.some((name) => catalogNames.has(defined(name)))) continue;
       if (!EXEMPT[base]) unaccounted.push(base);
     }
     expect(unaccounted, 'components neither cataloged nor exempt (add a ux-demo entry or an exemption reason)').toEqual(

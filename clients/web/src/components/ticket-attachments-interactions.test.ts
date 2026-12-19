@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import { type TicketAttachmentActionBindings, wireTicketAttachmentActions } from './ticket-attachments-interactions';
 
 interface Registration {
@@ -79,7 +80,7 @@ describe('wireTicketAttachmentActions (HS2-1KM6MB)', () => {
     );
     const files = [{ name: 'a.png' }] as unknown as File[],
       picker = { id: 'zone' } as unknown as HTMLElement;
-    routes[0].handle(files, { picker });
+    defined(routes[0]).handle(files, { picker });
     expect(bindings.addFiles.mock.calls).toEqual([[files, picker]]);
   });
 

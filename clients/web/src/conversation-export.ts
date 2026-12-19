@@ -267,6 +267,8 @@ export function buildConversationExportRequest(
   const validation = conversationExportValidation(messages, draft, source);
   if (validation) throw new Error(validation);
   const selected = selectedConversationMessages(messages, draft.scope);
+  const [firstSelected] = selected;
+  if (!firstSelected) throw new Error('Select at least one message to save.');
   const destination = draft.destination!;
   const existing = destination.existing;
   const lastSourceMessageId = messages.at(-1)?.id,
@@ -284,7 +286,7 @@ export function buildConversationExportRequest(
     bundle: { ...draft.bundle },
     reopen: {
       ...source,
-      firstMessageId: selected[0].id,
+      firstMessageId: firstSelected.id,
       lastMessageId: selected.at(-1)!.id,
       resumesOriginalSession: Boolean(
         source.sessionId && source.resumable !== false && selected.at(-1)?.id === lastSourceMessageId,

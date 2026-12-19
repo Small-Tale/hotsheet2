@@ -16,6 +16,7 @@ import type { ChangeEventKind } from './change-stream-protocol';
 import { type ProjectChangeSink, runProjectChangePollTransport } from './project-change-poll';
 import { isProjectSessionLost, PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import { parsePollResponse } from './server-response-parsers';
+import { defined } from './test-defined';
 
 interface MuxCall {
   body: {
@@ -104,14 +105,14 @@ describe('ChangePollMultiplexer', () => {
     const b = m.poll('same', neverDirect, 2, undefined, 25_000, 'tab-b');
     await tick();
     expect(bridge.calls).toHaveLength(1);
-    expect(bridge.calls[0].body).toMatchObject({
+    expect(bridge.calls[0]?.body).toMatchObject({
       version: 2,
       polls: [
         { project: 'same', client: 'tab-a', since: 1 },
         { project: 'same', client: 'tab-b', since: 2 },
       ],
     });
-    bridge.calls[0].respond([
+    defined(bridge.calls[0]).respond([
       { project: 'same', client: 'tab-b', body: page(3) },
       { project: 'same', client: 'tab-a', body: page(4) },
     ]);
@@ -129,9 +130,9 @@ describe('ChangePollMultiplexer', () => {
     closing.abort();
     await expect(a).rejects.toMatchObject({ name: 'AbortError' });
     await tick();
-    expect(bridge.calls[0].signal.aborted).toBe(true);
-    expect(bridge.calls[1].body.polls).toEqual([{ project: 'same', client: 'tab-b', since: 2, timeout_ms: 25_000 }]);
-    bridge.calls[1].respond([{ project: 'same', client: 'tab-b', body: page(3) }]);
+    expect(bridge.calls[0]?.signal.aborted).toBe(true);
+    expect(bridge.calls[1]?.body.polls).toEqual([{ project: 'same', client: 'tab-b', since: 2, timeout_ms: 25_000 }]);
+    defined(bridge.calls[1]).respond([{ project: 'same', client: 'tab-b', body: page(3) }]);
     await expect(b).resolves.toEqual(page(3));
   });
   it('coalesces concurrent project polls into one request and fans results out by project', async () => {
@@ -141,7 +142,7 @@ describe('ChangePollMultiplexer', () => {
     const b = m.poll('b', neverDirect, undefined, undefined, 0);
     await tick();
     expect(bridge.calls).toHaveLength(1);
-    expect(bridge.calls[0].body).toMatchObject({
+    expect(bridge.calls[0]?.body).toMatchObject({
       version: 1,
       client: 'tab-1',
       polls: [
@@ -149,8 +150,8 @@ describe('ChangePollMultiplexer', () => {
         { project: 'b', timeout_ms: 0 },
       ],
     });
-    expect(bridge.calls[0].body.polls[1]).not.toHaveProperty('since');
-    bridge.calls[0].respond([
+    expect(bridge.calls[0]?.body.polls[1]).not.toHaveProperty('since');
+    defined(bridge.calls[0]).respond([
       { project: 'a', body: page(4, ['updated']) },
       { project: 'b', body: page(9) },
     ]);
@@ -167,11 +168,11 @@ describe('ChangePollMultiplexer', () => {
     void m.poll('b', neverDirect, 2, undefined, 25_000);
     await tick();
     clock += 10_000;
-    bridge.calls[0].respond([{ project: 'a', body: page(2, ['created']) }]);
+    defined(bridge.calls[0]).respond([{ project: 'a', body: page(2, ['created']) }]);
     await expect(a).resolves.toEqual(page(2, ['created']));
     await tick();
     expect(bridge.calls).toHaveLength(2);
-    expect(bridge.calls[1].body.polls).toEqual([{ project: 'b', since: 2, timeout_ms: 15_000 }]);
+    expect(bridge.calls[1]?.body.polls).toEqual([{ project: 'b', since: 2, timeout_ms: 15_000 }]);
     expect(m.waiting()).toEqual(['b']);
   });
 
@@ -183,9 +184,9 @@ describe('ChangePollMultiplexer', () => {
     const b = m.poll('b', neverDirect, 5);
     await tick();
     expect(bridge.calls).toHaveLength(2);
-    expect(bridge.calls[0].signal.aborted).toBe(true);
-    expect(bridge.calls[1].body.polls.map((poll) => poll.project)).toEqual(['a', 'b']);
-    bridge.calls[1].respond([
+    expect(bridge.calls[0]?.signal.aborted).toBe(true);
+    expect(bridge.calls[1]?.body.polls.map((poll) => poll.project)).toEqual(['a', 'b']);
+    defined(bridge.calls[1]).respond([
       { project: 'a', body: page(2) },
       { project: 'b', body: page(6) },
     ]);
@@ -203,9 +204,9 @@ describe('ChangePollMultiplexer', () => {
     closing.abort();
     await expect(a).rejects.toMatchObject({ name: 'AbortError' });
     await tick();
-    expect(bridge.calls[0].signal.aborted).toBe(true);
-    expect(bridge.calls[1].body.polls.map((poll) => poll.project)).toEqual(['b']);
-    bridge.calls[1].respond([{ project: 'b', body: page(3) }]);
+    expect(bridge.calls[0]?.signal.aborted).toBe(true);
+    expect(bridge.calls[1]?.body.polls.map((poll) => poll.project)).toEqual(['b']);
+    defined(bridge.calls[1]).respond([{ project: 'b', body: page(3) }]);
     await expect(b).resolves.toEqual(page(3));
   });
 
@@ -219,7 +220,7 @@ describe('ChangePollMultiplexer', () => {
     await expect(a).rejects.toMatchObject({ name: 'AbortError' });
     await tick(10);
     expect(bridge.calls).toHaveLength(1);
-    expect(bridge.calls[0].signal.aborted).toBe(true);
+    expect(bridge.calls[0]?.signal.aborted).toBe(true);
   });
 
   it('an already-aborted poll never reaches the bridge', async () => {
@@ -239,8 +240,8 @@ describe('ChangePollMultiplexer', () => {
     const second = m.poll('a', neverDirect, 2);
     await expect(first).rejects.toThrow('Superseded');
     await tick();
-    expect(bridge.calls[0].body.polls).toEqual([{ project: 'a', since: 2, timeout_ms: 25_000 }]);
-    bridge.calls[0].respond([{ project: 'a', body: page(3) }]);
+    expect(bridge.calls[0]?.body.polls).toEqual([{ project: 'a', since: 2, timeout_ms: 25_000 }]);
+    defined(bridge.calls[0]).respond([{ project: 'a', body: page(3) }]);
     await expect(second).resolves.toEqual(page(3));
   });
 
@@ -250,7 +251,7 @@ describe('ChangePollMultiplexer', () => {
     const a = m.poll('a', neverDirect, 1);
     const b = m.poll('b', neverDirect, 1);
     await tick();
-    bridge.calls[0].respond([
+    defined(bridge.calls[0]).respond([
       { project: 'a', status: 404, body: { error: 'Checkout not found.' } },
       { project: 'b', body: page(2) },
     ]);
@@ -266,7 +267,7 @@ describe('ChangePollMultiplexer', () => {
     const b = m.poll('b', neverDirect, 1);
     const c = m.poll('c', neverDirect, 1);
     await tick();
-    bridge.calls[0].respond([
+    defined(bridge.calls[0]).respond([
       { project: 'a', status: 404, body: { error: PROJECT_SESSION_LOST_MESSAGE } },
       // Only a 404 means the session is gone; the same text on another status is an ordinary failure.
       { project: 'b', status: 502, body: { error: PROJECT_SESSION_LOST_MESSAGE } },
@@ -286,7 +287,7 @@ describe('ChangePollMultiplexer', () => {
     const m = mux(bridge.fetcher);
     const a = m.poll('a', neverDirect, 1);
     await tick();
-    bridge.calls[0].respond([{ project: 'a', body: { cursor: 'nope' } }]);
+    defined(bridge.calls[0]).respond([{ project: 'a', body: { cursor: 'nope' } }]);
     await expect(a).rejects.toThrow();
   });
 
@@ -296,14 +297,14 @@ describe('ChangePollMultiplexer', () => {
     const a = m.poll('a', neverDirect, 1);
     const b = m.poll('b', neverDirect, 1);
     await tick();
-    bridge.calls[0].fail(new TypeError('Failed to fetch'));
+    defined(bridge.calls[0]).fail(new TypeError('Failed to fetch'));
     await expect(a).rejects.toThrow('Failed to fetch');
     await expect(b).rejects.toThrow('Failed to fetch');
     await tick(10);
     expect(bridge.calls).toHaveLength(1);
     const retried = m.poll('a', neverDirect, 1);
     await tick();
-    bridge.calls[1].respond([{ project: 'a', body: page(2) }]);
+    defined(bridge.calls[1]).respond([{ project: 'a', body: page(2) }]);
     await expect(retried).resolves.toEqual(page(2));
     expect(m.mode).toBe('mux');
   });
@@ -313,7 +314,7 @@ describe('ChangePollMultiplexer', () => {
     const m = mux(bridge.fetcher);
     const a = m.poll('a', neverDirect, 1);
     await tick();
-    bridge.calls[0].respondRaw(new Response('upstream', { status: 503 }));
+    defined(bridge.calls[0]).respondRaw(new Response('upstream', { status: 503 }));
     await expect(a).rejects.toThrow('Change multiplex failed with 503.');
     expect(m.mode).toBe('mux');
   });
@@ -328,7 +329,7 @@ describe('ChangePollMultiplexer', () => {
       const a = m.poll('a', direct, 1);
       const b = m.poll('b', direct, 2);
       await tick();
-      bridge.calls[0].respondRaw(new Response('Not Found', { status }));
+      defined(bridge.calls[0]).respondRaw(new Response('Not Found', { status }));
       await expect(a).resolves.toEqual(page(11));
       await expect(b).resolves.toEqual(page(12));
       expect(m.mode).toBe('direct');
@@ -351,7 +352,7 @@ describe('ChangePollMultiplexer', () => {
     const direct = vi.fn(() => Promise.resolve(page(7)));
     const a = m.poll('a', direct, 1);
     await tick();
-    bridge.calls[0].respondRaw(response());
+    defined(bridge.calls[0]).respondRaw(response());
     await expect(a).resolves.toEqual(page(7));
     expect(m.mode).toBe('direct');
     await tick(10);
@@ -366,7 +367,7 @@ describe('ChangePollMultiplexer', () => {
     const b = m.poll('b', neverDirect, 1);
     await tick();
     // The answer and the close race: the answer for the closed project must be dropped.
-    bridge.calls[0].respond([
+    defined(bridge.calls[0]).respond([
       { project: 'a', body: page(2) },
       { project: 'b', body: page(2) },
     ]);
@@ -400,7 +401,7 @@ describe('ChangePollMultiplexer', () => {
       });
     const polls = Array.from({ length: 8 }, (_, index) => m.poll(`p${index}`, direct, index));
     await tick();
-    bridge.calls[0].respondRaw(new Response('missing', { status: 404 }));
+    defined(bridge.calls[0]).respondRaw(new Response('missing', { status: 404 }));
     await tick();
     expect(directCalls).toHaveLength(DIRECT_POLL_MAX_IN_FLIGHT);
     expect(directCalls.map((call) => call.since)).toEqual([0, 1, 2, 3]);
@@ -423,16 +424,16 @@ describe('ChangePollMultiplexer', () => {
     const closing = new AbortController();
     const queued = m.poll('closing', direct, 10, closing.signal);
     await tick();
-    bridge.calls[0].respondRaw(new Response('missing', { status: 404 }));
+    defined(bridge.calls[0]).respondRaw(new Response('missing', { status: 404 }));
     await tick();
     expect(calls).toHaveLength(4);
     closing.abort();
     await expect(queued).rejects.toMatchObject({ name: 'AbortError' });
     const refill = m.poll('refill', direct, 20);
-    calls[0].resolve(page(1));
+    defined(calls[0]).resolve(page(1));
     await tick();
     expect(calls).toHaveLength(5);
-    expect(calls[4].since).toBe(20);
+    expect(calls[4]?.since).toBe(20);
     for (const call of calls.slice(1)) call.resolve(page((call.since ?? 0) + 1));
     await Promise.all([...active, refill]);
     expect(m.waiting()).toEqual([]);
@@ -455,15 +456,15 @@ describe('ChangePollMultiplexer', () => {
       });
     const first = m.poll('a', direct, 1);
     await tick();
-    bridge.calls[0].respondRaw(new Response('missing', { status: 404 }));
+    defined(bridge.calls[0]).respondRaw(new Response('missing', { status: 404 }));
     await tick();
     expect(calls).toHaveLength(1);
     const second = m.poll('a', direct, 2);
     await expect(first).rejects.toThrow('Superseded by a newer change poll.');
-    expect(calls[0].signal?.aborted).toBe(true);
+    expect(calls[0]?.signal?.aborted).toBe(true);
     await tick();
     expect(calls).toHaveLength(2);
-    calls[1].resolve(page(3));
+    defined(calls[1]).resolve(page(3));
     await expect(second).resolves.toEqual(page(3));
     expect(m.waiting()).toEqual([]);
   });
@@ -479,20 +480,20 @@ describe('ChangePollMultiplexer', () => {
       new Promise((resolve) => calls.push({ since, timeout, resolve }));
     const poll = m.poll('a', direct, 4, undefined, 8_000);
     await tick();
-    bridge.calls[0].respondRaw(new Response('missing', { status: 404 }));
+    defined(bridge.calls[0]).respondRaw(new Response('missing', { status: 404 }));
     await tick();
     expect(calls).toHaveLength(1);
-    expect(calls[0].timeout).toBe(DIRECT_POLL_TIMEOUT_MS);
+    expect(calls[0]?.timeout).toBe(DIRECT_POLL_TIMEOUT_MS);
     // The server held the capped poll for its whole second and found nothing.
     clock += DIRECT_POLL_TIMEOUT_MS;
-    calls[0].resolve(page(4));
+    defined(calls[0]).resolve(page(4));
     await tick();
     expect(calls).toHaveLength(2);
-    expect(calls[1].since).toBe(4);
+    expect(calls[1]?.since).toBe(4);
     expect(m.waiting()).toHaveLength(1);
     // An event inside the caller's window is delivered at once.
     clock += 300;
-    calls[1].resolve(page(5, ['terminal_halted']));
+    defined(calls[1]).resolve(page(5, ['terminal_halted']));
     await expect(poll).resolves.toEqual(page(5, ['terminal_halted']));
     expect(m.waiting()).toEqual([]);
   });
@@ -505,11 +506,11 @@ describe('ChangePollMultiplexer', () => {
     const direct: ChangePollFn = () => new Promise((resolve) => calls.push({ resolve }));
     const poll = m.poll('a', direct, 4, undefined, 8_000);
     await tick();
-    bridge.calls[0].respondRaw(new Response('missing', { status: 404 }));
+    defined(bridge.calls[0]).respondRaw(new Response('missing', { status: 404 }));
     await tick();
     // An older server that ignores the timeout answers at once.
     clock += 20;
-    calls[0].resolve(page(4));
+    defined(calls[0]).resolve(page(4));
     await expect(poll).resolves.toEqual(page(4));
     expect(calls).toHaveLength(1);
   });
@@ -523,16 +524,16 @@ describe('ChangePollMultiplexer', () => {
       new Promise((resolve) => calls.push({ timeout, resolve }));
     const poll = m.poll('a', direct, 4, undefined, 1_500);
     await tick();
-    bridge.calls[0].respondRaw(new Response('missing', { status: 404 }));
+    defined(bridge.calls[0]).respondRaw(new Response('missing', { status: 404 }));
     await tick();
     clock += DIRECT_POLL_TIMEOUT_MS;
-    calls[0].resolve(page(4));
+    defined(calls[0]).resolve(page(4));
     await tick();
     // The second capped poll asks only for the 500 ms the caller has left.
     expect(calls).toHaveLength(2);
-    expect(calls[1].timeout).toBe(500);
+    expect(calls[1]?.timeout).toBe(500);
     clock += 500;
-    calls[1].resolve(page(4));
+    defined(calls[1]).resolve(page(4));
     await expect(poll).resolves.toEqual(page(4));
     expect(calls).toHaveLength(2);
   });
@@ -543,7 +544,7 @@ describe('ChangePollMultiplexer', () => {
     for (const project of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) void m.poll(project, neverDirect, 1);
     await tick(20);
     expect(bridge.calls).toHaveLength(1);
-    expect(bridge.calls[0].body.polls).toHaveLength(7);
+    expect(bridge.calls[0]?.body.polls).toHaveLength(7);
   });
 });
 
@@ -680,7 +681,7 @@ describe('direct fallback request rate (HS2-EZN3NY)', () => {
     await vi.advanceTimersByTimeAsync(DIRECT_POLL_TIMEOUT_MS - 200 + 10);
     const late = server.calls.filter((call) => call.project === 'late');
     expect(late.length).toBeGreaterThanOrEqual(1);
-    expect(late[0].at - t0).toBeLessThanOrEqual(DIRECT_POLL_TIMEOUT_MS + 10);
+    expect(defined(late[0]).at - t0).toBeLessThanOrEqual(DIRECT_POLL_TIMEOUT_MS + 10);
     // Preempted polls were reissued with their unchanged cursor, not rejected (five projects
     // share four slots, so one of them is still queued).
     await vi.advanceTimersByTimeAsync(DIRECT_POLL_TIMEOUT_MS);
@@ -952,11 +953,11 @@ describe('multiplexed transports', () => {
     const seen: Record<string, Array<[string, number]>> = { a: [], b: [] };
     const sink = (project: 'a' | 'b'): ProjectChangeSink => ({
       resync: (reason, cursor) => {
-        seen[project].push([reason, cursor]);
+        defined(seen[project]).push([reason, cursor]);
         return Promise.resolve();
       },
       deliver: (response) => {
-        seen[project].push(['deliver', response.cursor]);
+        defined(seen[project]).push(['deliver', response.cursor]);
         return Promise.resolve();
       },
     });
@@ -971,11 +972,11 @@ describe('multiplexed transports', () => {
     });
     // Handshakes ride one request.
     expect(bridge.calls).toHaveLength(1);
-    expect(bridge.calls[0].body.polls.map((poll) => [poll.project, poll.since])).toEqual([
+    expect(bridge.calls[0]?.body.polls.map((poll) => [poll.project, poll.since])).toEqual([
       ['a', undefined],
       ['b', undefined],
     ]);
-    bridge.calls[0].respond([
+    defined(bridge.calls[0]).respond([
       { project: 'a', body: page(10) },
       { project: 'b', body: page(50) },
     ]);
@@ -1016,7 +1017,7 @@ describe('multiplexed transports', () => {
       { project: 'b', body: page(51) },
     ]);
     await vi.waitFor(() => {
-      expect(seen.a.slice(1)).toEqual([
+      expect(seen.a?.slice(1)).toEqual([
         ['reconnect', 12],
         ['deliver', 12],
       ]);
@@ -1057,8 +1058,8 @@ describe('helpers', () => {
     expect(wrapped.changeWebSocketUrl()).toBe('ws://x/ws/sync');
     const polled = wrapped.pollEvents(4);
     await tick();
-    expect(bridge.calls[0].body.polls[0]).toMatchObject({ project: 'a', since: 4 });
-    bridge.calls[0].respond([{ project: 'a', body: page(5) }]);
+    expect(bridge.calls[0]?.body.polls[0]).toMatchObject({ project: 'a', since: 4 });
+    defined(bridge.calls[0]).respond([{ project: 'a', body: page(5) }]);
     await expect(polled).resolves.toEqual(page(5));
   });
 });

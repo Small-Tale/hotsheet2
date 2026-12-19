@@ -16,6 +16,7 @@ import {
   terminalTitle,
   withoutTerminalName,
 } from './terminal-names';
+import { defined } from './test-defined';
 
 describe('terminal names', () => {
   it('keeps the live terminal name and server write when the local name cache is full (HS2-QZYZEB)', async () => {
@@ -50,7 +51,7 @@ describe('terminal names', () => {
         supersedeTerminalSnapshots: vi.fn(),
       });
       controller.saveTerminalName('p', 'new', 'Run checks');
-      expect(terminalGroups.peek()[0].sessions[0].title).toBe('Run checks');
+      expect(terminalGroups.peek()[0]?.sessions[0]?.title).toBe('Run checks');
       await vi.waitFor(() => {
         expect(fetchTerminalName).toHaveBeenCalledTimes(1);
         expect(fetchTerminalName.mock.calls[0]).toEqual([
@@ -148,7 +149,7 @@ describe('terminal names', () => {
       { projectId: 'q', sessions: [{ id: 'a', title: 'Terminal 1' }] },
     ];
     const renamed = retitleTerminal(groups, 'p', 'a', 'Build');
-    expect(renamed[0].sessions.map((session) => session.title)).toEqual(['Build', 'Terminal 2']);
+    expect(renamed[0]?.sessions.map((session) => session.title)).toEqual(['Build', 'Terminal 2']);
     expect(renamed[1]).toBe(groups[1]);
     expect(retitleTerminal(renamed, 'p', 'a', 'Build')).toBe(renamed);
     expect(retitleTerminal(groups, 'p', 'missing', 'Build')).toBe(groups);
@@ -168,21 +169,21 @@ describe('terminal names', () => {
     expect(restoreDefaultTerminalTitle(groups, 'p', 'a')).toBe(groups);
     // Rename marks the session named.
     const renamed = retitleTerminal(groups, 'p', 'a', 'Review');
-    expect(renamed[0].sessions[0]).toMatchObject({ title: 'Review', named: true, defaultTitle: 'Claude 1' });
+    expect(renamed[0]?.sessions[0]).toMatchObject({ title: 'Review', named: true, defaultTitle: 'Claude 1' });
     // Reset restores the default title and clears the named flag, touching only that project.
     const reset = restoreDefaultTerminalTitle(renamed, 'p', 'a');
-    expect(reset[0].sessions[0]).toMatchObject({ title: 'Claude 1', named: false });
-    expect(reset[0].sessions[1]).toBe(renamed[0].sessions[1]);
+    expect(reset[0]?.sessions[0]).toMatchObject({ title: 'Claude 1', named: false });
+    expect(reset[0]?.sessions[1]).toBe(defined(renamed[0]).sessions[1]);
     expect(reset[1]).toBe(groups[1]);
     // Repeating the reset changes nothing.
     expect(restoreDefaultTerminalTitle(reset, 'p', 'a')).toBe(reset);
     // A rename to exactly the default text still counts as a rename the user can reset.
     const sameText = retitleTerminal(reset, 'p', 'a', 'Claude 1');
     expect(sameText).not.toBe(reset);
-    expect(sameText[0].sessions[0]).toMatchObject({ title: 'Claude 1', named: true });
-    expect(restoreDefaultTerminalTitle(sameText, 'p', 'a')[0].sessions[0]).toMatchObject({ named: false });
+    expect(sameText[0]?.sessions[0]).toMatchObject({ title: 'Claude 1', named: true });
+    expect(restoreDefaultTerminalTitle(sameText, 'p', 'a')[0]?.sessions[0]).toMatchObject({ named: false });
     // Rename again after the reset (empty-then-refill).
-    expect(retitleTerminal(reset, 'p', 'a', 'Again')[0].sessions[0]).toMatchObject({ title: 'Again', named: true });
+    expect(retitleTerminal(reset, 'p', 'a', 'Again')[0]?.sessions[0]).toMatchObject({ title: 'Again', named: true });
     // Without a recorded default, or for an unknown terminal/project, nothing changes.
     const named = retitleTerminal(groups, 'p', 'b', 'Logs');
     expect(restoreDefaultTerminalTitle(named, 'p', 'b')).toBe(named);

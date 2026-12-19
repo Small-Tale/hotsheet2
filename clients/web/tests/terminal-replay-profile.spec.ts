@@ -7,6 +7,7 @@ import { brotliCompressSync, constants as zlibConstants, deflateRawSync } from '
 import { expect, test } from '@playwright/test';
 import WebSocket from 'ws';
 
+import { defined } from '../src/test-defined';
 import { realTicketServer } from './real-ticket-server';
 
 // HS2-K93QHA: an opt-in baseline for cold terminal attach. It measures what one attach costs
@@ -111,8 +112,8 @@ async function throttledProxy(targetPort: number, network: NetworkProfile) {
     const flush = () => {
       timer = undefined;
       const now = performance.now();
-      while (queue.length > 0 && queue[0].at <= now) destination.write(queue.shift()!.data);
-      if (queue.length > 0) timer = setTimeout(flush, queue[0].at - now);
+      while (queue.length > 0 && defined(queue[0]).at <= now) destination.write(queue.shift()!.data);
+      if (queue.length > 0) timer = setTimeout(flush, defined(queue[0]).at - now);
       else if (ended) destination.end();
     };
     return {
@@ -123,7 +124,7 @@ async function throttledProxy(targetPort: number, network: NetworkProfile) {
           lineFreeAt = start + (data.length * 8 * 1000) / bitsPerSecond;
           queue.push({ at: lineFreeAt + network.rttMs / 2, data });
         }
-        timer ??= setTimeout(flush, Math.max(0, queue[0].at - performance.now()));
+        timer ??= setTimeout(flush, Math.max(0, defined(queue[0]).at - performance.now()));
       },
       end() {
         ended = true;
@@ -363,7 +364,7 @@ test('profiles cold terminal attach replay (HS2-K93QHA)', async ({ browser }, te
             // first 250 ms backoff and replays (or, with resume, receives only missed output).
             const closedAt = await page.evaluate(() => {
               const sockets = (window as ProfileWindow).__profileSockets ?? [];
-              sockets[sockets.length - 1].close();
+              sockets[sockets.length - 1]!.close();
               return performance.now();
             });
             await expect
@@ -394,9 +395,9 @@ test('profiles cold terminal attach replay (HS2-K93QHA)', async ({ browser }, te
               paintedMs: since(state.paintedAt),
               clientParseRenderMs: state.replayAt === undefined ? null : Math.round(state.paintedAt! - state.replayAt),
               retainedHeapBytes: heapAfter - heapBefore,
-              reconnectMs: Math.round(reconnect.at - closedAt),
-              reconnectWireBytes: reconnect.bytes,
-              reconnectHeader: reconnect.header ?? null,
+              reconnectMs: Math.round(defined(reconnect).at - closedAt),
+              reconnectWireBytes: defined(reconnect).bytes,
+              reconnectHeader: defined(reconnect).header ?? null,
             };
             results.push(result);
             console.log(JSON.stringify(result));

@@ -193,12 +193,12 @@ export function aiShellMenuItem(
       icon,
       attributes: { 'data-item-id': 'ai-shell', ...(provider ? { 'data-provider': provider } : {}) },
     });
-  if (providers.length < 2) {
+  const fallback = providers.find((provider) => provider.id === defaultProvider) ?? providers[0];
+  if (providers.length < 2 || !fallback) {
     const only = providers.at(0);
     // The only provider is normally the default; name it explicitly when a stale default points elsewhere.
     return only ? shell(`${only.name} shell`, only.id === defaultProvider ? undefined : only.id) : shell('AI shell');
   }
-  const fallback = providers.find((provider) => provider.id === defaultProvider) ?? providers[0];
   return {
     label: 'AI shell',
     icon,

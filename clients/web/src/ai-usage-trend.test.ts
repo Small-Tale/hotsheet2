@@ -11,6 +11,7 @@ import {
   aiUsageTrendPolyline,
   aiUsageTrendSamples,
 } from './ai-usage-trend';
+import { defined } from './test-defined';
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -57,7 +58,7 @@ describe('AI usage trend geometry (HS2-RV6YTR, HS2-2W0XBE, HS2-G3FYYM)', () => {
     const samples = aiUsageTrendSamples(series, now);
     // One boundary at or left of the window's edge, then every complete one: 37 boundaries in all. The
     // newest, T0 + 20 s, counts the buckets that end by then: 60 + 30.
-    expect(samples[0].t).toBe(T0 - 340 * SECOND);
+    expect(samples[0]?.t).toBe(T0 - 340 * SECOND);
     expect(samples).toHaveLength(37);
     expect(samples.at(-1)).toEqual({ t: T0 + 20 * SECOND, value: 90 });
     expect(samples.find((sample) => sample.t === T0)?.value).toBe(60);
@@ -65,7 +66,7 @@ describe('AI usage trend geometry (HS2-RV6YTR, HS2-2W0XBE, HS2-G3FYYM)', () => {
     const points = aiUsageTrendPoints(series, now);
     // The cut at the left edge, then 36 visible boundaries.
     expect(points).toHaveLength(37);
-    expect(points[0].x).toBe(0);
+    expect(points[0]?.x).toBe(0);
     // The line ends at T0 + 20 s, 5 s short of the right edge; 90 of a 100 scale.
     expect(points.at(-1)).toEqual({ x: 118.33, y: 4.4 });
     // Once T0 + 20 s is two seconds old, the full bucket is drawn.
@@ -92,11 +93,13 @@ describe('AI usage trend geometry (HS2-RV6YTR, HS2-2W0XBE, HS2-G3FYYM)', () => {
         else drawn.set(sample.t, sample.value);
       }
       // The line spans the window: from the left edge to within a bucket and the settle time of now.
-      expect(points[0].x).toBe(0);
+      expect(points[0]?.x).toBe(0);
       expect(points.at(-1)!.x).toBeGreaterThanOrEqual(xOf(now - BUCKET - AI_USAGE_SETTLE_MS, now));
       // The last points are the visible boundaries, in order; a cut point may lead them.
       const visible = samples.filter((sample) => sample.t >= now - AI_USAGE_WINDOW_MS),
-        byTime = new Map(visible.map((sample, index) => [sample.t, points[points.length - visible.length + index]]));
+        byTime = new Map(
+          visible.map((sample, index) => [sample.t, defined(points[points.length - visible.length + index])]),
+        );
       if (previous?.scale === scale) {
         sameScaleSteps += 1;
         // Every boundary drawn in both renders moved left by 2 s of a 360 s, 120-unit window, at the same height.
@@ -177,6 +180,6 @@ describe('AI usage trend geometry (HS2-RV6YTR, HS2-2W0XBE, HS2-G3FYYM)', () => {
   it('is flat on the baseline with no tokens at all', () => {
     const points = aiUsageTrendPoints(fine([]), T0 + 12_345);
     expect(new Set(points.map((point) => point.y))).toEqual(new Set([26]));
-    expect(points[0].x).toBe(0);
+    expect(points[0]?.x).toBe(0);
   });
 });

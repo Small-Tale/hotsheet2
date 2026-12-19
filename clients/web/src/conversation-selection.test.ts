@@ -11,6 +11,7 @@ import {
   EMPTY_CONVERSATION_SELECTION,
   selectedConversationMessagesFor,
 } from './conversation-selection';
+import { defined } from './test-defined';
 
 const messages: ConversationMessage[] = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map((id, index) => ({
   id,
@@ -70,12 +71,12 @@ describe('conversation message selection (HS2-WV88W3)', () => {
     expect(states.map((state) => state.messageIds)).toEqual([['m5'], ['m1', 'm5'], ['m1', 'm3', 'm5'], ['m1', 'm3']]);
     expect(states.map((state) => state.anchorId)).toEqual(['m5', 'm1', 'm3', 'm5']);
     // A plain click on one member of a multi-selection collapses to it rather than clearing.
-    expect(conversationSelectionAfterPick(messages, states[3], 'm1', PLAIN)).toEqual({
+    expect(conversationSelectionAfterPick(messages, defined(states[3]), 'm1', PLAIN)).toEqual({
       messageIds: ['m1'],
       anchorId: 'm1',
     });
     // Toggling the last selected message off leaves an empty selection that a pick refills.
-    const emptied = walk([['m3', TOGGLE]], { messageIds: ['m3'], anchorId: 'm3' })[0];
+    const emptied = defined(walk([['m3', TOGGLE]], { messageIds: ['m3'], anchorId: 'm3' })[0]);
     expect(emptied.messageIds).toEqual([]);
     expect(conversationSelectionAfterPick(messages, emptied, 'm6', TOGGLE).messageIds).toEqual(['m6']);
   });
@@ -86,11 +87,14 @@ describe('conversation message selection (HS2-WV88W3)', () => {
       ['m5', EXTEND],
       ['m1', EXTEND],
     ]);
-    expect(anchor.messageIds).toEqual(['m3']);
+    expect(anchor?.messageIds).toEqual(['m3']);
     expect(down).toEqual({ messageIds: ['m3', 'm4', 'm5'], anchorId: 'm3' });
     expect(up).toEqual({ messageIds: ['m1', 'm2', 'm3'], anchorId: 'm3' });
     // Shift on the anchor itself narrows to the anchor without clearing it.
-    expect(conversationSelectionAfterPick(messages, up, 'm3', EXTEND)).toEqual({ messageIds: ['m3'], anchorId: 'm3' });
+    expect(conversationSelectionAfterPick(messages, defined(up), 'm3', EXTEND)).toEqual({
+      messageIds: ['m3'],
+      anchorId: 'm3',
+    });
   });
 
   it('shift after a toggle extends from the toggled message and replaces the rest; Cmd/Ctrl+Shift adds', () => {
@@ -101,7 +105,7 @@ describe('conversation message selection (HS2-WV88W3)', () => {
     ]);
     expect(toggled).toEqual({ messageIds: ['m1', 'm4'], anchorId: 'm4' });
     expect(replaced).toEqual({ messageIds: ['m4', 'm5', 'm6'], anchorId: 'm4' });
-    const added = conversationSelectionAfterPick(messages, toggled, 'm6', TOGGLE_EXTEND);
+    const added = conversationSelectionAfterPick(messages, defined(toggled), 'm6', TOGGLE_EXTEND);
     expect(added).toEqual({ messageIds: ['m1', 'm4', 'm5', 'm6'], anchorId: 'm4' });
   });
 

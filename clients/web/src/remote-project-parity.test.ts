@@ -14,6 +14,7 @@ import {
 } from './permission-notifications';
 import { openReviewedRemoteProject, projectSessionRegistry, proxyProjectRequest } from './project-bridge';
 import { discoverRemoteProjects, privateRemoteConnection, type RemoteServerView } from './remote-projects/host';
+import { defined } from './test-defined';
 
 // HS2-HSFVHC: remote parity for in-app AI question prompts. A real hosting server owns the
 // terminal and its question; this machine's real bridge opens the checkout as a reviewed remote
@@ -145,7 +146,8 @@ async function pairReadWrite(host: Host): Promise<{ token: string; csrf: string 
   });
   expect(redeemed.status).toBe(200);
   const cookies = redeemed.headers.getSetCookie().map((line) => line.split(';')[0]);
-  const value = (name: string) => cookies.find((cookie) => cookie.startsWith(`${name}=`))?.slice(name.length + 1) ?? '';
+  const value = (name: string) =>
+    cookies.find((cookie) => defined(cookie).startsWith(`${name}=`))?.slice(name.length + 1) ?? '';
   return { token: value('hs2_remote_session'), csrf: value('hs2_remote_csrf') };
 }
 
@@ -338,7 +340,9 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
   for (const tab of ['local', 'remote'] as const)
     it(`queues or routes client-drive feedback replies from a ${tab} tab (HS2-2RVHHX)`, async () => {
       const projectId = tab === 'local' ? localId : remoteId;
-      const [first, second] = FEEDBACK_DRIVES.map((tool) => ({ tool, id: `${tool}-${tab}` }));
+      const drives = FEEDBACK_DRIVES.map((tool) => ({ tool, id: `${tool}-${tab}` }));
+      const first = defined(drives[0]),
+        second = defined(drives[1]);
       const hold = `hold-${tab}`;
       const heldTurn = await holdTurn(feedbackDriveHome, hold);
       const hostCheckout = `/checkouts/${encodeURIComponent(host.checkoutId)}`;
@@ -407,27 +411,33 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
         for (const drive of [first, second]) {
           const created = await browser(projectId, '/drive/connections', 'POST', {
             checkout: projectId,
-            tool: drive.tool,
-            connection_id: drive.id,
+            tool: defined(drive).tool,
+            connection_id: defined(drive).id,
           });
           expect(created.status, await created.clone().text()).toBe(201);
-          expect(await created.json()).toMatchObject({ id: drive.id, busy: false });
+          expect(await created.json()).toMatchObject({ id: defined(drive).id, busy: false });
         }
 
         const queued = await ask('queued');
-        const worker = `${first.tool}-${first.id}`;
+        const worker = `${defined(first).tool}-${defined(first).id}`;
         const claimed = await hook(`${queued.hostPath}/claim`, 'POST', { worker });
         expect(await claimed.json()).toMatchObject({ claimed_by: worker });
-        const holding = await browser(projectId, `/drive/connections/${first.id}/turns`, 'POST', { content: hold });
+        const holding = await browser(projectId, `/drive/connections/${defined(first).id}/turns`, 'POST', {
+          content: hold,
+        });
         expect(holding.status, await holding.clone().text()).toBe(202);
-        await expect.poll(() => isBusy(first.id), DRIVE_POLL).toBe(true);
+        await expect.poll(() => isBusy(defined(first).id), DRIVE_POLL).toBe(true);
         const queuedDelivery = await reply(queued);
-        expect(queuedDelivery).toEqual({ status: 'queued', note_id: expect.any(String), connection_id: first.id });
+        expect(queuedDelivery).toEqual({
+          status: 'queued',
+          note_id: expect.any(String),
+          connection_id: defined(first).id,
+        });
         expect(await turns(queued.slug)).toEqual([0, 0]);
         await heldTurn.release();
         await expect.poll(() => turns(queued.slug), DRIVE_POLL).toEqual([1, 0]);
-        await expect.poll(() => isBusy(first.id), DRIVE_POLL).toBe(false);
-        expect((await notify(queued, queuedDelivery.note_id, second.id)).status).toBe(409);
+        await expect.poll(() => isBusy(defined(first).id), DRIVE_POLL).toBe(false);
+        expect((await notify(queued, queuedDelivery.note_id, defined(second).id)).status).toBe(409);
         expect(await turns(queued.slug)).toEqual([1, 0]);
 
         const choose = await ask('choose');
@@ -438,12 +448,16 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
           expect.arrayContaining([first, second].map(({ id, tool }) => ({ id, tool, worker: `${tool}-${id}` }))),
         );
         expect(await turns(choose.slug)).toEqual([0, 0]);
-        const selected = await notify(choose, chooser.note_id, second.id);
+        const selected = await notify(choose, chooser.note_id, defined(second).id);
         expect(selected.status, await selected.clone().text()).toBe(200);
-        expect(await selected.json()).toEqual({ status: 'sent', note_id: chooser.note_id, connection_id: second.id });
+        expect(await selected.json()).toEqual({
+          status: 'sent',
+          note_id: chooser.note_id,
+          connection_id: defined(second).id,
+        });
         await expect.poll(() => turns(choose.slug), DRIVE_POLL).toEqual([0, 1]);
-        await expect.poll(() => isBusy(second.id), DRIVE_POLL).toBe(false);
-        expect((await notify(choose, chooser.note_id, first.id)).status).toBe(409);
+        await expect.poll(() => isBusy(defined(second).id), DRIVE_POLL).toBe(false);
+        expect((await notify(choose, chooser.note_id, defined(first).id)).status).toBe(409);
         expect(await turns(choose.slug)).toEqual([0, 1]);
       } finally {
         await heldTurn.release();

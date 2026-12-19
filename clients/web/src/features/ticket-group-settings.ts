@@ -136,12 +136,13 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     const destinations = listed(current.id)
       .filter((other) => other.id !== group.id && !other.legacy)
       .map(destination);
-    if (destinations.length === 0) return;
+    const [first] = destinations;
+    if (!first) return;
     ticketGroupMergeDialog.value = {
       projectId: current.id,
       groups: [summary(group)],
       destinations,
-      into: destinations[0].id,
+      into: first.id,
       session: ++session,
     };
   }
@@ -151,12 +152,13 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     if (!current || ticketGroupOperation.value) return;
     const groups = selectedGroups(current.id),
       destinations = groups.filter((group) => !group.legacy).map(destination);
-    if (groups.length < 2 || destinations.length === 0) return;
+    const [first] = destinations;
+    if (groups.length < 2 || !first) return;
     ticketGroupMergeDialog.value = {
       projectId: current.id,
       groups: groups.map(summary),
       destinations,
-      into: destinations[0].id,
+      into: first.id,
       session: ++session,
     };
   }
@@ -178,7 +180,7 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     // The dialog closes at once; the banner carries the running merge, so the page stays usable.
     ticketGroupMergeDialog.value = undefined;
     const title =
-      sources.length === 1
+      sources.length === 1 && sources[0]
         ? `Merging ${sources[0].name} into ${into.name}`
         : `Merging ${sources.length} groups into ${into.name}`;
     await run(
@@ -238,7 +240,7 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     if (!current || ticketGroupOperation.value) return;
     const groups = selectedGroups(current.id);
     if (groups.length < 2) {
-      if (groups.length === 1) await remove(groups[0].id);
+      if (groups.length === 1 && groups[0]) await remove(groups[0].id);
       return;
     }
     const members = groups.reduce((sum, group) => sum + group.count, 0);
@@ -293,7 +295,7 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     const members = legacy.reduce((sum, group) => sum + group.count, 0),
       names = quoted(legacy.map((group) => group.name));
     const confirmed = await confirm({
-      title: legacy.length === 1 ? `Migrate “${legacy[0].name}”?` : `Migrate ${legacy.length} groups?`,
+      title: legacy.length === 1 && legacy[0] ? `Migrate “${legacy[0].name}”?` : `Migrate ${legacy.length} groups?`,
       message:
         members > 0
           ? `${names} ${legacy.length === 1 ? 'gets a group id' : 'get group ids'}, and ${tickets(members)} ${members === 1 ? 'is' : 'are'} updated to use ${legacy.length === 1 ? 'it' : 'them'}. Tickets keep their groups.`

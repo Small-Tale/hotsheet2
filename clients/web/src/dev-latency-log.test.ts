@@ -42,8 +42,8 @@ describe('dev latency log', () => {
       .split('\n')
       .map((line) => JSON.parse(line) as { label: string; page?: string });
     expect(lines.map((line) => line.label)).toEqual(['click a', 'click b', 'click c']);
-    expect(lines[0].page).toBe('/');
-    expect(lines[2].page).toBeUndefined();
+    expect(lines[0]?.page).toBe('/');
+    expect(lines[2]?.page).toBeUndefined();
     expect(log.recent().map((entry) => entry.label)).toEqual(['click a', 'click b', 'click c']);
     expect(warnings[0]).toContain('Slow interaction: click a took 420 ms');
     expect(warnings[0]).toContain(file);

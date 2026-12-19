@@ -62,7 +62,8 @@ export function announcerLevel(
 }
 
 interface Group {
-  members: AnnouncerReelItem[];
+  // A group opens with its first step, so it is never empty.
+  members: [AnnouncerReelItem, ...AnnouncerReelItem[]];
   steps: AnnouncedStep[];
   start: number;
   closed: boolean;
@@ -123,7 +124,8 @@ const UNSPOKEN_HEADLINES: ReadonlySet<string> = new Set(['ticket', 'build', 'ins
  * pushes, permissions, questions, and blocks are said.
  */
 export function announcerSpeaks(entry: Pick<AnnouncerEntry, 'level' | 'members'>): boolean {
-  const highlight = entry.members.length === 1 ? ticketHighlight(entry.members[0].event) : undefined;
+  const [only] = entry.members;
+  const highlight = only && entry.members.length === 1 ? ticketHighlight(only.event) : undefined;
   if (highlight) return highlight.speak;
   if (entry.level !== 'headline') return false;
   if (entry.members.every((member) => UNSPOKEN_KINDS.has(member.event.kind))) return false;
@@ -140,6 +142,7 @@ export function nextSettleAt(entries: readonly AnnouncerEntry[], options: Editor
   for (const entry of entries) {
     if (entry.settled) continue;
     const first = entry.members[0];
+    if (!first) continue;
     const start = options.receivedAt?.(first.key) ?? Date.parse(first.event.ts);
     const at = (Number.isFinite(start) ? start : 0) + windowMs;
     if (earliest === undefined || at < earliest) earliest = at;
@@ -150,7 +153,7 @@ export function nextSettleAt(entries: readonly AnnouncerEntry[], options: Editor
 function groupEntry(group: Group, settled: boolean): AnnouncerEntry {
   const [first] = group.members;
   if (group.members.length === 1) return { ...first, members: group.members, level: 'routine', settled };
-  const last = group.members[group.members.length - 1];
+  const last = group.members[group.members.length - 1] ?? first;
   const phrase = groupPhrase(group.steps);
   // Spoken in the first person (HS2-G3HJZH); shown with the tool's name.
   const spoken = `I ${phrase}.`;
@@ -192,17 +195,17 @@ export function groupPhrase(steps: readonly AnnouncedStep[]): string {
     const unnamed = edits.some((step) => !step.files?.length);
     if (!unnamed && files.length <= 2) parts.push(`edited ${spokenList(files)}`);
     else if (files.length > 2) parts.push(`edited ${files.length} files`);
-    else if (edits.length === 1) parts.push(edits[0].phrase);
+    else if (edits.length === 1 && edits[0]) parts.push(edits[0].phrase);
     else parts.push('changed files');
   }
   const exploring = steps.filter((step) => EXPLORING.has(step.category));
-  if (exploring.length === 1) parts.push(exploring[0].phrase);
+  if (exploring.length === 1 && exploring[0]) parts.push(exploring[0].phrase);
   else if (exploring.length > 1) {
     const term = exploring.find((step) => step.term)?.term;
     parts.push(term ? `looked through the code for ${term}` : 'looked through the code');
   }
   const tickets = [...new Set(steps.filter((step) => step.category === 'ticket-work').map((step) => step.phrase))];
-  if (tickets.length === 1) parts.push(tickets[0]);
+  if (tickets.length === 1 && tickets[0] !== undefined) parts.push(tickets[0]);
   else if (tickets.length > 1) parts.push('worked on tickets');
   const ran = [
     ...new Set(

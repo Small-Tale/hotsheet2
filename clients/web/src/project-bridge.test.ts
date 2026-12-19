@@ -74,6 +74,7 @@ import {
   toolBinary,
 } from './project-bridge';
 import { ServerStartStatus } from './server-start-status';
+import { defined } from './test-defined';
 
 // HS2-R4XTCB: Windows has no POSIX modes; Node reports 0o666 for a writable private entry.
 const privateMode = (posix: number): number => (process.platform === 'win32' ? 0o666 : posix);
@@ -943,7 +944,7 @@ describe('projectScopedServerPath', () => {
       routes = [...source.matchAll(/"\/checkouts\/\{reference\}(\/command[^"]*)"/g)].map((match) => match[1]);
     expect(routes).toEqual(expect.arrayContaining(['/commands/{id}/run', '/commands/{id}/launches']));
     for (const route of routes) {
-      const path = route.replaceAll(/\{[^}]+\}/g, 'x');
+      const path = defined(route).replaceAll(/\{[^}]+\}/g, 'x');
       expect(projectScopedServerPath('project one', path), route).toBe(`/checkouts/project%20one${path}`);
     }
   });
@@ -1108,7 +1109,7 @@ describe('native folder chooser', () => {
       expect(calls.map(({ command }) => command)).toEqual(Array(4).fill(binary));
       const bootstraps = calls.filter((call) => call.args.includes('bootstrap'));
       expect(bootstraps).toHaveLength(2);
-      expect(bootstraps[0].args).toEqual(projectBootstrapArgs(canonicalProject, store));
+      expect(bootstraps[0]?.args).toEqual(projectBootstrapArgs(canonicalProject, store));
       expect(bootstraps[1]).toEqual(bootstraps[0]);
     } finally {
       vi.unstubAllEnvs();

@@ -10,6 +10,7 @@ import {
   DESKTOP_STORAGE_PATH,
   DESKTOP_STORAGE_VALUE_LIMIT,
 } from './desktop-storage-contract';
+import { defined } from './test-defined';
 
 // HS2-R4XTCB: Windows has no POSIX modes; Node reports 0o666 for a writable private entry.
 const privateMode = (posix: number): number => (process.platform === 'win32' ? 0o666 : posix);
@@ -84,7 +85,7 @@ describe('private desktop storage bridge (HS2-RKZKX7)', () => {
       ['hotsheet.' + 'x'.repeat(512), 'x'],
       ['hotsheet.large', 'x'.repeat(DESKTOP_STORAGE_VALUE_LIMIT + 1)],
     ]) {
-      expect((await app.request(url, put(key, value))).status).toBe(400);
+      expect((await app.request(url, put(defined(key), defined(value)))).status).toBe(400);
     }
     expect((await app.request(url, { ...put('hotsheet.valid', 'x'), body: '{' })).status).toBe(400);
     expect(await (await app.request(url)).json()).toEqual([]);

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { Project } from '../interactions/types';
 import { TERMINAL_DASHBOARD_VISIBILITY_SCOPE } from '../terminal-visibility';
+import { defined } from '../test-defined';
 import { createTerminalDashboardController } from './terminal-dashboard';
 
 const project = (id: string): Project => ({
@@ -89,7 +90,7 @@ describe('terminal dashboard owner (HS2-ZJ67VE)', () => {
       state.terminalGroups.value.find((group) => group.projectId === 'a')?.sessions.map((session) => session.id),
     ).toEqual(['t1']);
     expect(state.terminalGroups.value.find((group) => group.projectId === 'b')?.sessions).toEqual([]);
-    expect(state.terminalGroups.value[0].sessions[0].cwd).toBe('/work/b');
+    expect(state.terminalGroups.value[0]?.sessions[0]?.cwd).toBe('/work/b');
     state.controller.dispose();
   });
 
@@ -104,7 +105,7 @@ describe('terminal dashboard owner (HS2-ZJ67VE)', () => {
       ),
     );
     await state.controller.refreshTerminalDashboard();
-    expect(state.terminalGroups.value[0].sessions.map((session) => session.id)).toEqual(['t1']);
+    expect(state.terminalGroups.value[0]?.sessions.map((session) => session.id)).toEqual(['t1']);
     state.controller.dispose();
   });
 
@@ -135,11 +136,11 @@ describe('terminal dashboard owner (HS2-ZJ67VE)', () => {
     state.controller.supersedeTerminalSnapshots('missing');
     expect(fetchMock).toHaveBeenCalledTimes(3);
     await vi.waitFor(() => {
-      expect(state.terminalGroups.value[0].sessions[0].title).toBe('Quality shell');
+      expect(state.terminalGroups.value[0]?.sessions[0]?.title).toBe('Quality shell');
     });
     answerStale(terminals(['t1']));
     await stale;
-    expect(state.terminalGroups.value[0].sessions[0].title).toBe('Quality shell');
+    expect(state.terminalGroups.value[0]?.sessions[0]?.title).toBe('Quality shell');
     // Both reads settled: a later rename reads nothing.
     state.controller.supersedeTerminalSnapshots('a');
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -150,7 +151,7 @@ describe('terminal dashboard owner (HS2-ZJ67VE)', () => {
     const state = owner();
     fetchMock.mockResolvedValueOnce(terminals(['t1', 't2']));
     await state.controller.refreshTerminalDashboard();
-    expect(state.terminalGroups.value[0].sessions.map((session) => [session.id, session.title])).toEqual([
+    expect(state.terminalGroups.value[0]?.sessions.map((session) => [session.id, session.title])).toEqual([
       ['t1', expect.any(String)],
       ['t2', 'Renamed'],
     ]);
@@ -160,14 +161,14 @@ describe('terminal dashboard owner (HS2-ZJ67VE)', () => {
     // A failed refresh is not a resumed session: the previous snapshot stays.
     fetchMock.mockRejectedValueOnce(new Error('offline'));
     await state.controller.refreshTerminalDashboard(true);
-    expect(state.terminalGroups.value[0].sessions).toHaveLength(2);
+    expect(state.terminalGroups.value[0]?.sessions).toHaveLength(2);
     // Drawer order is remembered across a refresh and interleaves AI chats.
     state.controller.persistDrawerTabOrder('a', ['t2', 'ai-chat:c', 't1']);
-    expect(state.terminalGroups.value[0].sessions.map((session) => session.id)).toEqual(['t2', 't1']);
+    expect(state.terminalGroups.value[0]?.sessions.map((session) => session.id)).toEqual(['t2', 't1']);
     expect(state.controller.currentDrawerTabIds('a')).toEqual(['t2', 'ai-chat:c', 't1']);
     fetchMock.mockResolvedValueOnce(terminals(['t1', 't2']));
     await state.controller.refreshTerminalDashboard();
-    expect(state.terminalGroups.value[0].sessions.map((session) => session.id)).toEqual(['t2', 't1']);
+    expect(state.terminalGroups.value[0]?.sessions.map((session) => session.id)).toEqual(['t2', 't1']);
   });
 
   it('reports an empty load, ignores a superseded loud refresh, and resolves visibility scopes', async () => {
@@ -199,7 +200,7 @@ describe('terminal dashboard owner (HS2-ZJ67VE)', () => {
     state.terminalGroups.value = [
       {
         ...state.terminalGroups.value[0],
-        sessions: [{ ...state.terminalGroups.value[0].sessions[0], halt: { at: 'y' } }],
+        sessions: [{ ...defined(state.terminalGroups.value[0]).sessions[0], halt: { at: 'y' } }],
       },
     ] as never;
     await state.controller.clearTerminalHalt('a:t1');

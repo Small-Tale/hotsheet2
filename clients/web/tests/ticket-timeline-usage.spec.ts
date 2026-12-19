@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { openTicketOnPhone, ticketReader } from './phone-stack';
@@ -201,7 +202,7 @@ for (const width of [1280, 768, 390]) {
     });
     expect(new Set([...edges.times, ...edges.elapsed]).size).toBe(1);
     expect(new Set([...edges.titles, ...edges.usage]).size).toBe(1);
-    expect(edges.usage[0]).toBeGreaterThan(edges.elapsed[0]);
+    expect(edges.usage[0]).toBeGreaterThan(defined(edges.elapsed[0]));
     // The time reads in the event title's weight, unlike the quiet elapsed-time labels.
     const weights = await timeline.evaluate((node) => ({
       time: Number(getComputedStyle(node.querySelector('.ticket-timeline__list time')!).fontWeight),
@@ -290,7 +291,7 @@ for (const width of [1280, 390])
     const timeline = page.locator('[data-component="ticket-timeline"]');
     await expect(timeline.locator('[data-component="value-table"]')).toHaveCount(0);
 
-    currentUsage = { ...currentUsage, events: [usage.events[3]] };
+    currentUsage = { ...currentUsage, events: [defined(usage.events[3])] };
     await page.getByRole('tab', { name: 'Info' }).click();
     await page.getByRole('tab', { name: 'Timeline' }).click();
     await expect(timeline.locator('[data-component="value-table"]')).toContainText('25K tokens');
@@ -299,7 +300,7 @@ for (const width of [1280, 390])
       fullPage: width === 390,
     });
 
-    currentUsage = { ...currentUsage, events: [usage.events[3], usage.events[0]] };
+    currentUsage = { ...currentUsage, events: [defined(usage.events[3]), defined(usage.events[0])] };
     await page.getByRole('tab', { name: 'Info' }).click();
     await page.getByRole('tab', { name: 'Timeline' }).click();
     await expect(timeline.locator('[data-component="value-table"]')).toContainText('63K tokens');
@@ -443,12 +444,12 @@ for (const width of [1280, 390]) {
     // Slices follow one another along the track, and the estimate continues where the elapsed slice ends.
     for (const [index, bar] of geometry.entries()) {
       expect(bar.inside).toBe(true);
-      if (index > 0) expect(bar.start).toBeGreaterThanOrEqual(geometry[index - 1].start - 0.01);
+      if (index > 0) expect(bar.start).toBeGreaterThanOrEqual(defined(geometry[index - 1]).start - 0.01);
     }
-    expect(geometry[2].start).toBeCloseTo(5 / 60, 1);
-    expect(geometry[2].end).toBeCloseTo(35 / 60, 1);
-    expect(geometry[3].estimate![0]).toBeCloseTo(45 / 60, 1);
-    expect(geometry[3].estimate![1]).toBeCloseTo(1, 1);
+    expect(geometry[2]?.start).toBeCloseTo(5 / 60, 1);
+    expect(geometry[2]?.end).toBeCloseTo(35 / 60, 1);
+    expect(geometry[3]?.estimate![0]).toBeCloseTo(45 / 60, 1);
+    expect(geometry[3]?.estimate![1]).toBeCloseTo(1, 1);
     // Every bar shares one right edge, beside its step title.
     expect(
       new Set(await bars.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().right))))

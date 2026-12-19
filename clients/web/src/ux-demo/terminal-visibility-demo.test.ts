@@ -24,10 +24,10 @@ describe('TerminalVisibilityDialog demo', () => {
     expect(markup).not.toContain('aria-label="Hide AI"');
     toggleTerminalVisibilityDemoType('chat');
     setAllTerminalVisibilityDemo(true);
-    expect(terminalVisibilityDemoState.value.groups[1].hiddenKeys).toContain('demo:ai-chat:demo');
+    expect(terminalVisibilityDemoState.value.groups[1]?.hiddenKeys).toContain('demo:ai-chat:demo');
     closeTerminalVisibilityDemo();
     showTerminalVisibilityDemo();
-    expect(terminalVisibilityDemoState.value.groups[1].hiddenTypes).toEqual(['shell', 'ai', 'chat']);
+    expect(terminalVisibilityDemoState.value.groups[1]?.hiddenTypes).toEqual(['shell', 'ai', 'chat']);
     toggleTerminalVisibilityDemoType('chat');
     setAllTerminalVisibilityDemo(true);
     markup = String(TerminalVisibilityDialogDemo());
@@ -66,10 +66,10 @@ describe('TerminalVisibilityDialog demo', () => {
     // The seeded Focus group hides the development server, so the heading shows all.
     expect(String(TerminalVisibilityDialogDemo())).toContain('aria-label="Show All Demo project Items"');
     toggleTerminalVisibilityDemoProject('demo');
-    expect(terminalVisibilityDemoState.value.groups[1].hiddenKeys).toEqual([]);
+    expect(terminalVisibilityDemoState.value.groups[1]?.hiddenKeys).toEqual([]);
     expect(String(TerminalVisibilityDialogDemo())).toContain('aria-label="Hide All Demo project Items"');
     toggleTerminalVisibilityDemoProject('demo');
-    expect(terminalVisibilityDemoState.value.groups[1].hiddenKeys).toEqual([
+    expect(terminalVisibilityDemoState.value.groups[1]?.hiddenKeys).toEqual([
       'demo:ai',
       'demo:server',
       'demo:ai-chat:demo',

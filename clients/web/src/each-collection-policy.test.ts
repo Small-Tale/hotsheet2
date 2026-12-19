@@ -4,6 +4,8 @@ import { extname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { defined } from './test-defined';
+
 /**
  * Hot-path collections render through a keyed Kerf `each()` (HS2-7PRNC5). Kerf rebuilds a mount's
  * whole template on every pass; a keyed `each()` memoizes each row, so an app pass that changes
@@ -126,6 +128,7 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/permission-rules-settings.tsx#ruleRows': [1, 'settings'],
   'components/project-close-dialog.tsx#ProjectCloseDialog': [1, 'dialog'],
   'components/project-restore-error.tsx#ProjectRestoreError': [1, 'view'],
+  'components/project-summary.tsx#ProjectSummary': [1, 'bounded'],
   'components/project-tab-bar.tsx#ProjectTabBar': [1, 'bounded'],
   'components/provider-queue-preview.tsx#ProviderQueuePreview': [1, 'settings'],
   'components/provider-setup-form.tsx#ProviderSetupForm': [4, 'settings'],
@@ -316,7 +319,7 @@ describe('JSX .map() collection policy (HS2-7PRNC5)', () => {
       for (const [name, count] of Object.entries(mapCollectionSites(path, readFileSync(path, 'utf8')))) {
         const key = `${file}#${name}`;
         const reason = Object.hasOwn(MAP_COLLECTIONS, key)
-          ? MAP_COLLECTIONS[key][1]
+          ? defined(MAP_COLLECTIONS[key])[1]
           : 'unlisted: use each() or add a reason';
         found[key] = [count, reason];
       }

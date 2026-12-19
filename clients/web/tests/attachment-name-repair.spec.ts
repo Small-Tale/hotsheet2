@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 
 import { expect, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -32,10 +33,10 @@ test('repairs an unsafe attachment filename from the ticket recovery panel (HS2-
       const proof = join(root, 'screen.png');
       await writeFile(proof, 'synthetic');
       const [file] = await ticketFiles(join(store, 'tickets'));
-      const slug = /^slug: (.+)$/m.exec(await readFile(file, 'utf8'))![1];
+      const slug = defined(/^slug: (.+)$/m.exec(await readFile(defined(file), 'utf8'))![1]);
       await hs('attach', slug, proof);
-      const text = await readFile(file, 'utf8');
-      await writeFile(file, text.replace('filename: screen.png', 'filename: shots\\screen.png'));
+      const text = await readFile(defined(file), 'utf8');
+      await writeFile(defined(file), text.replace('filename: screen.png', 'filename: shots\\screen.png'));
     },
   });
   try {
@@ -88,7 +89,7 @@ test('repairs an unsafe attachment filename from the ticket recovery panel (HS2-
     await expect(page.locator('.app-toast')).toContainText(/Repaired attachment names in HS2-/);
     await expect(row).toHaveCount(0);
     const [file] = await ticketFiles(join(server.store, 'tickets'));
-    expect(await readFile(file, 'utf8')).toContain('filename: screen.png');
+    expect(await readFile(defined(file), 'utf8')).toContain('filename: screen.png');
     await page.screenshot({ path: testInfo.outputPath('hs2-39ct3j-repaired-1280.png') });
   } finally {
     await server.stop(page);

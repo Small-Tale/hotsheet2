@@ -469,11 +469,6 @@
       "count": 1
     }
   },
-  "src/ux-demo/ticket-guidance-settings-demo.tsx": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "src/ux-demo/worker-columns-demo.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2

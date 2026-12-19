@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { MediaAnnotation } from '../api';
 import type { GalleryAnnotationTool } from '../gallery-annotation-editor';
+import { defined } from '../test-defined';
 import {
   AttachmentGallery,
   attachmentGalleryAnnotationTolerance,
@@ -212,22 +213,28 @@ describe('AttachmentGallery', () => {
     expect(markupMode.match(/data-tone="dark"/g)).toHaveLength(4);
   });
   it('cycles previous and next from canonical URLs and aliases', () => {
-    const aliased = [images[0], { ...images[1], aliases: ['/tickets/HS2-DEMO/attachments/by-name/b.svg'] }];
+    const aliased = [
+      defined(images[0]),
+      { ...defined(images[1]), aliases: ['/tickets/HS2-DEMO/attachments/by-name/b.svg'] },
+    ];
     expect(attachmentGalleryShiftUrl(aliased, '/b.svg', -1)).toBe('/a.png');
     expect(attachmentGalleryShiftUrl(aliased, '/a.png', 1)).toBe('/b.svg');
     expect(attachmentGalleryShiftUrl(aliased, '/tickets/HS2-DEMO/attachments/by-name/b.svg', 1)).toBe('/a.png');
     expect(attachmentGalleryShiftUrl(aliased, '/missing.png', 1)).toBeUndefined();
   });
   it('selects an attachment through its Markdown by-name URL alias', () => {
-    const aliased = [images[0], { ...images[1], aliases: ['/tickets/HS2-DEMO/attachments/by-name/b.svg'] }];
+    const aliased = [
+      defined(images[0]),
+      { ...defined(images[1]), aliases: ['/tickets/HS2-DEMO/attachments/by-name/b.svg'] },
+    ];
     const alias = '/tickets/HS2-DEMO/attachments/by-name/b.svg';
     expect(attachmentGalleryImageIndex(aliased, alias)).toBe(1);
     expect(String(AttachmentGallery({ images: aliased, activeUrl: alias }))).toContain('Image 2 of 2: b.svg');
   });
   it('uses durable attachment identity before an ambiguous shared alias', () => {
     const ambiguous = [
-      { ...images[0], ticket: 'HS2-DEMO', attachmentId: 'A1', aliases: ['/shared.png'] },
-      { ...images[1], ticket: 'HS2-DEMO', attachmentId: 'A2', aliases: ['/shared.png'] },
+      { ...defined(images[0]), ticket: 'HS2-DEMO', attachmentId: 'A1', aliases: ['/shared.png'] },
+      { ...defined(images[1]), ticket: 'HS2-DEMO', attachmentId: 'A2', aliases: ['/shared.png'] },
     ];
     expect(
       attachmentGallerySelectionUrl(ambiguous, {
@@ -438,7 +445,7 @@ describe('AttachmentGallery', () => {
     expect(styledMarkup).toContain('aria-label="Start arrow head"');
     expect(styledMarkup).toContain('aria-label="End arrow head"');
     const wingDistance = (width: number, height: number) => {
-      const wing = attachmentGalleryArrowEnds(arrow, width, height)[0].path!.match(
+      const wing = defined(attachmentGalleryArrowEnds(arrow, width, height)[0]).path!.match(
         /^M ([\d.-]+),([\d.-]+) L 1000,1000/,
       )!;
       return Math.hypot(

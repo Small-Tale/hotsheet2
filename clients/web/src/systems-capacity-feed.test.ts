@@ -4,6 +4,7 @@ import type { OrchestrationCapacity } from './api';
 import type { RealtimeSubscriber } from './realtime-channel';
 import { SYSTEMS_CAPACITY_TOPIC } from './realtime-protocol';
 import { createSystemsCapacityFeeds, type SystemsCapacityChannel } from './systems-capacity-feed';
+import { defined } from './test-defined';
 import { systemsDemoCapacity } from './ux-demo/systems-fixtures';
 
 const snapshot = (version: string | undefined, free = 1000): OrchestrationCapacity => {
@@ -76,13 +77,13 @@ describe('HS2-DR0ZSQ Systems capacity streams', () => {
     expect(feeds.states.value.has('local')).toBe(false);
     host.supports(true);
     host.latest({ state: 'ready', capacity: snapshot('topic', 2500) });
-    reads[0].resolve(snapshot('opening', 1200));
+    defined(reads[0]).resolve(snapshot('opening', 1200));
     await settle();
     expect(feeds.states.value.get('local')?.capacity?.version).toBe('topic');
     expect(reads).toHaveLength(1);
     feeds.stop();
     expect(host.stop).toHaveBeenCalledTimes(1);
-    expect(reads[0].signal.aborted).toBe(true);
+    expect(reads[0]?.signal.aborted).toBe(true);
     host.latest({ state: 'ready', capacity: snapshot('after-hide') });
     expect(feeds.states.value.get('local')?.capacity?.version).toBe('topic');
   });
@@ -94,20 +95,20 @@ describe('HS2-DR0ZSQ Systems capacity streams', () => {
     feeds.sync([{ machineId: 'local', projectId: 'p1', channel: host.channel }]);
     host.supports(false);
     expect(reads).toHaveLength(1);
-    reads[0].resolve(snapshot('legacy'));
+    defined(reads[0]).resolve(snapshot('legacy'));
     await settle();
-    expect(reads[1].after).toBe('legacy');
+    expect(reads[1]?.after).toBe('legacy');
     host.supports(true);
-    expect(reads[1].signal.aborted).toBe(true);
+    expect(reads[1]?.signal.aborted).toBe(true);
     host.latest({ state: 'ready', capacity: snapshot('topic') });
-    reads[1].resolve(snapshot('late'));
+    defined(reads[1]).resolve(snapshot('late'));
     await settle();
     expect(feeds.states.value.get('local')?.capacity?.version).toBe('topic');
 
     host.latest({ state: 'unavailable' });
-    expect(reads[2].after).toBe('topic');
+    expect(reads[2]?.after).toBe('topic');
     feeds.stop();
-    expect(reads[2].signal.aborted).toBe(true);
+    expect(reads[2]?.signal.aborted).toBe(true);
   });
 
   it('discards inherited values across a same-ID host route replacement (HS2-5K3XFW)', async () => {
@@ -120,7 +121,7 @@ describe('HS2-DR0ZSQ Systems capacity streams', () => {
     first.latest({ state: 'ready', capacity: snapshot('old') });
     feeds.sync([{ machineId: 'remote', projectId: 'r1', channel: replacement.channel }]);
     expect(first.stop).toHaveBeenCalledTimes(1);
-    expect(reads[0].signal.aborted).toBe(true);
+    expect(reads[0]?.signal.aborted).toBe(true);
     expect(feeds.states.value.has('remote')).toBe(false);
     first.latest({ state: 'ready', capacity: snapshot('stale') });
     replacement.supports(true);
@@ -137,23 +138,23 @@ describe('HS2-DR0ZSQ Systems capacity streams', () => {
     feeds.sync([{ machineId: 'local', projectId: 'p1' }]);
     await settle();
     expect(reads.map((item) => [item.projectId, item.after])).toEqual([['p1', undefined]]);
-    reads[0].resolve(snapshot('v1'));
+    defined(reads[0]).resolve(snapshot('v1'));
     await settle();
     expect(feeds.states.value.get('local')?.capacity?.version).toBe('v1');
-    expect(reads[1].after).toBe('v1');
+    expect(reads[1]?.after).toBe('v1');
     // The server held the read past the floor and answered unchanged: no new report, no backoff.
     clock += 8000;
     const before = feeds.states.value;
-    reads[1].resolve(snapshot('v1'));
+    defined(reads[1]).resolve(snapshot('v1'));
     await settle();
     expect(feeds.states.value).toBe(before);
     expect(delay).not.toHaveBeenCalled();
-    expect(reads[2].after).toBe('v1');
-    reads[2].resolve(snapshot('v2', 500));
+    expect(reads[2]?.after).toBe('v1');
+    defined(reads[2]).resolve(snapshot('v2', 500));
     await settle();
     expect(feeds.states.value.get('local')?.capacity?.memory.free_mb).toBe(500);
     feeds.stop();
-    expect(reads[3].signal.aborted).toBe(true);
+    expect(reads[3]?.signal.aborted).toBe(true);
     expect(feeds.running()).toEqual([]);
   });
 
@@ -169,9 +170,9 @@ describe('HS2-DR0ZSQ Systems capacity streams', () => {
     });
     feeds.sync([{ machineId: 'local', projectId: 'p1' }]);
     await settle();
-    reads[0].resolve(snapshot('v1'));
+    defined(reads[0]).resolve(snapshot('v1'));
     await settle();
-    reads[1].reject(new TypeError('Failed to fetch'));
+    defined(reads[1]).reject(new TypeError('Failed to fetch'));
     await settle();
     expect(feeds.states.value.get('local')).toEqual({
       capacity: snapshot('v1'),
@@ -179,8 +180,8 @@ describe('HS2-DR0ZSQ Systems capacity streams', () => {
     });
     expect(waits).toEqual([1000]);
     // After a failure the stream forgets its version and reads at once again.
-    expect(reads[2].after).toBeUndefined();
-    reads[2].resolve(snapshot('v1'));
+    expect(reads[2]?.after).toBeUndefined();
+    defined(reads[2]).resolve(snapshot('v1'));
     await settle();
     expect(feeds.states.value.get('local')).toEqual({ capacity: snapshot('v1') });
     feeds.stop();
@@ -204,15 +205,15 @@ describe('HS2-DR0ZSQ Systems capacity streams', () => {
     expect(reads).toHaveLength(2);
     feeds.sync([{ machineId: 'remote:a', projectId: 'r2' }]);
     await settle();
-    expect(reads[0].signal.aborted).toBe(true);
-    expect(reads[1].signal.aborted).toBe(true);
-    expect(reads[2].projectId).toBe('r2');
+    expect(reads[0]?.signal.aborted).toBe(true);
+    expect(reads[1]?.signal.aborted).toBe(true);
+    expect(reads[2]?.projectId).toBe('r2');
     expect(feeds.running()).toEqual(['remote:a']);
     // A late answer from the stopped stream is ignored.
-    reads[1].resolve(snapshot('old'));
+    defined(reads[1]).resolve(snapshot('old'));
     await settle();
     expect(feeds.states.value.has('remote:a')).toBe(false);
-    reads[2].resolve(snapshot('new'));
+    defined(reads[2]).resolve(snapshot('new'));
     await settle();
     expect(feeds.states.value.get('remote:a')?.capacity?.version).toBe('new');
     // Empty, then refilled: the machine reads again from the start, its last reading kept meanwhile.
@@ -239,13 +240,13 @@ describe('HS2-DR0ZSQ Systems capacity streams', () => {
     });
     feeds.sync([{ machineId: 'local', projectId: 'p1' }]);
     await settle();
-    reads[0].resolve(snapshot(undefined));
+    defined(reads[0]).resolve(snapshot(undefined));
     await settle();
     expect(feeds.states.value.get('local')?.capacity).toBeDefined();
-    expect(reads[1].after).toBeUndefined();
-    reads[1].resolve(snapshot(undefined));
+    expect(reads[1]?.after).toBeUndefined();
+    defined(reads[1]).resolve(snapshot(undefined));
     await settle();
-    reads[2].resolve(snapshot(undefined));
+    defined(reads[2]).resolve(snapshot(undefined));
     await settle();
     expect(waits).toEqual([1000, 2000]);
     feeds.stop();

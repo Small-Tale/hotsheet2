@@ -6,6 +6,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket } from '../src/api';
+import { defined } from '../src/test-defined';
 import { appCommandModifier, focusTabKey, settingsSelectionModifier } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
@@ -228,7 +229,7 @@ test('HS2-WZ3JGZ renders list groups as segments, aligned and collapsible', asyn
       .filter((ticket) => ticket.group === boardId)
       .map((ticket) => ticket.slug);
     const positions = members.map((slug) => order.indexOf(slug)).sort((a, b) => a - b);
-    expect(positions[2] - positions[0]).toBe(2);
+    expect(defined(positions[2]) - defined(positions[0])).toBe(2);
     // No list surface is drawn behind a group; each segment carries its own.
     expect(await view.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
     const segment = view.locator('.ticket-list__segment').first();
@@ -350,9 +351,9 @@ test('HS2-TX17CM adds tickets to a new or existing group and removes them', asyn
   await withServer(async (server, tickets) => {
     await open(page, server);
     const view = list(page),
-      terminal = tickets['Terminal drawer remembers last tab'],
-      keyboard = tickets['Group headers collapse with keyboard'],
-      onboarding = tickets['Onboarding checklist copy review'];
+      terminal = defined(tickets['Terminal drawer remembers last tab']),
+      keyboard = defined(tickets['Group headers collapse with keyboard']),
+      onboarding = defined(tickets['Onboarding checklist copy review']);
     const menu = page.locator('[data-context-menu="ticket"]');
     const openGroupSubmenu = async () => {
       const item = menu.getByRole('menuitem', { name: 'Add to Group' });
@@ -458,7 +459,7 @@ test('HS2-TX17CM disables grouping with a reason when a provider cannot group', 
     });
     expect(rewritten).toBeGreaterThan(0);
     const view = list(page),
-      target = tickets['Terminal drawer remembers last tab'],
+      target = defined(tickets['Terminal drawer remembers last tab']),
       menu = page.locator('[data-context-menu="ticket"]');
     await rowOf(view, target.slug).click({ button: 'right' });
     const item = menu.locator('[data-context-submenu="group"]');
@@ -506,9 +507,9 @@ test('HS2-4AYKJK drags a board group to another column, collapsed members includ
       completed = columns.locator('[data-column-id="completed"]'),
       notStarted = columns.locator('[data-column-id="not-started"]'),
       menu = page.locator('[data-ticket-group-menu="true"]'),
-      persist = tickets['Persist column widths per view'],
-      flicker = tickets['Fix flicker when board reconnects'],
-      drag_ = tickets['Drag tickets between columns keeps order'];
+      persist = defined(tickets['Persist column widths per view']),
+      flicker = defined(tickets['Fix flicker when board reconnects']),
+      drag_ = defined(tickets['Drag tickets between columns keeps order']);
     const started = group(columns, BOARD, 'started');
     await expect(started.locator('[data-ticket-slug]')).toHaveCount(2);
     await expect(started).toHaveAttribute('draggable', 'true');
@@ -550,7 +551,7 @@ test('HS2-4AYKJK drags a board group to another column, collapsed members includ
 
     // A collapsed group drags as a whole: its hidden member moves too.
     const searchNotStarted = group(columns, SEARCH, 'not-started'),
-      hidden = tickets['Document group: search syntax'];
+      hidden = defined(tickets['Document group: search syntax']);
     await searchNotStarted.locator('[data-action="toggle-ticket-group"]').click();
     await expect(searchNotStarted.locator('[data-ticket-slug]')).toHaveCount(0);
     await drag(page, searchNotStarted.locator('[data-component="list-header"]'), completed);
@@ -579,8 +580,8 @@ test('HS2-PRXD39 drags tickets into and out of groups @ci-webkit', async ({ page
   await withServer(async (server, tickets) => {
     await open(page, server);
     const view = list(page),
-      terminal = tickets['Terminal drawer remembers last tab'],
-      keyboard = tickets['Group headers collapse with keyboard'],
+      terminal = defined(tickets['Terminal drawer remembers last tab']),
+      keyboard = defined(tickets['Group headers collapse with keyboard']),
       target = group(view, SEARCH);
     // Dragging over a group outlines the whole group; there is no insertion line.
     await drag(page, rowOf(view, terminal.slug), target.locator('[data-component="list-header"]'), async () => {
@@ -612,7 +613,7 @@ test('HS2-PRXD39 drags tickets into and out of groups @ci-webkit', async ({ page
     // so the drop changes only the status.
     await showView(page, 'Columns View');
     const columns = board(page),
-      onboarding = tickets['Onboarding checklist copy review'],
+      onboarding = defined(tickets['Onboarding checklist copy review']),
       startedColumn = columns.locator('[data-column-id="started"]'),
       startedSearch = group(columns, SEARCH, 'started');
     await drag(
@@ -694,7 +695,7 @@ test('HS2-55RC78 a group drop while the status drop is still answering keeps bot
     });
     await showView(page, 'Columns View');
     const columns = board(page),
-      onboarding = tickets['Onboarding checklist copy review'],
+      onboarding = defined(tickets['Onboarding checklist copy review']),
       startedColumn = columns.locator('[data-column-id="started"]'),
       startedSearch = group(columns, SEARCH, 'started');
     await drag(page, rowOf(columns, onboarding.slug), startedColumn.locator(':scope > header'));
@@ -717,8 +718,8 @@ test('HS2-1BBXER keeps a column’s drop highlight while the pointer crosses its
     await open(page, server);
     await page.getByLabel('Columns View').click();
     const columns = board(page),
-      onboarding = tickets['Onboarding checklist copy review'],
-      persist = tickets['Persist column widths per view'],
+      onboarding = defined(tickets['Onboarding checklist copy review']),
+      persist = defined(tickets['Persist column widths per view']),
       startedColumn = columns.locator('[data-column-id="started"]'),
       completedColumn = columns.locator('[data-column-id="completed"]'),
       header = group(columns, BOARD, 'started').locator('[data-component="list-header"]'),
@@ -980,13 +981,13 @@ async function clickFrame(target: Locator, modifiers: ('Shift' | 'Meta' | 'Contr
       [box.left + 3, box.top + 3],
       [box.right - 3, box.top + 3],
     ]) {
-      const hit = document.elementFromPoint(x, y);
+      const hit = document.elementFromPoint(x!, y!);
       if (
         hit &&
         hit.closest('[data-component="ticket-group"]') === frame &&
         !hit.closest('[data-action], button, a, input, [role="button"]')
       )
-        return { x: x - box.left, y: y - box.top };
+        return { x: x! - box.left, y: y! - box.top };
     }
     return undefined;
   });
@@ -1015,7 +1016,7 @@ test('HS2-3GHMPB selects a group from its frame, with Cmd/Ctrl toggle and Shift 
     expect(boardMembers).toHaveLength(3);
 
     // No modifier: exactly the group's members, nothing else, and the group keeps its state.
-    await rowOf(view, tickets['Terminal drawer remembers last tab'].slug).click();
+    await rowOf(view, defined(tickets['Terminal drawer remembers last tab']).slug).click();
     await clickFrame(boardGroup);
     await expect.poll(() => selectedIn(view)).toEqual(boardMembers);
     await expect(boardGroup.locator('[data-action="toggle-ticket-group"]')).toHaveAttribute('aria-expanded', 'true');
@@ -1029,7 +1030,7 @@ test('HS2-3GHMPB selects a group from its frame, with Cmd/Ctrl toggle and Shift 
 
     // Shift extends from the anchor (a plain row click) through the group's members, in drawn order.
     const drawn = await slugsIn(view),
-      anchor = tickets['Terminal drawer remembers last tab'].slug;
+      anchor = defined(tickets['Terminal drawer remembers last tab']).slug;
     await rowOf(view, anchor).click();
     await clickFrame(searchGroup, ['Shift']);
     const positions = [anchor, ...searchMembers].map((slug) => drawn.indexOf(slug));
@@ -1084,7 +1085,7 @@ test('HS2-CZ3723 paints group selection while leaving selected ticket options ac
       frame = group(view, SEARCH),
       panel = frame.locator('[data-component="sunken-panel"]'),
       toggle = frame.getByRole('button', { name: /Search syntax, 2 tickets/ }),
-      member = rowOf(frame, tickets['Search parser accepts quoted field values'].slug);
+      member = rowOf(frame, defined(tickets['Search parser accepts quoted field values']).slug);
 
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
@@ -1156,8 +1157,8 @@ test('HS2-XX6HHA a Shift range across a collapsed group takes its hidden members
     // The list draws Onboarding, then the Search group, then Group headers and Terminal drawer.
     await toggleSearch.click();
     await expect(searchGroup.locator('[data-ticket-slug]')).toHaveCount(0);
-    const from = tickets['Onboarding checklist copy review'].slug,
-      to = tickets['Terminal drawer remembers last tab'].slug;
+    const from = defined(tickets['Onboarding checklist copy review']).slug,
+      to = defined(tickets['Terminal drawer remembers last tab']).slug;
     // HS2-EH1Y35: collapsing the group slides every row below it up (ticket motion). A row is held at
     // its first keyframe until its animation starts, so a click can aim at `to` there and land in the
     // space it has just left. Click once the rows are at rest.
@@ -1197,7 +1198,7 @@ test('HS2-XX6HHA a Shift range across a collapsed group takes its hidden members
       );
       // Order is by selection key (HS2-0SB96H); the rows are clicked by slug.
       const rows = [...column.querySelectorAll<HTMLElement>('[data-action="select-ticket-row"]')],
-        firstRow = rows[0],
+        firstRow = rows[0]!,
         lastRow = rows.at(-1)!;
       return {
         first: firstRow.dataset.ticketSlug!,
@@ -1230,7 +1231,7 @@ test('HS2-3SJ5G8 a column header’s Select All and ⌘A include tickets in coll
           .evaluateAll((rows) =>
             rows.map((row) => row.querySelector<HTMLElement>('[data-ticket-slug]')?.dataset.ticketSlug),
           ),
-      slugOf = (title: string) => tickets[title].slug,
+      slugOf = (title: string) => defined(tickets[title]).slug,
       toggle = (column: string, name: string) =>
         group(columns, name, column).locator('[data-action="toggle-ticket-group"]'),
       notStartedSlugs = SEEDS.filter((item) => !item.status).map((item) => slugOf(item.title)),
@@ -1283,7 +1284,7 @@ test('HS2-3SJ5G8 a column header’s Select All and ⌘A include tickets in coll
     const startedTitles = SEEDS.filter((item) => item.status === 'started').map((item) => item.title);
     for (const title of [...startedTitles, 'Terminal drawer remembers last tab'])
       await expect
-        .poll(async () => (await server.request<FullTicket>(`/tickets/${tickets[title].id}`)).priority)
+        .poll(async () => (await server.request<FullTicket>(`/tickets/${defined(tickets[title]).id}`)).priority)
         .toBe('high');
     // A plain click deselects everything else, hidden tickets included.
     await visible.click();
@@ -2205,7 +2206,7 @@ test('HS2-0J112R keeps a long group title inside its header in Columns and List'
     const check = async (container: Locator, label: string) => {
       await container.scrollIntoViewIfNeeded();
       const geometry = await groupHeaderGeometry(container),
-        first = geometry.lines[0],
+        first = defined(geometry.lines[0]),
         last = geometry.lines.at(-1)!;
       expect(geometry.card, `${label} has a first ticket card`).not.toBeNull();
       // The whole title is inside the header, and the header ends above the first card.

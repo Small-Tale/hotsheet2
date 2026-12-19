@@ -256,6 +256,6 @@ describe('direct change-poll slots', () => {
     const stop = slots.onContention(() => undefined);
     expect(opened).toEqual([{ name: 'hotsheet-direct-change-poll', closed: false, posted: [] }]);
     stop();
-    expect(opened[0].closed).toBe(true);
+    expect(opened[0]?.closed).toBe(true);
   });
 });

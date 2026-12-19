@@ -7,6 +7,7 @@ import {
   projectGalleryAnnotations,
   restoreGalleryAnnotations,
 } from './gallery-crop';
+import { defined } from './test-defined';
 
 const original: MediaAnnotation[] = [
   { id: 'inside', x: 3000, y: 3000, width: 1000, height: 1000, text: 'inside' },
@@ -65,7 +66,7 @@ describe('gallery crop coordinates', () => {
     expect(projected.map((item) => item.id)).toEqual(['inside', 'edge']);
     expect(projected[0]).toMatchObject({ x: 2500, y: 5000, width: 2500, height: 2500 });
     expect(projected[1]).toMatchObject({ x: 0, width: 2500 });
-    projected[0].text = 'edited';
+    defined(projected[0]).text = 'edited';
     const merged = restoreGalleryAnnotations(original, projected, crop, 1000, 1000);
     expect(merged.map((item) => item.id)).toEqual(['inside', 'edge', 'outside']);
     expect(merged.find((item) => item.id === 'outside')).toEqual(original[2]);
@@ -98,7 +99,7 @@ describe('gallery crop coordinates', () => {
       },
     };
     const displayed = projectGalleryAnnotations([arrow], crop, 1000, 1000);
-    expect(displayed[0].shape).toEqual({
+    expect(displayed[0]?.shape).toEqual({
       type: 'arrow',
       points: [
         { x: 2500, y: 7500 },
@@ -143,8 +144,8 @@ describe('gallery crop coordinates', () => {
       },
     ];
     const projected = projectGalleryAnnotations(paths, crop, 1000, 1000);
-    projected[0].text = 'edited';
-    projected[1].text = 'edited';
+    defined(projected[0]).text = 'edited';
+    defined(projected[1]).text = 'edited';
     const saved = restoreGalleryAnnotations(paths, projected, crop, 1000, 1000);
     for (const item of saved) {
       if (item.shape?.type !== 'arrow' && item.shape?.type !== 'freehand') throw new Error('expected path');
@@ -175,9 +176,9 @@ describe('gallery crop coordinates', () => {
       shape: { type: 'insertion', point: { x: 2000, y: 3500 } },
     };
     const displayed = projectGalleryAnnotations([insertion], crop, 1000, 1000);
-    expect(displayed[0].x).toBe(0);
-    displayed[0].text = 'edited';
-    const restored = restoreGalleryAnnotations([insertion], displayed, crop, 1000, 1000)[0];
+    expect(displayed[0]?.x).toBe(0);
+    defined(displayed[0]).text = 'edited';
+    const restored = defined(restoreGalleryAnnotations([insertion], displayed, crop, 1000, 1000)[0]);
     expect([restored.x, restored.y, restored.width, restored.height].every(Number.isInteger)).toBe(true);
     expect(restored.shape?.type === 'insertion' && Number.isInteger(restored.shape.point.x)).toBe(true);
     if (restored.shape?.type === 'insertion')

@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { MarkdownEditor } from './markdown-editor';
 
 const sourceRoot = new URL('../', import.meta.url);
@@ -16,7 +17,10 @@ function stylesheets(directory: URL): string[] {
 
 /** Every innermost rule in a stylesheet, with its declarations. Only textareas resize in this app. */
 function rules(css: string): Array<{ selector: string; body: string }> {
-  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+    selector: defined(selector).trim(),
+    body: defined(body),
+  }));
 }
 
 describe('touch textarea sizing (HS2-6PC150)', () => {

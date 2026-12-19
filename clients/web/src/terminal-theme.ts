@@ -37,7 +37,7 @@ type Rgba = readonly [number, number, number, number];
 export function parseComputedColor(value: string): Rgba | undefined {
   const match = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/i.exec(value.trim());
   if (!match) return undefined;
-  const alphaText = match[4] as string | undefined,
+  const alphaText = match[4],
     alpha =
       alphaText === undefined ? 1 : alphaText.endsWith('%') ? Number(alphaText.slice(0, -1)) / 100 : Number(alphaText);
   return [Number(match[1]), Number(match[2]), Number(match[3]), alpha];
@@ -54,14 +54,17 @@ function relativeLuminance([red, green, blue]: Rgba): number {
 /** Parse `#rrggbb` (the form xterm decorations take). */
 function parseHexColor(value: string): Rgba | undefined {
   const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value.trim());
-  return match
-    ? [Number.parseInt(match[1], 16), Number.parseInt(match[2], 16), Number.parseInt(match[3], 16), 1]
-    : undefined;
+  if (!match) return undefined;
+  const [, red = '', green = '', blue = ''] = match;
+  return [Number.parseInt(red, 16), Number.parseInt(green, 16), Number.parseInt(blue, 16), 1];
 }
 
 /** WCAG contrast ratio of two opaque colors. */
 export function contrastRatio(first: Rgba, second: Rgba): number {
-  const [light, dark] = [relativeLuminance(first), relativeLuminance(second)].sort((left, right) => right - left);
+  const firstLuminance = relativeLuminance(first),
+    secondLuminance = relativeLuminance(second),
+    light = Math.max(firstLuminance, secondLuminance),
+    dark = Math.min(firstLuminance, secondLuminance);
   return (light + 0.05) / (dark + 0.05);
 }
 
@@ -75,13 +78,12 @@ export function ensureContrast(background: Rgba, foreground: Rgba, ratio: number
   const step = (color: Rgba, darken: boolean): Rgba => {
     let next: Rgba = color;
     for (let index = 0; index < 64 && contrastRatio(background, next) < ratio; index += 1) {
-      const moved = next
-        .slice(0, 3)
-        .map((channel) =>
+      const move = (channel: number) =>
           darken ? channel - Math.max(0, Math.ceil(channel * 0.1)) : channel + Math.ceil((255 - channel) * 0.1),
-        );
-      if (moved.every((channel, at) => channel === next[at])) break;
-      next = [moved[0], moved[1], moved[2], 1];
+        [red, green, blue] = next,
+        moved: Rgba = [move(red), move(green), move(blue), 1];
+      if (moved[0] === red && moved[1] === green && moved[2] === blue) break;
+      next = moved;
     }
     return next;
   };
@@ -153,12 +155,16 @@ export function terminalSelectionOpaqueColors(
       const selection = value ? (parseComputedColor(value) ?? parseHexColor(value)) : undefined;
       if (!selection) return [];
       const alpha = Math.round(selection[3] * 255) / 255,
-        blended = background
-          .slice(0, 3)
-          .map((channel, index) =>
-            alpha === 1 ? selection[index] : channel + Math.round((selection[index] - channel) * alpha),
-          );
-      return [hex([blended[0], blended[1], blended[2], 1])];
+        blend = (channel: number, selected: number) =>
+          alpha === 1 ? selected : channel + Math.round((selected - channel) * alpha);
+      return [
+        hex([
+          blend(background[0], selection[0]),
+          blend(background[1], selection[1]),
+          blend(background[2], selection[2]),
+          1,
+        ]),
+      ];
     },
   );
 }

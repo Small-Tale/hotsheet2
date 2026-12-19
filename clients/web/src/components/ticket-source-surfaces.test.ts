@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { AccountsSettings } from './accounts-settings';
 import { providerName, ProviderSetupForm } from './provider-setup-form';
 import { TicketSourceSetupDialog } from './ticket-source-setup-dialog';
@@ -556,7 +557,7 @@ describe('ticket source surfaces', () => {
     expect(repeated).not.toContain('name="project-source-color"');
     expect(repeated).toContain('data-action="edit-provider-connection"');
     const gitEditor = String(
-      TicketSourcesSettings({ sources: [{ ...sources[0], connectionId: 'git-local', provider: 'git' }] }),
+      TicketSourcesSettings({ sources: [{ ...defined(sources[0]), connectionId: 'git-local', provider: 'git' }] }),
     );
     expect(gitEditor).toContain('data-source-provider="git"');
     expect(gitEditor).toContain('data-item-id="git-local"');
@@ -564,15 +565,15 @@ describe('ticket source surfaces', () => {
     expect(gitEditor).not.toContain('Edit icon color');
     expect(gitEditor).not.toContain('name="project-source-color"');
     expect(repeated).toContain('data-provider="github"');
-    expect(String(TicketSourcesSettings({ sources: [{ ...sources[0], color: undefined }, sources[1]] }))).not.toContain(
-      'Some ticket sources look alike.',
-    );
+    expect(
+      String(TicketSourcesSettings({ sources: [{ ...defined(sources[0]), color: undefined }, defined(sources[1])] })),
+    ).not.toContain('Some ticket sources look alike.');
     expect(
       String(
         TicketSourcesSettings({
           sources: [
-            { ...sources[0], color: 'transparent' },
-            { ...sources[1], color: '#6b7280' },
+            { ...defined(sources[0]), color: 'transparent' },
+            { ...defined(sources[1]), color: '#6b7280' },
           ],
         }),
       ),

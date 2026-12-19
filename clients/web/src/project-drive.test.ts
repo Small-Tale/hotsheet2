@@ -126,7 +126,7 @@ describe('production project drive control', () => {
       permissionMode: 'ask',
     };
     const [chat] = restoreDrawerAIChats(recovered, 'checkout', [previous], (tool) => tool);
-    expect(chat.permissionMode).toBe('yolo');
+    expect(chat?.permissionMode).toBe('yolo');
     // A server that remembers nothing keeps the chat's own last-known mode.
     const [kept] = restoreDrawerAIChats(
       [connection({ id: 'hotsheet-drawer-chat-01', tool: 'codex' })],
@@ -134,7 +134,7 @@ describe('production project drive control', () => {
       [previous],
       (tool) => tool,
     );
-    expect(kept.permissionMode).toBe('ask');
+    expect(kept?.permissionMode).toBe('ask');
   });
   it('keeps project chat separate from the dedicated driven session', () => {
     expect(projectChatConnectionId(checkout, 'codex')).not.toBe(sidebarDriveConnectionId(checkout, 'codex'));

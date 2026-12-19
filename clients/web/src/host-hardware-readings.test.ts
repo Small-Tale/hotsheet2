@@ -7,6 +7,7 @@ import {
   hostHardwareRows,
   OPERATION_RATE_TEMPLATE,
 } from './host-hardware-readings';
+import { defined } from './test-defined';
 import { demoHardwareFrame } from './ux-demo/host-gauge-fixtures';
 
 const now = Date.UTC(2026, 5, 1);
@@ -49,14 +50,14 @@ describe('max-value column templates (HS2-KJH8H0)', () => {
     expect(OPERATION_RATE_TEMPLATE).toBe('888.8 ops/s');
     const frame = demoHardwareFrame(now);
     const readings = frame.readings!;
-    const disk = readings.disk.devices[0];
+    const disk = defined(readings.disk.devices[0]);
     for (const ops of [0, 0.05, 1, 42.25, 888.8, 999.9]) {
       const device = { ...disk, rates: { ...disk.rates, read_operations_per_second: ops } };
       const rows = hostHardwareRows(
         { frame: { ...frame, readings: { ...readings, disk: { ...readings.disk, devices: [device] } } } },
         now,
       );
-      const text = rows[0].devices[0].operations![0].value;
+      const text = defined(defined(defined(rows[0]).devices[0]).operations![0]).value;
       expect(fits(text, OPERATION_RATE_TEMPLATE), text).toBe(true);
     }
   });
@@ -113,7 +114,7 @@ describe('host sidebar hardware', () => {
       'unavailable',
     ]);
     expect(hostHardwareRows({ frame, error: 'offline' }, now).every(({ devices }) => !devices.length)).toBe(true);
-    expect(hostHardwareRows({ frame: { ...frame, status: 'starting', readings: null } }, now)[0].status).toBe(
+    expect(hostHardwareRows({ frame: { ...frame, status: 'starting', readings: null } }, now)[0]?.status).toBe(
       'warming_up',
     );
     expect(hostHardwareRows({ frame: { ...frame, status: 'unsupported', readings: null } }, now)).toEqual([]);
@@ -122,9 +123,9 @@ describe('host sidebar hardware', () => {
   it('rejects invalid numbers and omitted fields at the wire boundary', () => {
     const frame = demoHardwareFrame(now);
     expect(() => parseHostHardwareFrame({ ...frame, seq: -1 })).toThrow();
-    frame.readings!.gpu.devices[0].percent = 101;
+    defined(frame.readings!.gpu.devices[0]).percent = 101;
     expect(() => parseHostHardwareFrame(frame)).toThrow();
-    frame.readings!.gpu.devices[0].percent = null;
+    defined(frame.readings!.gpu.devices[0]).percent = null;
     expect(parseHostHardwareFrame(frame)).toEqual(frame);
     frame.readings!.network.aggregate!.receive_bytes_per_second = Number.NaN;
     expect(() => parseHostHardwareFrame(frame)).toThrow();
@@ -193,10 +194,10 @@ describe('host sidebar hardware', () => {
     const shared = { state: 'shared', used_bytes: null, total_bytes: null };
     const unsupported = { state: 'unsupported', used_bytes: null, total_bytes: null };
     for (const vram of [dedicated, shared, unsupported])
-      expect(hostHardwareRows({ frame: parseHostHardwareFrame(withVram(vram)) }, now)[2].devices[0]).toMatchObject({
+      expect(hostHardwareRows({ frame: parseHostHardwareFrame(withVram(vram)) }, now)[2]?.devices[0]).toMatchObject({
         vram,
       });
-    expect(hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[2].devices[0]).not.toHaveProperty('vram');
+    expect(hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[2]?.devices[0]).not.toHaveProperty('vram');
     for (const drifted of [
       { ...dedicated, used_bytes: 9 * GIB },
       { ...dedicated, total_bytes: 0 },
@@ -212,13 +213,13 @@ describe('host sidebar hardware', () => {
   it('HS2-R2DEM4 carries whether each interface counts toward the total and accepts servers without it', () => {
     const frame = demoHardwareFrame(now);
     const [physical, tunnel] = frame.readings!.network.interfaces;
-    expect(hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[1].devices).toMatchObject([
-      { name: physical.name, counted: true },
-      { name: tunnel.name, counted: false },
+    expect(hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[1]?.devices).toMatchObject([
+      { name: defined(physical).name, counted: true },
+      { name: defined(tunnel).name, counted: false },
     ]);
-    delete physical.counted;
-    delete tunnel.counted;
-    const legacy = hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[1].devices;
+    delete defined(physical).counted;
+    delete defined(tunnel).counted;
+    const legacy = defined(hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[1]).devices;
     expect(legacy.every((device) => !('counted' in device))).toBe(true);
     expect(() =>
       parseHostHardwareFrame({
@@ -236,7 +237,7 @@ describe('host sidebar hardware', () => {
 
   it('HS2-R5W6CP carries each interface type, accepts servers without it and rejects unknown types', () => {
     const frame = demoHardwareFrame(now);
-    expect(hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[1].devices).toMatchObject([
+    expect(hostHardwareRows({ frame: parseHostHardwareFrame(frame) }, now)[1]?.devices).toMatchObject([
       { name: 'Wi-Fi (en0)', kind: 'wifi' },
       { name: 'utun1', kind: 'vpn' },
     ]);
@@ -250,7 +251,7 @@ describe('host sidebar hardware', () => {
     const legacy = { ...physical };
     delete legacy.kind;
     expect(
-      hostHardwareRows({ frame: parseHostHardwareFrame(withInterface(legacy)) }, now)[1].devices[0],
+      hostHardwareRows({ frame: parseHostHardwareFrame(withInterface(legacy)) }, now)[1]?.devices[0],
     ).not.toHaveProperty('kind');
     expect(() => parseHostHardwareFrame(withInterface({ ...physical, kind: 'satellite' }))).toThrow();
   });

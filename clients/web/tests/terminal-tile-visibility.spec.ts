@@ -1,11 +1,12 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { gridSockets, openGridWorkspace } from './terminal-grid-fixture';
 
 // HS2-3Z0TNH: the Terminal dashboard keeps one I/O socket per visible tile. A tile scrolled out of the
 // Workspace Grid detaches its socket and keeps its emulator; scrolling back reattaches it once.
 const TERMINALS = Array.from({ length: 24 }, (_, index) => `demo-${String(index + 1).padStart(2, '0')}`);
-const first = TERMINALS[0],
+const first = defined(TERMINALS[0]),
   last = TERMINALS.at(-1)!;
 
 const openSockets = async (page: Page, id: string) =>

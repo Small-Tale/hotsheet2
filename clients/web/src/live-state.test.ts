@@ -20,6 +20,7 @@ import {
   worstLiveWord,
 } from './live-state';
 import { parseLiveStateList, parseLiveStoreState } from './server-response-parsers';
+import { defined } from './test-defined';
 
 const MINUTE = 60_000;
 const NOW = 1_800_000_000_000; // a whole minute
@@ -209,7 +210,7 @@ describe('live state helpers (HS2-JTTQMY)', () => {
     const waiting = { ...stalled, state: 'waiting_on_you' as const };
     expect(progressAgeForWord([waiting], 'stalled', NOW, (s) => s.activity.word)).toBe(34 * MINUTE);
     expect(progressAgeForWord([waiting], 'stalled', NOW)).toBeUndefined();
-    const claim = state.claims[0];
+    const claim = defined(state.claims[0]);
     expect(etaOverrunMs(claim, NOW)).toBe(MINUTE);
     expect(etaOverrunMs(claim, NOW - 2 * MINUTE)).toBeUndefined();
     expect(etaOverrunMs({ ...claim, eta_at_ms: null }, NOW)).toBeUndefined();

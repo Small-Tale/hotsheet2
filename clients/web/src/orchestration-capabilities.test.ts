@@ -116,14 +116,14 @@ describe('HS2-D4G81Q sites view parsing', () => {
   const view = (sites: unknown[]) => ({ revision: 'r1', projects: [{ project_id: 'W1', label: 'Widgets', sites }] });
 
   it('reads a site without its machine, with it, and with a failed read', () => {
-    expect(parseOrchestrationSites(view([site])).projects[0].sites[0].capabilities).toBeUndefined();
+    expect(parseOrchestrationSites(view([site])).projects[0]?.sites[0]?.capabilities).toBeUndefined();
     const read = parseOrchestrationSites(
       view([
         { ...site, capabilities: windows },
         { ...site, target_id: 'W2', capabilities_error: 'target_unavailable' },
       ]),
     );
-    expect(read.projects[0].sites.map((item) => [item.capabilities, item.capabilities_error])).toEqual([
+    expect(read.projects[0]?.sites.map((item) => [item.capabilities, item.capabilities_error])).toEqual([
       [windows, undefined],
       [undefined, 'target_unavailable'],
     ]);

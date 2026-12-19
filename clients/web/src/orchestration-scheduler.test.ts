@@ -24,6 +24,7 @@ import {
   sitePassText,
   stepLabel,
 } from './orchestration-scheduler';
+import { defined } from './test-defined';
 import { demoClock, demoDecisions, demoTimeline } from './ux-demo/orchestration-fixtures';
 
 const timeline = demoTimeline('running');
@@ -78,7 +79,7 @@ describe('the scheduler in words (HS2-77SRHC)', () => {
     expect(explanationRows({ standing: 'start', reason: 'free_session' }, clock)).toEqual([
       { label: 'Scheduler', value: 'It would start on the next pass' },
     ]);
-    expect(explanationRows({ standing: 'new_standing', reason: 'x' }, clock)[0].value).toBe('New standing');
+    expect(explanationRows({ standing: 'new_standing', reason: 'x' }, clock)[0]?.value).toBe('New standing');
     expect(schedulerReasonText('brand_new')).toBe('brand new');
     // HS2-ZY4Z4G
     expect(schedulerReasonText('requirement_unmet')).toBe(
@@ -189,7 +190,7 @@ describe('the scheduler in words (HS2-77SRHC)', () => {
     expect(lastPassText(page, demoClock)).toBe('13:58 · started 1, deferred 1');
     expect(latestDecisions(page).map((entry) => entry.seq)).toEqual([41, 40, 39]);
     expect(lastPassText({ entries: [], cursor: 0, more: false }, demoClock)).toBeUndefined();
-    const dry = { ...page, entries: [{ ...page.entries[0], mode: 'dry_run' }] };
+    const dry = { ...page, entries: [{ ...defined(page.entries[0]), mode: 'dry_run' }] };
     expect(lastPassText(dry, demoClock)).toBe('13:58 · started 0, deferred 0 (dry run)');
   });
 
@@ -605,7 +606,7 @@ describe('why integration is or is not running (HS2-65AD6J)', () => {
         entries: [
           { seq: 2, record: { at_ms: 1, kind: 'role_unplaced', target_id: 'api', reason: 'integrator_unavailable' } },
         ],
-      }).entries[0].target_id,
+      }).entries[0]?.target_id,
     ).toBe('api');
   });
 });
@@ -663,13 +664,13 @@ describe('a role session held by a signed-out AI tool names the tool and machine
       { label: 'API Dispatcher', value: 'Not started: Claude is signed out on Build Host' },
       { label: 'API Integrator', value: 'Not started: Codex is signed out on Build Host' },
     ]);
-    expect(roleStandingRows([dispatcher], clock, local)[0].value).toBe(
+    expect(roleStandingRows([dispatcher], clock, local)[0]?.value).toBe(
       'Not started: Claude is signed out on this machine',
     );
-    expect(roleStandingRows([dispatcher], clock, unknown)[0].value).toBe(
+    expect(roleStandingRows([dispatcher], clock, unknown)[0]?.value).toBe(
       'Not started: Claude is signed out on its machine',
     );
-    expect(roleStandingRows([{ ...dispatcher, target_id: 'gone' }], clock, remote)[0].value).toBe(
+    expect(roleStandingRows([{ ...dispatcher, target_id: 'gone' }], clock, remote)[0]?.value).toBe(
       'Not started: Claude is signed out on its machine',
     );
     expect(integratorRows(integrator, clock, remote, 'api')).toEqual([
@@ -758,7 +759,7 @@ describe('a pattern-only Models list that resolves to no model, in words (HS2-74
         {
           location: 'local',
         },
-      )[0].value,
+      )[0]?.value,
     ).toBe('Waits: Codex is signed out on this machine');
     expect(schedulerReasonWithModel('no_tool_available', 'tool_signed_out:codex')).toBe(
       'Codex is signed out on its machine',
@@ -819,9 +820,9 @@ describe('a pattern-only Models list that resolves to no model, in words (HS2-74
 describe('HS2-2Y535C the explain answer’s own codes and a policy block, in words', () => {
   it('words a step with no saved policy and one the pass did not rank, with no code left', () => {
     const absent = explanationRows({ standing: 'not_placed', reason: 'policy_absent' }, clock);
-    expect(absent[0].value).toBe('Waits: no policy is saved yet; Start Orchestration saves the default one');
+    expect(absent[0]?.value).toBe('Waits: no policy is saved yet; Start Orchestration saves the default one');
     const unranked = explanationRows({ standing: 'not_placed', reason: 'not_considered' }, clock);
-    expect(unranked[0].value).toBe('Waits: the scheduler has not looked at it yet');
+    expect(unranked[0]?.value).toBe('Waits: the scheduler has not looked at it yet');
     for (const rows of [absent, unranked]) for (const row of rows) expect(row.value).not.toMatch(/_|policy absent/);
   });
 

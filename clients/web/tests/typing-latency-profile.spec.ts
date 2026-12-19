@@ -1,5 +1,6 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { installTerminalFixture } from './terminal-feedback-fixture';
@@ -221,7 +222,7 @@ async function openProfileProject(
   // Each note links another ticket, so the profile can type into a stacked linked reader (HS2-WV0VPE).
   for (const ticket of created.slice(0, 40))
     await server.request(`/tickets/${ticket.id}`, 'PATCH', {
-      note: `An existing note with some text. See ${created[(created.indexOf(ticket) + 1) % created.length].slug}.`,
+      note: `An existing note with some text. See ${defined(created[(created.indexOf(ticket) + 1) % created.length]).slug}.`,
     });
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
   await page.routeWebSocket(/.*/, (route) => {
@@ -409,9 +410,9 @@ test('profiles per-keystroke latency in the remaining dialog and settings fields
     });
     const { created, rows, type } = await openProfileProject(page, server);
     // A completed ticket offers Not Working…; a status change gives a ticket an activity note.
-    const completed = created[2];
+    const completed = defined(created[2]);
     await server.request(`/tickets/${completed.id}`, 'PATCH', { status: 'completed' });
-    await server.request(`/tickets/${created[0].id}`, 'PATCH', { status: 'started' });
+    await server.request(`/tickets/${defined(created[0]).id}`, 'PATCH', { status: 'started' });
     await page.waitForTimeout(1500);
     const measure = async (label: string, open: () => Promise<ReturnType<Page['locator']>>) => {
       try {
@@ -635,7 +636,7 @@ function conversationDriveFixture(store: string) {
       }
       const turnPath = /^\/drive\/connections\/([^/]+)\/turns$/u.exec(path);
       if (turnPath && method === 'POST') {
-        const id = decodeURIComponent(turnPath[1]),
+        const id = decodeURIComponent(defined(turnPath[1])),
           body = route.request().postDataJSON() as { content?: string; turn_id?: string },
           current = connections.find((item) => item.id === id);
         if (!current) return fulfill(route, { error: `no connection ${id}` }, 404);
@@ -893,13 +894,13 @@ test('profiles the workspace search first keystroke and result latency', async (
         );
       });
       // HOTSHEET_TYPING_CPU=search-first profiles what the first key alone runs.
-      await cpuProfile(page, `search-first round ${round}`, () => page.keyboard.type(query[0]));
+      await cpuProfile(page, `search-first round ${round}`, () => page.keyboard.type(defined(query[0])));
       await page.waitForTimeout(60);
       await page.keyboard.type(query.slice(1), { delay: 60 });
       const settled = await page.waitForFunction(
         () => {
           const drawn = document.querySelectorAll('[data-action="select-ticket-row"]');
-          if (drawn.length !== 1 || !drawn[0].textContent.includes('237')) return false;
+          if (drawn.length !== 1 || !drawn[0]!.textContent.includes('237')) return false;
           return performance.now() - ((window as typeof window & { __lastKeyAt?: number }).__lastKeyAt ?? 0);
         },
         undefined,
@@ -955,7 +956,7 @@ async function chunkPackages(page: Page, profile: { nodes: ProfileNode[] }) {
         url,
         source.split('\n').map((line) => {
           const marker = /^\/\/ node_modules\/((?:@[^/]+\/)?[^/]+)/u.exec(line);
-          if (marker) current = marker[1];
+          if (marker?.[1]) current = marker[1];
           return current;
         }),
       );
@@ -1126,11 +1127,11 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
       await expect(attachmentsPanel).toBeVisible();
       await expect(attachmentsPanel.locator('[data-attachment-id]')).toHaveCount(attachmentCount);
     } else if (noteCount !== undefined) {
-      const ticket = created[0];
+      const ticket = defined(created[0]);
       // openProfileProject places one linked note on this ticket before these additional notes.
       for (let index = 1; index < noteCount; index += 1)
         await server.request(`/tickets/${ticket.id}`, 'PATCH', {
-          note: `Synthetic note ${index} with **markdown**, a list, and a link to ${created[1].slug}.\n\n- first point\n- second point`,
+          note: `Synthetic note ${index} with **markdown**, a list, and a link to ${defined(created[1]).slug}.\n\n- first point\n- second point`,
         });
       await page.locator(`[data-action="select-ticket-row"][data-ticket-slug="${ticket.slug}"]`).click();
       await expect(inspector.locator('.ticket-notes__list [data-component="note-card"]')).toHaveCount(noteCount);

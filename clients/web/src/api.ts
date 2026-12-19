@@ -2346,7 +2346,7 @@ export const CHANGE_STREAM_CLIENT_ID =
  * (HS2-RD4M29): a ticket update, a close, or a batch update.
  */
 export function isActorAwareRequest(method: string, path: string): boolean {
-  const pathname = path.split('?')[0];
+  const [pathname = ''] = path.split('?');
   if (method === 'PATCH') return /\/tickets\/[^/]+$/u.test(pathname);
   // A ticket create records its actor as the ticket's creator (HS2-9FPHWY).
   if (method === 'POST')

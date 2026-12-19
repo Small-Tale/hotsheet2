@@ -13,6 +13,7 @@ import {
   jobUrl,
 } from './job-presentation';
 import { parseJobFeed, parseJobsPage, parseJobView } from './server-response-parsers';
+import { defined } from './test-defined';
 import { demoJob } from './ux-demo/jobs-fixtures';
 
 describe('HS2-WXRQCX Job start age', () => {
@@ -61,7 +62,7 @@ describe('HS2-JR20NM Job boundary and presentation', () => {
   });
   it('rejects duplicate, invalid and excessively deep steps', () => {
     const job = demoJob();
-    const step = job.steps[0].children[0];
+    const step = defined(defined(job.steps[0]).children[0]);
     expect(() => parseJobView({ ...job, steps: [step, step] })).toThrow();
     expect(() => parseJobView({ ...job, steps: [{ ...step, total: 0 }] })).toThrow();
     expect(() => parseJobView({ ...job, steps: [{ ...step, done: 11 }] })).toThrow();
@@ -89,9 +90,9 @@ describe('HS2-JR20NM Job boundary and presentation', () => {
     });
   });
   it('rolls up measured child progress and keeps failed counts instead of filling them', () => {
-    const root = demoJob().steps[0];
+    const root = defined(demoJob().steps[0]);
     expect(jobStepProgress(root)).toEqual({ fraction: 0.4, indeterminate: false });
-    const measured = root.children[0];
+    const measured = defined(root.children[0]);
     expect(jobStepProgress({ ...measured, status: 'failed' }).fraction).toBe(0.4);
     expect(jobStepProgress({ ...measured, status: 'skipped' }).fraction).toBe(1);
     expect(
@@ -134,7 +135,10 @@ describe('HS2-JR20NM Job boundary and presentation', () => {
       });
       const rising = [10_000, 40_000, 60_000, 90_000].map((elapsed, index) => {
         const fraction = [0.05, 0.2, 0.7, 0.75][index];
-        return jobPresentation({ ...waiting, progress: { fraction, indeterminate: false } }, start + elapsed).value!;
+        return jobPresentation(
+          { ...waiting, progress: { fraction: defined(fraction), indeterminate: false } },
+          start + elapsed,
+        ).value!;
       });
       expect(rising).toEqual([...rising].sort((a, b) => a - b));
       // An indeterminate lower bound below the estimate gives way to the estimate.

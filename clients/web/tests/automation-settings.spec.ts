@@ -6,6 +6,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { AutomationRule, FullTicket } from '../src/api';
 import { isMobileViewport } from '../src/mobile-layout';
+import { defined } from '../src/test-defined';
 import { focusTabKey } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -131,8 +132,8 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
       when: 'type:bug',
       action: { kind: 'instructions', instructions: 'Set priority from the impact described.', mode: 'background' },
     });
-    expect(saved[0].id).toMatch(/^triage-incoming-bugs-[a-z0-9]{4}$/);
-    expect(saved[0].ai_tool).toBeUndefined();
+    expect(saved[0]?.id).toMatch(/^triage-incoming-bugs-[a-z0-9]{4}$/);
+    expect(saved[0]?.ai_tool).toBeUndefined();
     const triageSwitch = region.getByRole('switch', { name: 'Triage incoming bugs' });
     await expect(triageSwitch).toBeChecked();
     await expect(region).toContainText('When type:bug · Then start an AI session in the background');
@@ -153,12 +154,12 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     await expect(dialog).toHaveCount(0);
     saved = await rules();
     expect(saved.map((rule) => rule.name)).toEqual(['Triage incoming bugs', 'Split UX review captures']);
-    expect(saved[1].action).toEqual({ kind: 'session', command_id: 'cmd-ux', mode: 'terminal' });
+    expect(saved[1]?.action).toEqual({ kind: 'session', command_id: 'cmd-ux', mode: 'terminal' });
     await expect(region).toContainText('When tag:ux-review · Then start “Process UX review intake” in a new terminal');
 
     // The switch writes the list at once.
     await triageSwitch.uncheck();
-    await expect.poll(async () => (await rules())[0].enabled).toBe(false);
+    await expect.poll(async () => defined((await rules())[0]).enabled).toBe(false);
     await expect(triageSwitch).not.toBeChecked();
 
     // The "…" menu holds Edit… and Delete… only; rules reorder by drag or Alt+Shift+Arrow (HS2-6ZC49J).
@@ -201,7 +202,7 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     // Above the first project rule there is nowhere to go: the built-in rule is not a target.
     const reorderWrites = puts.length;
     await page.keyboard.press('Alt+Shift+ArrowUp');
-    await expect.poll(shown).toEqual([expect.any(String), saved[1].id, saved[0].id]);
+    await expect.poll(shown).toEqual([expect.any(String), defined(saved[1]).id, defined(saved[0]).id]);
     expect(puts).toHaveLength(reorderWrites);
     await expect(rows.nth(1)).toContainText('Split UX review captures');
     await shot('several-rules-1440');

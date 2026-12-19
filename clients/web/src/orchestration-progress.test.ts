@@ -14,6 +14,7 @@ import {
   UNKNOWN_REASONS,
   unknownReasonText,
 } from './orchestration-progress';
+import { defined } from './test-defined';
 import { demoTimeline } from './ux-demo/orchestration-fixtures';
 
 const cost = (rest: Partial<CostTotals>): CostTotals => ({
@@ -120,13 +121,13 @@ describe('orchestration progress and cost (HS2-XJEH08)', () => {
       { label: 'Lead time', value: 'Reading…' },
       { label: 'Cost', value: 'Reading…' },
     ]);
-    expect(projectRows(timeline, undefined)[0].value).toBe('2 done · 1 working · reading…');
+    expect(projectRows(timeline, undefined)[0]?.value).toBe('2 done · 1 working · reading…');
     // HS2-70MHXJ: a failed read says so in plain words, and a project with nothing yet says no work yet.
     expect(progressRows(timeline, undefined, true).slice(3)).toEqual([
       { label: 'Lead time', value: 'Unknown (the summary could not be read)' },
       { label: 'Cost', value: 'Unknown (the summary could not be read)' },
     ]);
-    expect(projectRows(timeline, undefined, true)[0].value).toBe(
+    expect(projectRows(timeline, undefined, true)[0]?.value).toBe(
       '2 done · 1 working · cost unknown (could not be read)',
     );
     const fresh = { ...timeline, waves: [] };
@@ -147,7 +148,7 @@ function rustUnknownReasonCodes(): string[] {
   );
   const body = /pub fn code\(self\) -> &'static str \{\s*match self \{([\s\S]*?)\n\s*\}\n\s*\}/.exec(source)?.[1];
   if (!body) throw new Error('UnknownReason::code not found in summary.rs');
-  const codes = [...body.matchAll(/Self::\w+\s*=>\s*"([a-z_]+)"/g)].map((match) => match[1]);
+  const codes = [...body.matchAll(/Self::\w+\s*=>\s*"([a-z_]+)"/g)].map((match) => defined(match[1]));
   const all = /pub const ALL: \[Self; (\d+)\]/.exec(source)?.[1];
   expect(codes.length, 'every UnknownReason variant has a code').toBe(Number(all));
   return codes;

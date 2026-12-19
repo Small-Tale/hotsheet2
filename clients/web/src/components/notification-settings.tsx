@@ -317,7 +317,7 @@ export function NotificationSettings({
                 <ValueTableRow
                   icon={outcomeIcon[delivery.outcome]}
                   label={`${deliveryTime(delivery.at)} · ${eventLabel(delivery.event)}`}
-                  value={`${delivery.outcome[0].toUpperCase()}${delivery.outcome.slice(1)} to ${delivery.channel}${
+                  value={`${delivery.outcome.charAt(0).toUpperCase()}${delivery.outcome.slice(1)} to ${delivery.channel}${
                     delivery.ticket ? ` (${delivery.ticket})` : ''
                   }${delivery.error ? `: ${delivery.error}` : ''}`}
                 />

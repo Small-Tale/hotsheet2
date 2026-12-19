@@ -20,7 +20,7 @@ export interface LiveClaimNoticeProps {
 }
 
 function visibleClaimHolder(agentName: string): string {
-  const generated = /^(codex|claude|opencode|antigravity)-[0-9A-HJKMNP-TV-Z]{26}$/i.exec(agentName);
+  const generated = /^(codex|claude|opencode|antigravity)-[0-9A-HJKMNP-TV-Z]{26}$/i.exec(agentName)?.[1];
   if (generated) {
     const names: Record<string, string> = {
       codex: 'Codex',
@@ -28,7 +28,7 @@ function visibleClaimHolder(agentName: string): string {
       opencode: 'OpenCode',
       antigravity: 'Antigravity',
     };
-    return names[generated[1].toLowerCase()];
+    return names[generated.toLowerCase()] ?? agentName;
   }
   const characters = Array.from(agentName);
   return characters.length > 22 ? `${characters.slice(0, 19).join('')}…` : agentName;

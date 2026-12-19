@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { defined } from '../test-defined';
 import { ORCHESTRATION_PATTERN_COMMIT, TICKET_TAG_COMBOBOX_COMMIT, wireAppComboboxes } from './app-combobox-wiring';
 
 const wiring = vi.hoisted(() => ({
@@ -26,7 +27,7 @@ describe('application Combobox routing (HS2-C32ERK)', () => {
     wiring.options!.onCommit({ id: 'ticket-tag-sidebar-input', value: 'regression', input });
     expect(input.value).toBe('');
     expect(dispatchEvent).toHaveBeenCalledTimes(1);
-    const event = dispatchEvent.mock.calls[0][0] as CustomEvent<string>;
+    const event = defined(dispatchEvent.mock.calls[0])[0] as CustomEvent<string>;
     expect(event.type).toBe(TICKET_TAG_COMBOBOX_COMMIT);
     expect(event.bubbles).toBe(true);
     expect(event.detail).toBe('regression');
@@ -46,7 +47,7 @@ describe('application Combobox routing (HS2-C32ERK)', () => {
       input = { value: 'opus-*', dispatchEvent } as unknown as HTMLInputElement;
     wiring.options!.onCommit({ id: 'orchestration-limits-limits-models-claude', value: 'opus-*', input });
     expect(input.value).toBe('');
-    const event = dispatchEvent.mock.calls[0][0] as CustomEvent<string>;
+    const event = defined(dispatchEvent.mock.calls[0])[0] as CustomEvent<string>;
     expect([event.type, event.bubbles, event.detail]).toEqual([ORCHESTRATION_PATTERN_COMMIT, true, 'opus-*']);
     dispose();
   });

@@ -17,6 +17,7 @@ import {
 } from './advanced-search';
 import type { TicketRow } from './api';
 import { STORE_SEARCH_LIFECYCLES } from './inline-search';
+import { defined } from './test-defined';
 import { projectTicketGroups } from './ticket-group-state';
 
 const row = (slug: string, status = 'not_started', extra: Partial<TicketRow> = {}): TicketRow => ({
@@ -194,7 +195,7 @@ describe('advanced search semantics', () => {
       second: { items: [201, 202], next_cursor: 'third' },
       third: { items: [301] },
     };
-    const load = async (cursor: string) => pages[cursor];
+    const load = async (cursor: string) => defined(pages[cursor]);
     await expect(
       collectMatchingSearchPages({ items: [1, 2], next_cursor: 'second' }, load, (value) => value > 200),
     ).resolves.toEqual([201, 202, 301]);
@@ -295,7 +296,9 @@ describe('group search terms (HS2-44W3TP)', () => {
     const resolve = () => {
       throw new Error('group terms need no lookup');
     };
-    expect(matchesSearchExpression(rows[0], 'has:group AND group:"board drag & drop"', Date.now(), resolve)).toBe(true);
+    expect(
+      matchesSearchExpression(defined(rows[0]), 'has:group AND group:"board drag & drop"', Date.now(), resolve),
+    ).toBe(true);
   });
 
   it('matches an id group by its registry display name or its id (HS2-9KZSD4)', () => {

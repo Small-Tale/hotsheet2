@@ -3,6 +3,8 @@ import { extname, join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
+
 const decorativeGlyph = /[\u25A0-\u27BF\u{1F300}-\u{1FAFF}]/u;
 const extensions = new Set(['.css', '.html', '.ts', '.tsx']);
 
@@ -35,7 +37,7 @@ function singleIconWrapperClasses(sources: readonly string[]): Map<string, strin
   const wrapper = /<(span|div)\b([^>]*?)>\s*<LucideIcon\b(?:(?!\/>)[\s\S])*?\/>\s*<\/\1>/g;
   for (const path of sources.filter((source) => source.endsWith('.tsx'))) {
     for (const match of readFileSync(path, 'utf8').matchAll(wrapper)) {
-      const attributes = match[2];
+      const attributes = defined(match[2]);
       // A wrapper with a role or tab stop is an interactive control; its color states are its own.
       if (/\b(?:role|tabIndex)=/.test(attributes)) continue;
       const classes = /\bclass="([^"]+)"/.exec(attributes)?.[1] ?? '';
@@ -58,8 +60,8 @@ describe('LucideIcon color ownership (HS2-GQ57YW)', () => {
     for (const path of sources.filter((source) => source.endsWith('.css'))) {
       const css = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
       for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        if (!/(?:^|[;\s])color\s*:/.test(body)) continue;
-        for (const selector of selectors.split(',')) {
+        if (!/(?:^|[;\s])color\s*:/.test(defined(body))) continue;
+        for (const selector of defined(selectors).split(',')) {
           const last = /\.([\w-]+)(?:\[[^\]]*\]|:[\w-]+(?:\([^)]*\))?)*\s*$/.exec(selector.trim())?.[1];
           if (last && wrappers.has(last)) violations.push(`${path.split('/src/')[1]}: ${selector.trim()}`);
         }

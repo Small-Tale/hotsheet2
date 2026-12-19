@@ -8,6 +8,7 @@ import {
   HOTSHEET_SKILL_SIGNAL,
   seedAiCommandRun,
 } from './custom-ai-command';
+import { defined } from './test-defined';
 
 const connection = (value: Partial<ToolConnection> & Pick<ToolConnection, 'id'>): ToolConnection => ({
   tool: 'codex',
@@ -98,11 +99,11 @@ describe('custom AI commands', () => {
       selection: { model: 'sonnet', effort: 'high', permission_mode: 'plan' },
     });
     const [busy, gemini] = connections;
-    expect(customAiCommandSignal([busy, gemini], command, defaults, tools)).toEqual({
+    expect(customAiCommandSignal([defined(busy), defined(gemini)], command, defaults, tools)).toEqual({
       connection: gemini,
       selection: {},
     });
-    expect(customAiCommandSignal([busy], command, defaults, tools)).toBeUndefined();
+    expect(customAiCommandSignal([defined(busy)], command, defaults, tools)).toBeUndefined();
   });
 
   it('HS2-3WZT3W keeps inherited overrides off a backup promoted by discovery', () => {

@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { assertPhoneInspectorRoundTrips, expectPhoneLayoutSettled, phoneTopView } from './phone-stack';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -172,7 +173,7 @@ test('HS2-W27N1D Project Type adds the Orchestration category, which adds, detai
   let stopped = false;
   try {
     const [owner, web, docs] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await page.getByRole('tab', { name: /Launch/ }).click();
@@ -186,7 +187,7 @@ test('HS2-W27N1D Project Type adds the Orchestration category, which adds, detai
     await chooseProjectType(page, 'Orchestration');
     await expect(orchestrationNav(page)).toBeVisible();
     expect((await server.request<{ project_type: string }>(`${base}/project-type`)).project_type).toBe('orchestration');
-    expect(existsSync(join(owner.root, '.hotsheet2/orchestration.json'))).toBe(true);
+    expect(existsSync(join(defined(owner).root, '.hotsheet2/orchestration.json'))).toBe(true);
 
     // Orchestration: empty, then + Add Project → an open project.
     await orchestrationNav(page).click();
@@ -203,15 +204,15 @@ test('HS2-W27N1D Project Type adds the Orchestration category, which adds, detai
     await expect(webRow).toContainText('Local on This Computer');
     const declared = await server.request<{ targets: { target_id: string; label: string }[] }>(`${base}/targets`);
     expect(declared.targets.map((target) => target.label)).toEqual(['Web']);
-    const webTarget = declared.targets[0].target_id;
+    const webTarget = defined(declared.targets[0]).target_id;
     expect(
       (await server.request<{ destination: { checkout_id: string } }>(`${base}/targets/${webTarget}/binding`))
         .destination.checkout_id,
-    ).toBe(web.id);
+    ).toBe(defined(web).id);
 
     // A project added by another client (the CLI's workflow) arrives through the change stream.
     await server.request(`${base}/projects`, 'POST', {
-      destination: { kind: 'local', checkout_id: docs.id },
+      destination: { kind: 'local', checkout_id: defined(docs).id },
       label: 'Docs',
       actor: { role: 'human' },
     });
@@ -284,14 +285,14 @@ test('HS2-W27N1D captures Project Type, Orchestration, the Add Project menu and 
   const { server, projects } = await openProjects(page);
   try {
     const [owner, web, docs] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     for (const [project, label] of [
       [web, 'Web'],
       [docs, 'Docs'],
     ] as const)
       await server.request(`${base}/projects`, 'POST', {
-        destination: { kind: 'local', checkout_id: project.id },
+        destination: { kind: 'local', checkout_id: defined(project).id },
         label,
         actor: { role: 'human' },
       });
@@ -374,10 +375,10 @@ test('HS2-G9R4WG the phone Settings project opens and pops its Orchestration ins
   const { server, projects } = await openProjects(page);
   try {
     const [owner, web] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     await server.request(`${base}/projects`, 'POST', {
-      destination: { kind: 'local', checkout_id: web.id },
+      destination: { kind: 'local', checkout_id: defined(web).id },
       label: 'Web',
       actor: { role: 'human' },
     });
@@ -418,7 +419,7 @@ test('HS2-Y3N3PH the project detail reads capacity and admission for an added pr
   const { server, projects } = await openProjects(page);
   try {
     const [owner, web, docs] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const targets: Record<string, string> = {};
     for (const [project, label] of [
@@ -427,7 +428,7 @@ test('HS2-Y3N3PH the project detail reads capacity and admission for an added pr
     ] as const)
       targets[label] = (
         await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-          destination: { kind: 'local', checkout_id: project.id },
+          destination: { kind: 'local', checkout_id: defined(project).id },
           label,
           actor: { role: 'human' },
         })
@@ -455,7 +456,7 @@ test('HS2-Y3N3PH the project detail reads capacity and admission for an added pr
     const projectRow = (label: string) => settings.locator('[data-orchestration-project]').filter({ hasText: label });
     const open = async (label: string) => {
       await projectRow(label).click();
-      await expect(detail).toHaveAttribute('data-target-id', targets[label]);
+      await expect(detail).toHaveAttribute('data-target-id', defined(targets[label]));
     };
     await open('Web');
     // HS2-JF3EA3: only this project's admission stays; the machine facts are on Systems.
@@ -527,7 +528,7 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
   const { server, projects } = await openProjects(page);
   try {
     const [owner, web, docs] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const targets: Record<string, string> = {};
     for (const [project, label] of [
@@ -536,7 +537,7 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
     ] as const)
       targets[label] = (
         await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-          destination: { kind: 'local', checkout_id: project.id },
+          destination: { kind: 'local', checkout_id: defined(project).id },
           label,
           actor: { role: 'human' },
         })
@@ -641,7 +642,7 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
       .poll(async () => (await server.request<WithResources>(`${base}/policy`)).policy.placement?.resources)
       .toEqual([{ target_id: targets.Web, resources: [{ namespace: 'vm', resource: 'macos-vm' }] }]);
     const withResources = await server.request<WithResources>(`${base}/policy`);
-    expect(withResources.policy.targets[1].tools).toEqual([{ tool: 'codex', models: ['gpt-5-codex', 'gpt-5'] }]);
+    expect(withResources.policy.targets[1]?.tools).toEqual([{ tool: 'codex', models: ['gpt-5-codex', 'gpt-5'] }]);
     // The detail reads held resources in the namespace the policy now requires here.
     await expect(page.getByRole('region', { name: 'Held Resources' })).not.toContainText(
       'The policy requires no resources here.',
@@ -672,7 +673,9 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
     await policy.getByRole('button', { name: 'Apply Policy' }).click();
     await expect(page.locator('.app-toast').filter({ hasText: 'Policy saved.' })).toBeVisible();
     stored = await server.request<Stored>(`${base}/policy`);
-    expect(stored.policy.tools[0].accounts).toEqual([{ account: 'team', max_sessions: 1, budget_cents_per_day: 1250 }]);
+    expect(stored.policy.tools[0]?.accounts).toEqual([
+      { account: 'team', max_sessions: 1, budget_cents_per_day: 1250 },
+    ]);
     // The project entries the policy form does not show are unchanged.
     expect(stored.policy.targets.map((entry) => entry.target_id)).toEqual([targets.Docs, targets.Web]);
 
@@ -725,7 +728,7 @@ test('HS2-N3HWP9 tool Sessions and Weight show Auto when empty and store 0 to tu
   const { server, projects } = await openProjects(page);
   try {
     const [owner] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     // Codex listed with nothing set: Auto in both fields.
     await server.request(`${base}/policy`, 'PUT', {
@@ -801,11 +804,11 @@ test('HS2-TK9ADC turns a project coordination sessions on and off through the re
   const { server, projects } = await openProjects(page);
   try {
     const [owner, , docs] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const target = (
       await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-        destination: { kind: 'local', checkout_id: docs.id },
+        destination: { kind: 'local', checkout_id: defined(docs).id },
         label: 'Docs',
         actor: { role: 'human' },
       })
@@ -989,7 +992,7 @@ test('HS2-92FJXM a remote orchestration project adds the projects open on its se
     expect(posted).toEqual([`${base}/hosted-projects`]);
     await expect(settings.locator('[data-orchestration-project]').filter({ hasText: 'Web' })).toBeVisible();
     const hosted = await server.request<{ checkout_id: string; added: boolean }[]>(`${base}/hosted-projects`);
-    expect(hosted.find((choice) => choice.checkout_id === others[0].id)?.added).toBe(true);
+    expect(hosted.find((choice) => choice.checkout_id === defined(others[0]).id)?.added).toBe(true);
     // The menu now checks Web; choosing it again is the same project.
     await add.click();
     await expect(menu.getByRole('menuitemcheckbox', { name: 'Web' })).toBeChecked();
@@ -1032,7 +1035,7 @@ test('HS2-89YNGN a remote orchestration project adds a site from the projects op
     const base = `/checkouts/${server.checkoutId}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const web = await server.request<{ target_id: string }>(`${base}/hosted-projects`, 'POST', {
-      checkout_id: others[0].id,
+      checkout_id: defined(others[0]).id,
       label: 'Web',
       actor: { role: 'human' },
     });
@@ -1211,7 +1214,7 @@ test('HS2-0G80WD a remote orchestration project stops orchestrating a project af
     const base = `/checkouts/${server.checkoutId}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const added = await server.request<{ target_id: string }>(`${base}/hosted-projects`, 'POST', {
-      checkout_id: others[0].id,
+      checkout_id: defined(others[0]).id,
       label: 'Web',
       actor: { role: 'human' },
     });
@@ -1281,13 +1284,13 @@ test('HS2-7SHGQH a remote orchestration project row shows its project open from 
     const base = `/checkouts/${server.checkoutId}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     await server.request(`${base}/hosted-projects`, 'POST', {
-      checkout_id: others[0].id,
+      checkout_id: defined(others[0]).id,
       label: 'Web',
       actor: { role: 'human' },
     });
     // The Web checkout is also open here, as a tab of the same remote server.
     const binding = remoteId.split(':')[1],
-      webId = `remote:${binding}:${others[0].id}`,
+      webId = `remote:${binding}:${defined(others[0]).id}`,
       webPath = `/__hotsheet/project-api/${encodeURIComponent(webId)}`;
     await page.addInitScript(
       (roots) => {
@@ -1314,7 +1317,7 @@ test('HS2-7SHGQH a remote orchestration project row shows its project open from 
       const incoming = new URL(route.request().url());
       const path = incoming.pathname
         .slice(webPath.length)
-        .replace(`/checkouts/${encodeURIComponent(webId)}`, `/checkouts/${others[0].id}`);
+        .replace(`/checkouts/${encodeURIComponent(webId)}`, `/checkouts/${defined(others[0]).id}`);
       try {
         const response = await proxyFetch(route, {
           url: `${server.url}${path}${incoming.search}`,
@@ -1355,7 +1358,7 @@ test('HS2-SHH7WW Settings lists a project with its other sites after it', async 
   const { server, projects } = await openProjects(page);
   try {
     const [owner, web, docs] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const targets: Record<string, string> = {};
     for (const [project, label] of [
@@ -1364,7 +1367,7 @@ test('HS2-SHH7WW Settings lists a project with its other sites after it', async 
     ] as const)
       targets[label] = (
         await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-          destination: { kind: 'local', checkout_id: project.id },
+          destination: { kind: 'local', checkout_id: defined(project).id },
           label,
           actor: { role: 'human' },
         })
@@ -1381,7 +1384,7 @@ test('HS2-SHH7WW Settings lists a project with its other sites after it', async 
       `${base}/sites`,
     );
     expect(sites.projects).toHaveLength(1);
-    expect(sites.projects[0].sites.map((site) => site.target_id)).toEqual([
+    expect(sites.projects[0]?.sites.map((site) => site.target_id)).toEqual([
       targets.Widgets,
       targets['Widgets second clone'],
     ]);
@@ -1441,7 +1444,7 @@ test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, re
   const { server, projects } = await openProjects(page, { names: ['Mobile', 'Writer'], open: 5 });
   try {
     const [owner, web, docs, , tablet] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const targets: Record<string, string> = {};
     for (const [project, label] of [
@@ -1451,7 +1454,7 @@ test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, re
     ] as const)
       targets[label] = (
         await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-          destination: { kind: 'local', checkout_id: project.id },
+          destination: { kind: 'local', checkout_id: defined(project).id },
           label,
           actor: { role: 'human' },
         })
@@ -1503,7 +1506,7 @@ test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, re
     await group.click();
     await expect(group).toHaveAttribute('aria-selected', 'true');
     const detail = page.locator('[data-component="orchestration-project-detail"]');
-    await expect(detail).toHaveAttribute('data-target-id', targets.Widgets);
+    await expect(detail).toHaveAttribute('data-target-id', defined(targets.Widgets));
     // The keyboard: Right opens the group and is remembered, Down walks into it, Left goes back to the group.
     await expect(group).toBeFocused();
     await page.keyboard.press('ArrowRight');
@@ -1532,7 +1535,7 @@ test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, re
     await docsActions.click();
     await expect(docsMenu.getByRole('menuitem', { name: 'Make Docs the Home Site' })).toBeVisible();
     await expect(group).toHaveAttribute('aria-selected', 'true');
-    await expect(detail).toHaveAttribute('data-target-id', targets.Widgets);
+    await expect(detail).toHaveAttribute('data-target-id', defined(targets.Widgets));
     await page.keyboard.press('Escape');
     await expect(docsMenu).toBeHidden();
     await expect(docsActions).toBeFocused();
@@ -1550,7 +1553,7 @@ test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, re
     await page.keyboard.press('End');
     await expect(row('Writer')).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(detail).toHaveAttribute('data-target-id', targets.Writer);
+    await expect(detail).toHaveAttribute('data-target-id', defined(targets.Writer));
     await page.reload();
     await showProjectSettings(page, 'Orchestration');
     await expect(group).toHaveAttribute('aria-expanded', 'true');
@@ -1618,7 +1621,7 @@ test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, re
 
     // The inspector's actions menu: Make Docs the Home Site moves the home, and the group follows it.
     await row('Docs').click();
-    await expect(detail).toHaveAttribute('data-target-id', targets.Docs);
+    await expect(detail).toHaveAttribute('data-target-id', defined(targets.Docs));
     const inspectorActions = page
       .getByRole('group', { name: 'Project Actions', exact: true })
       .getByRole('button', { name: 'Actions for Docs', exact: true });
@@ -1631,7 +1634,7 @@ test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, re
     await expect(
       page.locator('.app-toast').filter({ hasText: 'Docs is the home site of the project now.' }),
     ).toBeVisible();
-    await expect(group).toHaveAttribute('data-orchestration-project-group', targets.Docs);
+    await expect(group).toHaveAttribute('data-orchestration-project-group', defined(targets.Docs));
     // Mobile, a project of its own again, sorts first; the group's children follow it.
     const children = tree.locator('[role="treeitem"][aria-level="2"]');
     await expect(children.nth(0)).toContainText('Docs');
@@ -1652,7 +1655,7 @@ test('HS2-SYZB33 a site Limits point Coordination Sessions at the project home',
   const { server, projects } = await openProjects(page);
   try {
     const [owner, web, docs] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const targets: Record<string, string> = {};
     for (const [project, label] of [
@@ -1661,7 +1664,7 @@ test('HS2-SYZB33 a site Limits point Coordination Sessions at the project home',
     ] as const)
       targets[label] = (
         await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-          destination: { kind: 'local', checkout_id: project.id },
+          destination: { kind: 'local', checkout_id: defined(project).id },
           label,
           actor: { role: 'human' },
         })
@@ -1773,7 +1776,7 @@ test('HS2-D4G81Q Settings shows each site OS and tools', async ({ page, browserN
   const { server, projects } = await openProjects(page);
   try {
     const [owner, web, docs] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const targets: Record<string, string> = {};
     for (const [project, label] of [
@@ -1782,7 +1785,7 @@ test('HS2-D4G81Q Settings shows each site OS and tools', async ({ page, browserN
     ] as const)
       targets[label] = (
         await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-          destination: { kind: 'local', checkout_id: project.id },
+          destination: { kind: 'local', checkout_id: defined(project).id },
           label,
           actor: { role: 'human' },
         })
@@ -1799,7 +1802,7 @@ test('HS2-D4G81Q Settings shows each site OS and tools', async ({ page, browserN
     const read = await server.request<{
       projects: { sites: { target_id: string; capabilities?: { os: string; arch: string } }[] }[];
     }>(`${base}/sites`, 'POST', { capabilities: true, actor: { role: 'human', id: 'maintainer' } });
-    expect(read.projects[0].sites.map((site) => [site.target_id, Boolean(site.capabilities?.os)])).toEqual([
+    expect(read.projects[0]?.sites.map((site) => [site.target_id, Boolean(site.capabilities?.os)])).toEqual([
       [targets.Widgets, true],
       [targets['Widgets second clone'], true],
     ]);
@@ -1823,7 +1826,7 @@ test('HS2-D4G81Q Settings shows each site OS and tools', async ({ page, browserN
     // (HS2-JF3EA3), and the detail keeps this project's admission.
     await rows.nth(0).click();
     const detail = page.locator('[data-component="orchestration-project-detail"]');
-    await expect(detail).toHaveAttribute('data-target-id', targets.Widgets);
+    await expect(detail).toHaveAttribute('data-target-id', defined(targets.Widgets));
     const binding = detail.getByRole('region', { name: 'Binding' });
     await expect(binding).toContainText('2 sites');
     await expect(binding).toContainText('Widgets (Home)');
@@ -1835,10 +1838,10 @@ test('HS2-D4G81Q Settings shows each site OS and tools', async ({ page, browserN
     await expect(admission).toContainText(/Can start|Refused|not available|No AI tool/u);
     // The site's own detail names the sites the same way.
     await rows.nth(1).click();
-    await expect(detail).toHaveAttribute('data-target-id', targets['Widgets second clone']);
+    await expect(detail).toHaveAttribute('data-target-id', defined(targets['Widgets second clone']));
     await expect(binding).toContainText('2 sites');
     await rows.nth(0).click();
-    await expect(detail).toHaveAttribute('data-target-id', targets.Widgets);
+    await expect(detail).toHaveAttribute('data-target-id', defined(targets.Widgets));
 
     const directory = join('target', 'visual-captures', 'hs2-d4g81q');
     await mkdir(directory, { recursive: true });
@@ -1880,19 +1883,19 @@ test('HS2-NAA3HV makes a site the home site of its project from Settings', async
   const { server, projects } = await openProjects(page);
   try {
     const [owner, web, docs] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     const person = { role: 'human' };
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: person });
     const widgets = (
       await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-        destination: { kind: 'local', checkout_id: web.id },
+        destination: { kind: 'local', checkout_id: defined(web).id },
         label: 'Widgets',
         actor: person,
       })
     ).target_id;
     const laptop = (
       await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-        destination: { kind: 'local', checkout_id: docs.id },
+        destination: { kind: 'local', checkout_id: defined(docs).id },
         label: 'Widgets laptop',
         site_of: widgets,
         actor: person,
@@ -1997,11 +2000,11 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
   const { server, projects } = await openProjects(page, { names: ['Clone'], otherStore: ['Other'], open: 5 });
   try {
     const [owner, web] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const widgets = (
       await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-        destination: { kind: 'local', checkout_id: web.id },
+        destination: { kind: 'local', checkout_id: defined(web).id },
         label: 'Widgets',
         actor: { role: 'human' },
       })
@@ -2196,7 +2199,7 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
 
   async function docsId() {
     const { targets } = await server.request<{ targets: { target_id: string; label: string }[] }>(
-      `/checkouts/${projects[0].id}/orchestration/targets`,
+      `/checkouts/${defined(projects[0]).id}/orchestration/targets`,
     );
     return targets.find((target) => target.label === 'Docs')!.target_id;
   }
@@ -2264,7 +2267,7 @@ test('HS2-Y737GM HS2-25KT42 HS2-NGP2AK HS2-1X1TXC HS2-NPAZQW the project detail 
   const { server, projects } = await openProjects(page);
   try {
     const [owner, web, docs] = projects;
-    const base = `/checkouts/${owner.id}/orchestration`;
+    const base = `/checkouts/${defined(owner).id}/orchestration`;
     await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
     const targets: Record<string, string> = {};
     for (const [project, label] of [
@@ -2273,7 +2276,7 @@ test('HS2-Y737GM HS2-25KT42 HS2-NGP2AK HS2-1X1TXC HS2-NPAZQW the project detail 
     ] as const)
       targets[label] = (
         await server.request<{ target_id: string }>(`${base}/projects`, 'POST', {
-          destination: { kind: 'local', checkout_id: project.id },
+          destination: { kind: 'local', checkout_id: defined(project).id },
           label,
           actor: { role: 'human' },
         })

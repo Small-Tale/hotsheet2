@@ -256,13 +256,14 @@ export function createAnnouncerController(projects: Signal<Project[]>): Announce
       return;
     }
     // Routine steps and turn boundaries are shown as live mode passes them, but not said (HS2-G3HJZH).
-    while (next >= 0 && !announcerSpeaks(list[next])) {
-      hear(list[next]);
+    for (let passed = list[next]; passed && !announcerSpeaks(passed); passed = list[next]) {
+      hear(passed);
       index.value = next;
       next = list.findIndex((entry) => entry.settled && !isHeard(entry));
     }
-    if (next < 0) return;
-    hear(list[next]);
+    const spoken = list[next];
+    if (!spoken) return;
+    hear(spoken);
     index.value = next;
     void narrateCurrent();
   }
@@ -441,7 +442,8 @@ export function createAnnouncerController(projects: Signal<Project[]>): Announce
     }
     const digest = announcerDigest(entries.peek());
     clearDiff();
-    index.value = digest.length ? entries.peek().findIndex((entry) => entry.key === digest[0].key) : 0;
+    const [first] = digest;
+    index.value = first ? entries.peek().findIndex((entry) => entry.key === first.key) : 0;
   }
 
   function onActivity(project: Project, storeId: string, activity: ActivityEvent) {

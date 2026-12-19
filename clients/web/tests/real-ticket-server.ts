@@ -12,6 +12,7 @@ import WebSocket from 'ws';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { assertFixtureCli, assertFixtureServer } from '../scripts/test-fixture-capabilities.mjs';
+import { defined } from '../src/test-defined';
 
 const execute = promisify(execFile);
 const fixtureCleanup = { recursive: true, force: true, maxRetries: 5, retryDelay: 50 } as const;
@@ -118,7 +119,7 @@ async function registeredFeatureIds(): Promise<string[]> {
   const autoGrouping = /pub const AUTO_GROUPING: &str = "([^"]+)";/.exec(rust)?.[1] ?? 'auto-grouping';
   return [
     ...rust.replaceAll('feature(AUTO_GROUPING,', `feature("${autoGrouping}",`).matchAll(/feature\("([^"]+)",/g),
-  ].map((match) => match[1]);
+  ].map((match) => defined(match[1]));
 }
 
 /** Turn every feature area on in an isolated home's machine settings (HS2-3GJZGG). */

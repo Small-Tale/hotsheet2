@@ -119,17 +119,16 @@ export async function restoreRememberedProjects(options: RestoreProjectsOptions)
     await wiring;
   } else {
     const firstPass = await Promise.all(roots.map((root) => pending.get(root)!));
-    roots.forEach((root, index) => {
-      if (!results.has(root)) record(root, firstPass[index]);
-    });
+    for (const [index, root] of roots.entries()) {
+      const result = firstPass[index];
+      if (result && !results.has(root)) record(root, result);
+    }
   }
   const failed = roots.filter((root) => results.get(root)?.ok === false);
   if (failed.length) {
     await (options.waitForRetry ?? (() => new Promise<void>((resolve) => setTimeout(resolve, 500))))();
-    const retried = await Promise.all(failed.map((root) => options.fetch(root)));
-    failed.forEach((root, index) => {
-      record(root, retried[index]);
-    });
+    const retried = await Promise.all(failed.map(async (root) => ({ root, result: await options.fetch(root) })));
+    for (const { root, result } of retried) record(root, result);
   }
   for (const root of roots) {
     if (results.get(root)?.ok) await wire(root);
@@ -147,7 +146,7 @@ export async function restoreRememberedProjects(options: RestoreProjectsOptions)
     // Preserve the historical fallback when there is no remembered active tab.
     const fallback = [...registered.values()].at(-1);
     if (fallback) await options.activate(fallback);
-    else if (roots.length) options.selectFailure(roots[0]);
+    else if (roots[0] !== undefined) options.selectFailure(roots[0]);
   }
   announce();
 }

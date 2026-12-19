@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { hostHealthDisksFixture } from '../ux-demo/host-health-fixtures';
 import { hostDiskDetail, HostDiskSettings } from './host-disk-settings';
 
@@ -12,12 +13,14 @@ const row = (html: string, id: string) => {
 describe('HS2-KBVZV1 HostDiskSettings', () => {
   it('describes each disk by where it is, its size, and why it is listed', () => {
     const [store, backup, scratch, camera, archive] = hostHealthDisksFixture();
-    expect(hostDiskDetail(store)).toBe('Holds the ticket store; always monitored · 212 GB free of 494 GB');
-    expect(hostDiskDetail(backup)).toBe('/Volumes/Backup · 14 GB free of 1863 GB');
-    expect(hostDiskDetail(scratch)).toBe('/Volumes/Scratch · 410 GB free of 931 GB · new');
-    expect(hostDiskDetail(camera)).toBe('/Volumes/Camera · 2 GB free of 64 GB');
-    expect(hostDiskDetail(archive)).toBe('/Volumes/Archive · not connected');
-    expect(hostDiskDetail({ ...archive, manual: true })).toBe('/Volumes/Archive · not connected · added by path');
+    expect(hostDiskDetail(defined(store))).toBe('Holds the ticket store; always monitored · 212 GB free of 494 GB');
+    expect(hostDiskDetail(defined(backup))).toBe('/Volumes/Backup · 14 GB free of 1863 GB');
+    expect(hostDiskDetail(defined(scratch))).toBe('/Volumes/Scratch · 410 GB free of 931 GB · new');
+    expect(hostDiskDetail(defined(camera))).toBe('/Volumes/Camera · 2 GB free of 64 GB');
+    expect(hostDiskDetail(defined(archive))).toBe('/Volumes/Archive · not connected');
+    expect(hostDiskDetail({ ...defined(archive), manual: true })).toBe(
+      '/Volumes/Archive · not connected · added by path',
+    );
   });
 
   it('lists every disk with its switch; the store is fixed and only absent or added disks can be forgotten', () => {
@@ -29,10 +32,10 @@ describe('HS2-KBVZV1 HostDiskSettings', () => {
     expect(store).toContain('Macintosh HD (store)');
     expect(store).toMatch(/disabled/u);
     expect(store).not.toContain('Forget');
-    expect(row(html, disks[1].id)).toMatch(/checked/u);
-    expect(row(html, disks[1].id)).not.toContain('Forget');
-    expect(row(html, disks[3].id)).not.toMatch(/\schecked/u);
-    expect(row(html, disks[4].id)).toContain('Forget');
+    expect(row(html, defined(disks[1]).id)).toMatch(/checked/u);
+    expect(row(html, defined(disks[1]).id)).not.toContain('Forget');
+    expect(row(html, defined(disks[3]).id)).not.toMatch(/\schecked/u);
+    expect(row(html, defined(disks[4]).id)).toContain('Forget');
     // Adding is a dialog, not an inline form (Kerf interaction conventions).
     expect(html).toContain('data-action="open-add-host-disk"');
     expect(html).not.toContain('name="host-disk-path"');

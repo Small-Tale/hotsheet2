@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { allFeaturesOn, featureSettings, resetFeatureSettings } from '../feature-areas';
+import { defined } from '../test-defined';
 import { createTicketSearchModel } from '../ticket-search-model';
 import {
   applyWorkspaceSortDirection,
@@ -428,7 +429,7 @@ describe('WorkspaceHeader', () => {
     'uses a semantic trigger for %s %s',
     (sort, direction, iconName) => {
       expect(workspaceSortTrigger(sort, direction).iconName).toBe(iconName);
-      const label = sort === 'updated' ? 'Recently Updated' : sort[0].toUpperCase() + sort.slice(1);
+      const label = sort === 'updated' ? 'Recently Updated' : defined(sort[0]).toUpperCase() + sort.slice(1);
       expect(
         String(WorkspaceHeader({ projectName: 'Hot Sheet 2', mode: 'list', sort, sortDirection: direction })),
       ).toContain(`aria-label="Sort Tickets: ${label}, ${direction}"`);

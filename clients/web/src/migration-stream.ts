@@ -59,18 +59,20 @@ export function parseGitProgress(line: string): MigrationProgress | undefined {
       Compressing: 'compress_objects',
       Writing: 'write_objects',
     } as Record<string, string>
-  )[match[1]];
+  )[match[1] ?? ''];
+  if (phase === undefined) return undefined;
   const bytes = line.match(/,\s*([\d.]+)\s*(bytes|[KMGT]?i?B)(?:\s*\|\s*([\d.]+)\s*([KMGT]?i?B)\/s)?/i);
+  const [, amount, amountUnit, rate, rateUnit] = bytes ?? [];
   const quantity = (value: string, unit: string) =>
-    Number(value) * 1024 ** Math.max(0, ['B', 'K', 'M', 'G', 'T'].indexOf(unit[0].toUpperCase()));
+    Number(value) * 1024 ** Math.max(0, ['B', 'K', 'M', 'G', 'T'].indexOf(unit.charAt(0).toUpperCase()));
   return {
     version: 1,
     phase,
     ...(match[2] ? { completed: Number(match[2]), total: Number(match[3]), unit: 'objects' } : {}),
-    ...(bytes
+    ...(amount !== undefined && amountUnit !== undefined
       ? {
-          transferredBytes: quantity(bytes[1], bytes[2]),
-          ...(bytes[3] ? { bytesPerSecond: quantity(bytes[3], bytes[4]) } : {}),
+          transferredBytes: quantity(amount, amountUnit),
+          ...(rate && rateUnit !== undefined ? { bytesPerSecond: quantity(rate, rateUnit) } : {}),
         }
       : {}),
   };

@@ -1,5 +1,6 @@
 import { expect, type Page, test, type Worker } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { installProjects, openBothProjects, projects, row } from './change-stream-project-fixture';
 import { openMockedProject } from './open-mocked-project';
@@ -47,18 +48,18 @@ test('follows two projects through the shared change-stream worker during switch
     fixture.emit(projects.beta.id, activity(index));
   }
   const beta02 = row('BETA02', 'Beta second');
-  fixture.rows[projects.beta.id] = [...fixture.rows[projects.beta.id], beta02];
+  fixture.rows[projects.beta.id] = [...defined(fixture.rows[projects.beta.id]), beta02];
   fixture.emit(projects.beta.id, ticketChangeEvent('created', beta02));
   await page.getByRole('tab', { name: 'Beta' }).click();
   await expect(page.locator('[data-ticket-slug="HS2-BETA02"]')).toBeVisible();
   const alpha2 = row('ALPHA2', 'Alpha second');
-  fixture.rows[projects.alpha.id] = [...fixture.rows[projects.alpha.id], alpha2];
+  fixture.rows[projects.alpha.id] = [...defined(fixture.rows[projects.alpha.id]), alpha2];
   fixture.emit(projects.alpha.id, ticketChangeEvent('created', alpha2));
   await page.getByRole('tab', { name: 'Alpha' }).click();
   await expect(page.locator('[data-ticket-slug="HS2-ALPHA2"]')).toBeVisible();
   await page.getByRole('button', { name: 'Search tickets' }).click();
   await page.getByRole('searchbox', { name: 'Search tickets' }).fill('second');
-  fixture.rows[projects.alpha.id] = fixture.rows[projects.alpha.id].map((ticket) =>
+  fixture.rows[projects.alpha.id] = defined(fixture.rows[projects.alpha.id]).map((ticket) =>
     ticket.id === 'ALPHA2' ? { ...ticket, title: 'Alpha second updated' } : ticket,
   );
   fixture.emit(projects.alpha.id, ticketChangeEvent('updated', alpha2));
@@ -98,7 +99,7 @@ test('the shared change-stream worker idles on bounded long polls and stops a cl
   await expect(page.getByRole('tab', { name: 'Beta' })).toHaveCount(0);
   const afterClose = betaPolls();
   const alpha3 = row('ALPHA3', 'Alpha third');
-  fixture.rows[projects.alpha.id] = [...fixture.rows[projects.alpha.id], alpha3];
+  fixture.rows[projects.alpha.id] = [...defined(fixture.rows[projects.alpha.id]), alpha3];
   fixture.emit(projects.alpha.id, ticketChangeEvent('created', alpha3));
   await expect(page.locator('[data-ticket-slug="HS2-ALPHA3"]')).toBeVisible();
   await page.waitForTimeout(1_500);
@@ -116,7 +117,7 @@ test('keeps the main-thread stream when the worker setting is off', async ({ pag
   await page.getByRole('button', { name: 'Local Project' }).click();
   await expect(page.locator('[data-ticket-slug="HS2-BETA01"]')).toBeVisible();
   const beta02 = row('BETA02', 'Beta second');
-  fixture.rows[projects.beta.id] = [...fixture.rows[projects.beta.id], beta02];
+  fixture.rows[projects.beta.id] = [...defined(fixture.rows[projects.beta.id]), beta02];
   fixture.emit(projects.beta.id, ticketChangeEvent('created', beta02));
   await expect(page.locator('[data-ticket-slug="HS2-BETA02"]')).toBeVisible();
   expect(workers.filter((url) => url.includes('change-stream'))).toEqual([]);
@@ -161,7 +162,7 @@ for (const mode of ['main-thread', 'worker'] as const)
     await expect.poll(handshake.arrived).toBe(true);
     const loadsBefore = fixture.ticketLoads.get(beta) ?? 0;
     const beta02 = row('BETA02', 'Beta second');
-    fixture.rows[beta] = [...fixture.rows[beta], beta02];
+    fixture.rows[beta] = [...defined(fixture.rows[beta]), beta02];
     fixture.emit(beta, ticketChangeEvent('created', beta02));
     // The handshake answers with the cursor that already includes the change, so the stream never
     // delivers it: the read's stamp (1) is below the handshake (2), and only that gap is replayed.
@@ -214,7 +215,7 @@ test('a crashed worker restarts and replays from the last applied cursor without
     .poll(() => [projects.alpha.id, projects.beta.id].every((id) => sinceOf(id).some((since) => since !== null)))
     .toBe(true);
   const alpha2 = row('ALPHA2', 'Alpha second');
-  fixture.rows[projects.alpha.id] = [...fixture.rows[projects.alpha.id], alpha2];
+  fixture.rows[projects.alpha.id] = [...defined(fixture.rows[projects.alpha.id]), alpha2];
   fixture.emit(projects.alpha.id, ticketChangeEvent('created', alpha2));
   await expect(page.locator('[data-ticket-slug="HS2-ALPHA2"]')).toBeVisible();
   const applied = { alpha: fixture.cursor.get(projects.alpha.id)!, beta: fixture.cursor.get(projects.beta.id)! };
@@ -222,10 +223,10 @@ test('a crashed worker restarts and replays from the last applied cursor without
   // main-thread sockets for good, and crashing it would test nothing (HS2-4FGEQ5).
   expect([...fixture.sockets.values()].flat(), 'the worker still owns both streams before the crash').toEqual([]);
 
-  await crashWorker(streamWorkers(workers)[0]);
+  await crashWorker(defined(streamWorkers(workers)[0]));
   // A change published while the worker is down must be replayed by its replacement.
   const beta02 = row('BETA02', 'Beta second');
-  fixture.rows[projects.beta.id] = [...fixture.rows[projects.beta.id], beta02];
+  fixture.rows[projects.beta.id] = [...defined(fixture.rows[projects.beta.id]), beta02];
   fixture.emit(projects.beta.id, ticketChangeEvent('created', beta02));
   await expect.poll(() => streamWorkers(workers).length).toBe(2);
   // The restarted worker resumes each project from what the main thread already applied.
@@ -243,13 +244,13 @@ test('a crashed worker restarts and replays from the last applied cursor without
   // Replay repeats nothing: one new change costs at most one ticket reload.
   const alphaLoads = loads(projects.alpha.id);
   const alpha3 = row('ALPHA3', 'Alpha third');
-  fixture.rows[projects.alpha.id] = [...fixture.rows[projects.alpha.id], alpha3];
+  fixture.rows[projects.alpha.id] = [...defined(fixture.rows[projects.alpha.id]), alpha3];
   fixture.emit(projects.alpha.id, ticketChangeEvent('created', alpha3));
   await expect(page.locator('[data-ticket-slug="HS2-ALPHA3"]')).toBeVisible();
   // A later change is the settle point: a project's deliveries apply in order, so once it renders, any
   // repeated ALPHA3 delivery has already been applied and counted. Two changes, at most two reloads.
   const alpha4 = row('ALPHA4', 'Alpha fourth');
-  fixture.rows[projects.alpha.id] = [...fixture.rows[projects.alpha.id], alpha4];
+  fixture.rows[projects.alpha.id] = [...defined(fixture.rows[projects.alpha.id]), alpha4];
   fixture.emit(projects.alpha.id, ticketChangeEvent('created', alpha4));
   await expect(page.locator('[data-ticket-slug="HS2-ALPHA4"]')).toBeVisible();
   expect(loads(projects.alpha.id) - alphaLoads).toBeLessThanOrEqual(2);
@@ -268,17 +269,17 @@ test('a crash-looping worker falls back to main-thread streams for both projects
   // Four crashes inside the restart window exceed the three allowed restarts.
   for (let crash = 1; crash <= 4; crash += 1) {
     await expect.poll(() => streamWorkers(workers).length).toBe(crash);
-    await crashWorker(streamWorkers(workers)[crash - 1]);
+    await crashWorker(defined(streamWorkers(workers)[crash - 1]));
   }
   await fixture.socketFor(projects.alpha.id);
   await fixture.socketFor(projects.beta.id);
   await page.waitForTimeout(1_000);
   expect(streamWorkers(workers)).toHaveLength(4);
   const beta02 = row('BETA02', 'Beta second');
-  fixture.rows[projects.beta.id] = [...fixture.rows[projects.beta.id], beta02];
+  fixture.rows[projects.beta.id] = [...defined(fixture.rows[projects.beta.id]), beta02];
   fixture.emit(projects.beta.id, ticketChangeEvent('created', beta02));
   const alpha2 = row('ALPHA2', 'Alpha second');
-  fixture.rows[projects.alpha.id] = [...fixture.rows[projects.alpha.id], alpha2];
+  fixture.rows[projects.alpha.id] = [...defined(fixture.rows[projects.alpha.id]), alpha2];
   fixture.emit(projects.alpha.id, ticketChangeEvent('created', alpha2));
   await expect(page.locator('[data-ticket-slug="HS2-ALPHA2"]')).toBeVisible();
   await page.getByRole('tab', { name: 'Beta' }).click();
@@ -324,11 +325,11 @@ test('a version-skewed worker falls back to main-thread streams for both project
   await fixture.socketFor(projects.beta.id);
   expect(streamWorkers(workers)).toHaveLength(1);
   const alpha2 = row('ALPHA2', 'Alpha second');
-  fixture.rows[projects.alpha.id] = [...fixture.rows[projects.alpha.id], alpha2];
+  fixture.rows[projects.alpha.id] = [...defined(fixture.rows[projects.alpha.id]), alpha2];
   fixture.emit(projects.alpha.id, ticketChangeEvent('created', alpha2));
   await expect(page.locator('[data-ticket-slug="HS2-ALPHA2"]')).toBeVisible();
   const beta02 = row('BETA02', 'Beta second');
-  fixture.rows[projects.beta.id] = [...fixture.rows[projects.beta.id], beta02];
+  fixture.rows[projects.beta.id] = [...defined(fixture.rows[projects.beta.id]), beta02];
   fixture.emit(projects.beta.id, ticketChangeEvent('created', beta02));
   await page.getByRole('tab', { name: 'Beta' }).click();
   await expect(page.locator('[data-ticket-slug="HS2-BETA02"]')).toBeVisible();

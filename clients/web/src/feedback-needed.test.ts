@@ -15,6 +15,7 @@ import {
   presentedNoteKind,
   textRequestsFeedback,
 } from './feedback-needed';
+import { defined } from './test-defined';
 
 const note = (id: string, kind: 'regular' | 'activity' | 'feedback_needed', created_at: string) => ({
   id,
@@ -166,12 +167,12 @@ describe('isFeedbackNeeded', () => {
       expect(isFeedbackNeeded(pending)).toBe(true);
       expect(presentedNoteKind(oldest, pending)).toBe('feedback_needed');
       expect(presentedNoteKind(newest, pending)).toBe('feedback_needed');
-      const reply = { ...note('reply', 'regular', '2026-09-02T00:03:00Z'), response_to: first.id };
+      const reply = { ...note('reply', 'regular', '2026-09-02T00:03:00Z'), response_to: defined(first).id };
       const partlyAnswered = [...pending, reply, { ...reply, id: 'repeat' }];
       expect(isFeedbackNeeded(partlyAnswered)).toBe(true);
-      expect(presentedNoteKind(first, partlyAnswered)).toBe('regular');
-      expect(presentedNoteKind(second, partlyAnswered)).toBe('feedback_needed');
-      const allAnswered = [...partlyAnswered, { ...reply, id: 'other', response_to: second.id }];
+      expect(presentedNoteKind(defined(first), partlyAnswered)).toBe('regular');
+      expect(presentedNoteKind(defined(second), partlyAnswered)).toBe('feedback_needed');
+      const allAnswered = [...partlyAnswered, { ...reply, id: 'other', response_to: defined(second).id }];
       expect(isFeedbackNeeded(allAnswered)).toBe(false);
       expect(fullTicketFeedbackNeeded({ details: '', notes: allAnswered })).toBe(false);
     }

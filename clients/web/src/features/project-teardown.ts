@@ -204,8 +204,8 @@ export function createProjectTeardown(dependencies: ProjectTeardownDependencies)
       const next = nextProjectAfterClose(before, projects.value, selectedIndex);
       if (next) activation = activateOpenProject(next);
       else selectedProjectId.value = '';
-      if (!selectedProjectId.value && projectRestoreFailures.value.length)
-        selectedProjectRestoreRoot.value = projectRestoreFailures.value[0].root;
+      const [firstFailure] = projectRestoreFailures.value;
+      if (!selectedProjectId.value && firstFailure) selectedProjectRestoreRoot.value = firstFailure.root;
     }
     pruneProjectRecords(connectionRecords, closing);
     localStorage.setItem(REMEMBERED_OPEN_PROJECTS_KEY, JSON.stringify(currentRememberedProjectRoots()));

@@ -63,7 +63,10 @@ export function terminalWordAt(
   col: number,
   separators = TERMINAL_WORD_SEPARATORS,
 ): { start: number; end: number } | undefined {
-  const isWord = (index: number) => index >= 0 && index < line.length && !separators.includes(line[index]);
+  const isWord = (index: number) => {
+    const character = index >= 0 ? line[index] : undefined;
+    return character !== undefined && !separators.includes(character);
+  };
   if (!isWord(col)) return undefined;
   let start = col,
     end = col;

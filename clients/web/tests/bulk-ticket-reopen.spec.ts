@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 
 import type { FullTicket, TicketRow } from '../src/api';
+import { defined } from '../src/test-defined';
 import { appCommandModifier } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { seedLocalGitTickets } from './real-ticket-fixture';
@@ -111,21 +112,21 @@ for (const opener of ['row context', 'selected More Actions'] as const) {
       await page.keyboard.press('Escape');
 
       await page.getByRole('button', { name: /^Archive\b/ }).click();
-      await expect(first).toHaveAttribute('data-status', 'archive');
+      await expect(defined(first)).toHaveAttribute('data-status', 'archive');
       await expect(row(untouched)).toBeVisible();
-      await first.click({ button: 'right' });
+      await defined(first).click({ button: 'right' });
       await expect(menu.getByRole('menuitem', { name: 'Reopen Ticket', exact: true })).toBeVisible();
       await expect(reopen).toHaveCount(0);
       await page.keyboard.press('Escape');
-      await first.click();
-      await second.click({ modifiers: [command] });
+      await defined(first).click();
+      await defined(second).click({ modifiers: [command] });
 
       if (opener === 'row context') {
         for (const colorScheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme });
           for (const [step, width] of [1280, 900, 390, 1280].entries()) {
             await page.setViewportSize({ width, height: 900 });
-            await first.click({ button: 'right' });
+            await defined(first).click({ button: 'right' });
             await expect(reopen).toBeVisible();
             await waitForSettledMotion(page);
             await page.screenshot({ path: testInfo.outputPath(`${colorScheme}-${step}-${width}.png`) });
@@ -138,7 +139,7 @@ for (const opener of ['row context', 'selected More Actions'] as const) {
             await page.keyboard.press('Escape');
           }
         }
-        await first.click({ button: 'right' });
+        await defined(first).click({ button: 'right' });
       } else {
         await more.click();
       }
@@ -174,8 +175,8 @@ for (const opener of ['row context', 'selected More Actions'] as const) {
         expect(reopened).not.toMatchObject({ verified_at: expect.any(String) });
       }
       expect(await get(untouched)).toMatchObject({ status: 'archive', updated_at: untouched.updated_at });
-      await expect(first).toHaveCount(0);
-      await expect(second).toHaveCount(0);
+      await expect(defined(first)).toHaveCount(0);
+      await expect(defined(second)).toHaveCount(0);
       await expect(row(untouched)).toContainText('Synthetic peer archive', { timeout: 5000 });
 
       await page.locator('.app-shell__work-area').focus();
@@ -183,8 +184,8 @@ for (const opener of ['row context', 'selected More Actions'] as const) {
       await page.keyboard.press(`${command}+z`);
       expect((await undo).ok()).toBe(true);
       for (const ticket of archived) expect(await get(ticket)).toMatchObject({ status: 'archive', up_next: false });
-      await expect(first).toBeVisible();
-      await expect(second).toBeVisible();
+      await expect(defined(first)).toBeVisible();
+      await expect(defined(second)).toBeVisible();
       await expect(row(untouched)).toContainText('Synthetic peer archive');
       expect(await get(untouched)).toMatchObject({ status: 'archive', updated_at: untouched.updated_at });
     } finally {

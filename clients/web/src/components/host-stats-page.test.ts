@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BYTE_RATE_TEMPLATE, type HostHardwareRow } from '../host-hardware-readings';
 import { allowanceProviders, allowanceSummary } from '../provider-allowances';
+import { defined } from '../test-defined';
 import { hostGaugeDemoReadings, unsupportedMemoryBandwidthDemoReadings } from '../ux-demo/host-gauge-fixtures';
 import { edgeAllowances, normalAllowances, sessionAllowances } from '../ux-demo/provider-allowance-fixtures';
 import { AiAllowanceSummary } from './ai-allowance-summary';
@@ -90,7 +91,10 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(card).toMatch(/host-stats-page__operations">\s*<span class="stable-value"[^>]*>.*?>42 ops\/s</s);
     const unknown = String(
       HostStatsPage({
-        readings: { ...hostGaugeDemoReadings, disks: [{ ...hostGaugeDemoReadings.disks![0], free_bytes: null }] },
+        readings: {
+          ...hostGaugeDemoReadings,
+          disks: [{ ...defined(hostGaugeDemoReadings.disks![0]), free_bytes: null }],
+        },
       }),
     );
     expect(unknown).toContain('Capacity unavailable');
@@ -242,7 +246,7 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
             ...hostGaugeDemoReadings,
             hardware: hostGaugeDemoReadings.hardware!.map((row) =>
               row.kind === 'gpu'
-                ? { ...gpuRow, status, summary: devices.length === 1 ? devices[0].readings : [], devices }
+                ? { ...gpuRow, status, summary: devices.length === 1 ? defined(devices[0]).readings : [], devices }
                 : row,
             ),
           },

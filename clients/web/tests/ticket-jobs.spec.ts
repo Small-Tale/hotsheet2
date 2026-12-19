@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import type { JobView, TicketRow } from '../src/api';
 import { isMobileViewport } from '../src/mobile-layout';
+import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
@@ -27,7 +28,7 @@ test('HS2-4VK4BN linked Jobs in ticket summaries, header and reader @ci-webkit',
       action: 'start',
       title: 'Synthetic linked checks',
       job_key: 'linked-checks',
-      ticket: { connection_id: ticket.connection_id, native_id: ticket.native_id },
+      ticket: { connection_id: defined(ticket).connection_id, native_id: defined(ticket).native_id },
     });
     const producer = { id: job.id, producer_token: job.producer_token };
     await report({
@@ -62,15 +63,15 @@ test('HS2-4VK4BN linked Jobs in ticket summaries, header and reader @ci-webkit',
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/');
     await openMockedProject(page);
-    const row = page.locator(`[data-component="summary-row"][data-ticket-slug="${ticket.slug}"]`);
+    const row = page.locator(`[data-component="summary-row"][data-ticket-slug="${defined(ticket).slug}"]`);
     await expect(row.locator('[data-ticket-jobs="1"]')).toBeVisible();
     await expect(
-      page.locator(`[data-component="summary-row"][data-ticket-slug="${unrelated.slug}"] [data-ticket-jobs]`),
+      page.locator(`[data-component="summary-row"][data-ticket-slug="${defined(unrelated).slug}"] [data-ticket-jobs]`),
     ).toHaveCount(0);
     await row.click();
     const header = page.locator('[data-component="ticket-inspector-header"][data-presentation="sidebar"]');
     const body = page.locator('[data-component="ticket-inspector-body"][data-presentation="sidebar"]');
-    const link = header.getByRole('button', { name: `Show Job for ${ticket.slug}`, exact: true });
+    const link = header.getByRole('button', { name: `Show Job for ${defined(ticket).slug}`, exact: true });
     await expect(link).toContainText('20%');
     await link.click();
     const summary = body.locator(`[data-job-id="${job.id}"]`);
@@ -101,7 +102,10 @@ test('HS2-4VK4BN linked Jobs in ticket summaries, header and reader @ci-webkit',
       const readerHeader = page.locator(
         '[data-component="ticket-inspector-header"][data-presentation="reader"]:visible',
       );
-      const readerLink = readerHeader.getByRole('button', { name: `Show Job for ${ticket.slug}`, exact: true });
+      const readerLink = readerHeader.getByRole('button', {
+        name: `Show Job for ${defined(ticket).slug}`,
+        exact: true,
+      });
       await expect(readerLink).toBeVisible();
       await readerLink.click();
       await expect(reader.getByRole('button', { name: 'Collapse Synthetic linked checks', exact: true })).toBeFocused();
@@ -114,12 +118,14 @@ test('HS2-4VK4BN linked Jobs in ticket summaries, header and reader @ci-webkit',
     await waitForSettledMotion(page);
     await page.screenshot({ path: testInfo.outputPath('linked-jobs-reader-dark.png') });
     await report({ action: 'finish', ...producer, status: 'succeeded', summary: 'Synthetic checks passed' });
-    await expect(reader.getByRole('button', { name: `Show Job for ${ticket.slug}`, exact: true })).toContainText(
-      'Succeeded',
-    );
+    await expect(
+      reader.getByRole('button', { name: `Show Job for ${defined(ticket).slug}`, exact: true }),
+    ).toContainText('Succeeded');
     await reader.getByRole('button', { name: 'Dismiss Synthetic linked checks', exact: true }).click();
     await expect(reader.locator('[data-ticket-linked-jobs]')).toHaveCount(0);
-    await expect(reader.getByRole('button', { name: `Show Job for ${ticket.slug}`, exact: true })).toHaveCount(0);
+    await expect(reader.getByRole('button', { name: `Show Job for ${defined(ticket).slug}`, exact: true })).toHaveCount(
+      0,
+    );
     expect(errors).toEqual([]);
   } finally {
     await server.stop(page);

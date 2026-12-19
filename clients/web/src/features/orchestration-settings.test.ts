@@ -8,6 +8,7 @@ import { hostedSiteSources, projectRows, siteChoicesByProject } from '../orchest
 import { remoteProjectId } from '../remote-projects/identity';
 import { remoteTerminalList } from '../remote-projects/terminals';
 import { terminalProjectOwner } from '../terminal-project-scope';
+import { defined } from '../test-defined';
 import { demoTimeline } from '../ux-demo/orchestration-fixtures';
 import {
   createDemoOrchestrationApi,
@@ -94,8 +95,8 @@ describe('Project Type (HS2-W27N1D)', () => {
     });
     // Cancelled: nothing is written and the stored type still shows.
     await t.settings.setType(DEMO_OWNER, 'software');
-    expect(t.asked[0].title).toBe('Change this project to Software?');
-    expect(t.asked[0].message).toContain('The 3 added projects stay');
+    expect(t.asked[0]?.title).toBe('Change this project to Software?');
+    expect(t.asked[0]?.message).toContain('The 3 added projects stay');
     expect(t.api.setProjectType).not.toHaveBeenCalled();
     // Confirmed: kept, and the confirmation travels with the request.
     await t.settings.setType(DEMO_OWNER, 'software');
@@ -259,7 +260,7 @@ describe('what each site of a project is (HS2-D4G81Q)', () => {
     });
     await t.settings.loadSettings(DEMO_OWNER);
     await vi.waitFor(() => {
-      expect(state(t).sites?.projects[0].sites).toHaveLength(2);
+      expect(state(t).sites?.projects[0]?.sites).toHaveLength(2);
     });
     expect(t.api.orchestrationSites).toHaveBeenCalledTimes(1);
 
@@ -269,7 +270,7 @@ describe('what each site of a project is (HS2-D4G81Q)', () => {
     await vi.waitFor(() => {
       expect(t.api.orchestrationSites).toHaveBeenCalledTimes(2);
     });
-    expect(state(t).sites?.projects[0].sites[0].capabilities?.os).toBe('macos');
+    expect(state(t).sites?.projects[0]?.sites[0]?.capabilities?.os).toBe('macos');
     expect(state(t).message).toBe('');
 
     // Separated again: the view is dropped and not read.
@@ -344,7 +345,7 @@ describe('a project detail (HS2-W27N1D)', () => {
     });
     const worker = '01JSYNTHSESSION00000000001';
     await t.settings.stopSession(DEMO_OWNER, worker);
-    expect(t.asked[0].title).toBe('Stop this session now?');
+    expect(t.asked[0]?.title).toBe('Stop this session now?');
     expect(t.api.stopOrchestrationSession).toHaveBeenCalledTimes(1);
     await t.settings.stopSession(DEMO_OWNER, worker);
     expect(t.api.stopOrchestrationSession).toHaveBeenLastCalledWith(DEMO_OWNER, worker, true);
@@ -366,7 +367,7 @@ describe('a project detail (HS2-W27N1D)', () => {
     t.settings.showSession(DEMO_OWNER, '01JSYNTHSESSION00000000002');
     expect(t.shown).toHaveLength(1);
     await t.settings.takeOverSession(DEMO_OWNER, '01JSYNTHSESSION00000000001');
-    expect(t.asked[0].title).toBe('Take over this session?');
+    expect(t.asked[0]?.title).toBe('Take over this session?');
     expect(state(t).status).toBe('Session taken over.');
     expect(t.toasts).toEqual(['Session taken over.']);
   });
@@ -455,7 +456,7 @@ describe("a project's limits and tool accounts (HS2-7WF6JD)", () => {
     await t.settings.loadSettings(DEMO_OWNER);
     expect(t.settings.detailOf(DEMO_OWNER)?.limits).toMatchObject({ tools: ['claude'], max_sessions: '2' });
     await t.settings.applyLimits(DEMO_OWNER);
-    const [, revision, body] = vi.mocked(t.api.setOrchestrationPolicy).mock.calls[0];
+    const [, revision, body] = defined(vi.mocked(t.api.setOrchestrationPolicy).mock.calls[0]);
     expect(revision).toBe('01JSYNTHREVISION0000000002');
     expect(body.targets?.map((entry) => entry.target_id)).toEqual([
       DEMO_TARGETS.web,
@@ -510,7 +511,7 @@ describe("a project's limits and tool accounts (HS2-7WF6JD)", () => {
     t.settings.addAccount(DEMO_OWNER, 'codex');
     t.settings.removeAccount(DEMO_OWNER, 'codex', 1);
     await t.settings.applyPolicy(DEMO_OWNER);
-    const [, , body] = vi.mocked(t.api.setOrchestrationPolicy).mock.calls[0];
+    const [, , body] = defined(vi.mocked(t.api.setOrchestrationPolicy).mock.calls[0]);
     expect(body.tools?.find((tool) => tool.tool === 'codex')?.accounts).toEqual([
       { account: 'team', max_sessions: 1, budget_cents_per_day: 1250 },
     ]);
@@ -528,7 +529,7 @@ describe("a project's models and required resources (HS2-YSY7AR)", () => {
     t.settings.changeLimits(DEMO_OWNER, 'limits.models.codex', 'gpt-5-codex');
     t.settings.changeLimits(DEMO_OWNER, 'limits.resources', 'sim/iphone-16');
     await t.settings.applyLimits(DEMO_OWNER);
-    const [, , body] = vi.mocked(t.api.setOrchestrationPolicy).mock.calls[0];
+    const [, , body] = defined(vi.mocked(t.api.setOrchestrationPolicy).mock.calls[0]);
     expect(body.targets?.find((entry) => entry.target_id === DEMO_TARGETS.docs)?.tools).toEqual([
       { tool: 'codex', models: ['gpt-5-codex'] },
       { tool: 'claude' },
@@ -698,7 +699,7 @@ describe("a project's coordination sessions (HS2-TK9ADC)", () => {
     t.settings.changeLimits(DEMO_OWNER, 'limits.role_sessions', 'integrator', false);
     expect(t.settings.detailOf(DEMO_OWNER)?.limits?.roleSessions).toEqual(['dispatcher']);
     await t.settings.applyLimits(DEMO_OWNER);
-    const [, , body] = vi.mocked(t.api.setOrchestrationPolicy).mock.calls[0];
+    const [, , body] = defined(vi.mocked(t.api.setOrchestrationPolicy).mock.calls[0]);
     expect(body.placement?.role_sessions).toEqual([{ target_id: DEMO_TARGETS.docs, roles: ['dispatcher'] }]);
     // The detail reads back what was stored.
     await vi.waitFor(() => {
@@ -706,7 +707,7 @@ describe("a project's coordination sessions (HS2-TK9ADC)", () => {
     });
     t.settings.changeLimits(DEMO_OWNER, 'limits.role_sessions', 'dispatcher', false);
     await t.settings.applyLimits(DEMO_OWNER);
-    const [, , cleared] = vi.mocked(t.api.setOrchestrationPolicy).mock.calls[1];
+    const [, , cleared] = defined(vi.mocked(t.api.setOrchestrationPolicy).mock.calls[1]);
     expect(cleared.placement?.role_sessions).toEqual([{ target_id: DEMO_TARGETS.docs, roles: [] }]);
   });
 });
@@ -780,7 +781,7 @@ describe("adding a remote server's open project as a site (HS2-89YNGN)", () => {
     const rows = projectRows(state.manifest, state.bindings, {}, undefined, 'Build Host');
     const sites = siteChoicesByProject(rows, hosted.choices, hosted.stores, state.manifest, state.bindings, false);
     // API's store is Mobile's; Billing reaches another one and shows only under Show All Projects.
-    expect(sites[DEMO_TARGETS.api].map((choice) => [choice.name, choice.machine, choice.sameStore])).toEqual([
+    expect(sites[DEMO_TARGETS.api]?.map((choice) => [choice.name, choice.machine, choice.sameStore])).toEqual([
       ['Mobile', 'Build Host', true],
     ]);
     await t.settings.addSite(REMOTE_OWNER, DEMO_TARGETS.api, 'mobile-0000000000ab');
@@ -833,7 +834,7 @@ describe('removing a project from another machine (HS2-0G80WD)', () => {
     await t.settings.loadSettings(remoteOwner);
     // Cancelled: nothing is asked of the server.
     await t.settings.removeProject(remoteOwner, DEMO_TARGETS.web);
-    expect(t.asked[0].title).toBe('Stop orchestrating Web?');
+    expect(t.asked[0]?.title).toBe('Stop orchestrating Web?');
     expect(t.api.removeHostedOrchestrationProject).not.toHaveBeenCalled();
     // Confirmed: the hosted route, never the loopback-only one.
     await t.settings.removeProject(remoteOwner, DEMO_TARGETS.web);

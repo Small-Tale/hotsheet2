@@ -99,14 +99,14 @@ describe('HS2-FDTZX3 pinned host lease', () => {
       expires_at_ms: 10_000 + PINNED_HOST_LEASE_TTL_MS,
     });
     expect(timers).toHaveLength(1);
-    expect(timers[0].ms).toBe(PINNED_HOST_LEASE_RENEW_MS);
-    expect(timers[0].unref).toHaveBeenCalled();
+    expect(timers[0]?.ms).toBe(PINNED_HOST_LEASE_RENEW_MS);
+    expect(timers[0]?.unref).toHaveBeenCalled();
     advance(PINNED_HOST_LEASE_RENEW_MS);
     expect(readPinnedHostLease(machine)?.expires_at_ms).toBe(
       10_000 + PINNED_HOST_LEASE_RENEW_MS + PINNED_HOST_LEASE_TTL_MS,
     );
     release();
-    expect(timers[0].cleared).toBe(true);
+    expect(timers[0]?.cleared).toBe(true);
     expect(existsSync(pinnedHostLeasePath(machine))).toBe(false);
     release();
 

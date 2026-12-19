@@ -248,7 +248,7 @@ describe('HS2-JR20NM Jobs resource', () => {
     const action = resource.act(job.id, 'cancel');
     await resource.act(job.id, 'cancel');
     expect(transport.cancelJob).toHaveBeenCalledTimes(1);
-    expect(resource.state.value.page?.jobs[0].status).toBe('running');
+    expect(resource.state.value.page?.jobs[0]?.status).toBe('running');
     pending.resolve(job);
     await action;
     transport.cancelJob.mockRejectedValueOnce(new Error('permission denied'));

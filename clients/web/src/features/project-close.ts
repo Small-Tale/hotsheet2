@@ -89,9 +89,8 @@ export function createProjectCloseController(dependencies: ProjectCloseDependenc
     return [...terminals, ...chats];
   }
   function presentNextProjectClose() {
-    while (pendingProjectCloseIds.length) {
-      const projectId = pendingProjectCloseIds[0],
-        target = projects.value.find((item) => item.id === projectId),
+    for (let projectId = pendingProjectCloseIds[0]; projectId !== undefined; projectId = pendingProjectCloseIds[0]) {
+      const target = projects.value.find((item) => item.id === projectId),
         failed = projectRestoreFailures.value.find((item) => projectRestoreTabId(item.root) === projectId),
         placeholderName = remotePlaceholderName?.(projectId);
       if (!target && !failed && placeholderName === undefined) {

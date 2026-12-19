@@ -31,7 +31,9 @@ export function smoothGalleryFreehand(
     }),
     distance = (a: AnnotationPoint, b: AnnotationPoint) => Math.hypot(a.x - b.x, a.y - b.y),
     raw = samples.map(pixel),
-    resampled = [raw[0]];
+    first = raw[0];
+  if (!first) return [...samples];
+  const resampled = [first];
   for (const sample of raw.slice(1, -1)) {
     const last = resampled.at(-1)!;
     if (distance(last, sample) < 3) {
@@ -50,8 +52,9 @@ export function smoothGalleryFreehand(
   for (let index = 1; index < resampled.length - 1; index++) {
     const before = resampled[Math.max(0, index - 2)],
       current = resampled[index],
-      after = resampled[Math.min(resampled.length - 1, index + 2)],
-      incoming = { x: current.x - before.x, y: current.y - before.y },
+      after = resampled[Math.min(resampled.length - 1, index + 2)];
+    if (!before || !current || !after) continue;
+    const incoming = { x: current.x - before.x, y: current.y - before.y },
       outgoing = { x: after.x - current.x, y: after.y - current.y },
       length = Math.hypot(incoming.x, incoming.y) * Math.hypot(outgoing.x, outgoing.y),
       cosine = length ? (incoming.x * outgoing.x + incoming.y * outgoing.y) / length : 1;
@@ -63,8 +66,9 @@ export function smoothGalleryFreehand(
       if (index === 0 || index === smoothed.length - 1 || corners.has(index)) return sample;
       const prior = smoothed[index - 1],
         next = smoothed[index + 1],
-        average = { x: (prior.x + 2 * sample.x + next.x) / 4, y: (prior.y + 2 * sample.y + next.y) / 4 },
-        origin = resampled[index],
+        origin = resampled[index];
+      if (!prior || !next || !origin) return sample;
+      const average = { x: (prior.x + 2 * sample.x + next.x) / 4, y: (prior.y + 2 * sample.y + next.y) / 4 },
         displacement = distance(average, origin),
         ratio = displacement > 1.5 ? 1.5 / displacement : 1;
       return { x: origin.x + (average.x - origin.x) * ratio, y: origin.y + (average.y - origin.y) * ratio };
@@ -81,7 +85,9 @@ export function smoothGalleryFreehand(
   let widest = 1,
     widestDistance = -1;
   for (let index = 1; index < smoothed.length - 1; index++) {
-    const deviation = segmentDistance(smoothed[index], smoothed[0], smoothed.at(-1)!);
+    const sample = smoothed[index];
+    if (!sample) continue;
+    const deviation = segmentDistance(sample, first, smoothed.at(-1)!);
     if (deviation > widestDistance) {
       widest = index;
       widestDistance = deviation;
@@ -91,8 +97,13 @@ export function smoothGalleryFreehand(
   const simplify = (start: number, end: number) => {
     let farthest = -1,
       deviation = 0;
+    const from = smoothed[start],
+      to = smoothed[end];
+    if (!from || !to) return;
     for (let index = start + 1; index < end; index++) {
-      const candidate = segmentDistance(smoothed[index], smoothed[start], smoothed[end]);
+      const sample = smoothed[index];
+      if (!sample) continue;
+      const candidate = segmentDistance(sample, from, to);
       if (candidate > deviation) {
         farthest = index;
         deviation = candidate;
@@ -104,16 +115,18 @@ export function smoothGalleryFreehand(
     simplify(farthest, end);
   };
   const protectedIndices = [...keep].sort((a, b) => a - b);
-  for (let index = 1; index < protectedIndices.length; index++)
-    simplify(protectedIndices[index - 1], protectedIndices[index]);
+  for (const [index, end] of protectedIndices.entries()) {
+    const start = protectedIndices[index - 1];
+    if (start !== undefined) simplify(start, end);
+  }
   return [...keep]
     .sort((a, b) => a - b)
-    .map((index) =>
-      point(
-        (smoothed[index].x * ANNOTATION_EXTENT) / screen.width,
-        (smoothed[index].y * ANNOTATION_EXTENT) / screen.height,
-      ),
-    );
+    .flatMap((index) => {
+      const sample = smoothed[index];
+      return sample
+        ? [point((sample.x * ANNOTATION_EXTENT) / screen.width, (sample.y * ANNOTATION_EXTENT) / screen.height)]
+        : [];
+    });
 }
 
 export function drawGalleryAnnotation(
@@ -252,6 +265,7 @@ const pointInPolygon = (target: AnnotationPoint, points: readonly AnnotationPoin
   for (let index = 0, previous = points.length - 1; index < points.length; previous = index++) {
     const left = points[index],
       right = points[previous];
+    if (!left || !right) continue;
     if (
       left.y > target.y !== right.y > target.y &&
       target.x < ((right.x - left.x) * (target.y - left.y)) / (right.y - left.y) + left.x
@@ -284,8 +298,11 @@ export function pickGalleryAnnotation(
       else if (shape?.type === 'freehand' || shape?.type === 'arrow') {
         const points = shape.points.map(screen);
         distance = Math.min(
-          ...points.slice(1).map((item, offset) => pointSegmentDistance(targetScreen, points[offset], item)),
-          shape.type === 'freehand' && shape.closed !== false && points.length > 2
+          ...points.slice(1).flatMap((item, offset) => {
+            const start = points[offset];
+            return start ? [pointSegmentDistance(targetScreen, start, item)] : [];
+          }),
+          shape.type === 'freehand' && shape.closed !== false && points.length > 2 && points[0]
             ? pointSegmentDistance(targetScreen, points.at(-1)!, points[0])
             : Infinity,
         );

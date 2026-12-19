@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RemoteDeviceList } from '../remote-devices-model';
+import { defined } from '../test-defined';
 import { RemoteDevicesSettings } from './remote-devices-settings';
 
 const at = (seconds: number) => `t${String(seconds)}`;
@@ -53,9 +54,9 @@ describe('HS2-4B0KSD device lifetime in App Settings → Devices', () => {
   it('marks expired, renewal-requested and reminder devices and offers Renew on every row', () => {
     const list = fixture({ local: true });
     list.devices = [
-      { ...list.devices[0], expired: true },
-      { ...list.devices[1], renewal_requested_at: 8 },
-      { ...list.devices[1], id: 'D3', reminder_day: 70 },
+      { ...defined(list.devices[0]), expired: true },
+      { ...defined(list.devices[1]), renewal_requested_at: 8 },
+      { ...defined(list.devices[1]), id: 'D3', reminder_day: 70 },
     ];
     const markup = render({ state: 'ready', list, formatTime: at });
     expect(markup).toContain('Expired');
@@ -129,7 +130,7 @@ describe('HS2-DXM0YN App Settings → Devices', () => {
 
   it('keeps an approved request visible without offering a second approval', () => {
     const list = fixture({ local: true });
-    list.pending = [{ ...list.pending[0], approved: true }];
+    list.pending = [{ ...defined(list.pending[0]), approved: true }];
     const markup = render({ state: 'ready', list, formatTime: at });
     expect(markup).toContain('Approved');
     expect(markup).toContain('waiting for https://h.example to finish pairing');

@@ -15,6 +15,7 @@ import {
   windowLabel,
   windowName,
 } from './provider-allowances';
+import { defined } from './test-defined';
 import { edgeAllowances, normalAllowances, sessionAllowances } from './ux-demo/provider-allowance-fixtures';
 
 // A fixed local noon, so same-day reset times and weekdays are stable.
@@ -37,19 +38,24 @@ describe('provider allowances (HS2-DWH09K)', () => {
     };
     const first = (value: Record<string, unknown>) => (value.accounts as Record<string, unknown>[])[0];
     const firstWindow = (value: Record<string, unknown>) =>
-      (first(value).subscription as { buckets: Record<string, { windows: Record<string, Record<string, unknown>> }> })
-        .buckets.claude.windows.primary;
+      defined(
+        (
+          defined(first(value)).subscription as {
+            buckets: Record<string, { windows: Record<string, Record<string, unknown>> }>;
+          }
+        ).buckets.claude,
+      ).windows.primary;
     for (const broken of [
       bad((value) => (value.accounts = {})),
       bad((value) => (value.as_of_ms = -1)),
       bad((value) => (value.host_id = 3)),
-      bad((value) => (first(value).availability = 'gone')),
-      bad((value) => (first(value).provider = 1)),
-      bad((value) => (firstWindow(value).percent_remaining = '62')),
-      bad((value) => (firstWindow(value).observed_at_ms = 1.5)),
+      bad((value) => (defined(first(value)).availability = 'gone')),
+      bad((value) => (defined(first(value)).provider = 1)),
+      bad((value) => (defined(firstWindow(value)).percent_remaining = '62')),
+      bad((value) => (defined(firstWindow(value)).observed_at_ms = 1.5)),
       bad(
         (value) =>
-          ((value.accounts as Record<string, unknown>[])[2].subscription = {
+          (defined((value.accounts as Record<string, unknown>[])[2]).subscription = {
             buckets: { x: { windows: {}, credits: { has_credits: 'yes' } } },
           }),
       ),
@@ -277,7 +283,7 @@ describe('provider allowances (HS2-DWH09K)', () => {
       'en-US',
     );
     expect(row).toMatchObject({ name: 'Antigravity', windows: [{ key: 'antigravity/reported', percent: 30 }] });
-    expect(row.windows.map((window) => window.label)).toEqual(['Resets Dec 16']);
+    expect(row?.windows.map((window) => window.label)).toEqual(['Resets Dec 16']);
   });
 
   it('shows a credit balance as an integer, scaled with K, M, B and T past 5 digits (HS2-QFJDCA)', () => {
@@ -318,8 +324,8 @@ describe('provider allowances (HS2-DWH09K)', () => {
     ];
     for (const [amount, text] of cases) expect([amount, creditAmount(amount)]).toEqual([amount, text]);
     const snapshot = normalAllowances(NOW);
-    snapshot.accounts[2].subscription.buckets.antigravity.credits!.balance!.amount = '123456.5';
-    expect(allowanceProviders(snapshot, NOW, 'en-US')[2].detail).toBe('123K credits');
+    defined(defined(snapshot.accounts[2]).subscription.buckets.antigravity).credits!.balance!.amount = '123456.5';
+    expect(allowanceProviders(snapshot, NOW, 'en-US')[2]?.detail).toBe('123K credits');
   });
 
   it('splits each window into a name and a sentence-style reset for the row under its bar (HS2-Q41CVA)', () => {
@@ -368,7 +374,7 @@ describe('provider allowances (HS2-DWH09K)', () => {
       NOW,
       'en-US',
     );
-    expect(view.windows.map((window) => [window.label, window.name, window.when])).toEqual([
+    expect(view?.windows.map((window) => [window.label, window.name, window.when])).toEqual([
       ['b-flash · 5h · resets 1:00\u00a0PM', 'b-flash · 5h', 'Resets 1:00\u00a0PM'],
       ['a-pro', 'a-pro', undefined],
     ]);
@@ -385,9 +391,9 @@ describe('provider allowances (HS2-DWH09K)', () => {
       ['Gemini CLI', 'Not reported', []],
       ['Antigravity', undefined, ['Resets Dec 16']],
     ]);
-    expect(rows[0].windows[0]).toMatchObject({ percent: 100, tone: 'brand' });
+    expect(rows[0]?.windows[0]).toMatchObject({ percent: 100, tone: 'brand' });
     // A stale reading keeps its bar; only the label says when it was read.
-    expect(rows[1].windows[0]).toMatchObject({ percent: 41, tone: 'brand', stale: true });
+    expect(rows[1]?.windows[0]).toMatchObject({ percent: 41, tone: 'brand', stale: true });
   });
 
   it('names unsupported providers once, in one footer, instead of a row each (HS2-1QZ8BK)', () => {
@@ -528,9 +534,9 @@ describe('Claude Code session allowances on Host Stats (HS2-6Q98HJ)', () => {
     const snapshot = sessionAllowances(NOW);
     expect(parseProviderUsageSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot);
     const scoped = JSON.parse(JSON.stringify(snapshot)) as { accounts: Record<string, unknown>[] };
-    scoped.accounts[0].scope = 'account';
-    expect(parseProviderUsageSnapshot(scoped).accounts[0].scope).toBe('account');
-    scoped.accounts[0].scope = 'everyone';
+    defined(scoped.accounts[0]).scope = 'account';
+    expect(parseProviderUsageSnapshot(scoped).accounts[0]?.scope).toBe('account');
+    defined(scoped.accounts[0]).scope = 'everyone';
     expect(() => parseProviderUsageSnapshot(scoped)).toThrow();
   });
 
@@ -540,11 +546,11 @@ describe('Claude Code session allowances on Host Stats (HS2-6Q98HJ)', () => {
       ['["claude","session"]', 'Claude Code · latest session', undefined],
       ['["codex","default"]', 'Codex', undefined],
     ]);
-    expect(rows[0].windows.map((window) => [window.key, window.name, window.when, window.valueText])).toEqual([
+    expect(rows[0]?.windows.map((window) => [window.key, window.name, window.when, window.valueText])).toEqual([
       ['claude_code/five_hour', '5h', 'Resets 2:00 PM', '73% left'],
       ['claude_code/seven_day', 'Weekly', 'Resets Sat', '21% left'],
     ]);
-    expect(rows[0].windows[1].tone).toBe('warning');
+    expect(rows[0]?.windows[1]?.tone).toBe('warning');
     expect(unsupportedProviders(sessionAllowances(NOW))).toEqual([]);
   });
 
@@ -557,7 +563,7 @@ describe('Claude Code session allowances on Host Stats (HS2-6Q98HJ)', () => {
       detail: 'Not reported',
     });
     // An unavailable account reading still says so.
-    const codex = { ...sessionAllowances(NOW).accounts[1], availability: 'unavailable' as const };
-    expect(allowanceProviders({ host_id: null, as_of_ms: NOW, accounts: [codex] }, NOW)[0].detail).toBe('Unavailable');
+    const codex = { ...defined(sessionAllowances(NOW).accounts[1]), availability: 'unavailable' as const };
+    expect(allowanceProviders({ host_id: null, as_of_ms: NOW, accounts: [codex] }, NOW)[0]?.detail).toBe('Unavailable');
   });
 });

@@ -20,6 +20,7 @@ import { contextMenuAnchor, type TriggeredMenuState } from '../context-menu-posi
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { MINIMIZED_PROJECTS_LABEL, partitionMinimizedProjects } from '../project-minimization';
 import {
+  activeTerminalVisibilityGroup,
   DEFAULT_TERMINAL_VISIBILITY_GROUP_ID,
   effectiveTerminalVisibleTypes,
   projectVisibilityToggleTarget,
@@ -81,7 +82,10 @@ export function TerminalVisibilityDialog({
   contextMenu,
 }: TerminalVisibilityDialogProps) {
   const activeId = state.activeByScope[scope] ?? DEFAULT_TERMINAL_VISIBILITY_GROUP_ID;
-  const active = state.groups.find((group) => group.id === activeId) ?? state.groups[0];
+  const active =
+    state.groups.find((group) => group.id === activeId) ??
+    state.groups[0] ??
+    activeTerminalVisibilityGroup(state, scope);
   const available = scopeTerminalVisibilityTypes(groups, scope, chatFeatureOn);
   const types = effectiveTerminalVisibleTypes(active, available);
   const choices = TYPE_CHOICES.filter((choice) => available.includes(choice.value));

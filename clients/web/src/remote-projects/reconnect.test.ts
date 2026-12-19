@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Project } from '../interactions/types';
+import { defined } from '../test-defined';
 import { remoteProjectId } from './identity';
 import {
   createRemoteReconnect,
@@ -77,7 +78,7 @@ function fakeHosts(up: Record<string, boolean>) {
     probe: vi.fn(async (bindingId: string) => {
       calls.push(`probe ${bindingId.slice(-1)}`);
       await Promise.resolve();
-      return up[bindingId];
+      return up[bindingId] ?? false;
     }),
   };
 }
@@ -127,8 +128,8 @@ describe('HS2-EJ5K09 remote tab placeholders', () => {
       ['Studio · Alpha', REMOTE_TAB_RANK_BASE],
       ['Laptop · beta', REMOTE_TAB_RANK_BASE + 1],
     ]);
-    expect(remotePlaceholderProjectId(remotePlaceholderTabId(items[0].id))).toBe(items[0].id);
-    expect(remotePlaceholderProjectId(items[0].id)).toBeUndefined();
+    expect(remotePlaceholderProjectId(remotePlaceholderTabId(defined(items[0]).id))).toBe(defined(items[0]).id);
+    expect(remotePlaceholderProjectId(defined(items[0]).id)).toBeUndefined();
   });
 
   it('names a placeholder like its opened tab: cached host, else the origin host (HS2-GN0WKS)', () => {
@@ -208,7 +209,7 @@ describe('HS2-WNK73S remote reconnect state machine', () => {
     const { clock, hosts, opened, reconnect, ids } = setup({ [HOST_A]: false });
     await reconnect.restore(seeds([[HOST_A, 'alpha']]));
     expect(reconnect.placeholders.value[0]).toMatchObject({ phase: 'reconnecting', connecting: false });
-    expect(reconnect.placeholders.value[0].error).toMatch(/approved remote server/);
+    expect(reconnect.placeholders.value[0]?.error).toMatch(/approved remote server/);
     expect(clock.armed()).toEqual([2_000]);
     await clock.advance(2_000);
     // A retry probes the host once instead of reopening every checkout.
@@ -267,7 +268,7 @@ describe('HS2-WNK73S remote reconnect state machine', () => {
     const id = remoteProjectId(HOST_A, 'alpha');
     const first = reconnect.retryNow(id),
       second = reconnect.retryNow(id);
-    expect(reconnect.placeholders.value[0].connecting).toBe(true);
+    expect(reconnect.placeholders.value[0]?.connecting).toBe(true);
     await Promise.all([first, second]);
     expect(hosts.probe).toHaveBeenCalledTimes(2);
     expect(opened).toHaveLength(1);

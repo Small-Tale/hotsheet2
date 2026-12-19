@@ -130,16 +130,19 @@ export function createSystemsController(dependencies: SystemsDependencies) {
   const placements = signal<ReadonlyMap<string, SystemsPlacement>>(new Map());
   const admissions = signal<ReadonlyMap<string, SystemsAdmissionState>>(new Map());
 
-  const machines = computed<SystemsMachine[]>(() =>
-    systemsMachines({
+  const machines = computed<[SystemsMachine, ...SystemsMachine[]]>(() => {
+    const [local, ...others] = systemsMachines({
       projects: dependencies.projects(),
       remoteServers: dependencies.remoteServers(),
       localName: dependencies.localHealth().snapshot?.host.name,
       direct: Boolean(dependencies.machineApi),
-    }),
-  );
+    });
+    // The list always starts with this computer, so a selection always resolves to a machine.
+    if (!local) throw new Error('Systems lists this computer first.');
+    return [local, ...others];
+  });
   const active = computed(() => dependencies.showing() && dependencies.pageVisible());
-  const current = computed(() => selectedSystemsMachine(machines.value, selected.value));
+  const current = computed(() => selectedSystemsMachine(machines.value, selected.value) ?? machines.value[0]);
 
   function healthFor(machine: SystemsMachine): HostHealthResourceState {
     if (machine.kind === 'local') return dependencies.localHealth();

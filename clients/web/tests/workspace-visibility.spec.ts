@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { allFeaturesOn, featureSettingsView } from '../src/feature-areas';
+import { defined } from '../src/test-defined';
 import { openDemoProject, project } from './mobile-project-fixture';
 
 /**
@@ -63,7 +64,7 @@ test('HS2-4TKASN hides AI Chats while the AI chat feature is off and no chat is 
   await expect(typeButton(dialog, 'ai')).toHaveAttribute('aria-pressed', 'true');
   // The two segments share the row equally.
   const widths = await types.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().width));
-  expect(Math.abs(widths[0] - widths[1])).toBeLessThan(2);
+  expect(Math.abs(defined(widths[0]) - defined(widths[1]))).toBeLessThan(2);
   // Releasing both stores "nothing shown"; the grid follows, and both return.
   const rows = dialog.locator('[data-action="toggle-terminal-visibility"]');
   await expect(rows).toHaveCount(2);

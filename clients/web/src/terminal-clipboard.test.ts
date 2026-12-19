@@ -14,13 +14,14 @@ import {
   type TerminalReadTextDetail,
   writeClipboardText,
 } from './terminal-clipboard';
+import { defined } from './test-defined';
 
 function buffer(rows: Array<string | { text: string; wrapped: true }>) {
   return {
     length: rows.length,
     getLine(y: number) {
       if (y < 0 || y >= rows.length) return undefined;
-      const row = rows[y];
+      const row = defined(rows[y]);
       const text = typeof row === 'string' ? row : row.text,
         isWrapped = typeof row !== 'string';
       return { isWrapped, translateToString: (trimRight?: boolean) => (trimRight ? text.trimEnd() : text) };

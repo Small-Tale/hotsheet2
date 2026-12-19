@@ -435,7 +435,7 @@ export function TerminalDashboard({
           <Grid
             sessions={sessions}
             chats={chats}
-            itemOrder={visibleGroups.length === 1 ? visibleGroups[0].itemOrder : undefined}
+            itemOrder={visibleGroups.length === 1 ? visibleGroups[0]?.itemOrder : undefined}
             layout={layout}
             magnifiedKey={magnifiedKey}
           />

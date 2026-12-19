@@ -59,14 +59,14 @@ const toolModels = {
 /** HS2-TK9ADC: the dispatcher the orchestrator started for the project's ready work. */
 const sessions: OrchestrationSession[] = [
   ...demoSessions,
-  {
-    ...demoSessions[0],
+  ...demoSessions.slice(0, 1).map((session): OrchestrationSession => ({
+    ...session,
     session_id: '01JSYNTHSESSION00000000003',
     role: 'dispatcher',
     tool: 'codex',
     label: 'Launch: dispatcher',
     hosted: undefined,
-  },
+  })),
 ];
 
 const admissions = [

@@ -172,7 +172,7 @@ export function requestRouteLabel(method: string, path: string): string {
 export function serverTimingMs(header: string | null | undefined, metric: string): number | undefined {
   if (!header) return undefined;
   for (const entry of header.split(',')) {
-    const [name, ...params] = entry.trim().split(';');
+    const [name = '', ...params] = entry.trim().split(';');
     if (name.trim() !== metric) continue;
     for (const param of params) {
       const [key, value = ''] = param.trim().split('=');

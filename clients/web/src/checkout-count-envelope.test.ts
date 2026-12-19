@@ -6,6 +6,7 @@ import { parse } from 'yaml';
 import { Api } from './api';
 import { checkoutTicketCountsSchema, sourceCompletionSchema } from './checkout-ticket-counts-schema';
 import { ServerResponseShapeError } from './server-response-parsers';
+import { defined } from './test-defined';
 import { ticketBoardGroupTotal } from './ticket-board-layout';
 
 const established = {
@@ -34,7 +35,7 @@ describe('HS2-BDE4K9 checkout counts contract', () => {
     { name: 'CheckoutTicketCounts', schema: checkoutTicketCountsSchema },
     { name: 'SourceCompletion', schema: sourceCompletionSchema },
   ])('matches the OpenAPI $name properties and required fields', ({ name, schema }) => {
-    const documented = contract.components.schemas[name];
+    const documented = defined(contract.components.schemas[name]);
     const required = Object.entries(schema.shape)
       .filter(([, field]) => !field.safeParse(undefined).success)
       .map(([key]) => key)
@@ -44,7 +45,7 @@ describe('HS2-BDE4K9 checkout counts contract', () => {
   });
 
   it('describes both counted and count-free pages', () => {
-    expect(contract.components.schemas.CheckoutTicketPage.properties.counts).toEqual({
+    expect(contract.components.schemas.CheckoutTicketPage?.properties.counts).toEqual({
       oneOf: [{ $ref: '#/components/schemas/CheckoutTicketCounts' }, { type: 'null' }],
     });
   });

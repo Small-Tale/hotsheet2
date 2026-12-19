@@ -14,6 +14,7 @@ import {
   terminalSchemeFor,
   terminalSelectionOpaqueColors,
 } from './terminal-theme';
+import { defined } from './test-defined';
 
 const luminance = (hex: string) => {
   const value = Number.parseInt(hex.slice(1), 16),
@@ -109,7 +110,7 @@ describe('terminal search highlight colors (HS2-M5QPED)', () => {
       activeMatchColorOverviewRuler: '#f59e0b',
     });
     expect(appended).toHaveLength(1);
-    expect(appended[0].remove).toHaveBeenCalledOnce();
+    expect(appended[0]?.remove).toHaveBeenCalledOnce();
   });
 
   it('keeps terminal text legible on every highlight in both schemes', () => {
@@ -126,8 +127,8 @@ describe('terminal search highlight colors (HS2-M5QPED)', () => {
     for (const name of ['--hs-terminal-search-match', '--hs-terminal-search-active-match']) {
       const { light, dark } = pair(name);
       // Light terminals draw near-black text; dark terminals draw near-white text.
-      expect(contrast(light, '#1d1d1f'), `${name} light`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(dark, '#f5f5f7'), `${name} dark`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(defined(light), '#1d1d1f'), `${name} light`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(defined(dark), '#f5f5f7'), `${name} dark`).toBeGreaterThanOrEqual(4.5);
     }
   });
 });
@@ -173,10 +174,10 @@ describe('HS2-1930X3 inverse-video text on search highlights', () => {
       expect(lines[1]).toContain('[style*="background-color:#fde68a"].xterm-dim {');
       expect(lines[2]).toContain('[style*="background-color:#f59e0b"] {');
       const [match, matchDim, active, activeDim] = ruleColors(css);
-      expect(contrastRatio(rgb('#fde68a'), rgb(match)), scheme).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(rgb('#fde68a'), rgb(matchDim)), scheme).toBeGreaterThanOrEqual(2.25);
-      expect(contrastRatio(rgb('#f59e0b'), rgb(active)), scheme).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(rgb('#f59e0b'), rgb(activeDim)), scheme).toBeGreaterThanOrEqual(2.25);
+      expect(contrastRatio(rgb('#fde68a'), rgb(defined(match))), scheme).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(rgb('#fde68a'), rgb(defined(matchDim))), scheme).toBeGreaterThanOrEqual(2.25);
+      expect(contrastRatio(rgb('#f59e0b'), rgb(defined(active))), scheme).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(rgb('#f59e0b'), rgb(defined(activeDim))), scheme).toBeGreaterThanOrEqual(2.25);
     }
     // A hex theme background works too; colors that do not parse produce no rules.
     expect(inverseSearchMatchContrastCss('[x]', ['#fde68a'], '#ffffff', 4.5)).not.toBe('');

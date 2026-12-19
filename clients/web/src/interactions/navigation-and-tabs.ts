@@ -171,7 +171,7 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
             : key === 'ArrowLeft'
               ? (index - 1 + tabs.length) % tabs.length
               : (index + 1) % tabs.length;
-      tabs[next].focus();
+      tabs[next]?.focus();
     }),
   );
   lifetime.add(

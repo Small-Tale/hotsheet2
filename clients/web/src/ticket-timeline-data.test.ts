@@ -74,9 +74,9 @@ describe('ticketTimelineEntries', () => {
     );
     expect(entries.map((entry) => entry.id)).toEqual(['01TEST-created', 'start', 'done']);
     expect(entries[1]).toMatchObject({ title: 'Claude started work' });
-    expect(entries[1].subtitle).toBeUndefined();
-    expect(entries[2].emphasized).toBe(true);
-    expect(entries[2].title).toBe('Completed');
+    expect(entries[1]?.subtitle).toBeUndefined();
+    expect(entries[2]?.emphasized).toBe(true);
+    expect(entries[2]?.title).toBe('Completed');
   });
 
   it('appends each completion cycle its own confidence across reopen and re-completion (HS2-DWTJ43)', () => {

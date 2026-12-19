@@ -151,7 +151,7 @@ test('HS2-125F0X closes real unavailable desktop project tabs by right-click and
       if (localStorage.getItem('hs2-125f0x-seeded')) return;
       localStorage.setItem('hs2-125f0x-seeded', 'true');
       localStorage.setItem('hotsheet.open-projects', JSON.stringify(remembered));
-      localStorage.setItem('hotsheet.workspace.active-project-root.v1', remembered[0]);
+      localStorage.setItem('hotsheet.workspace.active-project-root.v1', remembered[0]!);
     },
     [missing, notFolder],
   );
@@ -256,7 +256,7 @@ test('HS2-ZKAVZZ explains a moved folder, a file path, and a broken ticket repos
       if (localStorage.getItem('hs2-zkavzz-seeded')) return;
       localStorage.setItem('hs2-zkavzz-seeded', 'true');
       localStorage.setItem('hotsheet.open-projects', JSON.stringify(remembered));
-      localStorage.setItem('hotsheet.workspace.active-project-root.v1', remembered[0]);
+      localStorage.setItem('hotsheet.workspace.active-project-root.v1', remembered[0]!);
     },
     [moved, notFolder, linked],
   );
@@ -298,7 +298,7 @@ test('HS2-ZKAVZZ explains a moved folder, a file path, and a broken ticket repos
           // The first glyph of the first detail line, past the Text's own inset.
           glyphs = document.createRange();
         glyphs.selectNodeContents(node.querySelector('.kui-disclosure__content .kui-text')!);
-        const line = glyphs.getClientRects()[0],
+        const line = glyphs.getClientRects()[0]!,
           panel = node.closest('.kui-empty-state')!.getBoundingClientRect(),
           actions = node
             .closest('.kui-empty-state')!

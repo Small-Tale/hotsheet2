@@ -107,7 +107,7 @@ export function createConfirmation(environment: ConfirmationEnvironment = {}) {
       const pending: Pending = {
         request: { ...options, id: nextId++ },
         resolve,
-        opener: queue.length ? queue[queue.length - 1].opener : focused(),
+        opener: queue.length ? queue.at(-1)?.opener : focused(),
       };
       if (!queue.length)
         // The asking control may still be moving focus in the same task: a Select reports its change

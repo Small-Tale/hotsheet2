@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { defined } from '../src/test-defined';
+
 const installFixture = async (page: import('@playwright/test').Page) => {
   await page.goto('/ux-demo');
   await page.evaluate(async () => {
@@ -98,7 +100,7 @@ test('naturally phases an exact-height arrival without changing internal contain
   expect(frames.fadeOpacity).toBeLessThan(1);
   expect(frames.settledTop).toBeCloseTo(frames.finalTop, 0);
   expect(frames.padding).toEqual(['18px', '18px']);
-  expect(frames.widths[1]).toBeCloseTo(frames.widths[0], 0);
+  expect(frames.widths[1]).toBeCloseTo(defined(frames.widths[0]), 0);
   expect(frames.ghostGone).toBe(true);
   expect(frames.realVisibility).toBe('visible');
 });

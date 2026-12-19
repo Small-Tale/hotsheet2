@@ -5,6 +5,7 @@ import type { LiveStoreState } from './api';
 import { createLiveStateStore } from './live-state';
 import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from './remote-live-states';
 import { remoteProjectId } from './remote-projects/identity';
+import { defined } from './test-defined';
 import { trackReactiveRead } from './track-reactive-read';
 
 const BINDING = '01M7S5JGSGWFWB3A2WHJ0P2NTC';
@@ -140,7 +141,7 @@ describe('all open projects, local and remote (HS2-RVQ2J5)', () => {
       ['s1', 'Demo', ['demo-ab12']],
       [`remote:${BINDING}:s1`, 'build-box · Demo', [REMOTE]],
     ]);
-    expect(states[1].state).toBe('stalled');
+    expect(states[1]?.state).toBe('stalled');
   });
 
   it('keeps equal store ids on two machines apart and leaves out closed tabs', () => {
@@ -167,7 +168,7 @@ describe('all open projects, local and remote (HS2-RVQ2J5)', () => {
   it('keeps the name when the host is unknown', () => {
     const remote = createRemoteLiveStates();
     remote.storeFor(REMOTE).apply(snapshot({ name: 'Demo' }));
-    expect(allProjectLiveStates(createLiveStateStore(), remote, () => undefined).forProjects([REMOTE])[0].name).toBe(
+    expect(allProjectLiveStates(createLiveStateStore(), remote, () => undefined).forProjects([REMOTE])[0]?.name).toBe(
       'Demo',
     );
   });
@@ -210,7 +211,7 @@ describe('the store id each server knows (HS2-C5XSRH)', () => {
       remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'demo-ab12cd');
     remote.storeFor(remoteId).apply(snapshot({ store: 'native-store', checkouts: ['demo-ab12cd'] }));
     const [state] = allProjectLiveStates(local, remote, () => 'build-box').forProjects([remoteId]);
-    expect(state.store).not.toBe('native-store');
-    expect(projectStoreId(remoteId, state.store)).toBe('native-store');
+    expect(state?.store).not.toBe('native-store');
+    expect(projectStoreId(remoteId, defined(state).store)).toBe('native-store');
   });
 });

@@ -12,5 +12,5 @@ const NEEDLE_BY_EFFORT: Record<string, string> = {
 
 export function effortGaugeIcon(effort: string | undefined): IconNode {
   const needle = effort && NEEDLE_BY_EFFORT[effort];
-  return needle ? [['path', { d: needle }], Gauge[1]] : Gauge;
+  return needle ? [['path', { d: needle }], ...Gauge.slice(1, 2)] : Gauge;
 }

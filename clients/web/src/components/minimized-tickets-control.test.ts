@@ -1,6 +1,7 @@
 import { Bug, ListChecks, Plus, Sparkles } from 'lucide';
 import { describe, expect, it } from 'vitest';
 
+import { defined } from '../test-defined';
 import { AppShell } from './app-shell';
 import { MinimizedTicketsControl, type MinimizedTicketSummary } from './minimized-tickets-control';
 
@@ -40,7 +41,7 @@ describe('MinimizedTicketsControl (HS2-Q8WF64)', () => {
   });
 
   it('restores a single minimized ticket with one layers-2 button that names it and its draft', () => {
-    const markup = String(MinimizedTicketsControl({ tickets: [tickets[0]] }));
+    const markup = String(MinimizedTicketsControl({ tickets: [defined(tickets[0])] }));
     expect(markup).toContain('data-component="toolbar-control-group"');
     expect(markup).toContain('data-action="restore-minimized-ticket"');
     expect(markup).toContain('data-minimized-item-id="frame-1"');
@@ -84,7 +85,7 @@ describe('MinimizedTicketsControl (HS2-Q8WF64)', () => {
   });
 
   it('lists a minimized composer beside minimized readers with its plus icon and draft (HS2-3JR0ZH)', () => {
-    const markup = String(MinimizedTicketsControl({ tickets: [tickets[0], composer] }));
+    const markup = String(MinimizedTicketsControl({ tickets: [defined(tickets[0]), composer] }));
     expect(markup).toContain('2 Minimized');
     expect(markup).toContain('New ticket: Draft a release note');
     expect(markup).toContain('data-minimized-kind="new-ticket"');
@@ -135,7 +136,7 @@ describe('MinimizedTicketsControl (HS2-Q8WF64)', () => {
 });
 
 describe('AppShell minimized tickets placement (HS2-Q8WF64)', () => {
-  const control = MinimizedTicketsControl({ tickets: [tickets[0]] }) ?? undefined;
+  const control = MinimizedTicketsControl({ tickets: [defined(tickets[0])] }) ?? undefined;
   const shell = (props: Partial<Parameters<typeof AppShell>[0]>) =>
     String(
       AppShell({
@@ -180,7 +181,7 @@ describe('AppShell minimized tickets placement (HS2-Q8WF64)', () => {
       draft: 'Needs answer',
       keepOnCloseAll: true,
     };
-    const mixed = String(MinimizedTicketsControl({ tickets: [tickets[2], prompt] }));
+    const mixed = String(MinimizedTicketsControl({ tickets: [defined(tickets[2]), prompt] }));
     expect(mixed).toContain('2 Minimized');
     expect(mixed).toContain('Needs answer');
     // The prompt's badge is not a draft: Close All asks nothing.

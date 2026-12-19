@@ -5,6 +5,7 @@ import { Api, type CorruptTicket, revealCorruptTicketFile } from '../api';
 import { corruptTicketKey, type CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
 import type { Project } from '../interactions/types';
 import { errorText } from '../json-value';
+import { entryOf } from '../record-entry';
 
 /** Live application bindings the corrupt-ticket recovery owner reads (HS2-K7SYHQ). */
 export interface CorruptTicketRecoveryDependencies {
@@ -28,7 +29,7 @@ export function createCorruptTicketRecoveryController(dependencies: CorruptTicke
   async function revealCorruptTicket(key: string) {
     const current = project(),
       ticket = corruptTickets.value.find((item) => corruptTicketKey(item) === key);
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+
     if (!current || !ticket || corruptRecovery.value[key]?.pending) return;
     setCorruptRecovery(key, { pending: 'reveal' });
     try {
@@ -42,7 +43,7 @@ export function createCorruptTicketRecoveryController(dependencies: CorruptTicke
   async function queueCorruptTicketRepair(key: string) {
     const current = project(),
       ticket = corruptTickets.value.find((item) => corruptTicketKey(item) === key);
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+
     if (!current || !ticket || ticket.error_code === 'upgrade_required' || corruptRecovery.value[key]?.pending) return;
     setCorruptRecovery(key, { pending: 'repair' });
     try {
@@ -60,7 +61,7 @@ export function createCorruptTicketRecoveryController(dependencies: CorruptTicke
       ticket = corruptTickets.value.find((item) => corruptTicketKey(item) === key),
       recovery = corruptRecovery.peek();
     if (!current || ticket?.error_code !== 'unsafe_attachment_filename') return;
-    if (Object.hasOwn(recovery, key) && recovery[key].pending) return;
+    if (entryOf(recovery, key)?.pending) return;
     setCorruptRecovery(key, { pending: 'names' });
     try {
       const result = await new Api(current.apiPath).repairCorruptAttachmentNames(current.id, ticket.path);

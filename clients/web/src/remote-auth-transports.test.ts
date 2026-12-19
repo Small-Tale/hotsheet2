@@ -15,6 +15,7 @@ import { cargoDebugBinary } from '../scripts/cargo-debug-binary.mjs';
 import { execFileAsync, spawnSync } from './child-process';
 import { type LocalHostServer, localHostTlsFrom, startLocalHost } from './local-host';
 import { createLocalGitTicketStore, openLocalProject } from './project-bridge';
+import { defined } from './test-defined';
 
 /**
  * HS2-WSGZZY cross-transport acceptance: one remote-mode browser host, reached three ways a real
@@ -279,7 +280,7 @@ describe.skipIf(!live || !openssl)(
         }
         expect(setCookies[0]).toContain('HttpOnly');
         const cookie = setCookies.map((line) => line.split(';')[0]).join('; ');
-        const csrf = setCookies[1].split(';')[0].split('=')[1];
+        const csrf = defined(defined(defined(setCookies[1]).split(';')[0]).split('=')[1]);
         const device = JSON.parse(redeemed.body) as { id: string; role: string };
         expect(device.role).toBe('read_write');
 
