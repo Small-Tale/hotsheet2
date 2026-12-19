@@ -134,6 +134,9 @@ async function installHost(page: Page, withTicket = false) {
   });
   // HS2-KK9A2V: the current checkout keeps its independent host channel open while the change
   // mux delivers client builds. A refused host socket would legitimately start its own long poll.
+  // HS2-44YMZ1: the project's tickets channel answers unscoped here, so the ticket-change follower
+  // lets it go without falling back to a long poll.
+  await mockHostChannel(page, `${project.apiPath}/rt/tickets/ws`);
   const hostChannel = await mockHostChannel(page, `${project.apiPath}/rt/host/ws`, {}, [
     SYSTEMS_CAPACITY_TOPIC,
     HOST_NOTIFICATIONS_TOPIC,

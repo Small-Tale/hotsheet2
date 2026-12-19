@@ -832,6 +832,8 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
       void route.close();
     });
     // Keep the project change stream on its real long poll and serve independent hardware on its own socket.
+    // HS2-44YMZ1: the tickets channel answers unscoped, so the ticket-change follower lets it go without a poll.
+    await mockHostChannel(page, `/__hotsheet/project-api/${server.checkoutId}/rt/tickets/ws`);
     const hardware = await mockHostChannel(page, hostSocketPath(server.checkoutId), {
       [HOST_HARDWARE_TOPIC]: demoHardwareFrame(Date.now()),
     });

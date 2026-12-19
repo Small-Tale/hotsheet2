@@ -80,12 +80,25 @@ async function openRealProjects(page: Page, projects: Array<{ id: string; name: 
     await routeProjectChangeSocket(page, server, id);
     // HS2-A6AYZ7: the sidebar follows the native host channel. Route it to the
     // same real fixture as project changes so idle work never uses the HTTP fallback.
+    // HS2-44YMZ1: the tickets channel, bound to the checkout scope as the bridge binds it, carries
+    // the project's ticket changes; it too must stay on a socket.
     await page.routeWebSocket(
-      (url) => url.pathname === `/__hotsheet/project-api/${id}/rt/host/ws`,
+      (url) =>
+        [`/__hotsheet/project-api/${id}/rt/host/ws`, `/__hotsheet/project-api/${id}/rt/tickets/ws`].includes(
+          url.pathname,
+        ),
       (route) => {
-        const target = new URL('/rt/host/ws', server.url);
+        const incoming = new URL(route.url()),
+          channel = incoming.pathname.endsWith('/rt/tickets/ws') ? 'tickets' : 'host';
+        const target = new URL(`/rt/${channel}/ws`, server.url);
         target.protocol = 'ws:';
         target.searchParams.set('secret', server.secret);
+        const client = incoming.searchParams.get('client');
+        if (channel === 'tickets' && client) {
+          target.searchParams.set('scope', 'checkout');
+          target.searchParams.set('checkout', server.checkoutId);
+          target.searchParams.set('client', client);
+        }
         const upstream = openUpstreamSocket(route, target);
         if (!upstream) return;
         const pending: Array<string | Buffer> = [];
