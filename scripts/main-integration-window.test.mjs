@@ -37,8 +37,31 @@ import {
 import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const source = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const run = (program, args, cwd, env = withoutGitRepositoryEnv(process.env), input) =>
-  execFileSync(program, args, { cwd, env, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+/** The last `limit` characters of a captured stream, for a failure message. */
+const outputTail = (text, limit = 8000) => {
+  const value = String(text ?? '').trimEnd();
+  return value.length > limit ? `…${value.slice(-limit)}` : value;
+};
+/**
+ * HS2-A516X3: a failed fixture command reports its exit status, signal, and stderr and stdout
+ * tails, so an interrupted setup can be told from a publisher or ref failure. The fixtures are
+ * synthetic, so the output carries no customer content.
+ */
+function commandFailure(program, args, error) {
+  return new Error(
+    `${[program, ...args].join(' ')} failed: exit status ${error.status ?? 'none'}, signal ${
+      error.signal ?? 'none'
+    }\n--- stderr ---\n${outputTail(error.stderr)}\n--- stdout ---\n${outputTail(error.stdout)}`,
+    { cause: error },
+  );
+}
+const run = (program, args, cwd, env = withoutGitRepositoryEnv(process.env), input) => {
+  try {
+    return execFileSync(program, args, { cwd, env, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+  } catch (error) {
+    throw commandFailure(program, args, error);
+  }
+};
 const put = (path, contents, executable = false) => {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, contents);
@@ -191,52 +214,56 @@ async function waitForFile(path, running, milestone = 'its gate started') {
   }
 }
 
-test('HS2-W110HQ release or replacement after lookup preserves one immutable reservation snapshot', ROOT_TEST_OPTIONS, () => {
-  const f = fixture();
-  const ref = 'refs/hotsheet/main-integration-window';
-  try {
-    const value = {
-      version: 1,
-      token: 'synthetic-original',
-      pid: process.pid,
-      expiresAt: Date.now() + 60_000,
-      phase: 'gating',
-      remote: 'origin',
-      target: 'refs/heads/main',
-      head: run('git', ['rev-parse', 'HEAD'], f.repo),
-      tree: run('git', ['rev-parse', 'HEAD^{tree}'], f.repo),
-    };
-    const oid = run('git', ['hash-object', '-w', '--stdin'], f.repo, f.env, JSON.stringify(value));
-    const replacement = run(
-      'git',
-      ['hash-object', '-w', '--stdin'],
-      f.repo,
-      f.env,
-      JSON.stringify({ ...value, token: 'synthetic-replacement' }),
-    );
-    for (const next of [null, replacement]) {
-      run('git', ['update-ref', ref, oid], f.repo);
-      let lookups = 0;
-      const snapshot = readWindow(f.repo, (repo, args) => {
-        lookups++;
-        const result = spawnSync('git', args, {
-          cwd: repo,
-          env: withoutGitRepositoryEnv(process.env),
-          encoding: 'utf8',
+test(
+  'HS2-W110HQ release or replacement after lookup preserves one immutable reservation snapshot',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const f = fixture();
+    const ref = 'refs/hotsheet/main-integration-window';
+    try {
+      const value = {
+        version: 1,
+        token: 'synthetic-original',
+        pid: process.pid,
+        expiresAt: Date.now() + 60_000,
+        phase: 'gating',
+        remote: 'origin',
+        target: 'refs/heads/main',
+        head: run('git', ['rev-parse', 'HEAD'], f.repo),
+        tree: run('git', ['rev-parse', 'HEAD^{tree}'], f.repo),
+      };
+      const oid = run('git', ['hash-object', '-w', '--stdin'], f.repo, f.env, JSON.stringify(value));
+      const replacement = run(
+        'git',
+        ['hash-object', '-w', '--stdin'],
+        f.repo,
+        f.env,
+        JSON.stringify({ ...value, token: 'synthetic-replacement' }),
+      );
+      for (const next of [null, replacement]) {
+        run('git', ['update-ref', ref, oid], f.repo);
+        let lookups = 0;
+        const snapshot = readWindow(f.repo, (repo, args) => {
+          lookups++;
+          const result = spawnSync('git', args, {
+            cwd: repo,
+            env: withoutGitRepositoryEnv(process.env),
+            encoding: 'utf8',
+          });
+          assert.equal(result.status, 0, result.stderr);
+          if (next) run('git', ['update-ref', ref, next, oid], repo);
+          else run('git', ['update-ref', '-d', ref, oid], repo);
+          return result;
         });
-        assert.equal(result.status, 0, result.stderr);
-        if (next) run('git', ['update-ref', ref, next, oid], repo);
-        else run('git', ['update-ref', '-d', ref, oid], repo);
-        return result;
-      });
-      assert.deepEqual(snapshot, { oid, value });
-      assert.equal(lookups, 1);
-      assert.equal(readWindow(f.repo)?.value.token ?? null, next ? 'synthetic-replacement' : null);
+        assert.deepEqual(snapshot, { oid, value });
+        assert.equal(lookups, 1);
+        assert.equal(readWindow(f.repo)?.value.token ?? null, next ? 'synthetic-replacement' : null);
+      }
+    } finally {
+      f.dispose();
     }
-  } finally {
-    f.dispose();
-  }
-});
+  },
+);
 
 test('HS2-W110HQ absent reservations differ from Git failures and malformed snapshots', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
@@ -319,35 +346,39 @@ test('HS2-822EVF selects the linked ticket store and preserves an explicit sourc
   }
 });
 
-test("HS2-67N8SJ a linked worktree uses the shipping checkout's store link before the repo path", ROOT_TEST_OPTIONS, () => {
-  const f = fixture();
-  try {
-    const store = resolve(f.root, 'tickets');
-    const worktree = resolve(f.root, 'worktree');
-    run('git', ['worktree', 'add', '-q', '-b', 'side', worktree], f.repo, f.env);
-    // Neither checkout links a store: the worktree path is the fallback.
-    assert.equal(selectedSourceStore(worktree), worktree);
-    // The shipping checkout's link (git common dir parent) applies to the worktree.
-    put(resolve(f.repo, '.hotsheet2/store'), `${store}\n`);
-    assert.equal(selectedSourceStore(worktree), store);
-    // The worktree's own link and an explicit --source-store still win, in that order.
-    const own = resolve(f.root, 'own-tickets');
-    put(resolve(worktree, '.hotsheet2/store'), `${own}\n`);
-    assert.equal(selectedSourceStore(worktree), own);
-    assert.equal(selectedSourceStore(worktree, f.repo), f.repo);
-    rmSync(resolve(worktree, '.hotsheet2'), { recursive: true });
-    // A malformed shipping link is refused, never silently replaced by the repo path.
-    put(resolve(f.repo, '.hotsheet2/store'), 'relative/store\n');
-    assert.throws(() => selectedSourceStore(worktree), /absolute store path/);
-    // The shipping root resolver is injectable; the shipping checkout itself is not re-read.
-    assert.equal(
-      selectedSourceStore(worktree, null, () => worktree),
-      worktree,
-    );
-  } finally {
-    f.dispose();
-  }
-});
+test(
+  "HS2-67N8SJ a linked worktree uses the shipping checkout's store link before the repo path",
+  ROOT_TEST_OPTIONS,
+  () => {
+    const f = fixture();
+    try {
+      const store = resolve(f.root, 'tickets');
+      const worktree = resolve(f.root, 'worktree');
+      run('git', ['worktree', 'add', '-q', '-b', 'side', worktree], f.repo, f.env);
+      // Neither checkout links a store: the worktree path is the fallback.
+      assert.equal(selectedSourceStore(worktree), worktree);
+      // The shipping checkout's link (git common dir parent) applies to the worktree.
+      put(resolve(f.repo, '.hotsheet2/store'), `${store}\n`);
+      assert.equal(selectedSourceStore(worktree), store);
+      // The worktree's own link and an explicit --source-store still win, in that order.
+      const own = resolve(f.root, 'own-tickets');
+      put(resolve(worktree, '.hotsheet2/store'), `${own}\n`);
+      assert.equal(selectedSourceStore(worktree), own);
+      assert.equal(selectedSourceStore(worktree, f.repo), f.repo);
+      rmSync(resolve(worktree, '.hotsheet2'), { recursive: true });
+      // A malformed shipping link is refused, never silently replaced by the repo path.
+      put(resolve(f.repo, '.hotsheet2/store'), 'relative/store\n');
+      assert.throws(() => selectedSourceStore(worktree), /absolute store path/);
+      // The shipping root resolver is injectable; the shipping checkout itself is not re-read.
+      assert.equal(
+        selectedSourceStore(worktree, null, () => worktree),
+        worktree,
+      );
+    } finally {
+      f.dispose();
+    }
+  },
+);
 
 for (const shape of [
   'absent',
@@ -479,50 +510,54 @@ test('HS2-BYDMV4 fallback uses typed absence and rejects unsupported or failed c
   }
 });
 
-test('HS2-BYDMV4 a new owner between unresolved lookup and existence requires a fresh snapshot', ROOT_TEST_OPTIONS, () => {
-  for (const release of [false, true]) {
-    const f = fixture(),
-      ref = 'refs/hotsheet/main-integration-window';
-    try {
-      const value = {
-        version: 1,
-        token: 'synthetic-raced-owner',
-        pid: process.pid,
-        expiresAt: Date.now() + 60_000,
-        phase: 'gating',
-        remote: 'origin',
-        target: 'refs/heads/main',
-        head: run('git', ['rev-parse', 'HEAD'], f.repo),
-        tree: run('git', ['rev-parse', 'HEAD^{tree}'], f.repo),
-      };
-      const oid = run('git', ['hash-object', '-w', '--stdin'], f.repo, f.env, JSON.stringify(value));
-      let queries = 0;
-      const read = () =>
-        readWindow(f.repo, (repo, args) => {
-          const result = spawnSync('git', args, {
-            cwd: repo,
-            env: withoutGitRepositoryEnv(process.env),
-            encoding: 'utf8',
+test(
+  'HS2-BYDMV4 a new owner between unresolved lookup and existence requires a fresh snapshot',
+  ROOT_TEST_OPTIONS,
+  () => {
+    for (const release of [false, true]) {
+      const f = fixture(),
+        ref = 'refs/hotsheet/main-integration-window';
+      try {
+        const value = {
+          version: 1,
+          token: 'synthetic-raced-owner',
+          pid: process.pid,
+          expiresAt: Date.now() + 60_000,
+          phase: 'gating',
+          remote: 'origin',
+          target: 'refs/heads/main',
+          head: run('git', ['rev-parse', 'HEAD'], f.repo),
+          tree: run('git', ['rev-parse', 'HEAD^{tree}'], f.repo),
+        };
+        const oid = run('git', ['hash-object', '-w', '--stdin'], f.repo, f.env, JSON.stringify(value));
+        let queries = 0;
+        const read = () =>
+          readWindow(f.repo, (repo, args) => {
+            const result = spawnSync('git', args, {
+              cwd: repo,
+              env: withoutGitRepositoryEnv(process.env),
+              encoding: 'utf8',
+            });
+            if (++queries === 1) {
+              assert.equal(result.status, 1);
+              assert.equal(result.stderr, '');
+              run('git', ['update-ref', ref, oid], repo);
+              if (release) run('git', ['update-ref', '-d', ref, oid], repo);
+            }
+            return result;
           });
-          if (++queries === 1) {
-            assert.equal(result.status, 1);
-            assert.equal(result.stderr, '');
-            run('git', ['update-ref', ref, oid], repo);
-            if (release) run('git', ['update-ref', '-d', ref, oid], repo);
-          }
-          return result;
-        });
-      if (release) assert.equal(read(), null);
-      else {
-        assert.throws(read, (error) => error.constructor.name === 'UnresolvedWindowError');
-        assert.deepEqual(readWindow(f.repo), { oid, value });
+        if (release) assert.equal(read(), null);
+        else {
+          assert.throws(read, (error) => error.constructor.name === 'UnresolvedWindowError');
+          assert.deepEqual(readWindow(f.repo), { oid, value });
+        }
+        assert.equal(queries, 2);
+      } finally {
+        f.dispose();
       }
-      assert.equal(queries, 2);
-    } finally {
-      f.dispose();
     }
-  }
-});
+  },
+);
 
 test('HS2-BYDMV4 malformed blobs and nonblob objects remain hard failures', ROOT_TEST_OPTIONS, () => {
   const f = fixture(),
@@ -602,43 +637,50 @@ function expiredRef(f) {
   return { oid, head, ref };
 }
 
-test('HS2-BYDMV4 actual push retries unresolved presence and replaces only its fresh captured owner', ROOT_TEST_OPTIONS, () => {
-  const f = fixture();
-  try {
-    const { head, ref } = expiredRef(f),
-      env = unresolvedRefEnvironment(f),
-      module = new URL('./main-integration-window.mjs', import.meta.url).href;
-    // Exercise shipped pushMain and real push/hooks after launch, keeping this query fault in its env.
-    run(
-      process.execPath,
-      [
-        '--input-type=module',
-        '-e',
-        `
+test(
+  'HS2-BYDMV4 actual push retries unresolved presence and replaces only its fresh captured owner',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const f = fixture();
+    try {
+      const { head, ref } = expiredRef(f),
+        env = unresolvedRefEnvironment(f),
+        module = new URL('./main-integration-window.mjs', import.meta.url).href;
+      // Exercise shipped pushMain and real push/hooks after launch, keeping this query fault in its env.
+      run(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
 import { pushMain } from ${JSON.stringify(module)};
 await pushMain(${JSON.stringify(f.repo)}, []);
 `,
-      ],
-      f.repo,
-      env,
-    );
-    assert.equal(readFileSync(env.HS2_TEST_REF_LOOKUP, 'utf8'), '');
-    assert.equal(readFileSync(env.HS2_TEST_REF_PRESENT, 'utf8'), '');
-    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), head);
-    assert.equal(readWindow(f.repo), null);
-    assert.throws(() => run('git', ['show-ref', '--verify', ref], f.repo));
-  } finally {
-    f.dispose();
-  }
-});
+        ],
+        f.repo,
+        env,
+      );
+      assert.equal(readFileSync(env.HS2_TEST_REF_LOOKUP, 'utf8'), '');
+      assert.equal(readFileSync(env.HS2_TEST_REF_PRESENT, 'utf8'), '');
+      assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), head);
+      assert.equal(readWindow(f.repo), null);
+      assert.throws(() => run('git', ['show-ref', '--verify', ref], f.repo));
+    } finally {
+      f.dispose();
+    }
+  },
+);
 
-test('HS2-BYDMV4 existing acquisition budget expires with an actionable unresolved-ref error', ROOT_TEST_OPTIONS, () => {
-  const f = fixture();
-  try {
-    const { oid, ref } = expiredRef(f),
-      env = unresolvedRefEnvironment(f, true),
-      module = new URL('./main-integration-window.mjs', import.meta.url).href,
-      program = `
+test(
+  'HS2-BYDMV4 existing acquisition budget expires with an actionable unresolved-ref error',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const f = fixture();
+    try {
+      const { oid, ref } = expiredRef(f),
+        env = unresolvedRefEnvironment(f, true),
+        module = new URL('./main-integration-window.mjs', import.meta.url).href,
+        program = `
 import { existsSync } from 'node:fs';
 import { pushMain } from ${JSON.stringify(module)};
 const originalNow = Date.now;
@@ -649,32 +691,33 @@ try { await pushMain(${JSON.stringify(f.repo)}, []); }
 catch (error) { console.error(error.message); process.exitCode = 1; }
 finally { Date.now = originalNow; }
 `;
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', program], {
-      cwd: f.repo,
-      env,
-      encoding: 'utf8',
-      timeout: 15_000,
-    });
-    assert.ifError(result.error);
-    assert.equal(result.status, 1);
-    assert.equal(result.signal, null);
-    assert.match(
-      result.stderr,
-      /Timed out resolving the main integration reservation ref; inspect the ref for corruption/,
-    );
-    assert.equal(run('git', ['rev-parse', ref], f.repo), oid);
-    assert.equal(existsSync(env.HS2_TEST_GATE_LOG), false);
-    assert.equal(
-      spawnSync('git', ['show-ref', '--exists', 'refs/heads/main'], {
-        cwd: f.remote,
-        env: withoutGitRepositoryEnv(process.env),
-      }).status,
-      2,
-    );
-  } finally {
-    f.dispose();
-  }
-});
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', program], {
+        cwd: f.repo,
+        env,
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 1);
+      assert.equal(result.signal, null);
+      assert.match(
+        result.stderr,
+        /Timed out resolving the main integration reservation ref; inspect the ref for corruption/,
+      );
+      assert.equal(run('git', ['rev-parse', ref], f.repo), oid);
+      assert.equal(existsSync(env.HS2_TEST_GATE_LOG), false);
+      assert.equal(
+        spawnSync('git', ['show-ref', '--exists', 'refs/heads/main'], {
+          cwd: f.remote,
+          env: withoutGitRepositoryEnv(process.env),
+        }).status,
+        2,
+      );
+    } finally {
+      f.dispose();
+    }
+  },
+);
 
 test('HS2-BYDMV4 owner verification cannot retry or grant authority to unresolved presence', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
@@ -1228,40 +1271,44 @@ exec "${realGit}" "$@"
   }
 });
 
-test("HS2-Z333GJ accepts only this repository's .githooks, absolute or relative, from the checkout and its worktrees", ROOT_TEST_OPTIONS, () => {
-  const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'hs2-z333gj-')));
-  try {
-    const repo = resolve(root, 'repo'),
-      worktree = resolve(root, 'linked'),
-      env = {
-        ...withoutGitRepositoryEnv(process.env),
-        GIT_AUTHOR_NAME: 't',
-        GIT_AUTHOR_EMAIL: 't@example.invalid',
-        GIT_COMMITTER_NAME: 't',
-        GIT_COMMITTER_EMAIL: 't@example.invalid',
-      };
-    mkdirSync(repo);
-    run('git', ['init', '-q', '-b', 'main'], repo, env);
-    put(resolve(repo, '.githooks/pre-push'), '#!/bin/sh\n', true);
-    run('git', ['add', '.'], repo, env);
-    run('git', ['commit', '-q', '-m', 'hooks'], repo, env);
-    run('git', ['worktree', 'add', '-q', '--detach', worktree], repo, env);
-    put(resolve(root, 'elsewhere/.githooks/pre-push'), '#!/bin/sh\n', true);
-    const mainHooks = resolve(repo, '.githooks');
-    // The installer's relative path, and the absolute path worktree creation leaves behind.
-    for (const place of [repo, worktree]) {
-      assert.equal(acceptedHooksPath(place, '.githooks'), true, `relative from ${place}`);
-      assert.equal(acceptedHooksPath(place, mainHooks), true, `absolute main hooks from ${place}`);
-      // Anything outside this repository's tracked hooks stays refused.
-      assert.equal(acceptedHooksPath(place, resolve(root, 'elsewhere/.githooks')), false);
-      assert.equal(acceptedHooksPath(place, resolve(root, 'missing')), false);
-      assert.equal(acceptedHooksPath(place, resolve(repo, '.git/hooks')), false);
+test(
+  "HS2-Z333GJ accepts only this repository's .githooks, absolute or relative, from the checkout and its worktrees",
+  ROOT_TEST_OPTIONS,
+  () => {
+    const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'hs2-z333gj-')));
+    try {
+      const repo = resolve(root, 'repo'),
+        worktree = resolve(root, 'linked'),
+        env = {
+          ...withoutGitRepositoryEnv(process.env),
+          GIT_AUTHOR_NAME: 't',
+          GIT_AUTHOR_EMAIL: 't@example.invalid',
+          GIT_COMMITTER_NAME: 't',
+          GIT_COMMITTER_EMAIL: 't@example.invalid',
+        };
+      mkdirSync(repo);
+      run('git', ['init', '-q', '-b', 'main'], repo, env);
+      put(resolve(repo, '.githooks/pre-push'), '#!/bin/sh\n', true);
+      run('git', ['add', '.'], repo, env);
+      run('git', ['commit', '-q', '-m', 'hooks'], repo, env);
+      run('git', ['worktree', 'add', '-q', '--detach', worktree], repo, env);
+      put(resolve(root, 'elsewhere/.githooks/pre-push'), '#!/bin/sh\n', true);
+      const mainHooks = resolve(repo, '.githooks');
+      // The installer's relative path, and the absolute path worktree creation leaves behind.
+      for (const place of [repo, worktree]) {
+        assert.equal(acceptedHooksPath(place, '.githooks'), true, `relative from ${place}`);
+        assert.equal(acceptedHooksPath(place, mainHooks), true, `absolute main hooks from ${place}`);
+        // Anything outside this repository's tracked hooks stays refused.
+        assert.equal(acceptedHooksPath(place, resolve(root, 'elsewhere/.githooks')), false);
+        assert.equal(acceptedHooksPath(place, resolve(root, 'missing')), false);
+        assert.equal(acceptedHooksPath(place, resolve(repo, '.git/hooks')), false);
+      }
+      assert.equal(acceptedHooksPath(worktree, resolve(worktree, '.githooks')), true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
-    assert.equal(acceptedHooksPath(worktree, resolve(worktree, '.githooks')), true);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  },
+);
 
 test(
   'HS2-RXYJ6G a heartbeat that loses the reservation stops the gate and names why',
@@ -1359,32 +1406,36 @@ exec "${realGit}" "$@"
   }
 });
 
-test('HS2-RY0ZMX gate diagnostics list other gates and windows, never this push, with the load', ROOT_TEST_OPTIONS, () => {
-  const listing = [
-    `${process.pid} 00:05 node scripts/main-integration-window.mjs push origin main`,
-    '4101 12:30 node scripts/local-gate.mjs --ticket HS2-SYNTHETIC',
-    '4102 01:02 bash scripts/check.sh',
-    '4103 03:00 node unrelated.mjs',
-    `4104 00:01 node scripts/local-gate.mjs ${'x'.repeat(300)}`,
-  ].join('\n');
-  const text = gateDiagnostics(() => ({ status: 0, stdout: `${listing}\n` }));
-  const lines = text.split('\n');
-  assert.equal(lines[0], 'Gate processes running when it stopped:');
-  assert.ok(lines.includes('  4101 12:30 node scripts/local-gate.mjs --ticket HS2-SYNTHETIC'));
-  assert.ok(lines.includes('  4102 01:02 bash scripts/check.sh'));
-  assert.ok(!text.includes('unrelated.mjs'));
-  assert.ok(!text.includes(`${process.pid} 00:05`), 'the push itself is not reported as another gate');
-  assert.ok(lines.some((line) => line.startsWith('  4104 ') && line.length === 202 && line.endsWith('…')));
-  assert.match(lines.at(-1), /^load average \(1, 5, 15 min\): \d+\.\d{2} \d+\.\d{2} \d+\.\d{2}$/);
-  assert.match(
-    gateDiagnostics(() => ({ status: 0, stdout: '4103 03:00 node unrelated.mjs\n' })),
-    /stopped:\n {2}none\n/,
-  );
-  assert.match(
-    gateDiagnostics(() => ({ status: 1, stdout: '' })),
-    /\(process list unavailable\)/,
-  );
-});
+test(
+  'HS2-RY0ZMX gate diagnostics list other gates and windows, never this push, with the load',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const listing = [
+      `${process.pid} 00:05 node scripts/main-integration-window.mjs push origin main`,
+      '4101 12:30 node scripts/local-gate.mjs --ticket HS2-SYNTHETIC',
+      '4102 01:02 bash scripts/check.sh',
+      '4103 03:00 node unrelated.mjs',
+      `4104 00:01 node scripts/local-gate.mjs ${'x'.repeat(300)}`,
+    ].join('\n');
+    const text = gateDiagnostics(() => ({ status: 0, stdout: `${listing}\n` }));
+    const lines = text.split('\n');
+    assert.equal(lines[0], 'Gate processes running when it stopped:');
+    assert.ok(lines.includes('  4101 12:30 node scripts/local-gate.mjs --ticket HS2-SYNTHETIC'));
+    assert.ok(lines.includes('  4102 01:02 bash scripts/check.sh'));
+    assert.ok(!text.includes('unrelated.mjs'));
+    assert.ok(!text.includes(`${process.pid} 00:05`), 'the push itself is not reported as another gate');
+    assert.ok(lines.some((line) => line.startsWith('  4104 ') && line.length === 202 && line.endsWith('…')));
+    assert.match(lines.at(-1), /^load average \(1, 5, 15 min\): \d+\.\d{2} \d+\.\d{2} \d+\.\d{2}$/);
+    assert.match(
+      gateDiagnostics(() => ({ status: 0, stdout: '4103 03:00 node unrelated.mjs\n' })),
+      /stopped:\n {2}none\n/,
+    );
+    assert.match(
+      gateDiagnostics(() => ({ status: 1, stdout: '' })),
+      /\(process list unavailable\)/,
+    );
+  },
+);
 
 /** The held gate's pid, which also leads its process group (`child()` spawns it detached). */
 async function heldGatePid(f, running) {
@@ -1505,177 +1556,267 @@ const stagedLedger = (state, sha, tripped = false) => ({
 
 const integrator = ['--integrator-id', 'i', '--integrator-session', 'g'];
 
-test('HS2-FGNNZP seals before a guarded push and replays local batch projections without another push', ROOT_TEST_OPTIONS, () => {
-  const f = fixture();
-  try {
-    const git = (repo, ...args) => run('git', args, repo, f.env);
-    gated(f);
-    const base = git(f.repo, 'rev-parse', 'HEAD');
-    git(f.repo, 'branch', '--set-upstream-to', 'origin/main', 'main');
-    function nextCommit(name) {
-      commit(f.repo, name, f.env);
-      return git(f.repo, 'rev-parse', 'HEAD');
+test(
+  'HS2-FGNNZP seals before a guarded push and replays local batch projections without another push',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const f = fixture();
+    try {
+      const git = (repo, ...args) => run('git', args, repo, f.env);
+      gated(f);
+      const base = git(f.repo, 'rev-parse', 'HEAD');
+      git(f.repo, 'branch', '--set-upstream-to', 'origin/main', 'main');
+      function nextCommit(name) {
+        commit(f.repo, name, f.env);
+        return git(f.repo, 'rev-parse', 'HEAD');
+      }
+      const first = nextCommit('batch-first');
+      const head = nextCommit('batch-second');
+      const batch = {
+        id: 'batch-1',
+        integrator: 'i',
+        generation: 'g',
+        state: 'integrating',
+        tickets: [
+          {
+            assignment: 'op-one',
+            slug: 'TS-ONE001',
+            ticket: { connection_id: 'store', native_id: 'one' },
+            source_commit: first,
+          },
+          {
+            assignment: 'op-two',
+            slug: 'TS-TWO002',
+            ticket: { connection_id: 'store', native_id: 'two' },
+            source_commit: head,
+          },
+        ],
+      };
+      const ledger = { version: 1, batches: { 'batch-1': batch } };
+      stagedPool(f, ledger);
+      const statePath = resolve(f.repo, '.git/hotsheet-coordination/state.json');
+      const state = JSON.parse(readFileSync(statePath, 'utf8'));
+      state.integrator.strategy = 'batch';
+      state.assignments = Object.fromEntries(
+        batch.tickets.map(({ assignment, source_commit }) => [
+          assignment,
+          { id: assignment, phase: 'integrating', commit: source_commit },
+        ]),
+      );
+      put(statePath, JSON.stringify(state));
+      const review = resolve(f.root, 'review.json');
+      const shipping = { 'op-one': [first], 'op-two': [head] };
+      put(review, JSON.stringify({ batch: batch.id, shipping }));
+      const push = [
+        'scripts/push.sh',
+        ...integrator,
+        '--assignment',
+        'op-one',
+        '--assignment',
+        'op-two',
+        '--gate-arg',
+        '--smoke',
+        '--gate-arg',
+        '--base',
+        '--gate-arg',
+        base,
+        '--batch-journal',
+        review,
+      ];
+      const journalName = `${createHash('sha256').update(batch.id).digest('hex')}.json`;
+      const reject = resolve(f.root, 'reject-push');
+      const seen = resolve(f.root, 'seen-push');
+      put(
+        resolve(f.remote, 'hooks/pre-receive'),
+        '#!/bin/sh\ntest -f "$TEST_JOURNAL" || exit 1\nprintf "push\\n" >> "$TEST_SEEN"\ntest ! -f "$TEST_REJECT"\n',
+        true,
+      );
+      const env = {
+        ...f.env,
+        TEST_JOURNAL: resolve(f.repo, '.git/hotsheet-batch-journals', journalName),
+        TEST_REJECT: reject,
+        TEST_SEEN: seen,
+      };
+      const shallowMetadata = resolve(f.repo, '.git/shallow');
+      put(shallowMetadata, '');
+      assert.throws(
+        () => run('bash', push, f.repo, env),
+        /accessible history without local grafts or shallow boundaries/,
+      );
+      assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), base);
+      assert.equal(existsSync(env.TEST_JOURNAL), false);
+      assert.equal(existsSync(seen), false);
+      rmSync(shallowMetadata);
+      put(reject, 'reject the first guarded push');
+      assert.throws(() => run('bash', push, f.repo, env), /pre-receive hook declined/);
+      assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), base);
+      const sealed = readFileSync(env.TEST_JOURNAL, 'utf8');
+      const journal = readBatchJournal(f.repo, batch.id);
+      assert.equal(journal.head, head);
+      assert.deepEqual(
+        journal.members.map((member) => member.shipping),
+        [[first], [head]],
+      );
+      assert.throws(() => requireJournalMain(f.repo, journal), /Actual origin\/main does not equal/);
+
+      put(review, JSON.stringify({ batch: batch.id, shipping: { ...shipping, 'op-one': [head] } }));
+      assert.throws(() => run('bash', push, f.repo, env), /different immutable publication journal/);
+      assert.equal(readFileSync(env.TEST_JOURNAL, 'utf8'), sealed);
+      put(review, JSON.stringify({ batch: batch.id, shipping }));
+      rmSync(reject);
+      run('bash', push, f.repo, env);
+      assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), head);
+      assert.equal(readFileSync(seen, 'utf8'), 'push\npush\n');
+
+      const options = {
+        project: f.repo,
+        store: f.repo,
+        cli: 'synthetic-cli',
+        batch: batch.id,
+        mainCommit: head,
+        integratorId: 'i',
+        integratorSession: 'g',
+      };
+      const observed = [];
+      const reply = (value) => ({ status: 0, stdout: JSON.stringify(value), stderr: '' });
+      const command = (binary, args, extra) => {
+        if (binary !== options.cli) return spawnSync(binary, args, { ...extra, env, encoding: 'utf8' });
+        const task = args[args.indexOf('--project') + 2];
+        observed.push(task);
+        if (task === 'status') return reply({ state });
+        if (task === 'batch-status') return reply(ledger);
+        assert.equal(task, 'batch-pushed');
+        assert.deepEqual(args.slice(-8), [
+          '--main-commit',
+          head,
+          '--shipping',
+          `op-one=${first}`,
+          '--shipping',
+          `op-two=${head}`,
+          '--smoke-check',
+          '.::synthetic smoke',
+        ]);
+        batch.state = 'ci';
+        batch.main_commit = head;
+        batch.smoke_checks = ['.::synthetic smoke'];
+        for (const ticket of batch.tickets) ticket.shipping_commits = shipping[ticket.assignment];
+        return reply(batch);
+      };
+      const path = integrationRecordPath(f.repo, `@${state.project_id}/store:one`, 'op-one');
+      put(shallowMetadata, '');
+      assert.throws(
+        () => reconcilePublished(options, { run: command }),
+        /accessible history without local grafts or shallow boundaries/,
+      );
+      assert.equal(batch.state, 'integrating');
+      assert.equal(observed.includes('batch-pushed'), false);
+      assert.equal(existsSync(path), false);
+      assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), head);
+      rmSync(shallowMetadata);
+      assert.throws(
+        () =>
+          reconcilePublished(options, {
+            run: command,
+            recordIntegrationFn: () => {
+              throw new Error('interrupted mapping');
+            },
+          }),
+        /interrupted mapping/,
+      );
+      assert.equal(batch.state, 'ci');
+      const recovered = reconcilePublished(options, { run: command });
+      assert.deepEqual(reconcilePublished(options, { run: command }), recovered);
+      assert.equal(recovered.tickets.length, 2);
+      assert.ok(observed.every((task) => ['status', 'batch-status', 'batch-pushed'].includes(task)));
+      assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).shipping_commits, [first]);
+      assert.equal(readFileSync(seen, 'utf8'), 'push\npush\n');
+
+      state.integrator.generation = 'replacement';
+      assert.throws(() => reconcilePublished(options, { run: command }), /original live ordinary-batch generation/);
+      state.integrator.generation = 'g';
+      batch.tickets[0].source_commit = head;
+      assert.throws(() => reconcilePublished(options, { run: command }), /member operations changed/);
+      batch.tickets[0].source_commit = first;
+      git(f.repo, 'config', 'remote.origin.pushurl', resolve(f.root, 'unknown.git'));
+      assert.throws(() => reconcilePublished(options, { run: command }), /matching fetch and push URLs/);
+      git(f.repo, 'config', '--unset', 'remote.origin.pushurl');
+      const other = resolve(f.root, 'other');
+      git(f.root, 'clone', f.remote, other);
+      assert.throws(() => reconcilePublished({ ...options, project: other }, { run: command }), /missing or invalid/);
+      const deniedPlan = (binary, args, extra) =>
+        binary === 'bash' && args.includes('--verify-receipt')
+          ? { status: 1, stderr: 'synthetic missing receipt' }
+          : command(binary, args, extra);
+      assert.throws(() => reconcilePublished(options, { run: deniedPlan }), /verify exact batch smoke receipt failed/);
+      run(
+        'git',
+        [
+          '-c',
+          'user.name=Hot Sheet Test',
+          '-c',
+          'user.email=test@invalid.example',
+          'commit',
+          '--allow-empty',
+          '-m',
+          'independent main advance',
+        ],
+        other,
+        f.env,
+      );
+      run('git', ['push', 'origin', 'main'], other, env);
+      assert.throws(() => reconcilePublished(options, { run: command }), /Actual origin\/main does not equal/);
+      assert.equal(readFileSync(seen, 'utf8'), 'push\npush\npush\n');
+    } finally {
+      f.dispose();
     }
-    const first = nextCommit('batch-first');
-    const head = nextCommit('batch-second');
-    const batch = {
-      id: 'batch-1',
-      integrator: 'i',
-      generation: 'g',
-      state: 'integrating',
-      tickets: [
-        { assignment: 'op-one', slug: 'TS-ONE001', ticket: { connection_id: 'store', native_id: 'one' }, source_commit: first },
-        { assignment: 'op-two', slug: 'TS-TWO002', ticket: { connection_id: 'store', native_id: 'two' }, source_commit: head },
-      ],
-    };
-    const ledger = { version: 1, batches: { 'batch-1': batch } };
-    stagedPool(f, ledger);
-    const statePath = resolve(f.repo, '.git/hotsheet-coordination/state.json');
-    const state = JSON.parse(readFileSync(statePath, 'utf8'));
-    state.integrator.strategy = 'batch';
-    state.assignments = Object.fromEntries(batch.tickets.map(({ assignment, source_commit }) =>
-      [assignment, { id: assignment, phase: 'integrating', commit: source_commit }],
-    ));
-    put(statePath, JSON.stringify(state));
-    const review = resolve(f.root, 'review.json');
-    const shipping = { 'op-one': [first], 'op-two': [head] };
-    put(review, JSON.stringify({ batch: batch.id, shipping }));
-    const push = ['scripts/push.sh', ...integrator, '--assignment', 'op-one', '--assignment', 'op-two',
-      '--gate-arg', '--smoke', '--gate-arg', '--base', '--gate-arg', base, '--batch-journal', review];
-    const journalName = `${createHash('sha256').update(batch.id).digest('hex')}.json`;
-    const reject = resolve(f.root, 'reject-push');
-    const seen = resolve(f.root, 'seen-push');
-    put(resolve(f.remote, 'hooks/pre-receive'), '#!/bin/sh\ntest -f "$TEST_JOURNAL" || exit 1\nprintf "push\\n" >> "$TEST_SEEN"\ntest ! -f "$TEST_REJECT"\n', true);
-    const env = {
-      ...f.env,
-      TEST_JOURNAL: resolve(f.repo, '.git/hotsheet-batch-journals', journalName),
-      TEST_REJECT: reject,
-      TEST_SEEN: seen,
-    };
-    const shallowMetadata = resolve(f.repo, '.git/shallow');
-    put(shallowMetadata, '');
-    assert.throws(() => run('bash', push, f.repo, env), /accessible history without local grafts or shallow boundaries/);
-    assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), base);
-    assert.equal(existsSync(env.TEST_JOURNAL), false);
-    assert.equal(existsSync(seen), false);
-    rmSync(shallowMetadata);
-    put(reject, 'reject the first guarded push');
-    assert.throws(() => run('bash', push, f.repo, env), /pre-receive hook declined/);
-    assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), base);
-    const sealed = readFileSync(env.TEST_JOURNAL, 'utf8');
-    const journal = readBatchJournal(f.repo, batch.id);
-    assert.equal(journal.head, head);
-    assert.deepEqual(journal.members.map((member) => member.shipping), [[first], [head]]);
-    assert.throws(() => requireJournalMain(f.repo, journal), /Actual origin\/main does not equal/);
+  },
+);
 
-    put(review, JSON.stringify({ batch: batch.id, shipping: { ...shipping, 'op-one': [head] } }));
-    assert.throws(() => run('bash', push, f.repo, env), /different immutable publication journal/);
-    assert.equal(readFileSync(env.TEST_JOURNAL, 'utf8'), sealed);
-    put(review, JSON.stringify({ batch: batch.id, shipping }));
-    rmSync(reject);
-    run('bash', push, f.repo, env);
-    assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), head);
-    assert.equal(readFileSync(seen, 'utf8'), 'push\npush\n');
-
-    const options = { project: f.repo, store: f.repo, cli: 'synthetic-cli', batch: batch.id, mainCommit: head,
-      integratorId: 'i', integratorSession: 'g' };
-    const observed = [];
-    const reply = (value) => ({ status: 0, stdout: JSON.stringify(value), stderr: '' });
-    const command = (binary, args, extra) => {
-      if (binary !== options.cli) return spawnSync(binary, args, { ...extra, env, encoding: 'utf8' });
-      const task = args[args.indexOf('--project') + 2];
-      observed.push(task);
-      if (task === 'status') return reply({ state });
-      if (task === 'batch-status') return reply(ledger);
-      assert.equal(task, 'batch-pushed');
-      assert.deepEqual(args.slice(-8), ['--main-commit', head, '--shipping', `op-one=${first}`,
-        '--shipping', `op-two=${head}`, '--smoke-check', '.::synthetic smoke']);
-      batch.state = 'ci';
-      batch.main_commit = head;
-      batch.smoke_checks = ['.::synthetic smoke'];
-      for (const ticket of batch.tickets) ticket.shipping_commits = shipping[ticket.assignment];
-      return reply(batch);
-    };
-    const path = integrationRecordPath(f.repo, `@${state.project_id}/store:one`, 'op-one');
-    put(shallowMetadata, '');
-    assert.throws(() => reconcilePublished(options, { run: command }), /accessible history without local grafts or shallow boundaries/);
-    assert.equal(batch.state, 'integrating');
-    assert.equal(observed.includes('batch-pushed'), false);
-    assert.equal(existsSync(path), false);
-    assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), head);
-    rmSync(shallowMetadata);
-    assert.throws(() => reconcilePublished(options, { run: command, recordIntegrationFn: () => { throw new Error('interrupted mapping'); } }), /interrupted mapping/);
-    assert.equal(batch.state, 'ci');
-    const recovered = reconcilePublished(options, { run: command });
-    assert.deepEqual(reconcilePublished(options, { run: command }), recovered);
-    assert.equal(recovered.tickets.length, 2);
-    assert.ok(observed.every((task) => ['status', 'batch-status', 'batch-pushed'].includes(task)));
-    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).shipping_commits, [first]);
-    assert.equal(readFileSync(seen, 'utf8'), 'push\npush\n');
-
-    state.integrator.generation = 'replacement';
-    assert.throws(() => reconcilePublished(options, { run: command }), /original live ordinary-batch generation/);
-    state.integrator.generation = 'g';
-    batch.tickets[0].source_commit = head;
-    assert.throws(() => reconcilePublished(options, { run: command }), /member operations changed/);
-    batch.tickets[0].source_commit = first;
-    git(f.repo, 'config', 'remote.origin.pushurl', resolve(f.root, 'unknown.git'));
-    assert.throws(() => reconcilePublished(options, { run: command }), /matching fetch and push URLs/);
-    git(f.repo, 'config', '--unset', 'remote.origin.pushurl');
-    const other = resolve(f.root, 'other');
-    git(f.root, 'clone', f.remote, other);
-    assert.throws(() => reconcilePublished({ ...options, project: other }, { run: command }), /missing or invalid/);
-    const deniedPlan = (binary, args, extra) => binary === 'bash' && args.includes('--verify-receipt')
-      ? { status: 1, stderr: 'synthetic missing receipt' } : command(binary, args, extra);
-    assert.throws(() => reconcilePublished(options, { run: deniedPlan }), /verify exact batch smoke receipt failed/);
-    run('git', ['-c', 'user.name=Hot Sheet Test', '-c', 'user.email=test@invalid.example',
-      'commit', '--allow-empty', '-m', 'independent main advance'], other, f.env);
-    run('git', ['push', 'origin', 'main'], other, env);
-    assert.throws(() => reconcilePublished(options, { run: command }), /Actual origin\/main does not equal/);
-    assert.equal(readFileSync(seen, 'utf8'), 'push\npush\npush\n');
-  } finally {
-    f.dispose();
-  }
-});
-
-test('HS2-GT57BQ staged pushes move only the integration branch and promotion fast-forwards main exactly', ROOT_TEST_OPTIONS, () => {
-  const f = fixture();
-  try {
-    const env = withoutGitRepositoryEnv(f.env);
-    gated(f, [], env);
-    const main = run('git', ['rev-parse', 'refs/heads/main'], f.remote);
-    stagedPool(f, stagedLedger('ci', '0'.repeat(40)));
-    run('git', ['switch', '-qc', 'integration'], f.repo, env);
-    commit(f.repo, 'staged-1', env);
-    const first = run('git', ['rev-parse', 'HEAD'], f.repo);
-    run('bash', ['scripts/push.sh', '--staged', ...integrator, '--gate-arg', '--smoke'], f.repo, env);
-    assert.equal(run('git', ['rev-parse', 'refs/heads/integration'], f.remote), first);
-    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), main);
-    // The hook verified the reservation instead of running the root gate a second time.
-    assert.equal(readFileSync(f.env.HS2_TEST_GATE_LOG, 'utf8'), 'gate\ngate\n');
-    // A ci-staged integrator never pushes main directly unless its breaker tripped, even with a receipt.
-    run('bash', ['scripts/check.sh'], f.repo, env);
-    assert.throws(() => run('bash', ['scripts/push.sh', ...integrator], f.repo, env), /only through --promote/);
-    // A rebuilt tip replaces the unpromoted old tip, never rewriting main.
-    run('git', ['reset', '-q', '--hard', 'main'], f.repo, env);
-    commit(f.repo, 'staged-2', env);
-    const rebuilt = run('git', ['rev-parse', 'HEAD'], f.repo);
-    run('bash', ['scripts/push.sh', '--staged', ...integrator, '--gate-arg', '--smoke'], f.repo, env);
-    assert.equal(run('git', ['rev-parse', 'refs/heads/integration'], f.remote), rebuilt);
-    // Promotion needs a green ledger batch for the exact SHA and runs no local gate.
-    assert.throws(() => run('bash', ['scripts/push.sh', '--promote', rebuilt, ...integrator], f.repo, env), /No green/);
-    stagedPool(f, stagedLedger('green', rebuilt));
-    run('git', ['switch', '-q', 'main'], f.repo, env);
-    run('bash', ['scripts/push.sh', '--promote', rebuilt, ...integrator], f.repo, env);
-    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), rebuilt);
-    assert.equal(readFileSync(f.env.HS2_TEST_GATE_LOG, 'utf8'), 'gate\ngate\ngate\ngate\n');
-    // Replaying a completed promotion pushes nothing.
-    run('bash', ['scripts/push.sh', '--promote', rebuilt, ...integrator], f.repo, env);
-    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), rebuilt);
-  } finally {
-    f.dispose();
-  }
-});
+test(
+  'HS2-GT57BQ staged pushes move only the integration branch and promotion fast-forwards main exactly',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const f = fixture();
+    try {
+      const env = withoutGitRepositoryEnv(f.env);
+      gated(f, [], env);
+      const main = run('git', ['rev-parse', 'refs/heads/main'], f.remote);
+      stagedPool(f, stagedLedger('ci', '0'.repeat(40)));
+      run('git', ['switch', '-qc', 'integration'], f.repo, env);
+      commit(f.repo, 'staged-1', env);
+      const first = run('git', ['rev-parse', 'HEAD'], f.repo);
+      run('bash', ['scripts/push.sh', '--staged', ...integrator, '--gate-arg', '--smoke'], f.repo, env);
+      assert.equal(run('git', ['rev-parse', 'refs/heads/integration'], f.remote), first);
+      assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), main);
+      // The hook verified the reservation instead of running the root gate a second time.
+      assert.equal(readFileSync(f.env.HS2_TEST_GATE_LOG, 'utf8'), 'gate\ngate\n');
+      // A ci-staged integrator never pushes main directly unless its breaker tripped, even with a receipt.
+      run('bash', ['scripts/check.sh'], f.repo, env);
+      assert.throws(() => run('bash', ['scripts/push.sh', ...integrator], f.repo, env), /only through --promote/);
+      // A rebuilt tip replaces the unpromoted old tip, never rewriting main.
+      run('git', ['reset', '-q', '--hard', 'main'], f.repo, env);
+      commit(f.repo, 'staged-2', env);
+      const rebuilt = run('git', ['rev-parse', 'HEAD'], f.repo);
+      run('bash', ['scripts/push.sh', '--staged', ...integrator, '--gate-arg', '--smoke'], f.repo, env);
+      assert.equal(run('git', ['rev-parse', 'refs/heads/integration'], f.remote), rebuilt);
+      // Promotion needs a green ledger batch for the exact SHA and runs no local gate.
+      assert.throws(
+        () => run('bash', ['scripts/push.sh', '--promote', rebuilt, ...integrator], f.repo, env),
+        /No green/,
+      );
+      stagedPool(f, stagedLedger('green', rebuilt));
+      run('git', ['switch', '-q', 'main'], f.repo, env);
+      run('bash', ['scripts/push.sh', '--promote', rebuilt, ...integrator], f.repo, env);
+      assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), rebuilt);
+      assert.equal(readFileSync(f.env.HS2_TEST_GATE_LOG, 'utf8'), 'gate\ngate\ngate\ngate\n');
+      // Replaying a completed promotion pushes nothing.
+      run('bash', ['scripts/push.sh', '--promote', rebuilt, ...integrator], f.repo, env);
+      assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), rebuilt);
+    } finally {
+      f.dispose();
+    }
+  },
+);
 
 test('HS2-GT57BQ promotion is refused once main moved and no longer fast-forwards', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
@@ -1750,13 +1891,19 @@ test('HS2-P0G8XN derives a different ticket epoch for each local code owner acqu
     assert.throws(() => inspectCompletionEpochCandidate(repo, acquisition), /local managed owner/);
     git(['update-ref', 'refs/hotsheet/local-integration-owner', localOwner]);
     assert.deepEqual(inspectCompletionEpochCandidate(repo, acquisition), {
-      owner, acquisition, predecessor: null, epoch: `${'0'.repeat(25)}1`,
+      owner,
+      acquisition,
+      predecessor: null,
+      epoch: `${'0'.repeat(25)}1`,
     });
     const published = marker(next, { target: 'refs/heads/main', head: acquisition }, [acquisition]);
     assert.throws(() => inspectCompletionEpochCandidate(repo, published), /acquisition marker/);
     const reacquired = marker(next, null, [published]);
     assert.deepEqual(inspectCompletionEpochCandidate(repo, reacquired), {
-      owner, acquisition: reacquired, predecessor: published, epoch: `7${'Z'.repeat(25)}`,
+      owner,
+      acquisition: reacquired,
+      predecessor: published,
+      epoch: `7${'Z'.repeat(25)}`,
     });
     const unrelated = marker(next, null, [reacquired], '66666666-7777-4888-8999-000000000000');
     assert.throws(() => inspectCompletionEpochCandidate(repo, unrelated), /local managed owner/);
@@ -1769,262 +1916,330 @@ test('HS2-P0G8XN derives a different ticket epoch for each local code owner acqu
   }
 });
 
-test('HS2-P0G8XN retains the exact prepared acquisition for the existing guard without publishing', ROOT_TEST_OPTIONS, async () => {
-  const root = mkdtempSync(resolve(tmpdir(), 'hs2-p0g8xn-prepare-'));
-  try {
-    const repo = resolve(root, 'code');
-    const other = resolve(root, 'linked');
-    mkdirSync(repo);
-    const env = withoutGitRepositoryEnv(process.env);
-    const git = (args, cwd = repo) => run('git', args, cwd, env);
-    const first = '01M80000000000000000000000';
-    const operation = '01M80000000000000000000001';
-    const anchor = `refs/hotsheet/local-completion-acquisitions/${operation}`;
-    const zero = '0'.repeat(40);
-    git(['init', '-q', '-b', 'main']);
-    git(['config', 'user.name', 'Synthetic Owner']);
-    git(['config', 'user.email', 'owner@invalid.example']);
-    git(['commit', '-q', '--allow-empty', '-m', 'Synthetic main']);
-    const main = git(['rev-parse', 'HEAD']);
-    assert.throws(() => prepareCompletionEpochCandidate(repo, first, null), /not enabled/);
-    managed(repo, env);
-    assert.throws(() => prepareCompletionEpochCandidate(repo, 'bad-id', null), /operation ULID/);
-    assert.throws(() => prepareCompletionEpochCandidate(repo, first, main), /managed publication marker/);
-    const predecessor = prepareCompletionEpochCandidate(repo, first, null).acquisition;
-    git(['worktree', 'add', '-q', '--detach', other, main]);
-    const worker = resolve(root, 'prepare.mjs');
-    put(worker, [
-      'const {prepareCompletionEpochCandidate} = await import(process.argv[2]);',
-      'const [operation, predecessor] = process.argv.slice(3);',
-      'console.log(JSON.stringify(prepareCompletionEpochCandidate(process.cwd(), operation, predecessor)));',
-    ].join('\n'));
-    const args = [worker, resolve(source, 'scripts/main-integration-window.mjs'), operation, predecessor];
-    const results = await Promise.all([repo, other].map((cwd) => runAsync('node', args, cwd, env).completed));
-    for (const result of results) assert.equal(result.code, 0, result.output);
-    const [prepared, recovered] = results.map(({ output }) => JSON.parse(output));
-    assert.deepEqual(recovered, prepared);
-    assert.deepEqual(prepareCompletionEpochCandidate(other, operation, predecessor.toUpperCase()), prepared);
-    assert.equal(git(['rev-parse', anchor]), prepared.acquisition);
-    assert.equal(git(['rev-parse', anchor], other), prepared.acquisition);
-    assert.throws(() => prepareCompletionEpochCandidate(repo, operation, null), /another predecessor/);
-    assert.equal(git(['rev-parse', anchor]), prepared.acquisition);
-    const alias = '01M80000000000000000000002';
-    const aliasRef = `refs/hotsheet/local-completion-acquisitions/${alias}`;
-    git(['symbolic-ref', aliasRef, anchor]);
-    assert.throws(() => prepareCompletionEpochCandidate(repo, alias, predecessor), /exact local completion acquisition ref/);
-
-    for (const path of [
-      'scripts/main-integration-window.mjs', 'scripts/main-integration-options.mjs', 'scripts/integration-record.mjs',
-      'scripts/ci-gate.mjs', 'clients/web/scripts/repository-env.mjs', '.githooks/pre-push',
-    ]) put(resolve(repo, path), readFileSync(resolve(source, path)));
-    const claimed = 'scripts/main-integration-window.mjs';
-    const prepareCommand = (...input) => run('node', [claimed, 'publication', 'prepare', ...input], repo, env);
-    assert.deepEqual(JSON.parse(prepareCommand(operation, predecessor)), prepared);
-    assert.throws(() => prepareCommand(operation), /publication prepare/);
-    const check = (previous) =>
-      run('node', [claimed, 'verify-publication-claim', 'origin', previous, prepared.acquisition], repo, {
-        ...env,
-        HOTSHEET_PUBLICATION_CLAIM: `${previous}:${prepared.acquisition}`,
-      });
-    assert.equal(check(predecessor), '');
-    assert.throws(() => check(zero), /does not match the managed publication action/);
-    assert.throws(
-      () => run('bash', ['.githooks/pre-push', 'reviewed-origin', 'changed-origin'], repo, {
-        ...env,
-        HOTSHEET_PAIRED_HANDOVER_ORIGIN: 'reviewed-origin',
-      }, `${prepared.acquisition} ${prepared.acquisition} refs/hotsheet/integration-owner ${predecessor}\n`),
-      /one exact update on the reviewed origin/,
-    );
-    for (const [sourceRef, destination] of [[anchor, 'refs/hotsheet/integration-owner'], [prepared.acquisition, anchor]]) {
-      assert.throws(
-        () => run('bash', ['.githooks/pre-push', 'origin', 'synthetic-unused'], repo, env,
-          `${sourceRef} ${prepared.acquisition} ${destination} ${zero}\n`),
-        /prepared completion acquisition ref stays local/,
+test(
+  'HS2-P0G8XN retains the exact prepared acquisition for the existing guard without publishing',
+  ROOT_TEST_OPTIONS,
+  async () => {
+    const root = mkdtempSync(resolve(tmpdir(), 'hs2-p0g8xn-prepare-'));
+    try {
+      const repo = resolve(root, 'code');
+      const other = resolve(root, 'linked');
+      mkdirSync(repo);
+      const env = withoutGitRepositoryEnv(process.env);
+      const git = (args, cwd = repo) => run('git', args, cwd, env);
+      const first = '01M80000000000000000000000';
+      const operation = '01M80000000000000000000001';
+      const anchor = `refs/hotsheet/local-completion-acquisitions/${operation}`;
+      const zero = '0'.repeat(40);
+      git(['init', '-q', '-b', 'main']);
+      git(['config', 'user.name', 'Synthetic Owner']);
+      git(['config', 'user.email', 'owner@invalid.example']);
+      git(['commit', '-q', '--allow-empty', '-m', 'Synthetic main']);
+      const main = git(['rev-parse', 'HEAD']);
+      assert.throws(() => prepareCompletionEpochCandidate(repo, first, null), /not enabled/);
+      managed(repo, env);
+      assert.throws(() => prepareCompletionEpochCandidate(repo, 'bad-id', null), /operation ULID/);
+      assert.throws(() => prepareCompletionEpochCandidate(repo, first, main), /managed publication marker/);
+      const predecessor = prepareCompletionEpochCandidate(repo, first, null).acquisition;
+      git(['worktree', 'add', '-q', '--detach', other, main]);
+      const worker = resolve(root, 'prepare.mjs');
+      put(
+        worker,
+        [
+          'const {prepareCompletionEpochCandidate} = await import(process.argv[2]);',
+          'const [operation, predecessor] = process.argv.slice(3);',
+          'console.log(JSON.stringify(prepareCompletionEpochCandidate(process.cwd(), operation, predecessor)));',
+        ].join('\n'),
       );
+      const args = [worker, resolve(source, 'scripts/main-integration-window.mjs'), operation, predecessor];
+      const results = await Promise.all([repo, other].map((cwd) => runAsync('node', args, cwd, env).completed));
+      for (const result of results) assert.equal(result.code, 0, result.output);
+      const [prepared, recovered] = results.map(({ output }) => JSON.parse(output));
+      assert.deepEqual(recovered, prepared);
+      assert.deepEqual(prepareCompletionEpochCandidate(other, operation, predecessor.toUpperCase()), prepared);
+      assert.equal(git(['rev-parse', anchor]), prepared.acquisition);
+      assert.equal(git(['rev-parse', anchor], other), prepared.acquisition);
+      assert.throws(() => prepareCompletionEpochCandidate(repo, operation, null), /another predecessor/);
+      assert.equal(git(['rev-parse', anchor]), prepared.acquisition);
+      const alias = '01M80000000000000000000002';
+      const aliasRef = `refs/hotsheet/local-completion-acquisitions/${alias}`;
+      git(['symbolic-ref', aliasRef, anchor]);
+      assert.throws(
+        () => prepareCompletionEpochCandidate(repo, alias, predecessor),
+        /exact local completion acquisition ref/,
+      );
+
+      for (const path of [
+        'scripts/main-integration-window.mjs',
+        'scripts/main-integration-options.mjs',
+        'scripts/integration-record.mjs',
+        'scripts/ci-gate.mjs',
+        'clients/web/scripts/repository-env.mjs',
+        '.githooks/pre-push',
+      ])
+        put(resolve(repo, path), readFileSync(resolve(source, path)));
+      const claimed = 'scripts/main-integration-window.mjs';
+      const prepareCommand = (...input) => run('node', [claimed, 'publication', 'prepare', ...input], repo, env);
+      assert.deepEqual(JSON.parse(prepareCommand(operation, predecessor)), prepared);
+      assert.throws(() => prepareCommand(operation), /publication prepare/);
+      const check = (previous) =>
+        run('node', [claimed, 'verify-publication-claim', 'origin', previous, prepared.acquisition], repo, {
+          ...env,
+          HOTSHEET_PUBLICATION_CLAIM: `${previous}:${prepared.acquisition}`,
+        });
+      assert.equal(check(predecessor), '');
+      assert.throws(() => check(zero), /does not match the managed publication action/);
+      assert.throws(
+        () =>
+          run(
+            'bash',
+            ['.githooks/pre-push', 'reviewed-origin', 'changed-origin'],
+            repo,
+            {
+              ...env,
+              HOTSHEET_PAIRED_HANDOVER_ORIGIN: 'reviewed-origin',
+            },
+            `${prepared.acquisition} ${prepared.acquisition} refs/hotsheet/integration-owner ${predecessor}\n`,
+          ),
+        /one exact update on the reviewed origin/,
+      );
+      for (const [sourceRef, destination] of [
+        [anchor, 'refs/hotsheet/integration-owner'],
+        [prepared.acquisition, anchor],
+      ]) {
+        assert.throws(
+          () =>
+            run(
+              'bash',
+              ['.githooks/pre-push', 'origin', 'synthetic-unused'],
+              repo,
+              env,
+              `${sourceRef} ${prepared.acquisition} ${destination} ${zero}\n`,
+            ),
+          /prepared completion acquisition ref stays local/,
+        );
+      }
+
+      assert.equal(git(['remote']), '');
+      assert.equal(git(['rev-parse', 'refs/heads/main']), main);
+      assert.equal(git(['for-each-ref', '--format=%(refname)', 'refs/hotsheet/integration-owner']), '');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
+  },
+);
 
-    assert.equal(git(['remote']), '');
-    assert.equal(git(['rev-parse', 'refs/heads/main']), main);
-    assert.equal(git(['for-each-ref', '--format=%(refname)', 'refs/hotsheet/integration-owner']), '');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('HS2-556ABR refuses managed acquisition and hook proofs with common Git history metadata', ROOT_TEST_OPTIONS, () => {
-  const f = fixture();
-  try {
-    managed(f.repo, f.env);
-    const git = (args, cwd = f.repo) => run('git', args, cwd, f.env);
-    const first = '01M80000000000000000000000';
-    const next = '01M80000000000000000000001';
-    const zero = '0'.repeat(40);
-    const prepared = prepareCompletionEpochCandidate(f.repo, first, null);
-    const linked = resolve(f.root, 'linked-owner');
-    git(['worktree', 'add', '-q', '--detach', linked, 'HEAD']);
-    const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], linked);
-    const refs = () => git(['for-each-ref', '--format=%(refname) %(objectname)']);
-    const before = refs();
-    const hook = () => run('node', [
-      'scripts/main-integration-window.mjs', 'verify-publication-claim', 'origin', zero, prepared.acquisition,
-    ], f.repo, { ...f.env, HOTSHEET_PUBLICATION_CLAIM: `${zero}:${prepared.acquisition}` });
-    assert.equal(hook(), '');
-    for (const metadata of ['info/grafts', 'shallow']) {
-      const path = resolve(common, metadata);
-      put(path, '');
-      assert.throws(() => prepareCompletionEpochCandidate(linked, next, prepared.acquisition), /requires accessible history/);
-      assert.throws(hook, /requires accessible history/);
-      assert.equal(refs(), before);
-      rmSync(path);
+test(
+  'HS2-556ABR refuses managed acquisition and hook proofs with common Git history metadata',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const f = fixture();
+    try {
+      managed(f.repo, f.env);
+      const git = (args, cwd = f.repo) => run('git', args, cwd, f.env);
+      const first = '01M80000000000000000000000';
+      const next = '01M80000000000000000000001';
+      const zero = '0'.repeat(40);
+      const prepared = prepareCompletionEpochCandidate(f.repo, first, null);
+      const linked = resolve(f.root, 'linked-owner');
+      git(['worktree', 'add', '-q', '--detach', linked, 'HEAD']);
+      const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], linked);
+      const refs = () => git(['for-each-ref', '--format=%(refname) %(objectname)']);
+      const before = refs();
+      const hook = () =>
+        run(
+          'node',
+          ['scripts/main-integration-window.mjs', 'verify-publication-claim', 'origin', zero, prepared.acquisition],
+          f.repo,
+          { ...f.env, HOTSHEET_PUBLICATION_CLAIM: `${zero}:${prepared.acquisition}` },
+        );
+      assert.equal(hook(), '');
+      for (const metadata of ['info/grafts', 'shallow']) {
+        const path = resolve(common, metadata);
+        put(path, '');
+        assert.throws(
+          () => prepareCompletionEpochCandidate(linked, next, prepared.acquisition),
+          /requires accessible history/,
+        );
+        assert.throws(hook, /requires accessible history/);
+        assert.equal(refs(), before);
+        rmSync(path);
+      }
+      assert.equal(hook(), '');
+    } finally {
+      f.dispose();
     }
-    assert.equal(hook(), '');
-  } finally {
-    f.dispose();
-  }
-});
+  },
+);
 
-test('HS2-RZ7DB9 guarded main pairs one immutable intent and reuses it after a rejected code push', ROOT_TEST_OPTIONS, async () => {
-  const f = fixture();
-  try {
-    gated(f);
-    const base = remoteRef(f, 'refs/heads/main');
-    const store = resolve(f.root, 'tickets');
-    const ticketRemote = resolve(f.root, 'tickets.git');
-    const native = '01M80000000000000000000000';
-    const storeInstance = '01M80000000000000000000001';
-    const operation = '01M80000000000000000000002';
-    const qualified = `local:${native}`;
-    const ticketBranch = 'refs/heads/tickets';
-    const intentRef = `refs/hotsheet/completion-intents/${operation}`;
-    const claimRef = `refs/hotsheet/claims/${native}`;
-    const readTicketRef = (ref) => run('git', ['for-each-ref', '--format=%(objectname)', ref], ticketRemote, f.env);
-    mkdirSync(store);
-    run('git', ['init', '-b', 'tickets'], store, f.env);
-    run('git', ['config', 'user.name', 'Synthetic Ticket Owner'], store, f.env);
-    run('git', ['config', 'user.email', 'owner@invalid.example'], store, f.env);
-    put(resolve(store, 'hotsheet-store.json'), JSON.stringify({ instanceId: storeInstance, managedCompletion: 'cooperativeGit' }));
-    put(resolve(store, 'tickets/00', `${native}.md`), 'Synthetic ticket\n');
-    run('git', ['add', 'hotsheet-store.json', `tickets/00/${native}.md`], store, f.env);
-    run('git', ['commit', '-m', 'Synthetic ticket and policy'], store, f.env);
-    run('git', ['init', '--bare', '-b', 'tickets', ticketRemote], f.root, f.env);
-    run('git', ['remote', 'add', 'origin', ticketRemote], store, f.env);
-    run('git', ['push', 'origin', ticketBranch], store, f.env);
-    const ticketHead = readTicketRef(ticketBranch);
-    run('git', ['update-ref', claimRef, ticketHead], ticketRemote, f.env);
+test(
+  'HS2-RZ7DB9 guarded main pairs one immutable intent and reuses it after a rejected code push',
+  ROOT_TEST_OPTIONS,
+  async () => {
+    const f = fixture();
+    try {
+      gated(f);
+      const base = remoteRef(f, 'refs/heads/main');
+      const store = resolve(f.root, 'tickets');
+      const ticketRemote = resolve(f.root, 'tickets.git');
+      const native = '01M80000000000000000000000';
+      const storeInstance = '01M80000000000000000000001';
+      const operation = '01M80000000000000000000002';
+      const qualified = `local:${native}`;
+      const ticketBranch = 'refs/heads/tickets';
+      const intentRef = `refs/hotsheet/completion-intents/${operation}`;
+      const claimRef = `refs/hotsheet/claims/${native}`;
+      const readTicketRef = (ref) => run('git', ['for-each-ref', '--format=%(objectname)', ref], ticketRemote, f.env);
+      mkdirSync(store);
+      run('git', ['init', '-b', 'tickets'], store, f.env);
+      run('git', ['config', 'user.name', 'Synthetic Ticket Owner'], store, f.env);
+      run('git', ['config', 'user.email', 'owner@invalid.example'], store, f.env);
+      put(
+        resolve(store, 'hotsheet-store.json'),
+        JSON.stringify({ instanceId: storeInstance, managedCompletion: 'cooperativeGit' }),
+      );
+      put(resolve(store, 'tickets/00', `${native}.md`), 'Synthetic ticket\n');
+      run('git', ['add', 'hotsheet-store.json', `tickets/00/${native}.md`], store, f.env);
+      run('git', ['commit', '-m', 'Synthetic ticket and policy'], store, f.env);
+      run('git', ['init', '--bare', '-b', 'tickets', ticketRemote], f.root, f.env);
+      run('git', ['remote', 'add', 'origin', ticketRemote], store, f.env);
+      run('git', ['push', 'origin', ticketBranch], store, f.env);
+      const ticketHead = readTicketRef(ticketBranch);
+      run('git', ['update-ref', claimRef, ticketHead], ticketRemote, f.env);
 
-    commit(f.repo, 'reviewed-code', f.env);
-    const codeHead = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
-    const record = {
-      version: 1,
-      operation,
-      ticket: `@project/${qualified}`,
-      storeInstance,
-      ticketBranch,
-      codeRepository: 'github.com:123456',
-      codeHead,
-      source: [codeHead],
-    };
-    const reviewedFile = resolve(f.root, 'reviewed.json');
-    put(reviewedFile, JSON.stringify(record));
-    const provider = { provider: 'git', connection_id: 'local', locator: store };
-    const checkout = {
-      id: 'project',
-      root: f.repo,
-      sources: [provider],
-      store_instance_ids: { local: storeInstance },
-    };
-    const cli = resolve(f.root, 'bin/hotsheet-cli');
-    put(
-      cli,
-      [
-        '#!/bin/sh',
-        '[ "$HOTSHEET_NATIVE_SECRETS" = deny ] || exit 1',
-        'case "$1:$2:$3" in',
-        '  checkout:resolve:project) printf "%s" "$HS2_TEST_CHECKOUT"; exit ;;',
-        '  edit:"$HS2_TEST_NATIVE":-C) [ "$4" = "$HS2_TEST_STORE" ] && [ "$5" = "--started-phase" ]; exit ;;',
-        'esac',
-        '[ "$1" = "-C" ] && [ "$2" = "$HS2_TEST_STORE" ] || exit 1',
-        'case "$3" in',
-        '  providers) printf "%s" "$HS2_TEST_PROVIDER" ;;',
-        '  provider-get) [ "$4" = local ] && [ "$5" = "$HS2_TEST_NATIVE" ] || exit 1; printf "%s" "$HS2_TEST_TICKET" ;;',
-        '  *) exit 1 ;;',
-        'esac',
-        '',
-      ].join('\n'),
-      true,
-    );
-    const env = {
-      ...f.env,
-      HOTSHEET_MAIN_WINDOW_CLI: cli,
-      HS2_TEST_STORE: store,
-      HS2_TEST_NATIVE: native,
-      HS2_TEST_CHECKOUT: JSON.stringify(checkout),
-      HS2_TEST_PROVIDER: JSON.stringify([provider]),
-      HS2_TEST_TICKET: JSON.stringify({ connection_id: 'local', native_id: native, qualified_id: qualified }),
-    };
-    const args = [
-      '--standalone', '--source-store', store, '--completion-intent', reviewedFile,
-      '--gate-arg', '--ticket', '--gate-arg', qualified,
-    ];
-    assert.throws(() => gated(f, args, env), /requires managed publication/);
-    assert.equal(readTicketRef(intentRef), '');
-    managed(f.repo, env);
-    publication(f.repo, env, 'claim', 'unowned');
-    const owner = remoteRef(f, ownerRef);
-    assert.throws(
-      () => gated(f, args, { ...env, HS2_TEST_CHECKOUT: JSON.stringify({ ...checkout, unverified_store_sources: { local: store } }) }),
-      /reviewed local Git checkout and store/,
-    );
-    assert.equal(readTicketRef(intentRef), '');
+      commit(f.repo, 'reviewed-code', f.env);
+      const codeHead = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+      const record = {
+        version: 1,
+        operation,
+        ticket: `@project/${qualified}`,
+        storeInstance,
+        ticketBranch,
+        codeRepository: 'github.com:123456',
+        codeHead,
+        source: [codeHead],
+      };
+      const reviewedFile = resolve(f.root, 'reviewed.json');
+      put(reviewedFile, JSON.stringify(record));
+      const provider = { provider: 'git', connection_id: 'local', locator: store };
+      const checkout = {
+        id: 'project',
+        root: f.repo,
+        sources: [provider],
+        store_instance_ids: { local: storeInstance },
+      };
+      const cli = resolve(f.root, 'bin/hotsheet-cli');
+      put(
+        cli,
+        [
+          '#!/bin/sh',
+          '[ "$HOTSHEET_NATIVE_SECRETS" = deny ] || exit 1',
+          'case "$1:$2:$3" in',
+          '  checkout:resolve:project) printf "%s" "$HS2_TEST_CHECKOUT"; exit ;;',
+          '  edit:"$HS2_TEST_NATIVE":-C) [ "$4" = "$HS2_TEST_STORE" ] && [ "$5" = "--started-phase" ]; exit ;;',
+          'esac',
+          '[ "$1" = "-C" ] && [ "$2" = "$HS2_TEST_STORE" ] || exit 1',
+          'case "$3" in',
+          '  providers) printf "%s" "$HS2_TEST_PROVIDER" ;;',
+          '  provider-get) [ "$4" = local ] && [ "$5" = "$HS2_TEST_NATIVE" ] || exit 1; printf "%s" "$HS2_TEST_TICKET" ;;',
+          '  *) exit 1 ;;',
+          'esac',
+          '',
+        ].join('\n'),
+        true,
+      );
+      const env = {
+        ...f.env,
+        HOTSHEET_MAIN_WINDOW_CLI: cli,
+        HS2_TEST_STORE: store,
+        HS2_TEST_NATIVE: native,
+        HS2_TEST_CHECKOUT: JSON.stringify(checkout),
+        HS2_TEST_PROVIDER: JSON.stringify([provider]),
+        HS2_TEST_TICKET: JSON.stringify({ connection_id: 'local', native_id: native, qualified_id: qualified }),
+      };
+      const args = [
+        '--standalone',
+        '--source-store',
+        store,
+        '--completion-intent',
+        reviewedFile,
+        '--gate-arg',
+        '--ticket',
+        '--gate-arg',
+        qualified,
+      ];
+      assert.throws(() => gated(f, args, env), /requires managed publication/);
+      assert.equal(readTicketRef(intentRef), '');
+      managed(f.repo, env);
+      publication(f.repo, env, 'claim', 'unowned');
+      const owner = remoteRef(f, ownerRef);
+      assert.throws(
+        () =>
+          gated(f, args, {
+            ...env,
+            HS2_TEST_CHECKOUT: JSON.stringify({ ...checkout, unverified_store_sources: { local: store } }),
+          }),
+        /reviewed local Git checkout and store/,
+      );
+      assert.equal(readTicketRef(intentRef), '');
 
-    const reject = resolve(f.remote, 'hooks/pre-receive');
-    put(reject, '#!/bin/sh\necho synthetic-code-receive-rejected >&2\nexit 1\n', true);
-    assert.throws(() => gated(f, args, env), /synthetic-code-receive-rejected/);
-    const intent = readTicketRef(intentRef);
-    assert.match(intent, /^[0-9a-f]{40}$/);
-    assert.deepEqual(JSON.parse(run('git', ['show', '-s', '--format=%B', intent], ticketRemote, env)), record);
-    assert.equal(readTicketRef(ticketBranch), ticketHead);
-    assert.equal(readTicketRef(claimRef), ticketHead);
-    assert.equal(remoteRef(f, 'refs/heads/main'), base);
-    assert.equal(remoteRef(f, ownerRef), owner);
+      const reject = resolve(f.remote, 'hooks/pre-receive');
+      put(reject, '#!/bin/sh\necho synthetic-code-receive-rejected >&2\nexit 1\n', true);
+      assert.throws(() => gated(f, args, env), /synthetic-code-receive-rejected/);
+      const intent = readTicketRef(intentRef);
+      assert.match(intent, /^[0-9a-f]{40}$/);
+      assert.deepEqual(JSON.parse(run('git', ['show', '-s', '--format=%B', intent], ticketRemote, env)), record);
+      assert.equal(readTicketRef(ticketBranch), ticketHead);
+      assert.equal(readTicketRef(claimRef), ticketHead);
+      assert.equal(remoteRef(f, 'refs/heads/main'), base);
+      assert.equal(remoteRef(f, ownerRef), owner);
 
-    rmSync(reject);
-    put(reviewedFile, JSON.stringify({ ...record, source: [base] }));
-    assert.throws(() => gated(f, args, env), /different immutable ticket completion intent/);
-    assert.equal(readTicketRef(intentRef), intent);
-    assert.equal(remoteRef(f, ownerRef), owner);
+      rmSync(reject);
+      put(reviewedFile, JSON.stringify({ ...record, source: [base] }));
+      assert.throws(() => gated(f, args, env), /different immutable ticket completion intent/);
+      assert.equal(readTicketRef(intentRef), intent);
+      assert.equal(remoteRef(f, ownerRef), owner);
 
-    put(reviewedFile, JSON.stringify(record));
-    const intentTree = run('git', ['show', '-s', '--format=%T', intent], store, env);
-    const localIntent = run('git', [
-      'commit-tree', intentTree, '-m', JSON.stringify({ ...record, source: [base] }),
-    ], store, env);
-    // A conflicting local view of the same OID does not change the canonical intent.
-    run('git', ['replace', intent, localIntent], store, env);
-    assert.equal(gated(f, args, env), `Confirmed remote main contains ${codeHead}`);
-    assert.equal(readTicketRef(intentRef), intent);
-    assert.equal(readTicketRef(ticketBranch), ticketHead);
-    assert.equal(readTicketRef(claimRef), ticketHead);
-    assert.equal(remoteRef(f, 'refs/heads/main'), codeHead);
-    const marker = remoteRef(f, ownerRef);
-    assert.notEqual(marker, owner);
-    const status = JSON.parse(publication(f.repo, env, 'status'));
-    assert.deepEqual(status.marker.publication.completionIntent, { intent, operation, ticket: record.ticket, source: [codeHead] });
-    const corroborated = await inspectCompletionPublication(f.repo, marker, record.ticket, {
-      ticketRepository: store,
-      ticketRemote: 'origin',
-      ticketBranch,
-      localTicket: record.ticket,
-      storeInstance,
-      codeRepository: record.codeRepository,
-    });
-    assert.equal(corroborated.intent, intent);
-    assert.throws(() => gated(f, args, env), /already on origin main/);
-    assert.equal(remoteRef(f, ownerRef), marker);
-  } finally {
-    f.dispose();
-  }
-});
+      put(reviewedFile, JSON.stringify(record));
+      const intentTree = run('git', ['show', '-s', '--format=%T', intent], store, env);
+      const localIntent = run(
+        'git',
+        ['commit-tree', intentTree, '-m', JSON.stringify({ ...record, source: [base] })],
+        store,
+        env,
+      );
+      // A conflicting local view of the same OID does not change the canonical intent.
+      run('git', ['replace', intent, localIntent], store, env);
+      assert.equal(gated(f, args, env), `Confirmed remote main contains ${codeHead}`);
+      assert.equal(readTicketRef(intentRef), intent);
+      assert.equal(readTicketRef(ticketBranch), ticketHead);
+      assert.equal(readTicketRef(claimRef), ticketHead);
+      assert.equal(remoteRef(f, 'refs/heads/main'), codeHead);
+      const marker = remoteRef(f, ownerRef);
+      assert.notEqual(marker, owner);
+      const status = JSON.parse(publication(f.repo, env, 'status'));
+      assert.deepEqual(status.marker.publication.completionIntent, {
+        intent,
+        operation,
+        ticket: record.ticket,
+        source: [codeHead],
+      });
+      const corroborated = await inspectCompletionPublication(f.repo, marker, record.ticket, {
+        ticketRepository: store,
+        ticketRemote: 'origin',
+        ticketBranch,
+        localTicket: record.ticket,
+        storeInstance,
+        codeRepository: record.codeRepository,
+      });
+      assert.equal(corroborated.intent, intent);
+      assert.throws(() => gated(f, args, env), /already on origin main/);
+      assert.equal(remoteRef(f, ownerRef), marker);
+    } finally {
+      f.dispose();
+    }
+  },
+);
 
 test('HS2-RZ7DB9 reads an optional exact completion intent from a fetched code marker', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
@@ -2069,205 +2284,311 @@ test('HS2-RZ7DB9 reads an optional exact completion intent from a fetched code m
   }
 });
 
-test('HS2-RZ7DB9 recovers the paired intent from two reviewed remotes after code owner handover', ROOT_TEST_OPTIONS, async () => {
-  const f = fixture();
-  try {
-    gated(f);
-    managed(f.repo, f.env);
-    publication(f.repo, f.env, 'claim', 'unowned');
-    const previous = JSON.parse(publication(f.repo, f.env, 'status'));
-    const before = previous.refs['refs/heads/main'];
-    const previousOwner = previous.refs[ownerRef];
-    commit(f.repo, 'reviewed-code', f.env);
-    const head = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+test(
+  'HS2-RZ7DB9 recovers the paired intent from two reviewed remotes after code owner handover',
+  ROOT_TEST_OPTIONS,
+  async () => {
+    const f = fixture();
+    try {
+      gated(f);
+      managed(f.repo, f.env);
+      publication(f.repo, f.env, 'claim', 'unowned');
+      const previous = JSON.parse(publication(f.repo, f.env, 'status'));
+      const before = previous.refs['refs/heads/main'];
+      const previousOwner = previous.refs[ownerRef];
+      commit(f.repo, 'reviewed-code', f.env);
+      const head = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
 
-    const ticketRemote = resolve(f.root, 'ticket.git');
-    const ticketWriter = resolve(f.root, 'ticket-writer');
-    const ticketReader = resolve(f.root, 'ticket-reader');
-    run('git', ['init', '-q', '--bare', '-b', 'tickets', ticketRemote], f.root, f.env);
-    run('git', ['init', '-q', '-b', 'tickets', ticketWriter], f.root, f.env);
-    run('git', ['config', 'user.name', 'Synthetic Ticket Owner'], ticketWriter, f.env);
-    run('git', ['config', 'user.email', 'ticket@invalid.example'], ticketWriter, f.env);
-    run('git', ['remote', 'add', 'origin', ticketRemote], ticketWriter, f.env);
-    const ticketBranch = 'refs/heads/tickets';
-    const storeInstance = '01ARZ3NDEKTSV4RRFFQ69G5FA1';
-    const operation = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
-    const native = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
-    const initiatingTicket = `@first-project/first-connection:${native}`;
-    const selected = `@second-project/second-connection:${native}`;
-    const codeRepository = 'github.com:4912';
-    const ticketPath = `tickets/${native.slice(-2)}/${native}.md`;
-    put(resolve(ticketWriter, 'hotsheet-store.json'), JSON.stringify({ instanceId: storeInstance, managedCompletion: 'cooperativeGit' }));
-    put(resolve(ticketWriter, ticketPath), 'Synthetic ticket\n');
-    run('git', ['add', '--', 'hotsheet-store.json', ticketPath], ticketWriter, f.env);
-    run('git', ['commit', '-qm', 'Synthetic managed ticket branch'], ticketWriter, f.env);
-    const ticketHead = run('git', ['rev-parse', 'HEAD'], ticketWriter, f.env);
-    const emptyTicketTree = run('git', ['mktree'], ticketWriter, f.env, '');
-    const intentRef = `refs/hotsheet/completion-intents/${operation}`;
-    const intentRecord = { version: 1, operation, ticket: initiatingTicket, storeInstance, ticketBranch, codeRepository, codeHead: head, source: [head] };
-    const intent = run('git', ['commit-tree', emptyTicketTree, '-m', JSON.stringify(intentRecord)], ticketWriter, f.env);
-    run('git', ['push', '--atomic', 'origin', `HEAD:${ticketBranch}`, 'HEAD:refs/heads/another', `${intent}:${intentRef}`], ticketWriter, f.env);
-    run('git', ['clone', '-q', '--no-local', ticketRemote, ticketReader], f.root, f.env);
-
-    const markerRecord = {
-      ...previous.marker,
-      publication: {
-        target: 'refs/heads/main',
-        head,
-        completionIntent: { intent, operation, ticket: initiatingTicket, source: [head] },
-      },
-    };
-    const emptyCodeTree = run('git', ['show', '-s', '--format=%T', previousOwner], f.repo, f.env);
-    const marker = run('git', ['commit-tree', emptyCodeTree, '-p', previousOwner, '-m', JSON.stringify(markerRecord)], f.repo, f.env);
-    run('git', ['fetch', '--no-tags', f.repo, head, marker], f.remote, f.env);
-    // Seed the paired main and owner update on the disposable remote in one Git transaction.
-    run('git', ['update-ref', '--stdin'], f.remote, f.env,
-      `start\nupdate refs/heads/main ${head} ${before}\nupdate ${ownerRef} ${marker} ${previousOwner}\nprepare\ncommit\n`);
-
-    const other = independentClone(f);
-    managed(other, f.env);
-    publication(other, f.env, 'claim', marker);
-    const successor = remoteRef(f, ownerRef);
-    assert.notEqual(successor, marker);
-    const reviewed = { ticketRepository: ticketReader, ticketRemote: 'origin', ticketBranch, localTicket: selected, storeInstance, codeRepository };
-    const recovered = await inspectCompletionPublication(other, marker, selected, reviewed);
-    assert.equal(recovered.intent, intent);
-    assert.equal(recovered.codeMarker, marker);
-    assert.equal(recovered.ticketHead, ticketHead);
-    assert.equal(recovered.mapping.ticket.project_id, 'first-project');
-    assert.equal(recovered.mapping.ticket.native_id, native);
-
-    const localOwner = run('git', ['commit-tree', emptyCodeTree, '-m', 'Local-only owner view'], other, f.env);
-    run('git', ['replace', successor, localOwner], other, f.env);
-    assert.deepEqual(await inspectCompletionPublication(other, marker, selected, reviewed), recovered);
-    run('git', ['replace', '-d', successor], other, f.env);
-
-    const gateReply = {
-      id: 747, repository: { id: 4912 }, run_attempt: 2, name: 'CI', path: '.github/workflows/ci.yml',
-      event: 'push', head_branch: 'main', head_sha: head, status: 'completed', conclusion: 'success',
-      created_at: '2026-12-01T10:00:00Z',
-    };
-    const verify = (reply) => verifySerialCompletionPublication({
-      repo: other, marker, selected, reviewed: { ...reviewed, codeSlug: 'synthetic-owner/synthetic-repo' }, runId: 747,
-      run(binary, args, options) {
-        if (binary === 'git') {
-          assert.equal(args[0], '--no-replace-objects');
-          return spawnSync(binary, args, { ...options, env: f.env, encoding: 'utf8' });
-        }
-        assert.deepEqual([binary, ...args], [
-          'gh', 'api', '--method', 'GET', '--hostname', 'github.com',
-          'repos/synthetic-owner/synthetic-repo/actions/runs/747',
-        ]);
-        return { status: 0, stdout: JSON.stringify(reply) };
-      },
-    });
-    assert.deepEqual(await verify(gateReply), {
-      version: 1, operation, ticket: native, storeInstance, ticketBranch, ticketBase: ticketHead,
-      codeRepository, codeMarker: marker, codeHead: head, intent, gate: { runId: 747, attempt: 2, head },
-    });
-    await assert.rejects(verify({ ...gateReply, conclusion: 'failure' }), /does not cover the publication/);
-    await assert.rejects(verify({ ...gateReply, repository: { id: 4913 } }), /different owning repository identity/);
-    run('git', ['config', '--local', 'hotsheet.managedPublication', 'false'], other, f.env);
-    await assert.rejects(verify(gateReply), /not enabled in the reviewed code clone/);
-    managed(other, f.env);
-
-    await assert.rejects(inspectCompletionPublication(other, marker, initiatingTicket, reviewed), /reviewed local Git binding/);
-    await assert.rejects(inspectCompletionPublication(other, marker, selected, { ...reviewed, storeInstance: operation }), /reviewed local Git binding/);
-    for (const mismatch of [{ codeRepository: 'github.com:9012' }, { ticketBranch: 'refs/heads/another' }])
-      await assert.rejects(inspectCompletionPublication(other, marker, selected, { ...reviewed, ...mismatch }), /intent does not match/);
-    await assert.rejects(inspectCompletionPublication(other, head, selected, reviewed), /outside current code owner history/);
-    run('git', ['update-ref', intentRef, ticketHead, intent], ticketRemote, f.env);
-    await assert.rejects(inspectCompletionPublication(other, marker, selected, reviewed), /exact completion intent is missing/);
-    run('git', ['update-ref', '-d', intentRef, ticketHead], ticketRemote, f.env);
-    await assert.rejects(inspectCompletionPublication(other, marker, selected, reviewed), /exact completion intent is missing/);
-    assert.equal(remoteRef(f, ownerRef), successor);
-    assert.equal(remoteRef(f, 'refs/heads/main'), head);
-    assert.equal(run('git', ['rev-parse', ticketBranch], ticketRemote, f.env), ticketHead);
-  } finally {
-    f.dispose();
-  }
-});
-
-test('HS2-ZGW4XK carries the acquisition through long guarded owner history and same-clone reacquisition', ROOT_TEST_OPTIONS, () => {
-  const f = fixture();
-  try {
-    gated(f);
-    managed(f.repo, f.env);
-    publication(f.repo, f.env, 'claim', 'unowned');
-    const snapshot = () => JSON.parse(publication(f.repo, f.env, 'status'));
-    const initial = snapshot();
-    const acquired = initial.refs[ownerRef];
-    const target = 'refs/heads/main';
-    const head = initial.refs[target];
-    assert.equal(initial.marker.publication, null);
-    const { owner } = initial.marker;
-    const emptyTree = run('git', ['show', '-s', '--format=%T', acquired], f.remote, f.env);
-    const appendFixtureMarker = (parent, generation, published) => {
-      const marker = {
-        version: 1,
-        owner,
-        generation: `11111111-2222-4333-8444-${String(generation).padStart(12, '0')}`,
-        publication: published,
-      };
-      return run(
-        'git',
-        ['-c', 'user.name=Synthetic Owner', '-c', 'user.email=owner@invalid.example',
-          'commit-tree', emptyTree, '-p', parent, '-m', JSON.stringify(marker)],
-        f.remote, f.env,
+      const ticketRemote = resolve(f.root, 'ticket.git');
+      const ticketWriter = resolve(f.root, 'ticket-writer');
+      const ticketReader = resolve(f.root, 'ticket-reader');
+      run('git', ['init', '-q', '--bare', '-b', 'tickets', ticketRemote], f.root, f.env);
+      run('git', ['init', '-q', '-b', 'tickets', ticketWriter], f.root, f.env);
+      run('git', ['config', 'user.name', 'Synthetic Ticket Owner'], ticketWriter, f.env);
+      run('git', ['config', 'user.email', 'ticket@invalid.example'], ticketWriter, f.env);
+      run('git', ['remote', 'add', 'origin', ticketRemote], ticketWriter, f.env);
+      const ticketBranch = 'refs/heads/tickets';
+      const storeInstance = '01ARZ3NDEKTSV4RRFFQ69G5FA1';
+      const operation = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
+      const native = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
+      const initiatingTicket = `@first-project/first-connection:${native}`;
+      const selected = `@second-project/second-connection:${native}`;
+      const codeRepository = 'github.com:4912';
+      const ticketPath = `tickets/${native.slice(-2)}/${native}.md`;
+      put(
+        resolve(ticketWriter, 'hotsheet-store.json'),
+        JSON.stringify({ instanceId: storeInstance, managedCompletion: 'cooperativeGit' }),
       );
-    };
-    const replaceFixtureTip = (next, previous) =>
-      run('git', ['update-ref', ownerRef, next, previous], f.remote, f.env);
-    const legacy = appendFixtureMarker(acquired, 1, { target, head });
-    replaceFixtureTip(legacy, acquired);
-    assert.deepEqual(snapshot().marker.publication, { target, head });
+      put(resolve(ticketWriter, ticketPath), 'Synthetic ticket\n');
+      run('git', ['add', '--', 'hotsheet-store.json', ticketPath], ticketWriter, f.env);
+      run('git', ['commit', '-qm', 'Synthetic managed ticket branch'], ticketWriter, f.env);
+      const ticketHead = run('git', ['rev-parse', 'HEAD'], ticketWriter, f.env);
+      const emptyTicketTree = run('git', ['mktree'], ticketWriter, f.env, '');
+      const intentRef = `refs/hotsheet/completion-intents/${operation}`;
+      const intentRecord = {
+        version: 1,
+        operation,
+        ticket: initiatingTicket,
+        storeInstance,
+        ticketBranch,
+        codeRepository,
+        codeHead: head,
+        source: [head],
+      };
+      const intent = run(
+        'git',
+        ['commit-tree', emptyTicketTree, '-m', JSON.stringify(intentRecord)],
+        ticketWriter,
+        f.env,
+      );
+      run(
+        'git',
+        ['push', '--atomic', 'origin', `HEAD:${ticketBranch}`, 'HEAD:refs/heads/another', `${intent}:${intentRef}`],
+        ticketWriter,
+        f.env,
+      );
+      run('git', ['clone', '-q', '--no-local', ticketRemote, ticketReader], f.root, f.env);
 
-    commit(f.repo, 'adopt-acquisition', f.env);
-    gated(f);
-    const adopted = snapshot();
-    assert.equal(adopted.marker.publication.acquisition, acquired);
-    assert.equal(run('git', ['show', '-s', '--format=%P', adopted.refs[ownerRef]], f.remote, f.env), legacy);
-    let longTip = adopted.refs[ownerRef];
-    // Populate history cheaply, then exercise the real guarded ref transaction.
-    for (let generation = 2; generation <= 68; generation++) {
-      longTip = appendFixtureMarker(longTip, generation, adopted.marker.publication);
+      const markerRecord = {
+        ...previous.marker,
+        publication: {
+          target: 'refs/heads/main',
+          head,
+          completionIntent: { intent, operation, ticket: initiatingTicket, source: [head] },
+        },
+      };
+      const emptyCodeTree = run('git', ['show', '-s', '--format=%T', previousOwner], f.repo, f.env);
+      const marker = run(
+        'git',
+        ['commit-tree', emptyCodeTree, '-p', previousOwner, '-m', JSON.stringify(markerRecord)],
+        f.repo,
+        f.env,
+      );
+      run('git', ['fetch', '--no-tags', f.repo, head, marker], f.remote, f.env);
+      // Seed the paired main and owner update on the disposable remote in one Git transaction.
+      run(
+        'git',
+        ['update-ref', '--stdin'],
+        f.remote,
+        f.env,
+        `start\nupdate refs/heads/main ${head} ${before}\nupdate ${ownerRef} ${marker} ${previousOwner}\nprepare\ncommit\n`,
+      );
+
+      const other = independentClone(f);
+      managed(other, f.env);
+      publication(other, f.env, 'claim', marker);
+      const successor = remoteRef(f, ownerRef);
+      assert.notEqual(successor, marker);
+      const reviewed = {
+        ticketRepository: ticketReader,
+        ticketRemote: 'origin',
+        ticketBranch,
+        localTicket: selected,
+        storeInstance,
+        codeRepository,
+      };
+      const recovered = await inspectCompletionPublication(other, marker, selected, reviewed);
+      assert.equal(recovered.intent, intent);
+      assert.equal(recovered.codeMarker, marker);
+      assert.equal(recovered.ticketHead, ticketHead);
+      assert.equal(recovered.mapping.ticket.project_id, 'first-project');
+      assert.equal(recovered.mapping.ticket.native_id, native);
+
+      const localOwner = run('git', ['commit-tree', emptyCodeTree, '-m', 'Local-only owner view'], other, f.env);
+      run('git', ['replace', successor, localOwner], other, f.env);
+      assert.deepEqual(await inspectCompletionPublication(other, marker, selected, reviewed), recovered);
+      run('git', ['replace', '-d', successor], other, f.env);
+
+      const gateReply = {
+        id: 747,
+        repository: { id: 4912 },
+        run_attempt: 2,
+        name: 'CI',
+        path: '.github/workflows/ci.yml',
+        event: 'push',
+        head_branch: 'main',
+        head_sha: head,
+        status: 'completed',
+        conclusion: 'success',
+        created_at: '2026-12-01T10:00:00Z',
+      };
+      const verify = (reply) =>
+        verifySerialCompletionPublication({
+          repo: other,
+          marker,
+          selected,
+          reviewed: { ...reviewed, codeSlug: 'synthetic-owner/synthetic-repo' },
+          runId: 747,
+          run(binary, args, options) {
+            if (binary === 'git') {
+              assert.equal(args[0], '--no-replace-objects');
+              return spawnSync(binary, args, { ...options, env: f.env, encoding: 'utf8' });
+            }
+            assert.deepEqual(
+              [binary, ...args],
+              [
+                'gh',
+                'api',
+                '--method',
+                'GET',
+                '--hostname',
+                'github.com',
+                'repos/synthetic-owner/synthetic-repo/actions/runs/747',
+              ],
+            );
+            return { status: 0, stdout: JSON.stringify(reply) };
+          },
+        });
+      assert.deepEqual(await verify(gateReply), {
+        version: 1,
+        operation,
+        ticket: native,
+        storeInstance,
+        ticketBranch,
+        ticketBase: ticketHead,
+        codeRepository,
+        codeMarker: marker,
+        codeHead: head,
+        intent,
+        gate: { runId: 747, attempt: 2, head },
+      });
+      await assert.rejects(verify({ ...gateReply, conclusion: 'failure' }), /does not cover the publication/);
+      await assert.rejects(verify({ ...gateReply, repository: { id: 4913 } }), /different owning repository identity/);
+      run('git', ['config', '--local', 'hotsheet.managedPublication', 'false'], other, f.env);
+      await assert.rejects(verify(gateReply), /not enabled in the reviewed code clone/);
+      managed(other, f.env);
+
+      await assert.rejects(
+        inspectCompletionPublication(other, marker, initiatingTicket, reviewed),
+        /reviewed local Git binding/,
+      );
+      await assert.rejects(
+        inspectCompletionPublication(other, marker, selected, { ...reviewed, storeInstance: operation }),
+        /reviewed local Git binding/,
+      );
+      for (const mismatch of [{ codeRepository: 'github.com:9012' }, { ticketBranch: 'refs/heads/another' }])
+        await assert.rejects(
+          inspectCompletionPublication(other, marker, selected, { ...reviewed, ...mismatch }),
+          /intent does not match/,
+        );
+      await assert.rejects(
+        inspectCompletionPublication(other, head, selected, reviewed),
+        /outside current code owner history/,
+      );
+      run('git', ['update-ref', intentRef, ticketHead, intent], ticketRemote, f.env);
+      await assert.rejects(
+        inspectCompletionPublication(other, marker, selected, reviewed),
+        /exact completion intent is missing/,
+      );
+      run('git', ['update-ref', '-d', intentRef, ticketHead], ticketRemote, f.env);
+      await assert.rejects(
+        inspectCompletionPublication(other, marker, selected, reviewed),
+        /exact completion intent is missing/,
+      );
+      assert.equal(remoteRef(f, ownerRef), successor);
+      assert.equal(remoteRef(f, 'refs/heads/main'), head);
+      assert.equal(run('git', ['rev-parse', ticketBranch], ticketRemote, f.env), ticketHead);
+    } finally {
+      f.dispose();
     }
-    replaceFixtureTip(longTip, adopted.refs[ownerRef]);
-    commit(f.repo, 'long-lived-owner', f.env);
-    gated(f);
-    const continued = snapshot();
-    assert.equal(continued.marker.publication.acquisition, acquired);
-    assert.equal(run('git', ['show', '-s', '--format=%P', continued.refs[ownerRef]], f.remote, f.env), longTip);
-    assert.equal(continued.refs[target], run('git', ['rev-parse', 'HEAD'], f.repo, f.env));
+  },
+);
 
-    publication(f.repo, f.env, 'claim', continued.refs[ownerRef]);
-    const resumed = snapshot();
-    const reacquired = resumed.refs[ownerRef];
-    assert.notEqual(reacquired, acquired);
-    assert.equal(resumed.marker.owner, owner);
-    assert.equal(resumed.marker.publication, null);
-    const badPointer = appendFixtureMarker(reacquired, 69, continued.marker.publication);
-    replaceFixtureTip(badPointer, reacquired);
-    commit(f.repo, 'reacquired-owner', f.env);
-    assert.throws(() => gated(f), /acquisition does not match its predecessor/);
-    assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, target)], [badPointer, continued.refs[target]]);
+test(
+  'HS2-ZGW4XK carries the acquisition through long guarded owner history and same-clone reacquisition',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const f = fixture();
+    try {
+      gated(f);
+      managed(f.repo, f.env);
+      publication(f.repo, f.env, 'claim', 'unowned');
+      const snapshot = () => JSON.parse(publication(f.repo, f.env, 'status'));
+      const initial = snapshot();
+      const acquired = initial.refs[ownerRef];
+      const target = 'refs/heads/main';
+      const head = initial.refs[target];
+      assert.equal(initial.marker.publication, null);
+      const { owner } = initial.marker;
+      const emptyTree = run('git', ['show', '-s', '--format=%T', acquired], f.remote, f.env);
+      const appendFixtureMarker = (parent, generation, published) => {
+        const marker = {
+          version: 1,
+          owner,
+          generation: `11111111-2222-4333-8444-${String(generation).padStart(12, '0')}`,
+          publication: published,
+        };
+        return run(
+          'git',
+          [
+            '-c',
+            'user.name=Synthetic Owner',
+            '-c',
+            'user.email=owner@invalid.example',
+            'commit-tree',
+            emptyTree,
+            '-p',
+            parent,
+            '-m',
+            JSON.stringify(marker),
+          ],
+          f.remote,
+          f.env,
+        );
+      };
+      const replaceFixtureTip = (next, previous) =>
+        run('git', ['update-ref', ownerRef, next, previous], f.remote, f.env);
+      const legacy = appendFixtureMarker(acquired, 1, { target, head });
+      replaceFixtureTip(legacy, acquired);
+      assert.deepEqual(snapshot().marker.publication, { target, head });
 
-    const malformed = appendFixtureMarker(reacquired, 70, { ...continued.marker.publication, acquisition: null });
-    replaceFixtureTip(malformed, badPointer);
-    assert.throws(() => snapshot(), /invalid managed publication acquisition/);
-    assert.equal(remoteRef(f, target), continued.refs[target]);
-    replaceFixtureTip(reacquired, malformed);
+      commit(f.repo, 'adopt-acquisition', f.env);
+      gated(f);
+      const adopted = snapshot();
+      assert.equal(adopted.marker.publication.acquisition, acquired);
+      assert.equal(run('git', ['show', '-s', '--format=%P', adopted.refs[ownerRef]], f.remote, f.env), legacy);
+      let longTip = adopted.refs[ownerRef];
+      // Populate history cheaply, then exercise the real guarded ref transaction.
+      for (let generation = 2; generation <= 68; generation++) {
+        longTip = appendFixtureMarker(longTip, generation, adopted.marker.publication);
+      }
+      replaceFixtureTip(longTip, adopted.refs[ownerRef]);
+      commit(f.repo, 'long-lived-owner', f.env);
+      gated(f);
+      const continued = snapshot();
+      assert.equal(continued.marker.publication.acquisition, acquired);
+      assert.equal(run('git', ['show', '-s', '--format=%P', continued.refs[ownerRef]], f.remote, f.env), longTip);
+      assert.equal(continued.refs[target], run('git', ['rev-parse', 'HEAD'], f.repo, f.env));
 
-    // A replacement object in the publisher clone cannot redefine either marker.
-    run('git', ['replace', reacquired, acquired], f.repo, f.env);
-    gated(f);
-    const final = snapshot();
-    assert.deepEqual(final.marker.publication, { target, head: final.refs[target], acquisition: reacquired });
-    assert.notEqual(final.refs[target], continued.refs[target]);
-  } finally {
-    f.dispose();
-  }
-});
+      publication(f.repo, f.env, 'claim', continued.refs[ownerRef]);
+      const resumed = snapshot();
+      const reacquired = resumed.refs[ownerRef];
+      assert.notEqual(reacquired, acquired);
+      assert.equal(resumed.marker.owner, owner);
+      assert.equal(resumed.marker.publication, null);
+      const badPointer = appendFixtureMarker(reacquired, 69, continued.marker.publication);
+      replaceFixtureTip(badPointer, reacquired);
+      commit(f.repo, 'reacquired-owner', f.env);
+      assert.throws(() => gated(f), /acquisition does not match its predecessor/);
+      assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, target)], [badPointer, continued.refs[target]]);
+
+      const malformed = appendFixtureMarker(reacquired, 70, { ...continued.marker.publication, acquisition: null });
+      replaceFixtureTip(malformed, badPointer);
+      assert.throws(() => snapshot(), /invalid managed publication acquisition/);
+      assert.equal(remoteRef(f, target), continued.refs[target]);
+      replaceFixtureTip(reacquired, malformed);
+
+      // A replacement object in the publisher clone cannot redefine either marker.
+      run('git', ['replace', reacquired, acquired], f.repo, f.env);
+      gated(f);
+      const final = snapshot();
+      assert.deepEqual(final.marker.publication, { target, head: final.refs[target], acquisition: reacquired });
+      assert.notEqual(final.refs[target], continued.refs[target]);
+    } finally {
+      f.dispose();
+    }
+  },
+);
 
 test('HS2-BZ36JS only one independent clone can claim an empty managed owner ref', { timeout: 60_000 }, async () => {
   const f = fixture();
@@ -2413,67 +2734,71 @@ fi
   },
 );
 
-test('HS2-BZ36JS managed staging and promotion pair exact ref updates and reject stale green SHA', ROOT_TEST_OPTIONS, () => {
-  const f = fixture();
-  try {
-    gated(f);
-    managed(f.repo, f.env);
-    publication(f.repo, f.env, 'claim', 'unowned');
-    const original = remoteRef(f, ownerRef);
-    const main = remoteRef(f, 'refs/heads/main');
-    stagedPool(f, stagedLedger('ci', main));
-    run('git', ['switch', '-qc', 'integration'], f.repo, f.env);
-    commit(f.repo, 'stage-one', f.env);
-    const first = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
-    const stage = () =>
-      run('bash', ['scripts/push.sh', '--staged', ...integrator, '--gate-arg', '--smoke'], f.repo, f.env);
-    const promote = (head) => run('bash', ['scripts/push.sh', '--promote', head, ...integrator], f.repo, f.env);
-    assert.throws(
-      () => run('git', ['push', 'origin', 'HEAD:integration'], f.repo, f.env),
-      /paired origin owner marker/,
-    );
-    stage();
-    const firstMarker = remoteRef(f, ownerRef);
-    assert.notEqual(firstMarker, original);
-    assert.equal(remoteRef(f, 'refs/heads/integration'), first);
-    assert.equal(remoteRef(f, 'refs/heads/main'), main);
-    assert.throws(() => promote(first), /No green staged batch/);
-    assert.throws(() => run('git', ['push', 'origin', ':integration'], f.repo, f.env), /paired origin owner marker/);
+test(
+  'HS2-BZ36JS managed staging and promotion pair exact ref updates and reject stale green SHA',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const f = fixture();
+    try {
+      gated(f);
+      managed(f.repo, f.env);
+      publication(f.repo, f.env, 'claim', 'unowned');
+      const original = remoteRef(f, ownerRef);
+      const main = remoteRef(f, 'refs/heads/main');
+      stagedPool(f, stagedLedger('ci', main));
+      run('git', ['switch', '-qc', 'integration'], f.repo, f.env);
+      commit(f.repo, 'stage-one', f.env);
+      const first = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+      const stage = () =>
+        run('bash', ['scripts/push.sh', '--staged', ...integrator, '--gate-arg', '--smoke'], f.repo, f.env);
+      const promote = (head) => run('bash', ['scripts/push.sh', '--promote', head, ...integrator], f.repo, f.env);
+      assert.throws(
+        () => run('git', ['push', 'origin', 'HEAD:integration'], f.repo, f.env),
+        /paired origin owner marker/,
+      );
+      stage();
+      const firstMarker = remoteRef(f, ownerRef);
+      assert.notEqual(firstMarker, original);
+      assert.equal(remoteRef(f, 'refs/heads/integration'), first);
+      assert.equal(remoteRef(f, 'refs/heads/main'), main);
+      assert.throws(() => promote(first), /No green staged batch/);
+      assert.throws(() => run('git', ['push', 'origin', ':integration'], f.repo, f.env), /paired origin owner marker/);
 
-    // Rebuilding an unpromoted staging tip still works, with its exact lease.
-    run('git', ['reset', '-q', '--hard', main], f.repo, f.env);
-    commit(f.repo, 'stage-two', f.env);
-    const second = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
-    stage();
-    const secondMarker = remoteRef(f, ownerRef);
-    assert.notEqual(secondMarker, firstMarker);
-    assert.equal(remoteRef(f, 'refs/heads/integration'), second);
-    stagedPool(f, stagedLedger('green', first));
-    assert.throws(() => promote(first), /exact green SHA to remain on origin integration/);
-    assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, 'refs/heads/main')], [secondMarker, main]);
-    stagedPool(f, stagedLedger('green', second));
-    // CI can be green while the remote still rejects the compound update.
-    const hook = resolve(f.remote, 'hooks/update');
-    put(
-      hook,
-      `#!/bin/sh
+      // Rebuilding an unpromoted staging tip still works, with its exact lease.
+      run('git', ['reset', '-q', '--hard', main], f.repo, f.env);
+      commit(f.repo, 'stage-two', f.env);
+      const second = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+      stage();
+      const secondMarker = remoteRef(f, ownerRef);
+      assert.notEqual(secondMarker, firstMarker);
+      assert.equal(remoteRef(f, 'refs/heads/integration'), second);
+      stagedPool(f, stagedLedger('green', first));
+      assert.throws(() => promote(first), /exact green SHA to remain on origin integration/);
+      assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, 'refs/heads/main')], [secondMarker, main]);
+      stagedPool(f, stagedLedger('green', second));
+      // CI can be green while the remote still rejects the compound update.
+      const hook = resolve(f.remote, 'hooks/update');
+      put(
+        hook,
+        `#!/bin/sh
 [ "$1" != refs/heads/main ]
 `,
-      true,
-    );
-    assert.throws(() => promote(second), /hook declined|failed/);
-    assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, 'refs/heads/main')], [secondMarker, main]);
-    rmSync(hook);
-    promote(second);
-    const status = JSON.parse(publication(f.repo, f.env, 'status'));
-    assert.equal(status.refs['refs/heads/main'], second);
-    assert.deepEqual(status.marker.publication, { target: 'refs/heads/main', head: second, acquisition: original });
-    promote(second);
-    assert.equal(remoteRef(f, ownerRef), status.refs[ownerRef]);
-  } finally {
-    f.dispose();
-  }
-});
+        true,
+      );
+      assert.throws(() => promote(second), /hook declined|failed/);
+      assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, 'refs/heads/main')], [secondMarker, main]);
+      rmSync(hook);
+      promote(second);
+      const status = JSON.parse(publication(f.repo, f.env, 'status'));
+      assert.equal(status.refs['refs/heads/main'], second);
+      assert.deepEqual(status.marker.publication, { target: 'refs/heads/main', head: second, acquisition: original });
+      promote(second);
+      assert.equal(remoteRef(f, ownerRef), status.refs[ownerRef]);
+    } finally {
+      f.dispose();
+    }
+  },
+);
 
 test('HS2-BZ36JS unavailable atomic support still allows local edits and handoffs', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
@@ -2509,43 +2834,47 @@ test('HS2-BZ36JS unavailable atomic support still allows local edits and handoff
   }
 });
 
-test('HS2-QP2AM2 a stalled Git launch is transient and the heartbeat skips it while the lease lasts', ROOT_TEST_OPTIONS, () => {
-  // A launch that times out or is killed twice is a transient error that names the likely host stall.
-  for (const stalled of [
-    { error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null },
-    { signal: 'SIGKILL', status: null },
-  ]) {
-    let reads = 0;
+test(
+  'HS2-QP2AM2 a stalled Git launch is transient and the heartbeat skips it while the lease lasts',
+  ROOT_TEST_OPTIONS,
+  () => {
+    // A launch that times out or is killed twice is a transient error that names the likely host stall.
+    for (const stalled of [
+      { error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null },
+      { signal: 'SIGKILL', status: null },
+    ]) {
+      let reads = 0;
+      assert.throws(
+        () =>
+          readWindow('/nonexistent-synthetic-repo', () => {
+            reads++;
+            return { stdout: '', stderr: '', ...stalled };
+          }),
+        (error) =>
+          error instanceof TransientGitError &&
+          /Cannot read main integration ref: git rev-parse/.test(error.message) &&
+          /syspolicyd/.test(error.message),
+      );
+      assert.equal(reads, 2, 'one retry before reporting');
+    }
+    // A Git failure that ran to completion is not transient.
     assert.throws(
-      () =>
-        readWindow('/nonexistent-synthetic-repo', () => {
-          reads++;
-          return { stdout: '', stderr: '', ...stalled };
-        }),
-      (error) =>
-        error instanceof TransientGitError &&
-        /Cannot read main integration ref: git rev-parse/.test(error.message) &&
-        /syspolicyd/.test(error.message),
+      () => readWindow('/nonexistent-synthetic-repo', () => ({ status: 128, stderr: 'fatal: synthetic' })),
+      (error) => !(error instanceof TransientGitError),
     );
-    assert.equal(reads, 2, 'one retry before reporting');
-  }
-  // A Git failure that ran to completion is not transient.
-  assert.throws(
-    () => readWindow('/nonexistent-synthetic-repo', () => ({ status: 128, stderr: 'fatal: synthetic' })),
-    (error) => !(error instanceof TransientGitError),
-  );
 
-  const now = 1_000_000;
-  const transient = new TransientGitError('git rev-parse did not finish within 10 s');
-  // The last renewal outlasts another tick: skip this one.
-  assert.equal(heartbeatTolerates(transient, now + 100_000, now, 20_000), true);
-  // It could lapse before the next tick, or already has: stop.
-  assert.equal(heartbeatTolerates(transient, now + 20_000, now, 20_000), false);
-  assert.equal(heartbeatTolerates(transient, now - 1, now, 20_000), false);
-  // A lost reservation or any other failure always stops the push.
-  const lost = new Error('Main integration reservation was lost or expired: another owner replaced the reservation');
-  assert.equal(heartbeatTolerates(lost, now + 100_000, now, 20_000), false);
-});
+    const now = 1_000_000;
+    const transient = new TransientGitError('git rev-parse did not finish within 10 s');
+    // The last renewal outlasts another tick: skip this one.
+    assert.equal(heartbeatTolerates(transient, now + 100_000, now, 20_000), true);
+    // It could lapse before the next tick, or already has: stop.
+    assert.equal(heartbeatTolerates(transient, now + 20_000, now, 20_000), false);
+    assert.equal(heartbeatTolerates(transient, now - 1, now, 20_000), false);
+    // A lost reservation or any other failure always stops the push.
+    const lost = new Error('Main integration reservation was lost or expired: another owner replaced the reservation');
+    assert.equal(heartbeatTolerates(lost, now + 100_000, now, 20_000), false);
+  },
+);
 
 /** HS2-ZGS7JP: a configured project whose CLI resolver reports the given effective strategy. */
 function strategyFixture(selection, settings = {}) {
@@ -2591,32 +2920,36 @@ const selectionFor = (preset) => ({
   push_without_receipt: preset === 'ci-first',
 });
 
-test('HS2-ZGS7JP CI First pushes main without a full-gate receipt, keeping the reservation and remote checks', ROOT_TEST_OPTIONS, () => {
-  const f = strategyFixture(selectionFor('ci-first'));
-  try {
-    put(f.env.HS2_TEST_FAIL, 'fail gate if it runs\n');
-    const head = run('git', ['rev-parse', 'HEAD'], f.repo);
-    const pushed = spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' });
-    assert.equal(pushed.status, 0, pushed.stderr);
-    assert.match(pushed.stderr, /CI First \(HS2-ZGS7JP\): pushing main without a full-gate receipt/);
-    assert.match(pushed.stderr, /ci-gate\.mjs status --covers [0-9a-f]{40}/);
-    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), head);
-    assert.equal(existsSync(f.env.HS2_TEST_GATE_LOG), false, 'no gate ran');
-    assert.equal(existsSync(f.env.HS2_TEST_VERIFY_LOG), false, 'neither the push nor its hook required a receipt');
-    assert.equal(readWindow(f.repo), null, 'the main-writer reservation was released');
+test(
+  'HS2-ZGS7JP CI First pushes main without a full-gate receipt, keeping the reservation and remote checks',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const f = strategyFixture(selectionFor('ci-first'));
+    try {
+      put(f.env.HS2_TEST_FAIL, 'fail gate if it runs\n');
+      const head = run('git', ['rev-parse', 'HEAD'], f.repo);
+      const pushed = spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' });
+      assert.equal(pushed.status, 0, pushed.stderr);
+      assert.match(pushed.stderr, /CI First \(HS2-ZGS7JP\): pushing main without a full-gate receipt/);
+      assert.match(pushed.stderr, /ci-gate\.mjs status --covers [0-9a-f]{40}/);
+      assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), head);
+      assert.equal(existsSync(f.env.HS2_TEST_GATE_LOG), false, 'no gate ran');
+      assert.equal(existsSync(f.env.HS2_TEST_VERIFY_LOG), false, 'neither the push nor its hook required a receipt');
+      assert.equal(readWindow(f.repo), null, 'the main-writer reservation was released');
 
-    // Clean-checkout and fast-forward protections still hold.
-    put(resolve(f.repo, 'seed'), 'dirty\n');
-    assert.notEqual(spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' }).status, 0);
-    run('git', ['checkout', '--', 'seed'], f.repo, f.env);
-    run('git', ['reset', '--hard', 'HEAD~1'], f.repo, f.env);
-    commit(f.repo, 'diverged', f.env);
-    assert.notEqual(spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' }).status, 0);
-    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), head, 'a non-fast-forward never lands');
-  } finally {
-    f.dispose();
-  }
-});
+      // Clean-checkout and fast-forward protections still hold.
+      put(resolve(f.repo, 'seed'), 'dirty\n');
+      assert.notEqual(spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' }).status, 0);
+      run('git', ['checkout', '--', 'seed'], f.repo, f.env);
+      run('git', ['reset', '--hard', 'HEAD~1'], f.repo, f.env);
+      commit(f.repo, 'diverged', f.env);
+      assert.notEqual(spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' }).status, 0);
+      assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), head, 'a non-fast-forward never lands');
+    } finally {
+      f.dispose();
+    }
+  },
+);
 
 test('HS2-KW2R9T a red CI First breaker requires the receipt until a covering green run', ROOT_TEST_OPTIONS, () => {
   const f = strategyFixture(selectionFor('ci-first'));
@@ -2646,15 +2979,19 @@ globalThis.fetch = async (url, options) => {
     run('git', ['commit', '-m', 'Synthetic GitHub CI adapter'], f.repo, f.env);
     put(resolve(f.root, 'bin/gh'), '#!/bin/sh\nexit 99\n', true);
     const actualGit = run('sh', ['-c', 'command -v git'], f.repo);
-    put(resolve(f.root, 'bin/git'), [
-      '#!/bin/sh',
-      'case "$*" in',
-      '  "--no-replace-objects remote get-url --all origin"|"--no-replace-objects remote get-url --all --push origin")',
-      `    printf '%s\\n' '${fakeOrigin}'; exit 0 ;;`,
-      'esac',
-      `exec "${actualGit}" "$@"`,
-      '',
-    ].join('\n'), true);
+    put(
+      resolve(f.root, 'bin/git'),
+      [
+        '#!/bin/sh',
+        'case "$*" in',
+        '  "--no-replace-objects remote get-url --all origin"|"--no-replace-objects remote get-url --all --push origin")',
+        `    printf '%s\\n' '${fakeOrigin}'; exit 0 ;;`,
+        'esac',
+        `exec "${actualGit}" "$@"`,
+        '',
+      ].join('\n'),
+      true,
+    );
     const push = (env = f.env) => spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env, encoding: 'utf8' });
     const head = () => run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
     const first = head();
@@ -2722,10 +3059,15 @@ globalThis.fetch = async (url, options) => {
     const lastPublished = head();
     run('git', ['fetch', 'origin', 'main'], f.repo, f.env);
     commit(f.repo, 'red-while-reserved', f.env);
-    put(resolve(f.repo, '.git/ci-fixture.json'), JSON.stringify({ responses: [
-      [result(5, lastPublished, 'success')],
-      [result(7, lastPublished, 'failure'), result(6, candidate, 'failure')],
-    ] }));
+    put(
+      resolve(f.repo, '.git/ci-fixture.json'),
+      JSON.stringify({
+        responses: [
+          [result(5, lastPublished, 'success')],
+          [result(7, lastPublished, 'failure'), result(6, candidate, 'failure')],
+        ],
+      }),
+    );
     const changed = push(env);
     assert.notEqual(changed.status, 0);
     assert.match(changed.stderr, /CI First publication evidence changed during reservation/);
@@ -2742,9 +3084,12 @@ test('HS2-353K21 CI First publishes two held ticket commits in one protected upd
     managed(f.repo, f.env);
     publication(f.repo, f.env, 'claim', 'unowned');
     const acquisition = remoteRef(f, ownerRef);
-    const push = () => spawnSync('bash', ['scripts/push.sh', '--standalone'], {
-      cwd: f.repo, env: f.env, encoding: 'utf8',
-    });
+    const push = () =>
+      spawnSync('bash', ['scripts/push.sh', '--standalone'], {
+        cwd: f.repo,
+        env: f.env,
+        encoding: 'utf8',
+      });
     const base = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
     const seeded = push();
     assert.equal(seeded.status, 0, seeded.stderr);
@@ -2758,8 +3103,7 @@ test('HS2-353K21 CI First publishes two held ticket commits in one protected upd
       assert.equal(remoteRef(f, ownerRef), owner);
     }
 
-    const gitAt = (cwd) =>
-      (program, args) => spawnSync(program, args, { cwd, env: f.env, encoding: 'utf8' });
+    const gitAt = (cwd) => (program, args) => spawnSync(program, args, { cwd, env: f.env, encoding: 'utf8' });
     for (const sha of held) assert.equal(isCovered(sha, base, gitAt(f.repo)), 'uncovered');
 
     const raw = gitAt(f.repo)('git', ['push', 'origin', 'HEAD:refs/heads/main']);
@@ -2777,14 +3121,24 @@ test('HS2-353K21 CI First publishes two held ticket commits in one protected upd
     const marker = remoteRef(f, ownerRef);
     assert.equal(run('git', ['rev-parse', `${marker}^`], f.remote, f.env), owner);
     assert.deepEqual(JSON.parse(run('git', ['show', '-s', '--format=%B', marker], f.remote, f.env)).publication, {
-      target: 'refs/heads/main', head: tip, acquisition,
+      target: 'refs/heads/main',
+      head: tip,
+      acquisition,
     });
     assert.equal(readWindow(f.repo), null, 'the main-writer reservation was released');
 
-    const green = latestGreenRun([{
-      status: 'completed', conclusion: 'success', headBranch: 'main', event: 'workflow_dispatch',
-      workflowName: 'CI', headSha: tip, databaseId: 1, createdAt: '2026-12-14T03:00:00Z',
-    }]);
+    const green = latestGreenRun([
+      {
+        status: 'completed',
+        conclusion: 'success',
+        headBranch: 'main',
+        event: 'workflow_dispatch',
+        workflowName: 'CI',
+        headSha: tip,
+        databaseId: 1,
+        createdAt: '2026-12-14T03:00:00Z',
+      },
+    ]);
     for (const sha of held) assert.equal(isCovered(sha, green.headSha, gitAt(f.remote)), 'covered');
     assert.equal(readFileSync(f.env.HS2_TEST_GATE_LOG, 'utf8'), 'gate\ngate\n');
     assert.equal(existsSync(f.env.HS2_TEST_VERIFY_LOG), false);
@@ -2837,25 +3191,42 @@ test('HS2-XAPR6V guarded host-only publication requires its exact receipt under 
 });
 
 for (const preset of ['ticket-assured', 'steady-main', 'risk-guided', null])
-  test(`HS2-ZGS7JP ${preset ?? 'an unresolvable strategy'} still refuses a main push without a receipt`, ROOT_TEST_OPTIONS, () => {
-    const f = strategyFixture(preset && selectionFor(preset));
-    try {
-      const refused = spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' });
-      assert.notEqual(refused.status, 0);
-      assert.match(refused.stderr, /No exact-tree gate receipt/);
-      assert.doesNotMatch(refused.stderr, /CI First \(HS2-ZGS7JP\)/);
-      // HS2-Y183ZJ: an unresolvable strategy names the cause instead of refusing silently.
-      if (!preset) assert.match(refused.stderr, /could not be resolved: .*Rebuild hotsheet-cli/);
-      assert.equal(readWindow(f.repo), null);
-      assert.equal(
-        spawnSync('git', ['rev-parse', '--verify', '--quiet', 'refs/heads/main'], {
-          cwd: f.remote,
-          env: withoutGitRepositoryEnv(process.env),
-          encoding: 'utf8',
-        }).stdout.trim(),
-        '',
-      );
-    } finally {
-      f.dispose();
-    }
-  });
+  test(
+    `HS2-ZGS7JP ${preset ?? 'an unresolvable strategy'} still refuses a main push without a receipt`,
+    ROOT_TEST_OPTIONS,
+    () => {
+      const f = strategyFixture(preset && selectionFor(preset));
+      try {
+        const refused = spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' });
+        assert.notEqual(refused.status, 0);
+        assert.match(refused.stderr, /No exact-tree gate receipt/);
+        assert.doesNotMatch(refused.stderr, /CI First \(HS2-ZGS7JP\)/);
+        // HS2-Y183ZJ: an unresolvable strategy names the cause instead of refusing silently.
+        if (!preset) assert.match(refused.stderr, /could not be resolved: .*Rebuild hotsheet-cli/);
+        assert.equal(readWindow(f.repo), null);
+        assert.equal(
+          spawnSync('git', ['rev-parse', '--verify', '--quiet', 'refs/heads/main'], {
+            cwd: f.remote,
+            env: withoutGitRepositoryEnv(process.env),
+            encoding: 'utf8',
+          }).stdout.trim(),
+          '',
+        );
+      } finally {
+        f.dispose();
+      }
+    },
+  );
+
+test('HS2-A516X3 a failed fixture command names its exit status, signal and output', () => {
+  assert.throws(
+    () => run('sh', ['-c', 'echo synthetic-out; echo synthetic-err >&2; exit 7'], source),
+    (error) => {
+      assert.match(error.message, /^sh -c .* failed: exit status 7, signal none\n/);
+      assert.match(error.message, /--- stderr ---\nsynthetic-err\n--- stdout ---\nsynthetic-out$/);
+      assert.equal(error.cause.status, 7);
+      return true;
+    },
+  );
+  assert.throws(() => run('sh', ['-c', 'kill -TERM $$'], source), /failed: exit status none, signal SIGTERM\n/);
+});
