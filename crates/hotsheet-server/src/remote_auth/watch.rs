@@ -347,13 +347,18 @@ mod tests {
             auth
         }
 
-        /// Wait until the watch has read the catalog more often than `before`.
-        async fn read_after(auth: &RemoteAuth, before: u64) {
+        /// Wait until a watch read leaves `auth` satisfying `read` (HS2-2T0XHB). Waiting for any
+        /// one read after a snapshot is not enough: a read the test did not cause, such as the
+        /// watch's timed re-check, can land before the file holds the change.
+        async fn read_until(auth: &RemoteAuth, read: impl Fn(&RemoteAuth) -> bool) {
             let mut reads = auth.watch_reads().unwrap();
-            tokio::time::timeout(BOUND, reads.wait_for(|count| *count > before))
-                .await
-                .expect("the watch reads the catalog")
-                .unwrap();
+            tokio::time::timeout(BOUND, async {
+                while !read(auth) {
+                    reads.changed().await.unwrap();
+                }
+            })
+            .await
+            .expect("the watch reads the catalog");
         }
 
         fn last_used(auth: &RemoteAuth) -> Option<i64> {
@@ -409,7 +414,6 @@ mod tests {
                 let second = second.clone();
                 async move { second.changed_since(cursor, POLL_LIMIT).await }
             });
-            let reads = *second.watch_reads().unwrap().borrow();
             let used = now + ACTIVITY_PERSIST_INTERVAL + 1;
             let writes = *first.writes().borrow();
             first
@@ -421,8 +425,7 @@ mod tests {
                 "activity was persisted"
             );
             stream.changed(&catalog);
-            read_after(&second, reads).await;
-            assert_eq!(last_used(&second), Some(used), "the watch read the write");
+            read_until(&second, |auth| last_used(auth) == Some(used)).await;
             assert_eq!(second.revision(), cursor, "bookkeeping wakes nothing");
             assert!(!waiting.is_finished());
 
