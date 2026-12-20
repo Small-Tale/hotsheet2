@@ -27,7 +27,6 @@ const LEGACY_BROWSER_TEST_FILES: readonly string[] = [
   'real-ticket-server.ts',
   'remote-change-cursor.spec.ts',
   'stream-lifecycle-channel.spec.ts',
-  'ticket-store-sync-banner.spec.ts',
 ];
 
 const LEGACY_ROUTE = /ws\\?\/(?:sync|poll)\b/u;

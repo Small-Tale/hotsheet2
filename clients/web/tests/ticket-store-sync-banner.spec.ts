@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 import WebSocket from 'ws';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import { REALTIME_PROTOCOL } from '../src/realtime-protocol';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
@@ -40,8 +41,9 @@ test('raises and clears the ticket store sync banner from real sync events (HS2-
   });
   // Every health read the page makes, and every sync event the server pushes, in arrival order.
   const timeline: Array<'read' | 'event'> = [];
+  // The server's tickets channel, which mirrors every ticket store's change events (docs/40, HS2-SEZK6F).
   const events = new WebSocket(
-    `${server.url.replace(/^http/, 'ws')}/ws/sync?secret=${server.secret}&checkout=${server.checkoutId}`,
+    `${server.url.replace(/^http/, 'ws')}/rt/tickets/ws?secret=${server.secret}&checkout=${server.checkoutId}`,
   );
   events.on('message', (data: Buffer) => {
     if (data.toString('utf8').includes('"ticket_store_sync"')) timeline.push('event');
@@ -50,6 +52,13 @@ test('raises and clears the ticket store sync banner from real sync events (HS2-
     events.once('open', resolve);
     events.once('error', reject);
   });
+  const welcomed = new Promise((resolve) => {
+    events.on('message', (data: Buffer) => {
+      if (data.toString('utf8').includes('"welcome"')) resolve(undefined);
+    });
+  });
+  events.send(JSON.stringify({ type: 'hello', protocol: REALTIME_PROTOCOL, topics: ['store:*'] }));
+  await welcomed;
   try {
     const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
     await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
