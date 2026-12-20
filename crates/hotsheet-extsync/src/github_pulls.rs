@@ -191,7 +191,8 @@ pub fn review_decision(reviews: &[Review], head_sha: &str) -> ReviewDecision {
 pub struct GitHubPulls<'a> {
     transport: &'a dyn GitHubTransport,
     api_base: String,
-    token: String,
+    // HS2-SHA5NM: redacted in Debug and exposed only at the transport (HS2-N1JXBZ).
+    token: hotsheet_sync::secret::SecretString,
 }
 
 impl<'a> GitHubPulls<'a> {
@@ -199,13 +200,13 @@ impl<'a> GitHubPulls<'a> {
         Self {
             transport,
             api_base: api_base.trim_end_matches('/').to_owned(),
-            token: token.to_owned(),
+            token: token.into(),
         }
     }
 
     fn headers(&self) -> Vec<(&'static str, String)> {
         vec![
-            ("Authorization", format!("Bearer {}", self.token)),
+            ("Authorization", format!("Bearer {}", self.token.expose())),
             ("Accept", "application/vnd.github+json".to_owned()),
             ("X-GitHub-Api-Version", "2022-11-28".to_owned()),
             ("User-Agent", "hotsheet-cli".to_owned()),
