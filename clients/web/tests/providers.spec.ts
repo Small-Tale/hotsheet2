@@ -14307,6 +14307,15 @@ test('answers a feedback prompt with new notes and never rewrites the prompt', a
   await expect(prompt).toContainText('Hello there');
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    // HS2-4MHE3J: crossing to the phone layout replaces the reader dialog with a pushed phone view in
+    // one later task; `prompt` also matches the outgoing dialog, so scrolling it raced its removal on
+    // slow runners. Capture once the width's own reader has settled.
+    if (width < 1024) {
+      await expectPhoneLayoutSettled(page);
+      await expect(page.locator('dialog[data-reader-dialog]')).toHaveCount(0);
+    }
+    await expect(prompt).toBeVisible();
+    await waitForSettledMotion(page);
     await prompt.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `target/visual-captures/hs2-mb2q10-answered-prompt-${width}.png` });
   }
