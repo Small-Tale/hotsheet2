@@ -36,6 +36,9 @@ export async function findFile(directory: string, name: string): Promise<string 
   return undefined;
 }
 
+/** Every project of the one real server shares its terminal control (HS2-3Z0TNH). */
+const TERMINAL_CONTROL = 'desktop-terminal-control';
+
 /** A real ticket server, real bridge handlers per launch, and one shared native app-data directory. */
 export async function desktopApp(
   context: BrowserContext,
@@ -50,7 +53,15 @@ export async function desktopApp(
     drafts = join(preferences, DESKTOP_DRAFT_FILES_DIRECTORY),
     apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
   const openedProjects = [
-    { id: server.checkoutId, root: server.root, name: 'drafts', stores: [server.store], apiPath },
+    {
+      id: server.checkoutId,
+      root: server.root,
+      name: 'drafts',
+      stores: [server.store],
+      apiPath,
+      // HS2-SEZK6F: the bridge names the server's terminal control, whose channel carries terminal changes.
+      terminalControlServerId: TERMINAL_CONTROL,
+    },
   ];
   let bridge = desktopStorageBridge(preferences, createDesktopDraftOwnership(preferences, bridgeOptions)),
     fault: Fault = () => false,
@@ -119,7 +130,12 @@ export async function desktopApp(
     if (url.pathname.startsWith('/__hotsheet/project-api/')) {
       const path = url.pathname.replace(/^\/__hotsheet\/project-api\/[^/]+/u, ''),
         projectId = defined(url.pathname.split('/')[3]),
-        serverPath = path.startsWith('/permission-automation') ? projectScopedServerPath(projectId, path) : path;
+        // The bridge scopes permission automation and each channel's long poll to the project's
+        // checkout; the page's sockets stay closed, so its channels poll (HS2-SEZK6F).
+        serverPath =
+          path.startsWith('/permission-automation') || path.startsWith('/rt/')
+            ? projectScopedServerPath(projectId, `${path}${url.search}`)
+            : `${path}${url.search}`;
       if (apiFault(request.method, path)) {
         await apiGate(request.method, path);
         return context.json({ error: 'Synthetic operation rejected.' }, 500);
@@ -139,7 +155,7 @@ export async function desktopApp(
         headers.set('X-Hotsheet-Secret', server.secret);
         headers.delete('host');
         headers.delete('content-length');
-        const response = await fetch(`${server.url}${serverPath}${url.search}`, {
+        const response = await fetch(`${server.url}${serverPath}`, {
           method: request.method,
           headers,
           ...(request.method === 'GET' || request.method === 'HEAD' ? {} : { body: await request.arrayBuffer() }),
@@ -264,6 +280,7 @@ export async function desktopApp(
         name: 'other-project',
         stores: [server.store],
         apiPath: `/__hotsheet/project-api/${checkout.id}`,
+        terminalControlServerId: TERMINAL_CONTROL,
       });
       await page.route('**/__hotsheet/folders/choose', (route) => route.fulfill({ json: { path: root } }));
       await page.getByRole('button', { name: 'Add Project', exact: true }).dispatchEvent('click');
