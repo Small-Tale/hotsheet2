@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
-import type { PollResponse } from '../src/api';
+import { projectScopedServerPath } from '../src/project-bridge';
+import { idleLegacyChangePoll } from './legacy-change-poll-idle';
 import { openMilestoneSettings } from './milestone-settings-entry';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
@@ -41,7 +42,9 @@ test('the real Milestones workspace follows publication failure and recovery (HS
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.routeWebSocket(/.*/, (route) => void route.close());
-    const streamOpened = page.waitForRequest((request) => new URL(request.url()).pathname === `${apiPath}/ws/poll`);
+    // Sockets refused, the project's tickets channel runs on its long poll (docs/40 §40.5).
+    const ticketsPoll = `${apiPath}/rt/tickets/poll`;
+    const streamOpened = page.waitForRequest((request) => new URL(request.url()).pathname === ticketsPoll);
     await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/u, (route) =>
       route.fulfill({
         status: 201,
@@ -51,16 +54,21 @@ test('the real Milestones workspace follows publication failure and recovery (HS
     await page.route(`**${apiPath}/**`, async (route) => {
       const incoming = new URL(route.request().url());
       try {
+        // Scoped to the checkout as the project bridge sends it (HS2-SEZK6F).
+        const path = projectScopedServerPath(
+          server.checkoutId,
+          `${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+        );
         const response = await proxyFetch(route, {
-          url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+          url: `${server.url}${path}`,
           headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
           timeout: 60_000,
         });
-        if (incoming.pathname === `${apiPath}/ws/poll` && response.ok()) {
-          const replay = (await response.json()) as PollResponse;
+        if (incoming.pathname === ticketsPoll && response.ok()) {
+          const replay = (await response.json()) as { events?: { data?: { kind?: string } }[] };
           // Use the real replay, keeping only publication events so a generic registry
           // or ticket change cannot clear the warning on this test's behalf.
-          const events = replay.events.filter((event) => event.kind === 'milestone_registry_sync');
+          const events = (replay.events ?? []).filter((event) => event.data?.kind === 'milestone_registry_sync');
           await route.fulfill({ response, json: { ...replay, events } });
         } else {
           await route.fulfill({ response });
@@ -69,6 +77,8 @@ test('the real Milestones workspace follows publication failure and recovery (HS
         await route.abort().catch(() => undefined);
       }
     });
+    // The client's legacy stream, while it still runs, idles instead of replaying unfiltered events.
+    await idleLegacyChangePoll(page);
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await openMockedProject(page);
     await openMilestoneSettings(page);

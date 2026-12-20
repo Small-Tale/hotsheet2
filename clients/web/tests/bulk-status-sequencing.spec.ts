@@ -4,6 +4,7 @@ import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketChangeEvent } from './server-event-fixtures';
 import { ticketsJson } from './ticket-page-fixture';
 
@@ -64,9 +65,7 @@ async function mockBulkProject(page: Page, { conflictFirst = false }: { conflict
   const verifiedResponse = new Promise<void>((resolve) => {
     releaseVerified = resolve;
   });
-  let pollCursor = 0,
-    emitTicketChange = false,
-    holdTicketRefresh = false,
+  let holdTicketRefresh = false,
     staleRefreshStarted = false,
     staleRows = rows.map((row) => ({ ...row })),
     releaseStaleRefresh!: () => void;
@@ -188,26 +187,12 @@ async function mockBulkProject(page: Page, { conflictFirst = false }: { conflict
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
     if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll')) {
-      if (emitTicketChange) {
-        emitTicketChange = false;
-        pollCursor += 1;
-        return route.fulfill({
-          json: {
-            cursor: pollCursor,
-            events: [
-              ticketChangeEvent('updated', { connection_id: 'git-local', native_id: 'external', slug: 'HS2-EXTERNAL' }),
-            ],
-            overflow: false,
-          },
-        });
-      }
-      return route.fulfill({ json: { cursor: pollCursor, events: [], overflow: false } });
-    }
     return route.fulfill({ status: 404, json: { error: 'not mocked' } });
   });
   // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
   await routeEmptyJobs(page);
+  const channels = await mockProjectChannels(page, { project: project.id });
+  await mockProjectChannels(page, { project: otherProject.id });
   return {
     batches,
     releaseVerified,
@@ -215,7 +200,10 @@ async function mockBulkProject(page: Page, { conflictFirst = false }: { conflict
     beginStaleRefresh: () => {
       staleRows = rows.map((row) => ({ ...row }));
       holdTicketRefresh = true;
-      emitTicketChange = true;
+      // Another writer's change arrives on the tickets channel and refreshes the board.
+      channels.publish(
+        ticketChangeEvent('updated', { connection_id: 'git-local', native_id: 'external', slug: 'HS2-EXTERNAL' }),
+      );
     },
     staleRefreshStarted: () => staleRefreshStarted,
     releaseStaleRefresh: () => {
@@ -511,10 +499,10 @@ async function mockMixedProject(page: Page, { hold, failBatch = false }: { hold:
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
     if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
     return route.fulfill({ status: 404, json: { error: 'not mocked' } });
   });
   await routeEmptyJobs(page);
+  await mockProjectChannels(page, { project: project.id });
   return { events, release, rows: () => rows };
 }
 

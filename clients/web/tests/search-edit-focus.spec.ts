@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketChangeEvent } from './server-event-fixtures';
 
 // HS2-6AXG6Z: with a workspace search active, selecting a matching ticket that is not on the base
@@ -66,7 +67,6 @@ const match = row('HS2-MATCH', 'Parser fix');
 
 test('keeps a search-selected ticket selected through a background refresh (HS2-6AXG6Z)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  const polls: import('@playwright/test').Route[] = [];
   await page.route(appRequests, async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
@@ -121,13 +121,6 @@ test('keeps a search-selected ticket selected through a background refresh (HS2-
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    // First poll (no cursor) establishes the cursor; later `since` polls carry events for delivery.
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      polls.push(route);
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -139,6 +132,7 @@ test('keeps a search-selected ticket selected through a background refresh (HS2-
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  const channels = await mockProjectChannels(page, { project: 'demo' });
   await page.goto('/');
   await openMockedProject(page);
   await expect(page.locator('[data-ticket-slug="HS2-BASE1"]')).toBeVisible();
@@ -172,14 +166,10 @@ test('keeps a search-selected ticket selected through a background refresh (HS2-
 
   // A background change event (e.g. from an autosave round-trip) triggers refreshProject. The base
   // refresh does NOT contain HS2-MATCH, but the search selection — and the focused editor — must survive.
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  await polls.shift()!.fulfill({
-    json: {
-      cursor: 2,
-      events: [ticketChangeEvent('changed', { connection_id: 'git-local', native_id: 'HS2-BASE1', slug: 'HS2-BASE1' })],
-      overflow: false,
-    },
-  });
+  await expect.poll(() => channels.following('tickets', 'store:git-local')).toBe(true);
+  channels.publish(
+    ticketChangeEvent('changed', { connection_id: 'git-local', native_id: 'HS2-BASE1', slug: 'HS2-BASE1' }),
+  );
 
   await expect(inspector).toBeVisible();
   await expect(inspector.locator('[data-component="ticket-inspector-header"]')).toHaveAttribute(

@@ -13,7 +13,6 @@ import { describe, expect, it } from 'vitest';
  * client's legacy stream.
  */
 const LEGACY_BROWSER_TEST_FILES: readonly string[] = [
-  'bulk-status-sequencing.spec.ts',
   'change-poll-mux.spec.ts',
   'change-stream-project-fixture.ts',
   'change-stream-shared-worker.spec.ts',
@@ -27,8 +26,6 @@ const LEGACY_BROWSER_TEST_FILES: readonly string[] = [
   'hs1-migration.spec.ts',
   'insecure-origin.ts',
   'legacy-change-poll-idle.ts',
-  'milestone-publication.spec.ts',
-  'milestone-thresholds.spec.ts',
   'mobile-layout.spec.ts',
   'project-channels-fixture.ts',
   'project-initialization-fixture.ts',
@@ -41,17 +38,12 @@ const LEGACY_BROWSER_TEST_FILES: readonly string[] = [
   'real-ticket-server.ts',
   'remote-change-cursor.spec.ts',
   'remote-drawer-create.spec.ts',
-  'search-edit-focus.spec.ts',
-  'setup-refusal-once.spec.ts',
   'stats-host-health.spec.ts',
-  'stats-live-state.spec.ts',
   'stream-lifecycle-channel.spec.ts',
   'terminal-connection-attribution.spec.ts',
   'terminal-dashboard-startup.spec.ts',
   'ticket-edit-sequencing.spec.ts',
-  'ticket-editor-autosave-transitions.spec.ts',
   'ticket-groups.spec.ts',
-  'ticket-selection-refresh.spec.ts',
   'ticket-store-sync-banner.spec.ts',
   'typing-latency-profile.spec.ts',
 ];

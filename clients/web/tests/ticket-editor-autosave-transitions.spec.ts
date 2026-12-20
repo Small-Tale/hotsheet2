@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, type Route, test } from '@playwright/t
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketChangeEvent } from './server-event-fixtures';
 
 // HS2-7D3MPP: the ticket editor never writes while the user types and saves once when focus leaves
@@ -104,8 +105,8 @@ async function mockProject(page: Page) {
     onPatch: undefined as undefined | ((patch: Patch) => Promise<number | undefined> | number | undefined),
     /** Hold a detail read until the promise settles; the answer is the server state then. */
     onGet: undefined as undefined | ((id: string) => Promise<void> | undefined),
-    /** Long-poll requests waiting for a change event (HS2-JJ3R1G). */
-    polls: [] as Route[],
+    /** The project's mocked channels, which carry change events (HS2-JJ3R1G, HS2-SEZK6F). */
+    channels: undefined as unknown as Awaited<ReturnType<typeof mockProjectChannels>>,
   };
   let tokenSeq = 0;
   const full = (id: string) => ({
@@ -191,12 +192,6 @@ async function mockProject(page: Page) {
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      server.polls.push(route);
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -208,6 +203,7 @@ async function mockProject(page: Page) {
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  server.channels = await mockProjectChannels(page, { project: 'demo' });
   return server;
 }
 
@@ -796,14 +792,10 @@ for (const boundary of ['page hide', 'a refresh that removes the ticket'] as con
       await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
     } else {
       server.items = rows.filter((item) => item.id !== '01');
-      await expect.poll(() => server.polls.length).toBeGreaterThan(0);
-      await server.polls.shift()!.fulfill({
-        json: {
-          cursor: 2,
-          events: [ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-EDIT' })],
-          overflow: false,
-        },
-      });
+      await expect.poll(() => server.channels.following('tickets', 'store:git-local')).toBe(true);
+      server.channels.publish(
+        ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-EDIT' }),
+      );
       await expect(ticketRow(page, 'HS2-EDIT')).toHaveCount(0);
       server.items = rows;
     }
@@ -1167,14 +1159,10 @@ test('a live change merged into an open unsaved draft is announced and saved on 
   failing = false;
   server.details['01'] = 'Intro\n\nEnd, theirs';
   server.tokens['01'] = 'T-remote';
-  await expect.poll(() => server.polls.length).toBeGreaterThan(0);
-  await server.polls.shift()!.fulfill({
-    json: {
-      cursor: 2,
-      events: [ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-EDIT' })],
-      overflow: false,
-    },
-  });
+  await expect.poll(() => server.channels.following('tickets', 'store:git-local')).toBe(true);
+  server.channels.publish(
+    ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-EDIT' }),
+  );
 
   // The open draft takes both edits without a card, the merge is announced, and nothing is written yet.
   await expect(editor).toHaveValue('Intro, mine\n\nEnd, theirs');

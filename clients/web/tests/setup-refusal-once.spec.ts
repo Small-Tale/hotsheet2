@@ -12,6 +12,7 @@ import {
 } from '../src/project-bridge';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 // HS2-DXTJ51: one refused AI-tool config shows once. The bridge's own `setup --refresh` and the
@@ -117,11 +118,6 @@ async function mockBridgeProject(
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -132,6 +128,7 @@ async function mockBridgeProject(
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  await mockProjectChannels(page, { project: 'demo' });
 }
 
 test('shows a refused AI-tool config once, in the inbox and not as a setup banner (HS2-DXTJ51)', async ({

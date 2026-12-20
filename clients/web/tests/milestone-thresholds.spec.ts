@@ -6,7 +6,9 @@ import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
-import type { FullTicket, MilestoneWrite, PollResponse } from '../src/api';
+import type { FullTicket, MilestoneWrite } from '../src/api';
+import { projectScopedServerPath } from '../src/project-bridge';
+import { REALTIME_PROTOCOL } from '../src/realtime-protocol';
 import { openMilestoneSettings } from './milestone-settings-entry';
 import { openMockedProject } from './open-mocked-project';
 import {
@@ -77,7 +79,8 @@ async function openInspector(page: Page, server: Server, longPoll: boolean) {
     if (incoming.pathname === `${apiPath}${listingPath}` && route.request().method() === 'GET') listingReads += 1;
     try {
       const response = await proxyFetch(route, {
-        url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+        // Scoped to the checkout as the project bridge sends it (HS2-SEZK6F).
+        url: `${server.url}${projectScopedServerPath(server.checkoutId, `${incoming.pathname.slice(apiPath.length)}${incoming.search}`)}`,
         headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
         timeout: 60_000,
       });
@@ -110,8 +113,18 @@ test('HS2-ZAF8AV refreshes an open milestone after HTTP, CLI and Git settings mu
   const server = await realTicketServer({ seed: seedSettingsBranch });
   const path = `/checkouts/${server.checkoutId}/settings/${setting}`;
   const write = (value: Record<string, number>) => server.request(path, 'PUT', { scope: 'shared', value });
-  const poll = (since?: number) =>
-    server.request<PollResponse>(`/ws/poll?timeout_ms=0${since === undefined ? '' : `&since=${since}`}`);
+  // The tickets channel's events after a position, without waiting (docs/40 §40.5, HS2-SEZK6F).
+  interface ChannelPoll {
+    epoch: string;
+    seq: number;
+    events: { data: { kind?: string } }[];
+  }
+  const poll = (after?: Pick<ChannelPoll, 'epoch' | 'seq'>) =>
+    server.request<ChannelPoll>(
+      `/rt/tickets/poll?protocol=${REALTIME_PROTOCOL}&topic=${encodeURIComponent('store:*')}${
+        after ? `&epoch=${encodeURIComponent(after.epoch)}&after=${after.seq}&wait_ms=0` : ''
+      }`,
+    );
   try {
     await page.emulateMedia({ colorScheme: browserName === 'webkit' ? 'dark' : 'light' });
     const { card, heading, stale, reads } = await openInspector(page, server, browserName === 'webkit');
@@ -126,9 +139,9 @@ test('HS2-ZAF8AV refreshes an open milestone after HTTP, CLI and Git settings mu
     await write({ stale_hours: 0 });
     await expect(stale).toBeVisible();
     expect(reads()).toBe(before + 1);
-    const cursor = (await poll()).cursor;
+    const position = await poll();
     await write({ stale_hours: 0, confidence_floor: 70 });
-    expect((await poll(cursor)).events.filter((event) => event.kind === 'milestones_changed')).toHaveLength(0);
+    expect((await poll(position)).events.filter((event) => event.data.kind === 'milestones_changed')).toHaveLength(0);
     expect(reads()).toBe(before + 1);
 
     await cliThreshold(server, '{"stale_hours":48}');

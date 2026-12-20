@@ -1,8 +1,9 @@
-import { expect, type Page, type Route, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketChangeEvent } from './server-event-fixtures';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -84,11 +85,12 @@ interface ListFixture {
   searchRows: string[];
   /** When set, base-view list reads wait for it before answering. */
   hold?: Promise<void>;
-  polls: Route[];
+  /** The project's mocked channels, which carry the change events (HS2-SEZK6F). */
+  channels: Awaited<ReturnType<typeof mockProjectChannels>>;
 }
 
 async function installList(page: Page, rows: string[]): Promise<ListFixture> {
-  const fixture: ListFixture = { rows, searchRows: [], polls: [] };
+  const fixture: Omit<ListFixture, 'channels'> & Partial<Pick<ListFixture, 'channels'>> = { rows, searchRows: [] };
   await page.route(appRequests, async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
@@ -136,13 +138,6 @@ async function installList(page: Page, rows: string[]): Promise<ListFixture> {
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    // The first poll (no cursor) establishes the cursor; later `since` polls wait for the test.
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      fixture.polls.push(route);
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -154,23 +149,16 @@ async function installList(page: Page, rows: string[]): Promise<ListFixture> {
       return route.fulfill({ json: [] });
     return route.continue();
   });
-  return fixture;
+  fixture.channels = await mockProjectChannels(page, { project: project.id });
+  return fixture as ListFixture;
 }
 
-let cursor = 1;
-/** Answer the waiting long poll with a change event, which refreshes the open view. */
+/** Publish a change event on the project's tickets channel, which refreshes the open view. */
 async function deliverChange(fixture: ListFixture, letter: string) {
-  await expect.poll(() => fixture.polls.length).toBeGreaterThan(0);
-  cursor += 1;
-  await fixture.polls.shift()!.fulfill({
-    json: {
-      cursor,
-      events: [
-        ticketChangeEvent('changed', { connection_id: 'git-local', native_id: letter, slug: `HS2-ROW${letter}` }),
-      ],
-      overflow: false,
-    },
-  });
+  await expect.poll(() => fixture.channels.following('tickets', 'store:git-local')).toBe(true);
+  fixture.channels.publish(
+    ticketChangeEvent('changed', { connection_id: 'git-local', native_id: letter, slug: `HS2-ROW${letter}` }),
+  );
 }
 
 function heldList(fixture: ListFixture) {

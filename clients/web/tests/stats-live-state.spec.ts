@@ -1,11 +1,12 @@
 import { expect, type Page, test } from '@playwright/test';
 import WebSocket from 'ws';
 
-import type { FullTicket, LiveStateList, PollResponse } from '../src/api';
+import type { FullTicket, LiveStateList } from '../src/api';
 import { parseServerMessage } from '../src/realtime-protocol';
 import { defined } from '../src/test-defined';
 import { desktopApp } from './desktop-draft-files-fixture';
-import { openUpstreamSocket, proxyFetch } from './real-ticket-server';
+import { idleLegacyChangePoll } from './legacy-change-poll-idle';
+import { openUpstreamSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 import { startScreenOpenProject, waitForStartScreen } from './start-screen';
 
@@ -31,24 +32,16 @@ test('HS2-5K3XFW visible Stats reads live agent state over the host channel and 
     // HS2-S012ZR: each open project also follows the host latest-value kinds on this same channel
     // (HS2-C47C43, `HOST_LATEST_TOPICS`), so its `live_state:*` wildcard keeps every store's frames
     // flowing whatever Stats wants. This case proves the Stats glance's own interest, so the proxy
-    // records the wildcard the browser asks for but never forwards it, as it drops `/ws/poll` copies.
+    // records the wildcard the browser asks for but never forwards it.
     const followerWildcard = 'live_state:*';
     let latestFrames = 0;
     let liveStateReads = 0;
     page.on('request', (request) => {
       if (new URL(request.url()).pathname === `${prefix}/live-state`) liveStateReads++;
     });
-    // Keep the genuine project change cursor and all other events. Drop these snapshots from
-    // just this transport so the visible update proves delivery from the real host channel.
-    await page.route(`**${prefix}/ws/poll*`, async (route) => {
-      const response = await proxyFetch(route, { headers: { ...route.request().headers(), connection: 'close' } });
-      if (!response.ok()) return route.fulfill({ response });
-      const payload = (await response.json()) as PollResponse;
-      await route.fulfill({
-        response,
-        json: { ...payload, events: payload.events.filter(({ kind }) => kind !== 'live_state') },
-      });
-    });
+    // While the client still runs its legacy change stream, it idles, so the visible update proves
+    // delivery from the real host channel (HS2-SEZK6F).
+    await idleLegacyChangePoll(page);
     await page.routeWebSocket(
       (url) => url.pathname === `${prefix}/rt/host/ws`,
       (browser) => {
