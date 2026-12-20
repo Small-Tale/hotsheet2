@@ -16,6 +16,7 @@ import { execFileAsync } from './child-process';
 import { createDevApp } from './dev-server';
 import { createLocalHostApp, startLocalHost } from './local-host';
 import { createLocalGitTicketStore, openLocalProject } from './project-bridge';
+import { REALTIME_PROTOCOL } from './realtime-protocol';
 import { beginRemotePairing } from './remote-projects/host';
 import { defined } from './test-defined';
 
@@ -219,6 +220,12 @@ describe.skipIf(!live)('HS2-7DBJMS isolated remote-auth HTTP cases', () => {
       { headers: { cookie, origin } },
     );
     await once(socket, 'open');
+    // HS2-S17XGB: the channel follows its topics once the page says hello, as a page does.
+    const welcomed = once(socket, 'message');
+    socket.send(
+      JSON.stringify({ type: 'hello', protocol: REALTIME_PROTOCOL, resume: null, topics: ['store:*'], seen: {} }),
+    );
+    await welcomed;
 
     await execFileAsync(cli, ['-C', store, 'remote', 'sessions', 'revoke', device.id], {
       env: { ...process.env, HOTSHEET_HOME: home },

@@ -15,6 +15,7 @@ import { cargoDebugBinary } from '../scripts/cargo-debug-binary.mjs';
 import { execFileAsync, spawnSync } from './child-process';
 import { type LocalHostServer, localHostTlsFrom, startLocalHost } from './local-host';
 import { createLocalGitTicketStore, openLocalProject } from './project-bridge';
+import { REALTIME_PROTOCOL } from './realtime-protocol';
 import { defined } from './test-defined';
 
 /**
@@ -235,7 +236,8 @@ describe.skipIf(!live || !openssl)(
         const api = (path: string) => `${origin}/__hotsheet${path}`;
         const ws = (path: string, headers: Record<string, string>) =>
           new WebSocket(`${origin.replace(/^http/, 'ws')}/__hotsheet${path}`, { headers, ca: cert });
-        const sync = `/project-api/${checkoutId}/ws/sync`;
+        // HS2-S17XGB: the project's tickets channel socket, the page's change stream.
+        const sync = `/project-api/${checkoutId}/rt/tickets/ws?client=synthetic-tab`;
 
         // Strangers: no session, a spoofed bearer, or identity headers a proxy might add.
         expect((await call(api('/checkouts'), cert)).status).toBe(401);
@@ -311,6 +313,12 @@ describe.skipIf(!live || !openssl)(
         expect(await socketOutcome(ws(sync, { cookie, origin: 'https://foreign.invalid' }))).not.toBe('open');
         const socket = ws(sync, { cookie, origin });
         expect(await socketOutcome(socket)).toBe('open');
+        // HS2-S17XGB: the channel follows its topics once the page says hello, as a page does.
+        const welcomed = once(socket, 'message');
+        socket.send(
+          JSON.stringify({ type: 'hello', protocol: REALTIME_PROTOCOL, resume: null, topics: ['store:*'], seen: {} }),
+        );
+        await welcomed;
         const closed = once(socket, 'close');
         await execFileAsync(cli, ['-C', store, 'remote', 'sessions', 'revoke', device.id], {
           env: { ...process.env, HOTSHEET_HOME: home },

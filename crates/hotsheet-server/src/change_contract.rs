@@ -178,22 +178,24 @@ mod tests {
     }
 
     #[test]
-    fn hs2_bmg3cp_poll_limits_match_the_client_protocol() {
-        let client = read(&repo().join("clients/web/src/change-stream-protocol.ts"));
-        let value = |name: &str| -> u64 {
-            let at = client.find(&format!("{name} = ")).expect(name) + name.len() + 3;
-            let digits: String = client[at..]
+    fn hs2_bmg3cp_poll_limits_match_the_openapi_contract() {
+        // HS2-S17XGB: the web client no longer polls `/ws/poll`, so the published contract is the
+        // other side of these limits until HS2-WFNQKA removes the route.
+        let contract = read(&repo().join("docs/contracts/v1/openapi.yaml"));
+        let route = &contract[contract.find("\n  /ws/poll:").expect("/ws/poll route")..];
+        let timeout = &route[route
+            .find("- name: timeout_ms")
+            .expect("timeout_ms parameter")..];
+        let value = |field: &str| -> u64 {
+            let at = timeout.find(&format!("{field}: ")).expect(field) + field.len() + 2;
+            let digits: String = timeout[at..]
                 .chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '_')
-                .filter(char::is_ascii_digit)
+                .take_while(char::is_ascii_digit)
                 .collect();
             digits.parse().expect("numeric limit")
         };
-        assert_eq!(
-            value("CHANGE_POLL_DEFAULT_TIMEOUT_MS"),
-            POLL_DEFAULT_TIMEOUT_MS
-        );
-        assert_eq!(value("CHANGE_POLL_MAX_TIMEOUT_MS"), POLL_MAX_TIMEOUT_MS);
+        assert_eq!(value("default"), POLL_DEFAULT_TIMEOUT_MS);
+        assert_eq!(value("maximum"), POLL_MAX_TIMEOUT_MS);
     }
 
     /// Every literal kind the server source emits is a known kind: `kind:` inside a
