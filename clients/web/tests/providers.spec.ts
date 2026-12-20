@@ -47559,18 +47559,30 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
       .getByRole('dialog', { name: 'Correct confidence' })
       .getByRole('spinbutton', { name: 'Confidence' })
       .fill('');
-    // HS2-28RF3Y: this save's "Note details updated." toast lives TOAST_MIN_MS. Reaching its Close
-    // button below took longer than that on macOS runners, so the toast hid itself and the click waited
-    // out the test timeout. Pause the page clock (after a jump shorter than that lifetime) until the click.
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + TOAST_MIN_MS / 2);
     await page.getByRole('dialog', { name: 'Correct confidence' }).getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('dialog', { name: 'Correct confidence' })).toHaveCount(0);
+    // HS2-28RF3Y: this save's "Note details updated." toast lives TOAST_MIN_MS. Reaching its Close
+    // button below took longer than that on macOS runners, so the toast hid itself and the click waited
+    // out the test timeout. Once the save has landed and shown it, pause the page clock until the click,
+    // a tenth of that lifetime ahead so the clock cannot pass the target first. The save itself runs on
+    // natural time.
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Note details updated.' })).toBeVisible();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + TOAST_MIN_MS / 10);
     await expect.poll(async () => (await noteOf(activity.id))?.confidence).toBeUndefined();
+    // HS2-28RF3Y: crossing to the phone layout replaces the reader dialog with a pushed phone view in a
+    // later task, and the reader locator also matches the outgoing dialog. Focusing that card raced its
+    // removal on slow runners, so ContextMenu opened nothing. Act once the phone reader has settled.
+    const settledPhoneReader = async (card: Locator) => {
+      await expectPhoneLayoutSettled(page);
+      await expect(page.locator('dialog[data-reader-dialog]')).toHaveCount(0);
+      await expect(card).toBeVisible();
+    };
     await page.locator('#app-right-rail').getByRole('button', { name: 'Open Ticket Reader' }).click();
     await page.setViewportSize({ width: 390, height: 800 });
     const readerCard = ticketReader(page, `Read and edit ${created.slug}`).locator(
       `article[data-note-id="${regular.id}"]`,
     );
+    await settledPhoneReader(readerCard);
     await readerCard.focus();
     await page.keyboard.press('ContextMenu');
     await page.getByRole('menuitem', { name: /Change Type/ }).click();
@@ -47617,6 +47629,7 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
       `article[data-note-id="${activity.id}"]`,
     );
     await page.setViewportSize({ width: 390, height: 800 });
+    await settledPhoneReader(readerActivityCard);
     await readerActivityCard.focus();
     await page.keyboard.press('ContextMenu');
     await page.getByRole('menuitem', { name: 'Edit Timeline Summary' }).click();
@@ -47630,6 +47643,7 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
     await expect.poll(async () => (await noteOf(activity.id))?.summary).toBe(summaryDraft);
 
     await page.setViewportSize({ width: 390, height: 800 });
+    await settledPhoneReader(readerActivityCard);
     await readerActivityCard.focus();
     await page.keyboard.press('ContextMenu');
     await page.getByRole('menuitem', { name: 'Correct Confidence' }).click();
