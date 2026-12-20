@@ -15,6 +15,7 @@ import {
   rootTestReadStage,
   webPolicyTestStage,
   rustSourcePolicyStage,
+  rustWorkspacePolicyStage,
 } from './gate-plan.mjs';
 import { readManifest } from './root-test-reads.mjs';
 import { exerciseIndexForRepo, withSpecimenInventory } from './gate-browser-exercise.mjs';
@@ -1065,12 +1066,14 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
   // checks, so the CI First clock never defers them with `npm run test:unit`.
   const webPolicy = webPolicyTestStage(state.changes, ...webTestSources(repo));
   const rustSourcePolicy = rustSourcePolicyStage(state.changes);
+  const rustWorkspacePolicy = rustWorkspacePolicyStage(state.changes);
   let affected = [
     ...watcherStages(state.changes),
     ...macosSaverStages(state.changes),
     ...(rootTestReads ? [rootTestReads] : []),
     ...(webPolicy ? [webPolicy] : []),
     ...(rustSourcePolicy ? [rustSourcePolicy] : []),
+    ...(rustWorkspacePolicy ? [rustWorkspacePolicy] : []),
     ...browser.filter((stage) => stage.earlyBrowser),
     ...selected.stages.filter(
       (stage) => stage.selected && !(rootTestReads && stage.group === 'tooling' && stage.command === rootTestReads.command),

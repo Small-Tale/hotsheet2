@@ -24,6 +24,7 @@ import {
   webPolicyTestStage,
   walksSourceTree,
   rustSourcePolicyStage,
+  rustWorkspacePolicyStage,
   webTestReads,
 } from './gate-plan.mjs';
 import { selectBudget, staticCheckStage } from './gate-budget.mjs';
@@ -221,7 +222,7 @@ test('HS2-FCCRCK lists every omitted stage with its reason and keeps repository-
       'cargo lint',
       'node scripts/windows-cfg-check.mjs',
       'cargo nextest run --all-features --status-level leak',
-      'node --test --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/ci-cadence.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/failing-test-coverage.test.mjs scripts/integration-record.test.mjs scripts/gate-plan.test.mjs scripts/gate-edge-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/stage-lifetime.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/main-integration-window.test.mjs scripts/integration-batch.test.mjs scripts/macos-dev-signing.test.mjs scripts/platform-failure-report.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs scripts/release.test.mjs scripts/release-version.test.mjs scripts/release-notes.test.mjs scripts/release-platform-gate.test.mjs scripts/release-artifact-manifest.test.mjs scripts/release-native.test.mjs scripts/release-artifacts.test.mjs scripts/release-licenses.test.mjs scripts/release-assemble.test.mjs scripts/release-workflow.test.mjs',
+      'node --test --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/ci-cadence.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/failing-test-coverage.test.mjs scripts/integration-record.test.mjs scripts/gate-plan.test.mjs scripts/gate-edge-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/stage-lifetime.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/main-integration-window.test.mjs scripts/integration-batch.test.mjs scripts/macos-dev-signing.test.mjs scripts/platform-failure-report.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/root-test-reads.test.mjs scripts/rust-workspace-policies.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs scripts/release.test.mjs scripts/release-version.test.mjs scripts/release-notes.test.mjs scripts/release-platform-gate.test.mjs scripts/release-artifact-manifest.test.mjs scripts/release-native.test.mjs scripts/release-artifacts.test.mjs scripts/release-licenses.test.mjs scripts/release-assemble.test.mjs scripts/release-workflow.test.mjs',
       'npm run lint',
       'npm run test:coverage',
       'npm run lint',
@@ -787,6 +788,23 @@ test('HS2-VDYCMQ source inventories match new, moved and unrelated inputs', ROOT
     assert.equal(rustSourcePolicyStage([unrelated]).command, spelling, unrelated);
   }
   assert.equal(rustSourcePolicyStage(['docs/sample.rs', 'crates/target/example.rs']), null);
+});
+
+test('HS2-ZC8BNC runs every whole-workspace source scan when any Rust source changes', ROOT_TEST_OPTIONS, () => {
+  for (const path of [
+    'crates/hotsheet-extsync/src/github_pulls.rs',
+    'crates/hotsheet-cli/tests/coordination_pr_review.rs',
+    'crates/hotsheet-sync/tests/secret_debug_policy.rs',
+    'crates/hotsheet-server/src/.cache/fixture.rs',
+  ]) {
+    const stage = rustWorkspacePolicyStage(['docs/README.md', path]);
+    assert.equal(stage?.command, 'node scripts/rust-source-policy.mjs --workspace-scans', path);
+    assert.equal(stage.group, 'always');
+    assert.equal(stage.force, true);
+  }
+  for (const unrelated of [[], ['docs/sample.rs'], ['crates/target/example.rs'], ['crates/hotsheet-cli/Cargo.toml']]) {
+    assert.equal(rustWorkspacePolicyStage(unrelated), null, unrelated.join(','));
+  }
 });
 
 test('HS2-1KB0SX keeps the launch source policy mandatory for the actual scanned roots', ROOT_TEST_OPTIONS, () => {

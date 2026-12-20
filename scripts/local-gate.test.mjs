@@ -3275,12 +3275,16 @@ test('HS2-VDYCMQ / HS2-RVDN7V runs changed source inventories after budget exhau
     },
     {
       changes: ['crates/hotsheet-ticketing/src/new/git_call.rs'],
-      policy: ['node scripts/rust-source-policy.mjs one-path-spelling workspace-bin-snapshot ticketing-git-execution'],
+      policy: ['node scripts/rust-source-policy.mjs one-path-spelling workspace-bin-snapshot ticketing-git-execution',
+        'node scripts/rust-source-policy.mjs --workspace-scans',
+      ],
       broad: 'cargo nextest run --all-features --status-level leak',
     },
     {
       changes: ['crates/hotsheet-server/tests/opencode_v2_terminal.rs'],
-      policy: ['node scripts/rust-source-policy.mjs one-path-spelling workspace-bin-snapshot'],
+      policy: ['node scripts/rust-source-policy.mjs one-path-spelling workspace-bin-snapshot',
+        'node scripts/rust-source-policy.mjs --workspace-scans',
+      ],
       broad: 'cargo nextest run --all-features --status-level leak',
     },
     { changes: ['clients/web/src/components/unrelated.spec.tsx', 'docs/README.md'], policy: [] },

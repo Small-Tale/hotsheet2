@@ -616,6 +616,18 @@ tests with the pinned compiler into a temporary directory and runs only the name
 assertions. This keeps the floor cheap on a cold Cargo cache. The full web unit and
 Nextest suites retain their usual budget and CI coverage.
 
+**Whole-workspace Rust scans (HS2-ZC8BNC).** Any changed Rust source under `crates/`,
+outside `target` descendants, also selects `node scripts/rust-source-policy.mjs
+--workspace-scans`. That command compiles each standard-library-only test that scans every
+crate's sources, as listed in `scripts/rust-workspace-policies.mjs`, and runs each whole
+target. These scanners live in one crate but police all of them. A plain-string token
+field added in `hotsheet-extsync` therefore never ran the secret-field scan in
+`hotsheet-sync`, and first failed in main CI 50562284521. On macOS arm64 the eleven
+targets build and run in about 12 seconds. Before it runs anything, the command refuses
+to start if a test that walks the `crates/` tree is neither listed nor named as
+Cargo-only, with the crate it links. A new scanner is therefore always selected or fails
+the gate.
+
 A rerun on the same inputs reuses passed stage receipts and spends a fresh budget on the
 deferred stages. Under CI First `scripts/push.sh` does not require the receipt at all;
 the covering main CI run is the gate.

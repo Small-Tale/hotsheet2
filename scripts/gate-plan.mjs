@@ -92,6 +92,7 @@ export const ROOT_TOOLING_TESTS = [
   'platform-matrix',
   'browser-engines',
   'root-test-reads',
+  'rust-workspace-policies',
   'windows-cfg-check',
   'script-test-temp-cleanup',
   'release',
@@ -401,6 +402,26 @@ export function rustSourcePolicyStage(changes) {
     force: true,
     command: `node scripts/rust-source-policy.mjs ${policies.join(' ')}`,
     reasons,
+  };
+}
+
+/**
+ * HS2-ZC8BNC: the std-only tests that scan every crate's sources (scripts/rust-workspace-policies.mjs),
+ * whole, whenever any Rust source under crates/ changes. Their own crate's Cargo tests are not selected by
+ * a change elsewhere, which once let a plain-string token in hotsheet-extsync reach main CI.
+ */
+export function rustWorkspacePolicyStage(changes) {
+  const rust = changes.some(
+    (path) => /^crates\/.+\.rs$/u.test(path) && !path.split('/').slice(1, -1).includes('target'),
+  );
+  if (!rust) return null;
+  return {
+    cwd: '.',
+    group: 'always',
+    selected: true,
+    force: true,
+    command: 'node scripts/rust-source-policy.mjs --workspace-scans',
+    reasons: ['HS2-ZC8BNC: a Rust source changed, so every whole-workspace source scan runs'],
   };
 }
 

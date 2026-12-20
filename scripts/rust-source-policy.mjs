@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { inventoryProblems, WORKSPACE_SOURCE_POLICIES } from './rust-workspace-policies.mjs';
+
 const policies = new Map([
   [
     'one-path-spelling',
@@ -36,10 +38,21 @@ const policies = new Map([
     ],
   ],
 ]);
-const names = process.argv.slice(2);
+// HS2-ZC8BNC: `--workspace-scans` runs every listed whole-workspace scanner target in full.
+const workspaceScans = process.argv[2] === '--workspace-scans';
+if (workspaceScans) {
+  for (const [crate, target] of WORKSPACE_SOURCE_POLICIES) policies.set(`${crate}/${target}`, [crate, target, null]);
+}
+const names = workspaceScans
+  ? WORKSPACE_SOURCE_POLICIES.map(([crate, target]) => `${crate}/${target}`)
+  : process.argv.slice(2);
 if (!names.length || names.some((name) => !policies.has(name))) {
   console.error(`Usage: node scripts/rust-source-policy.mjs <${[...policies.keys()].join('|')}> [...]`);
   process.exitCode = 2;
+} else if (workspaceScans && inventoryProblems(resolve(fileURLToPath(new URL('..', import.meta.url)))).length) {
+  for (const problem of inventoryProblems(resolve(fileURLToPath(new URL('..', import.meta.url)))))
+    console.error(`HS2-ZC8BNC: ${problem}`);
+  process.exitCode = 1;
 } else {
   const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
   const scratch = mkdtempSync(join(tmpdir(), 'hs2-rust-source-policy-'));
@@ -59,12 +72,14 @@ if (!names.length || names.some((name) => !policies.has(name))) {
         process.exitCode = build.status ?? 1;
         break;
       }
-      const listed = spawnSync(binary, ['--list', '--exact', test], { cwd: repo, encoding: 'utf8' });
-      if (listed.error) throw listed.error;
-      if (listed.status !== 0 || !listed.stdout.split(/\r?\n/u).includes(`${test}: test`)) {
-        throw new Error(`Required Rust source policy test is unavailable: ${test}`);
+      if (test !== null) {
+        const listed = spawnSync(binary, ['--list', '--exact', test], { cwd: repo, encoding: 'utf8' });
+        if (listed.error) throw listed.error;
+        if (listed.status !== 0 || !listed.stdout.split(/\r?\n/u).includes(`${test}: test`)) {
+          throw new Error(`Required Rust source policy test is unavailable: ${test}`);
+        }
       }
-      const result = spawnSync(binary, ['--exact', test], { cwd: repo, stdio: 'inherit' });
+      const result = spawnSync(binary, test === null ? ['-q'] : ['--exact', test], { cwd: repo, stdio: 'inherit' });
       if (result.error) throw result.error;
       if (result.status !== 0) {
         process.exitCode = result.status ?? 1;
