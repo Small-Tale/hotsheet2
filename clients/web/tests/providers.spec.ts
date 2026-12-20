@@ -29,6 +29,11 @@ import { errorText } from '../src/json-value';
 import type { PermissionDecision, PermissionScope } from '../src/permission-notifications';
 import { PHONE_NAVIGATION_STATE_KEY } from '../src/phone-navigation-history';
 import { projectScopedServerPath } from '../src/project-bridge';
+import {
+  HOST_MACHINE_PERMISSIONS_TOPIC,
+  HOST_PERMISSIONS_TOPIC,
+  HOST_STORE_EVENTS_TOPIC,
+} from '../src/realtime-protocol';
 import { defined } from '../src/test-defined';
 import { TOAST_MIN_MS } from '../src/toast-lifetime';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
@@ -42,6 +47,7 @@ import { activateKeepingFocus, appCommandModifier, focusTabKey, pressLineStart }
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
 import { mockHostChannel } from './host-channel-fixture';
+import { idleLegacyChangePoll } from './legacy-change-poll-idle';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
 import {
   assertPhoneInspectorRoundTrips,
@@ -59,6 +65,7 @@ import {
   ticketSurface,
 } from './phone-stack';
 import { attachmentRevealLabel, ticketFileRevealLabel } from './platform-labels';
+import { type FixtureChangeEvent, mockProjectChannels } from './project-channels-fixture';
 import { expectProjectSidebarLayout, setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
 import { holdReaderReturnFocus } from './reader-return-focus-delivery';
 import { seedLocalGitTickets } from './real-ticket-fixture';
@@ -86,10 +93,8 @@ test('routes live server notices into the project inbox and bell (HS2-ZP869N)', 
   try {
     await mockProject(page);
     await routeProjectChangeSocket(page, server);
-    for (const pattern of [
-      '**/__hotsheet/project-api/demo-checkout/notifications**',
-      '**/__hotsheet/project-api/demo-checkout/ws/poll*',
-    ])
+    await proxyProjectChannelPolls(page, server);
+    for (const pattern of ['**/__hotsheet/project-api/demo-checkout/notifications**'])
       await page.route(pattern, async (route) => {
         const incoming = new URL(route.request().url());
         const path = incoming.pathname.replace('/__hotsheet/project-api/demo-checkout', '');
@@ -140,7 +145,8 @@ test('HS2-5K3XFW replays host notifications while hidden and reconciles inbox ac
   const server = await realTicketServer();
   try {
     await mockProject(page);
-    // The stock HS2-ZP869N case covers legacy delivery. Here only the real host channel gets events.
+    // Only the real host channel delivers events: mockProject's own channels and idle legacy stream
+    // carry none (HS2-KDMHCQ).
     const apiPath = '/__hotsheet/project-api/demo-checkout';
     await page.route(`**${apiPath}/notifications**`, async (route) => {
       const incoming = new URL(route.request().url());
@@ -153,13 +159,6 @@ test('HS2-5K3XFW replays host notifications while hidden and reconciles inbox ac
       });
       await route.fulfill({ response });
     });
-    await page.route(`**${apiPath}/ws/poll*`, (route) =>
-      route.fulfill({ json: { cursor: 0, events: [], overflow: false } }),
-    );
-    await page.routeWebSocket(
-      (url) => url.pathname === `${apiPath}/ws/sync`,
-      () => {},
-    );
 
     const delivered: string[] = [];
     let peer: WebSocket | undefined;
@@ -382,22 +381,10 @@ test('opens the Workers workspace and its shared ticket summary (HS2-E9SR7R)', a
     }
     await route.fulfill({ json: response });
   };
-  let sourceCursor = 0;
-  const sourcePolls: Route[] = [];
-  await page.route('**/ws/poll*', (route) => {
-    if (!new URL(route.request().url()).searchParams.has('since'))
-      return route.fulfill({ json: { cursor: sourceCursor, events: [], overflow: false } });
-    sourcePolls.push(route);
-  });
   const emitSourceChange = async () => {
-    await expect.poll(() => sourcePolls.length).toBeGreaterThan(0);
-    await sourcePolls.shift()!.fulfill({
-      json: {
-        cursor: ++sourceCursor,
-        events: [ticketChangeEvent('updated', { connection_id: 'git-other', native_id: '01', slug: row.slug })],
-        overflow: false,
-      },
-    });
+    await publishTicketChange(
+      ticketChangeEvent('updated', { connection_id: 'git-other', native_id: '01', slug: row.slug }),
+    );
   };
   await page.route('**/__hotsheet/project-api/demo-checkout/providers', (route) =>
     route.fulfill({
@@ -695,10 +682,6 @@ test('HS2-53Q87P previews the selected GitHub Up Next source without counting it
   await mockProject(page);
   const providerId = 'synthetic-github-queue';
   const name = 'GitHub Synthetic Issues';
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.routeWebSocket(/\/__hotsheet\/project-api\/demo-checkout\/ws\/sync(?:\?|$)/u, (socket) => {
-    sockets.push(socket);
-  });
   await page.route('**/__hotsheet/project-api/demo-checkout/providers', (route) =>
     route.fulfill({
       json: [
@@ -803,15 +786,8 @@ test('HS2-53Q87P previews the selected GitHub Up Next source without counting it
   await preview.getByRole('button', { name: 'Refresh' }).click();
   await expect(preview).toContainText('No open issues are labeled Up Next.');
   expect(reads).toBe(2);
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
-  sockets.at(-1)!.send(
-    JSON.stringify({
-      cursor: 1,
-      store: providerId,
-      kind: 'changed',
-      id: '7',
-      slug: 'synthetic/issues#7',
-    }),
+  await publishTicketChange(
+    ticketChangeEvent('changed', { connection_id: providerId, native_id: '7', slug: 'synthetic/issues#7' }),
   );
   await expect(firstIssue).toBeVisible();
   expect(reads).toBe(3);
@@ -1957,6 +1933,9 @@ test('keeps workspace toolbar visibility responsive without CSS probe work durin
 /** Real application + event-shaped fixtures; only transport is replaced. */
 async function haltedSessionFixture(page: Page) {
   await mockProject(page);
+  // HS2-KDMHCQ: terminal kinds reach the page on Terminal control's channel (docs/40 §40.17).
+  mockTerminalControl = true;
+  const channels = projectChannels();
   let halt: { at: string; message: string; error_type: string } | undefined,
     question:
       | {
@@ -1971,17 +1950,14 @@ async function haltedSessionFixture(page: Page) {
         }
       | undefined,
     pending: ServerPermissionInfo[] = [],
-    failing = false,
-    cursor = 0;
+    failing = false;
   const questionAnswers: Array<{
     tool_use_id: string;
     at: string;
     answers?: Record<string, string>;
     native?: boolean;
   }> = [];
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
   const terminalGets: string[] = [];
-  const events: Array<ChangeEvent & { cursor: number }> = [];
   await page.route('**/terminals', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     terminalGets.push(new URL(route.request().url()).pathname);
@@ -2008,38 +1984,28 @@ async function haltedSessionFixture(page: Page) {
     question = undefined;
     await emit(terminalEvent('terminal_question', 'halt-worker'));
   });
-  await page.route('**/ws/poll*', (route) => {
-    const since = Number(new URL(route.request().url()).searchParams.get('since') ?? cursor);
-    return route.fulfill({ json: { cursor, events: events.filter((event) => event.cursor > since), overflow: false } });
-  });
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-    sockets.push(route);
-    route.onClose(() => {
-      const index = sockets.indexOf(route);
-      if (index >= 0) sockets.splice(index, 1);
-    });
-  });
   await page.routeWebSocket(/\/terminals\/[^/?]+\/attach(?:\?.*)?$/, (route) => {
     void route.close();
   });
+  // Terminal kinds reach Terminal control's `store:` topic; this permission nudge, from another
+  // project, the host channel's machine permissions.
   const emit = async (shape: ChangeEvent) => {
-    await expect.poll(() => sockets.length).toBeGreaterThan(0);
-    cursor += 1;
-    const event = { ...shape, cursor };
-    events.push(event);
-    for (const socket of sockets) socket.send(JSON.stringify(event));
+    const [channel, topic] = shape.kind.startsWith('terminal_')
+      ? (['terminal', 'store:'] as const)
+      : (['host', HOST_MACHINE_PERMISSIONS_TOPIC] as const);
+    await expect.poll(() => channels.followers(channel, topic)).toBeGreaterThan(0);
+    channels.publish({ ...shape });
   };
   return {
     terminalGets: () => [...terminalGets],
     questionAnswers: () => [...questionAnswers],
-    socketCount: () => sockets.length,
     reconnect: async () => {
-      const previous = new Set(sockets);
-      await Promise.all([...previous].map((socket) => socket.close({ code: 1012, reason: 'Synthetic reconnect' })));
-      await expect.poll(() => sockets.some((socket) => !previous.has(socket))).toBe(true);
+      const opened = channels.sockets();
+      expect(await channels.closeSockets('terminal')).toBeGreaterThan(0);
+      await expect.poll(() => channels.sockets()).toBeGreaterThan(opened);
+      await expect.poll(() => channels.followers('terminal', 'store:')).toBeGreaterThan(0);
     },
     beforeReload: () => {
-      sockets.splice(0);
       pending = [];
     },
     halt: async (at?: string) => {
@@ -2541,12 +2507,21 @@ test('opens a halted session in its originating project and follows another wind
   await page.route('**/__hotsheet/folders/choose', (route) => route.fulfill({ json: { path: '/work/other' } }));
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) => {
     const root = route.request().postDataJSON().root as string;
+    // Each project names its own Terminal control server, so each follows its own terminal channel
+    // and reads its own terminals (HS2-KDMHCQ).
     return route.fulfill({
       status: 201,
       json:
         root === '/work/other'
-          ? { ...project, id: 'other-checkout', root, name: 'other', apiPath: '/__hotsheet/project-api/other-checkout' }
-          : project,
+          ? {
+              ...project,
+              id: 'other-checkout',
+              root,
+              name: 'other',
+              apiPath: '/__hotsheet/project-api/other-checkout',
+              terminalControlServerId: 'other-terminal-control',
+            }
+          : { ...project, terminalControlServerId: 'demo-terminal-control' },
     });
   });
   await page.goto('/');
@@ -2554,14 +2529,16 @@ test('opens a halted session in its originating project and follows another wind
   await page.getByRole('button', { name: 'Add Project' }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
   await expect(page.getByRole('tab', { name: /^other/ })).toHaveAttribute('aria-selected', 'true');
-  await expect.poll(() => fixture.terminalGets().length).toBe(2);
-  expect(new Set(fixture.terminalGets()).size).toBe(2);
-  await expect.poll(fixture.socketCount).toBe(2);
+  await expect.poll(() => new Set(fixture.terminalGets()).size).toBe(2);
+  await expect.poll(() => projectChannels().followers('terminal', 'store:')).toBe(2);
+  // Each terminal channel's first welcome also rereads its project's terminals; the halt then
+  // rereads both projects' again.
+  await expect.poll(() => fixture.terminalGets().length).toBe(4);
   await fixture.halt('origin-project');
   const popup = page.getByRole('dialog', { name: 'AI session halted' });
   await expect(popup.locator('.notification-card__identity')).toContainText('Claude worker');
   await expect(popup.locator('.notification-card__project')).toContainText('demo');
-  await expect.poll(() => fixture.terminalGets().length).toBe(4);
+  await expect.poll(() => new Set(fixture.terminalGets().slice(4)).size).toBe(2);
   await popup.getByRole('button', { name: 'Open session' }).click();
   await expect(page.getByRole('tab', { name: /^demo/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('[data-tab-kind="terminal"][data-terminal-id="halt-worker"]')).toHaveAttribute(
@@ -2641,10 +2618,10 @@ test('deduplicates actual server halt episodes, preserves duplicate timestamps, 
       .toBe('/work/demo');
     await mockProject(page);
     await routeProjectChangeSocket(page, server);
-    for (const pattern of [
-      '**/__hotsheet/project-api/demo-checkout/terminals**',
-      '**/__hotsheet/project-api/demo-checkout/ws/poll*',
-    ])
+    // HS2-KDMHCQ: terminal kinds reach the page on Terminal control's channel, piped to the server.
+    mockTerminalControl = true;
+    await proxyProjectChannelPolls(page, server);
+    for (const pattern of ['**/__hotsheet/project-api/demo-checkout/terminals**'])
       await page.route(pattern, async (route) => {
         const incoming = new URL(route.request().url()),
           path = incoming.pathname.replace('/__hotsheet/project-api/demo-checkout', '');
@@ -2961,12 +2938,125 @@ async function selectDemoTicket(page: import('@playwright/test').Page) {
  * saved default starts with nothing skipped, as on the real server.
  */
 let mockDefaultLaunch: { tool: string; launch: Record<string, unknown> } | undefined;
+type ProjectChannels = Awaited<ReturnType<typeof mockProjectChannels>>;
+/**
+ * HS2-KDMHCQ: the mocked project's channels, which `mockProject` installs. Change events reach the
+ * page on them (docs/40 §40.21), never on the legacy change stream.
+ */
+let mockChannels: ProjectChannels | undefined;
+const projectChannels = () => defined(mockChannels, 'the mocked project channels');
+/** HS2-KDMHCQ: the project open answer names a Terminal control server, so terminal kinds reach the page. */
+let mockTerminalControl = false;
+/** HS2-KDMHCQ: while true, the mocked channels refuse sockets and fail polls, as an unreachable server does. */
+let mockChannelsDown = false;
+/**
+ * HS2-KDMHCQ: while true, the mocked server's own drive events are recorded but not published, so a
+ * case that scripts a turn's events itself sees only those, as its idle legacy poll stub once did.
+ */
+let mockDriveEventsMuted = false;
+
+/** Publish a ticket-channel change once the page follows the project's store events (HS2-KDMHCQ). */
+async function publishTicketChange(event: FixtureChangeEvent) {
+  const channels = projectChannels();
+  await expect.poll(() => channels.followers('tickets', 'store:*')).toBeGreaterThan(0);
+  return channels.publish(event);
+}
+
+/** Wait until the page follows its project's ticket changes and permission nudges (HS2-KDMHCQ). */
+async function expectProjectChannelsFollowed() {
+  const channels = projectChannels();
+  await expect
+    .poll(() => channels.followers('tickets', 'store:*') > 0 && channels.followers('host', HOST_PERMISSIONS_TOPIC) > 0)
+    .toBe(true);
+}
+
+/**
+ * Publish a host-channel change once the page follows `topic` there: `store:*` for turn events,
+ * activity and announcements, `permissions` for this project's permission nudges (HS2-KDMHCQ).
+ */
+async function publishHostChange(event: FixtureChangeEvent, topic: string = HOST_STORE_EVENTS_TOPIC) {
+  const channels = projectChannels();
+  await expect.poll(() => channels.followers('host', topic)).toBeGreaterThan(0);
+  return channels.publish(event);
+}
+
+/**
+ * HS2-KDMHCQ: a real-server case's channel long polls (the socket's fallback, docs/40 §40.2) reach its
+ * server as the project bridge sends them: a tickets poll from a tab that names itself in the
+ * checkout scope. The sockets are piped by `routeProjectChangeSocket`.
+ */
+async function proxyProjectChannelPolls(page: Page, server: { url: string; secret: string; checkoutId: string }) {
+  await page.route(
+    /\/__hotsheet\/project-api\/demo-checkout\/rt\/(?:tickets|host|terminal)\/poll(?:\?|$)/u,
+    async (route) => {
+      const incoming = new URL(route.request().url()),
+        path = incoming.pathname.replace('/__hotsheet/project-api/demo-checkout', ''),
+        query = new URLSearchParams(incoming.search);
+      query.delete('scope');
+      query.delete('checkout');
+      if (path === '/rt/tickets/poll' && query.getAll('client').length === 1) {
+        query.set('scope', 'checkout');
+        query.set('checkout', server.checkoutId);
+      } else query.delete('client');
+      try {
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}?${query}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+          timeout: 60_000,
+        });
+        await route.fulfill({ response });
+      } catch {
+        await route.abort().catch(() => undefined);
+      }
+    },
+  );
+}
+
+/**
+ * HS2-KDMHCQ: pipe the mocked project's host channel socket to a real server, as the bridge binds it.
+ * A case that jumps a fake clock past the server's real-time heartbeats sees its `welcome` name none,
+ * so the page does not read the quiet socket as dead mid-jump.
+ */
+async function pipeHostChannel(
+  page: Page,
+  server: { url: string; secret: string; checkoutId: string },
+  options: { heartbeats: boolean },
+) {
+  const upstreamUrl = new URL('/rt/host/ws', server.url);
+  upstreamUrl.protocol = 'ws:';
+  upstreamUrl.searchParams.set('secret', server.secret);
+  upstreamUrl.searchParams.set('checkout', server.checkoutId);
+  await page.routeWebSocket(
+    (url) => url.pathname === providerHostSocketPath(project.id),
+    (socket) => {
+      const upstream = openUpstreamSocket(socket, upstreamUrl);
+      if (!upstream) return;
+      const pending: Array<string | Buffer> = [];
+      socket.onMessage((message) => {
+        if (upstream.readyState === WebSocket.OPEN) upstream.send(message);
+        else pending.push(message);
+      });
+      upstream.on('open', () => {
+        for (const message of pending.splice(0)) upstream.send(message);
+      });
+      upstream.on('message', (message: Buffer, binary) => {
+        if (upstream.readyState !== WebSocket.OPEN || binary) return;
+        const frame = JSON.parse(message.toString('utf8')) as { type: string; heartbeat_ms?: number };
+        if (frame.type === 'welcome' && !options.heartbeats) frame.heartbeat_ms = 0;
+        socket.send(JSON.stringify(frame));
+      });
+    },
+  );
+}
+
 let mockDriveContext:
   | {
       reading: Record<string, unknown> | null;
       reads: number;
       push: (event: { kind: string; id: string; slug: string }) => void;
       connections: () => ReadonlyArray<{ id: string; tool: string }>;
+      /** The drive events published so far, with their ring positions (HS2-KDMHCQ). */
+      events: () => readonly FixtureChangeEvent[];
     }
   | undefined;
 
@@ -3113,19 +3203,45 @@ async function mockProject(
   // that clock in the HTTP Date header, as every real server's response does.
   let mockServerSkewMs: number | undefined;
   let toolConnections: MockToolConnection[] = [],
-    driveCursor = 0,
     drivePermissions: ServerPermissionInfo[] = [];
-  const driveEvents: MockDriveEvent[] = [];
-  // Long polls held open until an event arrives, as the real server holds them (HS2-6H4M85).
-  const drivePollWaiters = new Set<() => void>();
+  // HS2-KDMHCQ: drive events reach the page on the project's channels, installed after the catch-all
+  // route below; each is recorded with the change-ring position it was published at.
+  const live: { channels?: ProjectChannels } = {};
+  const driveEvents: FixtureChangeEvent[] = [];
   // Permission nudges carry the asking project's identity; other drive events the primary store.
   const driveStore = '/work/demo.hs2';
-  const pushDriveEvent = (event: Omit<MockDriveEvent, 'cursor' | 'store'> & { store?: string }) => {
-    driveCursor += 1;
-    driveEvents.push({ cursor: driveCursor, store: driveStore, ...event });
-    for (const wake of [...drivePollWaiters]) wake();
+  // A turn's events reach the page after the server answered its turn request, as a real server's
+  // asynchronous turn reports them; the legacy mock's held long poll delivered them after it too.
+  let answering: { request: import('@playwright/test').Request; events: FixtureChangeEvent[] } | undefined;
+  const publishDriveEvent = (event: FixtureChangeEvent) => {
+    if (mockDriveEventsMuted) driveEvents.push(event);
+    else driveEvents.push(defined(live.channels, 'the mocked project channels').publish(event));
   };
+  const pushDriveEvent = (event: Omit<MockDriveEvent, 'cursor' | 'store'> & { store?: string }) => {
+    const recorded = { store: driveStore, ...event };
+    if (answering) answering.events.push(recorded);
+    else publishDriveEvent(recorded);
+  };
+  // A page whose channels moved to the long poll follows them once its polls resume.
+  const answered = async (request: import('@playwright/test').Request) => {
+    if (answering?.request !== request) return;
+    const { events } = answering;
+    answering = undefined;
+    const channels = defined(live.channels, 'the mocked project channels'),
+      topic = `store:${driveStore}`;
+    await expect
+      .poll(() => channels.following('tickets', topic) && channels.following('host', topic))
+      .toBe(true)
+      .catch(() => undefined);
+    for (const event of events) publishDriveEvent(event);
+  };
+  page.on('requestfinished', (request) => void answered(request));
+  page.on('requestfailed', (request) => void answered(request));
   mockDefaultLaunch = undefined;
+  mockChannels = undefined;
+  mockTerminalControl = false;
+  mockChannelsDown = false;
+  mockDriveEventsMuted = false;
   mockDriveContext = {
     reading: null,
     reads: 0,
@@ -3133,10 +3249,12 @@ async function mockProject(
       pushDriveEvent(event);
     },
     connections: () => toolConnections,
+    events: () => driveEvents,
   };
+  // The same change again, at its recorded ring position, as a second transport's copy would arrive.
   const replayLastDriveEvent = () => {
     const event = driveEvents.at(-1);
-    if (event) driveEvents.push({ ...event });
+    if (event) live.channels?.publish({ ...event });
   };
   const driveEvent = (connection: MockToolConnection) => {
     pushDriveEvent({ kind: 'drive_updated', id: connection.id, slug: connection.tool });
@@ -3285,7 +3403,9 @@ async function mockProject(
             hs1DatabasePath: '/work/demo/.hotsheet/db',
             hs1PostgresVersion: '17',
           }
-        : project;
+        : mockTerminalControl
+          ? { ...project, terminalControlServerId: 'demo-terminal-control' }
+          : project;
       return route.fulfill({
         status: 201,
         json: ticketSourceConfigured ? opened : { ...opened, stores: [], needsTicketSetup: true },
@@ -3678,6 +3798,7 @@ async function mockProject(
     }
     const driveTurn = path.match(/\/drive\/connections\/([^/]+)\/turns$/);
     if (driveTurn && request.method() === 'POST') {
+      answering = { request, events: [] };
       const id = decodeURIComponent(defined(driveTurn[1])),
         current = toolConnections.find((item) => item.id === id)!,
         body = request.postDataJSON(),
@@ -4123,36 +4244,6 @@ async function mockProject(
     const commandRun = path.match(/\/command-runs\/([^/]+)$/);
     if (commandRun && request.method() === 'GET')
       return route.fulfill({ json: commandRuns.find((item) => item.id === commandRun[1]) });
-    if (path.endsWith('/ws/poll') && request.method() === 'GET') {
-      const rawSince = url.searchParams.get('since');
-      if (rawSince === null) return route.fulfill({ json: { cursor: driveCursor, events: [], overflow: false } });
-      const since = Number(rawSince),
-        respond = () => {
-          const events = driveEvents.filter((event) => event.cursor > since);
-          // Each poll has its own cursor. Keep events available to simultaneous readers,
-          // as the real server does; otherwise another reader can steal a turn's done event.
-          return { cursor: events.length ? driveCursor : since, events, overflow: false };
-        };
-      const immediate = respond();
-      // Like the real server, hold an empty poll until an event arrives or its `timeout_ms` runs out
-      // (HS2-6H4M85). A fixed one-second hold returned early, which the client correctly treats as a
-      // server that ignored the timeout: it then waited out its WebSocket retry window with no poll
-      // open, so an event could reach the page tens of seconds late, or mid-way through a fake-clock
-      // jump, where its stamp reads as a server clock running behind.
-      const timeoutMs = Math.min(Number(url.searchParams.get('timeout_ms') ?? 25_000), 25_000);
-      if (immediate.events.length || !(timeoutMs > 0)) return route.fulfill({ json: immediate });
-      await new Promise<void>((resolve) => {
-        const wake = () => {
-          clearTimeout(timer);
-          drivePollWaiters.delete(wake);
-          resolve();
-        };
-        const timer = setTimeout(wake, timeoutMs);
-        drivePollWaiters.add(wake);
-      });
-      // The page may have closed or aborted the poll while it was held.
-      return route.fulfill({ json: respond() }).catch(() => undefined);
-    }
     if (path.endsWith('/repository/status'))
       return route.fulfill({
         json: {
@@ -4687,10 +4778,32 @@ async function mockProject(
   await routeAllFeaturesOn(page);
   // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
   await routeEmptyJobs(page);
+  // HS2-KDMHCQ: change events arrive on the projects' channels, as they will once the legacy change
+  // stream is gone (docs/40 §40.21); while the client still runs that stream it stays idle. Like the
+  // legacy mock before them, every mocked project's channels carry the published events. The mock
+  // sends no heartbeats and many cases jump a fake clock, so its welcomes name none.
+  live.channels = await mockProjectChannels(page, {
+    project: project.id,
+    channels: ['tickets', 'host', 'terminal'],
+    anyProject: true,
+    down: () => mockChannelsDown,
+    heartbeatMs: 0,
+    sockets: !fakeSocketPages.has(page),
+  });
+  mockChannels = live.channels;
+  await idleLegacyChangePoll(page);
   return patches;
 }
 
+/**
+ * Pages whose `WebSocket` is the fake below. Their mocked channels serve no sockets: Playwright's
+ * socket routing wraps the page's `WebSocket`, fake included, and broke the fake terminal frames
+ * (HS2-KDMHCQ).
+ */
+const fakeSocketPages = new WeakSet<Page>();
+
 async function installFakeTerminalSockets(page: import('@playwright/test').Page, followClaims = false) {
+  fakeSocketPages.add(page);
   await page.addInitScript(
     ({ followClaims }) => {
       const sockets: FakeTerminalSocket[] = [];
@@ -4706,6 +4819,21 @@ async function installFakeTerminalSockets(page: import('@playwright/test').Page,
         constructor(public url: string) {
           super();
           sockets.push(this);
+          // HS2-KDMHCQ: a project change channel's socket is refused, as the Vite bridge refuses a
+          // mocked project's, so the channel moves to its long poll, which the mocked project serves.
+          // The channel listens through its `on…` handler properties.
+          if (new URL(url).pathname.includes('/rt/')) {
+            setTimeout(() => {
+              this.readyState = FakeTerminalSocket.CLOSED;
+              const refused = this as unknown as {
+                onerror?: ((event: Event) => void) | null;
+                onclose?: ((event: CloseEvent) => void) | null;
+              };
+              refused.onerror?.(new Event('error'));
+              refused.onclose?.(new CloseEvent('close', { code: 1006 }));
+            });
+            return;
+          }
           setTimeout(() => {
             this.readyState = FakeTerminalSocket.OPEN;
             this.dispatchEvent(new Event('open'));
@@ -11564,10 +11692,10 @@ test('shows a real terminal hook report separately from MCP and bridge reachabil
       .toBe('/work/demo');
     await mockProject(page);
     await routeProjectChangeSocket(page, server);
-    for (const pattern of [
-      '**/__hotsheet/project-api/demo-checkout/terminals**',
-      '**/__hotsheet/project-api/demo-checkout/ws/poll*',
-    ])
+    // HS2-KDMHCQ: terminal kinds reach the page on Terminal control's channel, piped to the server.
+    mockTerminalControl = true;
+    await proxyProjectChannelPolls(page, server);
+    for (const pattern of ['**/__hotsheet/project-api/demo-checkout/terminals**'])
       await page.route(pattern, async (route) => {
         const incoming = new URL(route.request().url()),
           path = incoming.pathname.replace('/__hotsheet/project-api/demo-checkout', '');
@@ -11644,10 +11772,10 @@ test('marks a terminal whose AI session halted on an API error and clears it on 
       .toBe('/work/demo');
     await mockProject(page);
     await routeProjectChangeSocket(page, server);
-    for (const pattern of [
-      '**/__hotsheet/project-api/demo-checkout/terminals**',
-      '**/__hotsheet/project-api/demo-checkout/ws/poll*',
-    ])
+    // HS2-KDMHCQ: terminal kinds reach the page on Terminal control's channel, piped to the server.
+    mockTerminalControl = true;
+    await proxyProjectChannelPolls(page, server);
+    for (const pattern of ['**/__hotsheet/project-api/demo-checkout/terminals**'])
       await page.route(pattern, async (route) => {
         const incoming = new URL(route.request().url()),
           path = incoming.pathname.replace('/__hotsheet/project-api/demo-checkout', '');
@@ -11817,10 +11945,10 @@ test('recovers a missing Codex connection when its interactive permission hook r
       .toBe('/work/demo');
     await mockProject(page);
     await routeProjectChangeSocket(page, server);
-    for (const pattern of [
-      '**/__hotsheet/project-api/demo-checkout/terminals**',
-      '**/__hotsheet/project-api/demo-checkout/ws/poll*',
-    ])
+    // HS2-KDMHCQ: terminal kinds reach the page on Terminal control's channel, piped to the server.
+    mockTerminalControl = true;
+    await proxyProjectChannelPolls(page, server);
+    for (const pattern of ['**/__hotsheet/project-api/demo-checkout/terminals**'])
       await page.route(pattern, async (route) => {
         const incoming = new URL(route.request().url()),
           path = incoming.pathname.replace('/__hotsheet/project-api/demo-checkout', '');
@@ -11967,13 +12095,6 @@ test('warns when an AI tab never connects to Hot Sheet, and clears once it does 
   await page.clock.install();
   await mockProject(page);
   let connected = false;
-  const polls: Array<import('@playwright/test').Route> = [];
-  let cursor = 0;
-  await page.route(/\/ws\/poll/, (route) => {
-    if (!new URL(route.request().url()).searchParams.has('since'))
-      return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.route('**/__hotsheet/project-api/demo-checkout/terminals', (route) =>
     route.request().method() === 'GET'
       ? route.fulfill({
@@ -12025,15 +12146,7 @@ test('warns when an AI tab never connects to Hot Sheet, and clears once it does 
   // A permission request proves the hook reached the server. Even if its separate terminal
   // connection event is missed, this event refetches the terminal and clears the warning.
   connected = true;
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  cursor += 1;
-  await polls.shift()!.fulfill({
-    json: {
-      cursor,
-      events: [permissionAskedEvent('77')],
-      overflow: false,
-    },
-  });
+  await publishHostChange(permissionAskedEvent('77'), HOST_PERMISSIONS_TOPIC);
   await expect(tab).toHaveAttribute('data-ai-connection', 'connected');
   await expect(connection).toHaveAttribute('data-lucide', 'plug');
   await expect(tileConnection).toHaveAttribute('data-ai-connection', 'connected');
@@ -12069,10 +12182,10 @@ test('mirrors a stable non-80x24 PTY grid in the close-dialog preview through th
     // attach stream are the real server's.
     await mockProject(page);
     await routeProjectChangeSocket(page, server);
-    for (const pattern of [
-      '**/__hotsheet/project-api/demo-checkout/terminals**',
-      '**/__hotsheet/project-api/demo-checkout/ws/poll*',
-    ])
+    // HS2-KDMHCQ: terminal kinds reach the page on Terminal control's channel, piped to the server.
+    mockTerminalControl = true;
+    await proxyProjectChannelPolls(page, server);
+    for (const pattern of ['**/__hotsheet/project-api/demo-checkout/terminals**'])
       await page.route(pattern, async (route) => {
         const incoming = new URL(route.request().url()),
           path = incoming.pathname.replace('/__hotsheet/project-api/demo-checkout', '');
@@ -13397,10 +13510,10 @@ test('shares a terminal rename with other devices and restores it through the re
   const openOnRealServer = async (page: Page) => {
     await mockProject(page);
     await routeProjectChangeSocket(page, server);
-    for (const pattern of [
-      '**/__hotsheet/project-api/demo-checkout/terminals**',
-      '**/__hotsheet/project-api/demo-checkout/ws/poll*',
-    ])
+    // HS2-KDMHCQ: terminal kinds reach the page on Terminal control's channel, piped to the server.
+    mockTerminalControl = true;
+    await proxyProjectChannelPolls(page, server);
+    for (const pattern of ['**/__hotsheet/project-api/demo-checkout/terminals**'])
       await page.route(pattern, async (route) => {
         const incoming = new URL(route.request().url()),
           path = incoming.pathname.replace('/__hotsheet/project-api/demo-checkout', '');
@@ -14505,7 +14618,6 @@ test('refreshes repository status from the project long-poll stream without simp
   await mockProject(page);
   let ahead = 0,
     statusRequests = 0;
-  const pending: Array<import('@playwright/test').Route> = [];
   await page.route('**/repository/status', (route) => {
     statusRequests += 1;
     return route.fulfill({
@@ -14521,38 +14633,21 @@ test('refreshes repository status from the project long-poll stream without simp
       },
     });
   });
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor: 4, events: [], overflow: false } });
-    pending.push(route);
-  });
   await page.goto('/');
   await openMockedProject(page);
   const summary = page.locator('[data-component="repository-summary"]');
   await expect(summary.getByRole('button')).toHaveAccessibleName(/0 ahead/);
-  await expect.poll(() => pending.length).toBeGreaterThan(0);
   ahead = 3;
-  await pending.shift()!.fulfill({
-    json: {
-      cursor: 5,
-      events: [{ store: 'demo-checkout', kind: 'repository_changed', id: 'demo-checkout', slug: '' }],
-      overflow: false,
-    },
-  });
+  await publishTicketChange({ store: 'demo-checkout', kind: 'repository_changed', id: 'demo-checkout', slug: '' });
   await expect(summary.getByRole('button')).toHaveAccessibleName(/3 ahead/);
   expect(statusRequests).toBe(2);
-  for (let cursor = 6; cursor <= 8; cursor += 1) {
-    await expect.poll(() => pending.length).toBeGreaterThan(0);
+  for (let update = 0; update < 3; update += 1) {
     const ticketRefresh = page.waitForResponse((response) =>
       response.url().includes('/checkouts/demo-checkout/tickets'),
     );
-    await pending.shift()!.fulfill({
-      json: {
-        cursor,
-        events: [ticketChangeEvent('changed', { connection_id: 'demo-checkout', native_id: '01', slug: 'HS2-DEMO01' })],
-        overflow: false,
-      },
-    });
+    await publishTicketChange(
+      ticketChangeEvent('changed', { connection_id: 'demo-checkout', native_id: '01', slug: 'HS2-DEMO01' }),
+    );
     await ticketRefresh;
     expect(statusRequests).toBe(2);
     await expect(summary.getByRole('button')).toHaveAccessibleName(/3 ahead/);
@@ -14561,15 +14656,8 @@ test('refreshes repository status from the project long-poll stream without simp
   await expect(page.locator('[data-component="server-busy-bars"]')).toHaveAttribute('data-visible', 'false');
   await summary.screenshot({ path: 'target/visual-captures/hs2-tr9369-proactive-repository-status.png' });
   await page.screenshot({ path: 'target/visual-captures/hs2-q17w3p-after-ticket-updates.png' });
-  await expect.poll(() => pending.length).toBeGreaterThan(0);
   ahead = 4;
-  await pending.shift()!.fulfill({
-    json: {
-      cursor: 9,
-      events: [{ store: 'demo-checkout', kind: 'repository_changed', id: 'demo-checkout', slug: '' }],
-      overflow: false,
-    },
-  });
+  await publishTicketChange({ store: 'demo-checkout', kind: 'repository_changed', id: 'demo-checkout', slug: '' });
   await expect(summary.getByRole('button')).toHaveAccessibleName(/4 ahead/);
   expect(statusRequests).toBe(3);
 });
@@ -15477,12 +15565,6 @@ test('shows the compact confidence pill on completed list rows and board cards a
         : rows,
     });
   });
-  const polls: import('@playwright/test').Route[] = [];
-  await page.route('**/ws/poll*', (route) => {
-    if (new URL(route.request().url()).searchParams.get('since') === null)
-      return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await openMockedProject(page);
@@ -15522,39 +15604,24 @@ test('shows the compact confidence pill on completed list rows and board cards a
 
   // An agent corrects the score; the change stream refreshes the card's pill and band.
   done = { ...done, latest_confidence: 61 };
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  await polls.shift()!.fulfill({
-    json: {
-      cursor: 2,
-      events: [ticketChangeEvent('updated', { connection_id: 'demo-checkout', native_id: '06', slug: 'HS2-DONE01' })],
-      overflow: false,
-    },
-  });
+  await publishTicketChange(
+    ticketChangeEvent('updated', { connection_id: 'demo-checkout', native_id: '06', slug: 'HS2-DONE01' }),
+  );
   await assertPills('61%', 'partial');
   // Reopening removes the pill; scoring the open ticket again stays hidden until done.
   done = { ...done, status: 'started', latest_confidence: undefined };
   open = { ...open, latest_confidence: 99 };
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  await polls.shift()!.fulfill({
-    json: {
-      cursor: 3,
-      events: [ticketChangeEvent('updated', { connection_id: 'demo-checkout', native_id: '06', slug: 'HS2-DONE01' })],
-      overflow: false,
-    },
-  });
+  await publishTicketChange(
+    ticketChangeEvent('updated', { connection_id: 'demo-checkout', native_id: '06', slug: 'HS2-DONE01' }),
+  );
   await expect(pillOf('HS2-DONE01')).toHaveCount(0);
   await expect(pillOf('HS2-DEMO01')).toHaveCount(0);
 
   // Narrow list: the pill stays inside the row without overflow.
   done = { ...done, status: 'completed', latest_confidence: 88 };
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  await polls.shift()!.fulfill({
-    json: {
-      cursor: 4,
-      events: [ticketChangeEvent('updated', { connection_id: 'demo-checkout', native_id: '06', slug: 'HS2-DONE01' })],
-      overflow: false,
-    },
-  });
+  await publishTicketChange(
+    ticketChangeEvent('updated', { connection_id: 'demo-checkout', native_id: '06', slug: 'HS2-DONE01' }),
+  );
   await page.getByLabel('List View').click();
   await page.setViewportSize({ width: 390, height: 844 });
   const narrowPill = pillOf('HS2-DONE01').first();
@@ -15611,12 +15678,6 @@ test('shows the live claim and its ETA in the inspector and reader headers and c
     });
   });
   await routeAllFeaturesOn(page);
-  const polls: import('@playwright/test').Route[] = [];
-  await page.route('**/ws/poll*', (route) => {
-    if (new URL(route.request().url()).searchParams.get('since') === null)
-      return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await openMockedProject(page);
@@ -15646,14 +15707,9 @@ test('shows the live claim and its ETA in the inspector and reader headers and c
 
   // Releasing the claim clears the notice from both open surfaces through the change stream.
   claimed = false;
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  await polls.shift()!.fulfill({
-    json: {
-      cursor: 2,
-      events: [ticketChangeEvent('released', { connection_id: 'demo-checkout', native_id: '01', slug: 'HS2-DEMO01' })],
-      overflow: false,
-    },
-  });
+  await publishTicketChange(
+    ticketChangeEvent('released', { connection_id: 'demo-checkout', native_id: '01', slug: 'HS2-DEMO01' }),
+  );
   await expect(readerNotice).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(reader).toBeHidden();
@@ -15710,12 +15766,6 @@ test('shows ETA progress on actively claimed tickets in list and column views an
         : rows,
     });
   });
-  const polls: import('@playwright/test').Route[] = [];
-  await page.route('**/ws/poll*', (route) => {
-    if (new URL(route.request().url()).searchParams.get('since') === null)
-      return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await openMockedProject(page);
@@ -15750,14 +15800,9 @@ test('shows ETA progress on actively claimed tickets in list and column views an
 
   // The worker re-estimates on renew; the change stream refreshes the row's estimate.
   estimated = { ...estimated, claim_eta_at: minutes(120) };
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  await polls.shift()!.fulfill({
-    json: {
-      cursor: 2,
-      events: [ticketChangeEvent('renewed', { connection_id: 'demo-checkout', native_id: '01', slug: 'HS2-DEMO01' })],
-      overflow: false,
-    },
-  });
+  await publishTicketChange(
+    ticketChangeEvent('renewed', { connection_id: 'demo-checkout', native_id: '01', slug: 'HS2-DEMO01' }),
+  );
   const renewedEstimate = /~(1h 5[89]m|2h) left/;
   await expect(estimateEta).toHaveText(renewedEstimate);
 
@@ -16510,7 +16555,8 @@ test('HS2-WHW46N two open clients reconcile advisory claim, conflict, provisiona
   try {
     const other = await otherContext.newPage();
     const clients = [page, other];
-    const sockets = new Map<typeof page, import('@playwright/test').WebSocketRoute>();
+    // HS2-KDMHCQ: each client's mocked server publishes the change on its project's channels.
+    const channelsOf = new Map<typeof page, ProjectChannels>();
     const empty: AdvisoryClaimStatus = {
       projection: { claims: [], conflicted: false, invalid_markers: 0 },
       provisional: false,
@@ -16529,22 +16575,13 @@ test('HS2-WHW46N two open clients reconcile advisory claim, conflict, provisiona
       title: 'Advisory process ticket',
     };
     let advisory: AdvisoryClaimStatus = empty;
-    let cursor = 0;
     const publish = () => {
-      const event = {
-        cursor: ++cursor,
-        store: 'demo-checkout',
-        kind: 'advisory_claim_changed',
-        id: 'jira-1',
-        slug: 'PROJ-7',
-      };
-      for (const socket of sockets.values()) socket.send(JSON.stringify(event));
+      const event = { store: 'demo-checkout', kind: 'advisory_claim_changed', id: 'jira-1', slug: 'PROJ-7' };
+      for (const channels of channelsOf.values()) channels.publish(event);
     };
     for (const client of clients) {
       await mockProject(client);
-      await client.routeWebSocket(/\/ws\/sync(?:\?|$)/, (socket) => {
-        sockets.set(client, socket);
-      });
+      channelsOf.set(client, projectChannels());
       await client.route('**/providers', (route) =>
         route.fulfill({
           json: [
@@ -16616,7 +16653,9 @@ test('HS2-WHW46N two open clients reconcile advisory claim, conflict, provisiona
       await client.locator('[data-component="summary-row"][data-ticket-slug="JIRA-7"]').click();
       await expect(client.locator('#app-right-rail')).toContainText('No advisory process claim');
     }
-    await expect.poll(() => sockets.size).toBe(2);
+    await expect
+      .poll(() => [...channelsOf.values()].map((channels) => channels.followers('tickets', 'store:*') > 0))
+      .toEqual([true, true]);
     const firstNotice = page.locator('#app-right-rail');
     const secondNotice = other.locator('#app-right-rail');
     await firstNotice.getByRole('button', { name: 'Claim Advisory' }).click();
@@ -17839,11 +17878,6 @@ test('keeps a persistently failed project remembered without obscuring a success
 });
 
 test('projects background AI activity without rerendering the closed conversation surface', async ({ page }) => {
-  let settledPolls = 0;
-  page.on('request', (request) => {
-    const url = new URL(request.url());
-    if (url.pathname.endsWith('/ws/poll') && url.searchParams.has('since')) settledPolls += 1;
-  });
   await mockProject(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
@@ -17856,7 +17890,8 @@ test('projects background AI activity without rerendering the closed conversatio
   await page.locator('[data-action="toggle-terminal-drawer"]').click();
   await page.waitForTimeout(300);
   await expect(page.locator('[data-component="ai-conversation"]')).toHaveCount(0);
-  await expect.poll(() => settledPolls).toBeGreaterThanOrEqual(2);
+  // The turn's events arrive on the project's host channel (HS2-KDMHCQ).
+  await expect.poll(() => projectChannels().followers('host', HOST_STORE_EVENTS_TOPIC)).toBeGreaterThan(0);
   await resetRenderMetrics(page);
   await page.evaluate(async () => {
     await fetch('/__hotsheet/project-api/demo-checkout/drive/connections/hotsheet-sidebar-codex-demo-checkout/turns', {
@@ -17879,17 +17914,10 @@ test('defers ticket refresh without hiding an open metadata popup', async ({ pag
   await mockProject(page);
   const boardMarkup = () =>
     page.locator('[data-column-id]').evaluateAll((nodes) => nodes.map((node) => node.outerHTML));
-  let rows = [row, notStartedRow],
-    cursor = 0;
-  const polls: Array<import('@playwright/test').Route> = [];
+  let rows = [row, notStartedRow];
   await page.route(/\/tickets(?:\?.*)?$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: ticketsJson(route.request(), rows) }) : route.fallback(),
   );
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.goto('/');
   await openMockedProject(page);
   await page.getByLabel('Columns View').click();
@@ -17920,17 +17948,9 @@ test('defers ticket refresh without hiding an open metadata popup', async ({ pag
   const incoming = { ...startedRow2, slug: 'HS2-INCOMING', title: 'Incoming while choosing' };
   const boardBeforeIncoming = await boardMarkup();
   rows = [...rows, incoming];
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  cursor += 1;
-  await polls.shift()!.fulfill({
-    json: {
-      cursor,
-      events: [
-        ticketChangeEvent('created', { connection_id: 'git-local', native_id: incoming.id, slug: incoming.slug }),
-      ],
-      overflow: false,
-    },
-  });
+  await publishTicketChange(
+    ticketChangeEvent('created', { connection_id: 'git-local', native_id: incoming.id, slug: incoming.slug }),
+  );
   await page.waitForTimeout(300);
   await expect
     .poll(() =>
@@ -17959,7 +17979,6 @@ test('defers ticket refresh without hiding an open metadata popup', async ({ pag
     )
     .toBe(false);
   await expect(page.locator('[data-ticket-slug="HS2-INCOMING"]')).toBeVisible();
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'New ticket…' }).click();
   const composer = page.getByRole('dialog', { name: 'Create ticket' }),
     category = composer.locator('kui-select[name="new-ticket-category"]');
@@ -17986,20 +18005,9 @@ test('defers ticket refresh without hiding an open metadata popup', async ({ pag
   const boardBeforeSelect = await boardMarkup();
   await resetRenderMetrics(page);
   rows = rows.map((item) => (item.slug === notStartedRow.slug ? { ...item, status: 'started' } : item));
-  cursor += 1;
-  await polls.shift()!.fulfill({
-    json: {
-      cursor,
-      events: [
-        ticketChangeEvent('updated', {
-          connection_id: 'git-local',
-          native_id: notStartedRow.id,
-          slug: notStartedRow.slug,
-        }),
-      ],
-      overflow: false,
-    },
-  });
+  await publishTicketChange(
+    ticketChangeEvent('updated', { connection_id: 'git-local', native_id: notStartedRow.id, slug: notStartedRow.slug }),
+  );
   await page.waitForTimeout(300);
   await expect
     .poll(() =>
@@ -19500,14 +19508,12 @@ test('finishes local ticket creation motion without redundantly reconciling its 
       searchSlugRow,
       searchDetailsRow,
     ],
-    cursor = 0,
     ticketGets = 0,
     eventDelivered = false,
     releaseCreate!: () => void;
   const createResponse = new Promise<void>((resolve) => {
-      releaseCreate = resolve;
-    }),
-    polls: Array<import('@playwright/test').Route> = [];
+    releaseCreate = resolve;
+  });
   await page.route(/\/tickets(?:\?.*)?$/, async (route) => {
     const request = route.request();
     if (request.method() === 'GET') {
@@ -19532,17 +19538,9 @@ test('finishes local ticket creation motion without redundantly reconciling its 
           updated_at: '2026-08-30T02:00:00Z',
         };
       authoritative = [created, ...authoritative];
-      while (polls.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
-      cursor += 1;
-      await polls.shift()!.fulfill({
-        json: {
-          cursor,
-          events: [
-            ticketChangeEvent('created', { connection_id: 'git-local', native_id: created.id, slug: created.slug }),
-          ],
-          overflow: false,
-        },
-      });
+      await publishTicketChange(
+        ticketChangeEvent('created', { connection_id: 'git-local', native_id: created.id, slug: created.slug }),
+      );
       eventDelivered = true;
       await createResponse;
       return route.fulfill({
@@ -19552,15 +19550,10 @@ test('finishes local ticket creation motion without redundantly reconciling its 
     }
     return route.fallback();
   });
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.goto('/');
   await openMockedProject(page);
   await page.getByLabel('Columns View').click();
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
+  await expect.poll(() => projectChannels().followers('tickets', 'store:*')).toBeGreaterThan(0);
   const readsBefore = ticketGets;
   await page.getByRole('button', { name: 'New ticket…' }).click();
   await page.getByRole('textbox', { name: 'Ticket Title' }).fill('Created while watch event arrives');
@@ -22432,13 +22425,6 @@ for (const width of [1280, 390]) {
     await mockProject(page);
     let pending: Array<Record<string, unknown>> = [];
     await page.route('**/permissions', (route) => route.fulfill({ json: pending }));
-    const polls: Array<import('@playwright/test').Route> = [];
-    let cursor = 0;
-    await page.route(/\/ws\/poll/, (route) => {
-      if (!new URL(route.request().url()).searchParams.has('since'))
-        return route.fulfill({ json: { cursor, events: [], overflow: false } });
-      polls.push(route);
-    });
     await page.goto('/');
     await openMockedProject(page);
     await page.locator('[data-component="quick-ticket-composer-launcher"]:visible').first().click();
@@ -22450,11 +22436,7 @@ for (const width of [1280, 390]) {
     pending = [
       pendingPermission({ id: 64, connection: 'codex-session', tool: 'Bash', action: 'cargo test', agent: 'codex' }),
     ];
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
-    cursor += 1;
-    await polls.shift()!.fulfill({
-      json: { cursor, events: [permissionAskedEvent('64')], overflow: false },
-    });
+    await publishHostChange(permissionAskedEvent('64'), HOST_PERMISSIONS_TOPIC);
     await expect(popup).toContainText('cargo test');
     await expect(title).toBeFocused();
     await expect.poll(() => popup.evaluate((element) => element.matches(':modal'))).toBe(false);
@@ -22481,13 +22463,6 @@ for (const width of [1280, 390]) {
     await mockProject(page);
     let pending: Array<Record<string, unknown>> = [];
     await page.route('**/permissions', (route) => route.fulfill({ json: pending }));
-    const polls: Array<import('@playwright/test').Route> = [];
-    let cursor = 0;
-    await page.route(/\/ws\/poll/, (route) => {
-      if (!new URL(route.request().url()).searchParams.has('since'))
-        return route.fulfill({ json: { cursor, events: [], overflow: false } });
-      polls.push(route);
-    });
     await page.goto('/');
     await openMockedProject(page);
     await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-DEMO01"]:visible').first().click();
@@ -22506,11 +22481,7 @@ for (const width of [1280, 390]) {
     pending = [
       pendingPermission({ id: 65, connection: 'codex-session', tool: 'Bash', action: 'cargo test', agent: 'codex' }),
     ];
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
-    cursor += 1;
-    await polls.shift()!.fulfill({
-      json: { cursor, events: [permissionAskedEvent('65')], overflow: false },
-    });
+    await publishHostChange(permissionAskedEvent('65'), HOST_PERMISSIONS_TOPIC);
     await expect(popup).toContainText('cargo test');
     await expect.poll(() => popup.evaluate((element) => element.matches(':popover-open'))).toBe(true);
     await expect(details).toBeFocused();
@@ -24999,16 +24970,15 @@ test('refreshes another client’s remembered answers when a rule is revoked or 
     scope: 'always',
   });
   // One shared server: both clients read the same remembered answers.
-  let rules = [rule('npm test'), rule('npm run lint')],
-    cursor = 0;
-  /** One client (its own browser profile): a mocked project, held long polls, and rule reads. */
+  let rules = [rule('npm test'), rule('npm run lint')];
+  /** One client (its own browser profile): a mocked project, its channels, and rule reads. */
   async function client() {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     contexts.push(context);
     const page = await context.newPage(),
-      polls: import('@playwright/test').Route[] = [],
       reads = { count: 0 };
     await mockProject(page);
+    const channels = projectChannels();
     await page.route('**/permissions', (route) => route.fulfill({ json: [] }));
     await page.route('**/permissions/rules', (route) => {
       if (route.request().method() === 'DELETE') {
@@ -25019,30 +24989,19 @@ test('refreshes another client’s remembered answers when a rule is revoked or 
       reads.count += 1;
       return route.fulfill({ json: rules });
     });
-    await page.route('**/ws/poll*', (route) => {
-      if (new URL(route.request().url()).searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor, events: [], overflow: false } });
-      polls.push(route);
-    });
     await page.goto('/');
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
     await page.getByRole('button', { name: 'Permissions' }).click();
     const remembered = page.locator('[data-component="permission-rules-settings"]');
     await expect(remembered.locator('[data-permission-rule-scope="always"]')).toHaveCount(2);
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
-    return { page, polls, reads, remembered };
+    await expect.poll(() => channels.followers('host', HOST_MACHINE_PERMISSIONS_TOPIC)).toBeGreaterThan(0);
+    return { page, channels, reads, remembered };
   }
-  /** The server publishes `permission_rules_changed` to a client's waiting long poll. */
+  /** The server publishes `permission_rules_changed` on a client's host channel (HS2-KDMHCQ). */
   const publishRulesChanged = async (target: Awaited<ReturnType<typeof client>>) => {
-    cursor += 1;
-    await target.polls.shift()!.fulfill({
-      json: {
-        cursor,
-        events: [{ store: '/work/demo.hs2', kind: 'permission_rules_changed', id: '', slug: '' }],
-        overflow: false,
-      },
-    });
+    await expect.poll(() => target.channels.followers('host', HOST_MACHINE_PERMISSIONS_TOPIC)).toBeGreaterThan(0);
+    target.channels.publish({ store: '/work/demo.hs2', kind: 'permission_rules_changed', id: '', slug: '' });
   };
   const first = await client(),
     second = await client();
@@ -25066,7 +25025,6 @@ test('refreshes another client’s remembered answers when a rule is revoked or 
 
   // A rule remembered elsewhere appears the same way.
   rules = [...rules, rule('cargo test')];
-  await expect.poll(() => second.polls.length).toBeGreaterThan(0);
   await publishRulesChanged(second);
   await expect(second.remembered).toContainText('cargo test');
   expect(second.reads.count).toBe(secondReads + 2);
@@ -25136,13 +25094,6 @@ for (const width of [1280, 390]) {
         json: { connection: 'codex-session', decision: 'allow', persisted: answer.scope === 'always' },
       });
     });
-    const polls: Route[] = [];
-    let cursor = 0;
-    await page.route('**/ws/poll*', (route) => {
-      if (new URL(route.request().url()).searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor, events: [], overflow: false } });
-      polls.push(route);
-    });
     await page.setViewportSize({ width, height: 800 });
     // HS2-ESDMAV: each setup step waits on its own state, so a stall under full-gate load names the step that
     // stalled instead of surfacing later as a board that never rendered.
@@ -25170,7 +25121,7 @@ for (const width of [1280, 390]) {
     );
     expect(before[0]).toBeGreaterThan(0);
     expect(before[1]).toBeGreaterThan(0);
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
+    await expectProjectChannelsFollowed();
     pending = [
       pendingPermission({
         id: 61,
@@ -25181,10 +25132,7 @@ for (const width of [1280, 390]) {
         always_allow_supported: true,
       }),
     ];
-    cursor += 1;
-    await polls.shift()!.fulfill({
-      json: { cursor, events: [permissionAskedEvent('61')], overflow: false },
-    });
+    await publishHostChange(permissionAskedEvent('61'), HOST_PERMISSIONS_TOPIC);
     await expect(popup).toBeVisible();
     await expect.poll(() => columns.evaluateAll((nodes) => nodes.map((node) => node.scrollTop))).toEqual(before);
     await page.screenshot({
@@ -25195,15 +25143,10 @@ for (const width of [1280, 390]) {
     if (width === 1280) await popup.getByRole('button', { name: 'Confirm Always Allow' }).click();
     await expect(popup).toHaveCount(0);
     await expect.poll(() => columns.evaluateAll((nodes) => nodes.map((node) => node.scrollTop))).toEqual(before);
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
-    cursor += 1;
-    await polls.shift()!.fulfill({
-      json: {
-        cursor,
-        events: [permissionAnsweredEvent('61', width === 1280 ? 'allow:always' : 'allow:once')],
-        overflow: false,
-      },
-    });
+    await publishHostChange(
+      permissionAnsweredEvent('61', width === 1280 ? 'allow:always' : 'allow:once'),
+      HOST_PERMISSIONS_TOPIC,
+    );
     await waitForSettledMotion(page);
     await expect.poll(() => columns.evaluateAll((nodes) => nodes.map((node) => node.scrollTop))).toEqual(before);
     await page.screenshot({
@@ -25225,18 +25168,11 @@ test('renders exactly once when the long poll announces a permission request', a
     always_allow_supported: boolean;
   }> = [];
   await page.route('**/permissions', (route) => route.fulfill({ json: pending }));
-  const polls: Array<import('@playwright/test').Route> = [];
-  let cursor = 0;
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.goto('/');
   await openMockedProject(page);
   await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toBeVisible();
   await expect(page.locator('#app-loading-indicator')).toHaveCount(0);
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
+  await expectProjectChannelsFollowed();
   await resetRenderMetrics(page);
   expect(await renderMetrics(page)).toEqual({ passes: 0, mutations: 0 });
   pending = [
@@ -25249,10 +25185,7 @@ test('renders exactly once when the long poll announces a permission request', a
       always_allow_supported: true,
     }),
   ];
-  cursor += 1;
-  await polls.shift()!.fulfill({
-    json: { cursor, events: [permissionAskedEvent('77')], overflow: false },
-  });
+  await publishHostChange(permissionAskedEvent('77'), HOST_PERMISSIONS_TOPIC);
   const popup = page.locator('[data-component="permission-request-popup"]');
   await expect(popup).toBeVisible();
   await expect(popup.locator('.notification-card__identity')).toHaveText('Codex');
@@ -25519,27 +25452,12 @@ test('hides a permission popup when its server disconnects and restores only liv
   await page.route('**/permissions', (route) =>
     offline ? route.fulfill({ status: 503, json: { error: 'offline' } }) : route.fulfill({ json: pending }),
   );
-  const polls: Array<import('@playwright/test').Route> = [];
-  let cursor = 0;
-  await page.route('**/ws/poll*', (route) => {
-    if (!new URL(route.request().url()).searchParams.has('since'))
-      return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.goto('/');
   await openMockedProject(page);
   const popup = page.locator('[data-component="permission-request-popup"]');
   await expect(popup).toContainText('cargo test');
   const announce = async (id: number) => {
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
-    cursor += 1;
-    await polls.shift()!.fulfill({
-      json: {
-        cursor,
-        events: [permissionAskedEvent(String(id))],
-        overflow: false,
-      },
-    });
+    await publishHostChange(permissionAskedEvent(String(id)), HOST_PERMISSIONS_TOPIC);
   };
   offline = true;
   await announce(91);
@@ -25558,22 +25476,15 @@ test('hides a permission popup when its server disconnects and restores only liv
 test('records externally resolved empty-action permissions in notification history', async ({ page }) => {
   await mockProject(page);
   let pending = [
-      pendingPermission({
-        id: 81,
-        connection: 'claude-tool-search',
-        tool: 'ToolSearch',
-        action: '',
-        always_allow_supported: true,
-      }),
-    ],
-    cursor = 0;
-  const polls: Array<import('@playwright/test').Route> = [];
+    pendingPermission({
+      id: 81,
+      connection: 'claude-tool-search',
+      tool: 'ToolSearch',
+      action: '',
+      always_allow_supported: true,
+    }),
+  ];
   await page.route('**/permissions', (route) => route.fulfill({ json: pending }));
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.goto('/');
   await openMockedProject(page);
   const popup = page.locator('[data-component="permission-request-popup"]');
@@ -25582,15 +25493,7 @@ test('records externally resolved empty-action permissions in notification histo
   pending = [];
   // The terminal answered it: the server withdraws the ask and emits an unanswered removal. An
   // empty collection may arrive before that event under load.
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  cursor += 1;
-  await polls.shift()!.fulfill({
-    json: {
-      cursor,
-      events: [permissionRemovedEvent('81', 'ToolSearch')],
-      overflow: false,
-    },
-  });
+  await publishHostChange(permissionRemovedEvent('81', 'ToolSearch'), HOST_PERMISSIONS_TOPIC);
   await expect(popup).toHaveCount(0);
   await page.getByRole('button', { name: /Notifications View/ }).click();
   await page.getByRole('button', { name: /Last 24 Hours/ }).click();
@@ -25600,15 +25503,7 @@ test('records externally resolved empty-action permissions in notification histo
     )
     .filter({ hasText: 'ToolSearch' });
   await expect(previous).toContainText('Decision made outside Hot Sheet');
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  cursor += 1;
-  await polls.shift()!.fulfill({
-    json: {
-      cursor,
-      events: [permissionAnsweredEvent('81', 'allow:once')],
-      overflow: false,
-    },
-  });
+  await publishHostChange(permissionAnsweredEvent('81', 'allow:once'), HOST_PERMISSIONS_TOPIC);
   await expect(previous).toContainText('allowed permission');
   await expect(previous.locator('.notification-card__details')).toHaveCount(0);
   await expect(previous.locator('.notification-card__footer')).toHaveCount(0);
@@ -25653,9 +25548,7 @@ test('keeps healthy tickets usable and offers safe reveal plus AI repair recover
     slug: 'HS2-QQRY00',
     error: 'unsupported content follows the bounded Notes section',
   };
-  let corruptTickets: (typeof diagnostic)[] = [],
-    cursor = 0;
-  const polls: Array<import('@playwright/test').Route> = [];
+  let corruptTickets: (typeof diagnostic)[] = [];
   await page.route('**/__hotsheet/projects/*/corrupt-tickets/reveal', async (route) => {
     recoveryRequests.reveal = route.request().postDataJSON();
     await route.fulfill({ json: { revealed: true } });
@@ -25680,28 +25573,15 @@ test('keeps healthy tickets usable and offers safe reveal plus AI repair recover
   await page.route('**/corrupt-tickets', (route) => {
     void route.fulfill({ json: corruptTickets });
   });
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.goto('/');
   await openMockedProject(page);
 
   const stale = page.locator('[data-component="summary-row"][data-ticket-slug="HS2-QQRY00"]');
   await expect(stale).toBeVisible();
   corruptTickets = [diagnostic];
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  cursor += 1;
-  await polls.shift()!.fulfill({
-    json: {
-      cursor,
-      events: [
-        ticketChangeEvent('changed', { connection_id: 'git-local', native_id: diagnostic.id, slug: diagnostic.slug }),
-      ],
-      overflow: false,
-    },
-  });
+  await publishTicketChange(
+    ticketChangeEvent('changed', { connection_id: 'git-local', native_id: diagnostic.id, slug: diagnostic.slug }),
+  );
   const corrupt = page.locator('[data-component="corrupt-ticket-row"]');
   await expect(
     page
@@ -25824,17 +25704,9 @@ test('keeps healthy tickets usable and offers safe reveal plus AI repair recover
   await page.setViewportSize({ width: 1280, height: 720 });
 
   corruptTickets = [];
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  cursor += 1;
-  await polls.shift()!.fulfill({
-    json: {
-      cursor,
-      events: [
-        ticketChangeEvent('changed', { connection_id: 'git-local', native_id: diagnostic.id, slug: diagnostic.slug }),
-      ],
-      overflow: false,
-    },
-  });
+  await publishTicketChange(
+    ticketChangeEvent('changed', { connection_id: 'git-local', native_id: diagnostic.id, slug: diagnostic.slug }),
+  );
   await expect(page.getByRole('button', { name: /Ticket errors/ })).toHaveCount(0);
   await expect(page.locator('.kui-toolbar-text', { hasText: 'Queue' })).toBeVisible();
   await expect(corrupt).toHaveCount(0);
@@ -25987,9 +25859,7 @@ test('lays the corrupt row icon beside its text for a real server diagnostic (HS
 test('updates the open project after external ticket additions edits and deletion', async ({ page }) => {
   await mockProject(page);
   let liveRows = [row, backlogRow, archiveRow, notStartedRow, completedRow, verifiedRow, startedRow2, startedRow3],
-    liveFull = { ...full },
-    cursor = 0;
-  const polls: Array<import('@playwright/test').Route> = [];
+    liveFull = { ...full };
   await page.route(/\/tickets(?:\?.*)?$/, (route) =>
     route.request().method() === 'GET'
       ? route.fulfill({ json: ticketsJson(route.request(), liveRows) })
@@ -26000,17 +25870,8 @@ test('updates the open project after external ticket additions edits and deletio
       ? route.fulfill({ json: { store: 'git-local', ...liveFull } })
       : route.fallback(),
   );
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   const emit = async (kind: string, id: string, slug: string) => {
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
-    cursor += 1;
-    await polls
-      .shift()!
-      .fulfill({ json: { cursor, events: [{ store: 'git-local', kind, id, slug }], overflow: false } });
+    await publishTicketChange({ store: 'git-local', kind, id, slug });
   };
 
   await page.goto('/');
@@ -26061,10 +25922,8 @@ test('merges unrelated external ticket fields and offers an editable merge for t
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockProject(page);
   let liveRows = [row, backlogRow, archiveRow, notStartedRow, completedRow, verifiedRow, startedRow2, startedRow3],
-    liveFull = { ...full },
-    cursor = 0;
-  const polls: Array<import('@playwright/test').Route> = [],
-    patches: Record<string, unknown>[] = [];
+    liveFull = { ...full };
+  const patches: Record<string, unknown>[] = [];
   await page.route(/\/tickets(?:\?.*)?$/, (route) =>
     route.request().method() === 'GET'
       ? route.fulfill({ json: ticketsJson(route.request(), liveRows) })
@@ -26087,21 +25946,10 @@ test('merges unrelated external ticket fields and offers an editable merge for t
     );
     return route.fulfill({ json: { store: 'git-local', ...liveFull } });
   });
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   const emit = async () => {
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
-    cursor += 1;
-    await polls.shift()!.fulfill({
-      json: {
-        cursor,
-        events: [ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-DEMO01' })],
-        overflow: false,
-      },
-    });
+    await publishTicketChange(
+      ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-DEMO01' }),
+    );
   };
 
   await page.goto('/');
@@ -26347,10 +26195,8 @@ test('merges concurrent edits to different words of the same title (HS2-R8TYCG)'
 test('does not report this clients own in-flight autosave as a merge conflict @ci-smoke', async ({ page }) => {
   await mockProject(page);
   let liveFull = { ...full },
-    liveRows = [row],
-    cursor = 0;
-  const polls: Array<import('@playwright/test').Route> = [],
-    writes: Array<import('@playwright/test').Route> = [];
+    liveRows = [row];
+  const writes: Array<import('@playwright/test').Route> = [];
   await page.route(/\/tickets(?:\?.*)?$/, (route) =>
     route.request().method() === 'GET'
       ? route.fulfill({ json: ticketsJson(route.request(), liveRows) })
@@ -26364,21 +26210,10 @@ test('does not report this clients own in-flight autosave as a merge conflict @c
     }
     return route.fallback();
   });
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   const emit = async () => {
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
-    cursor += 1;
-    await polls.shift()!.fulfill({
-      json: {
-        cursor,
-        events: [ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-DEMO01' })],
-        overflow: false,
-      },
-    });
+    await publishTicketChange(
+      ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-DEMO01' }),
+    );
   };
   await page.goto('/');
   await openMockedProject(page);
@@ -26788,13 +26623,7 @@ for (const viewport of [
   }, testInfo) => {
     test.skip(process.env.HOTSHEET_UI_PROFILE !== '1', 'Run npm run profile:ui.');
     const ptyProfile = process.env.HOTSHEET_PTY_PROFILE === '1';
-    // HS2-SH9179: profile the opt-in shared change-stream worker instead of the main-thread stream.
-    const workerStream = process.env.HOTSHEET_CHANGE_STREAM_WORKER === '1';
     test.setTimeout(ptyProfile ? 120_000 : 60_000);
-    if (workerStream)
-      await page.addInitScript(() => {
-        localStorage.setItem('hotsheet.change-stream-worker', 'true');
-      });
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.addInitScript((enablePtyFrames) => {
       const scope = window as typeof window & { __interactionTimings?: unknown[] };
@@ -26837,26 +26666,20 @@ for (const viewport of [
         });
       });
     await page.route('**/__hotsheet/folders/choose', (route) => route.fulfill({ json: { path: '/work/other' } }));
-    const workerChanges = workerStream
-      ? await import('./worker-profile-changes').then(({ startWorkerProfileChanges }) =>
-          startWorkerProfileChanges(page, project.id),
-        )
-      : undefined;
     await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) => {
       const root = route.request().postDataJSON().root as string;
-      const opened = workerChanges ? { ...project, changeMuxPath: workerChanges.url } : project;
       return route.fulfill({
         status: 201,
         json:
           root === '/work/other'
             ? {
-                ...opened,
+                ...project,
                 id: 'other-checkout',
                 root,
                 name: 'other',
                 apiPath: '/__hotsheet/project-api/other-checkout',
               }
-            : opened,
+            : project,
       });
     });
     const largeRows = [
@@ -26891,21 +26714,14 @@ for (const viewport of [
       });
     });
     let connectionId: string | undefined;
-    let cursor = 0;
-    const sockets: import('@playwright/test').WebSocketRoute[] = [];
     page.on('request', (request) => {
       const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
       if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
     });
-    if (!workerChanges) {
-      await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
-      await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-        sockets.push(route);
-      });
-    }
-    const publishChange = (change: { cursor: number; [key: string]: unknown }) => {
-      if (workerChanges) workerChanges.publish(change);
-      else defined(sockets[0]).send(JSON.stringify(change));
+    // HS2-KDMHCQ: the turn's events reach the page on the project's host channel.
+    const channels = projectChannels();
+    const publishChange = (change: FixtureChangeEvent) => {
+      channels.publish(change);
     };
     await page.goto('/');
     await openMockedProject(page);
@@ -26990,13 +26806,10 @@ for (const viewport of [
       await composer.fill('Profile a sustained response');
       await composer.press('Enter');
       await expect.poll(() => connectionId).toBeTruthy();
-      if (workerChanges) await expect.poll(() => workerChanges.hasLivePoll(project.id)).toBe(true);
-      else await expect.poll(() => sockets.length).toBeGreaterThan(0);
+      await expect.poll(() => channels.followers('host', HOST_STORE_EVENTS_TOPIC)).toBeGreaterThan(0);
       await sample('ai-stream', async () => {
         for (let index = 0; index < 30; index += 1) {
-          cursor += 1;
           publishChange({
-            cursor,
             store: '/work/demo.hs2',
             kind: 'turn_event',
             id: connectionId,
@@ -27061,9 +26874,7 @@ for (const viewport of [
               sentMessages += 1;
             }
             if (index % 20 === 0) {
-              cursor += 1;
               publishChange({
-                cursor,
                 store: '/work/demo.hs2',
                 kind: 'turn_event',
                 id: connectionId,
@@ -27158,7 +26969,7 @@ for (const viewport of [
       }
       await cdp.send('IO.close', { handle: stream });
       mkdirSync('target/performance-traces', { recursive: true });
-      const prefix = `${ptyProfile ? 'hs2-k7fjvk' : 'hs2-wdtn3w'}${workerStream ? '-worker' : ''}`;
+      const prefix = ptyProfile ? 'hs2-k7fjvk' : 'hs2-wdtn3w';
       const tracePath = `target/performance-traces/${prefix}-${viewport.name}-chromium-trace.json`;
       writeFileSync(tracePath, Buffer.concat(chunks));
       await testInfo.attach(`${prefix}-${viewport.name}-chromium-trace.json`, {
@@ -27169,7 +26980,7 @@ for (const viewport of [
     const timings = await page.evaluate(
       () => (window as typeof window & { __interactionTimings?: unknown[] }).__interactionTimings ?? [],
     );
-    const prefix = `${ptyProfile ? 'hs2-k7fjvk' : 'hs2-wdtn3w'}${workerStream ? '-worker' : ''}`;
+    const prefix = ptyProfile ? 'hs2-k7fjvk' : 'hs2-wdtn3w';
     const windowsPath = `target/performance-traces/${prefix}-${viewport.name}-interaction-windows.json`;
     writeFileSync(windowsPath, JSON.stringify({ viewport, windows, timings, ptyMetrics }, null, 2));
     await testInfo.attach(`${prefix}-${viewport.name}-interaction-windows.json`, {
@@ -28983,10 +28794,6 @@ for (const viewport of [
         ],
       }),
     );
-    await page.route('**/ws/poll*', (route) => {
-      if (new URL(route.request().url()).searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-    });
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await openMockedProject(page);
@@ -29052,10 +28859,6 @@ for (const viewport of [
         ],
       }),
     );
-    await page.route('**/ws/poll*', (route) => {
-      if (new URL(route.request().url()).searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-    });
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await openMockedProject(page);
@@ -29115,10 +28918,6 @@ for (const viewport of [
     await page.route('**/permissions/42', (route) => {
       pending = [];
       return route.fulfill({ json: { connection: 'codex-session', decision: 'allow', persisted: false } });
-    });
-    await page.route('**/ws/poll*', (route) => {
-      if (new URL(route.request().url()).searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
     });
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
@@ -29202,23 +29001,16 @@ test('clears a foreground permission from its authoritative event while the Allo
       }),
     ],
     answerRequests = 0,
-    cursor = 0,
     releaseAnswer!: () => void;
   const answerGate = new Promise<void>((resolve) => {
-      releaseAnswer = resolve;
-    }),
-    polls: Array<import('@playwright/test').Route> = [];
+    releaseAnswer = resolve;
+  });
   await page.route('**/permissions', (route) => route.fulfill({ json: pending }));
   await page.route('**/permissions/42', async (route) => {
     answerRequests += 1;
     pending = [];
     await answerGate;
     return route.fulfill({ json: { connection: 'codex-session', decision: 'allow', persisted: false } });
-  });
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
@@ -29230,18 +29022,11 @@ test('clears a foreground permission from its authoritative event while the Allo
     popup = conversation.locator('.ai-conversation__sidecar [data-component="permission-request-popup"]');
   await expect(dialog).toBeVisible();
   await expect(popup).toBeVisible();
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
+  await expectProjectChannelsFollowed();
   await popup.getByRole('button', { name: 'Allow Once' }).click();
   await expect(popup).toHaveCount(0);
   await expect.poll(() => answerRequests).toBe(1);
-  cursor += 1;
-  await polls.shift()!.fulfill({
-    json: {
-      cursor,
-      events: [permissionAnsweredEvent('42', 'allow:once')],
-      overflow: false,
-    },
-  });
+  await publishHostChange(permissionAnsweredEvent('42', 'allow:once'), HOST_PERMISSIONS_TOPIC);
   await expect(popup).toHaveCount(0);
   await expect(dialog).toBeVisible();
   await expect
@@ -29459,40 +29244,20 @@ test('shows a spinner instead of an empty assistant bubble while a turn is think
 });
 
 /**
- * Resolves once the page has received the stamped PreToolUse turn event and opened its next change
- * poll, which it does only after consuming the event. The client samples the server clock from each
- * stamped event (HS2-GA5ASE), so a fake-clock jump must wait for it: an event that lands mid-jump
- * reads as a server whose clock runs behind and shortens every elapsed time (HS2-6H4M85).
+ * Resolves once the page has received the stamped PreToolUse turn event. The client samples the
+ * server clock from each stamped event (HS2-GA5ASE), so a fake-clock jump must wait for it: an event
+ * that lands mid-jump reads as a server whose clock runs behind and shortens every elapsed time
+ * (HS2-6H4M85). HS2-KDMHCQ: the event reaches the page on its host channel socket, whose routed
+ * frames share one ordered connection with page evaluation, so a round trip after the publish
+ * follows the frame's delivery.
  */
-function stampedToolEventDelivered(page: import('@playwright/test').Page): Promise<void> {
-  let polls = 0,
-    deliveredAt = -1;
-  return new Promise<void>((resolve) => {
-    const finish = () => {
-      page.off('request', onRequest);
-      page.off('response', onResponse);
-      resolve();
-    };
-    const onRequest = (request: import('@playwright/test').Request) => {
-      if (!request.url().includes('/ws/poll')) return;
-      polls += 1;
-      if (deliveredAt >= 0 && polls > deliveredAt) finish();
-    };
-    const onResponse = (response: import('@playwright/test').Response) => {
-      if (!response.url().includes('/ws/poll')) return;
-      const issued = polls;
-      void response.text().then(
-        (body) => {
-          if (deliveredAt >= 0 || !body.includes('PreToolUse')) return;
-          deliveredAt = issued;
-          if (polls > issued) finish();
-        },
-        () => undefined,
-      );
-    };
-    page.on('request', onRequest);
-    page.on('response', onResponse);
-  });
+async function stampedToolEventDelivered(page: import('@playwright/test').Page): Promise<void> {
+  const context = defined(mockDriveContext);
+  const preToolUses = () =>
+    context.events().filter((event) => JSON.stringify(event.turn ?? null).includes('PreToolUse')).length;
+  const before = preToolUses();
+  await expect.poll(preToolUses, { timeout: 30_000 }).toBeGreaterThan(before);
+  await page.evaluate(() => undefined);
 }
 
 /**
@@ -29541,41 +29306,11 @@ async function runLongTurnUntilStuck(
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `target/visual-captures/hs2-xv1vcr-${shot}-stuck-${width}.png` });
   }
-  let parallelStopPolls: Promise<boolean[]> | undefined;
-  if (shot === 'dialog') {
-    const cursor = await page.evaluate(
-      async () => (await (await fetch('/__hotsheet/project-api/demo-checkout/ws/poll')).json()).cursor as number,
-    );
-    const readers = new Set<string>();
-    const onRequest = (request: import('@playwright/test').Request) => {
-      const reader = new URL(request.url()).searchParams.get('parallel-stop-reader');
-      if (reader) readers.add(reader);
-    };
-    page.on('request', onRequest);
-    parallelStopPolls = page.evaluate(
-      async (since) =>
-        Promise.all(
-          [1, 2].map(async (reader) => {
-            const response = await fetch(
-              `/__hotsheet/project-api/demo-checkout/ws/poll?since=${since}&timeout_ms=5000&parallel-stop-reader=${reader}`,
-            );
-            const body = (await response.json()) as {
-              events: Array<{ kind: string; turn?: { event?: { type?: string } } }>;
-            };
-            return body.events.some((event) => event.kind === 'turn_event' && event.turn?.event?.type === 'done');
-          }),
-        ),
-      cursor,
-    );
-    await expect.poll(() => readers.size).toBe(2);
-    page.off('request', onRequest);
-  }
   await line.getByRole('button', { name: 'Stop Codex' }).click();
   await page
     .getByRole('alertdialog', { name: 'Stop the active Codex turn?' })
     .getByRole('button', { name: 'Stop Turn' })
     .click();
-  if (parallelStopPolls) expect(await parallelStopPolls).toEqual([true, true]);
   // The page clock is frozen after runFor. A transport between WebSocket retries
   // needs its virtual retry timer to advance before it can read the done event.
   await page.clock.runFor(31_000);
@@ -31864,20 +31599,6 @@ test('Stats This Mac cards show the server host, tint crossed thresholds, and re
     hostReads += 1;
     return route.fulfill({ json: snapshot });
   });
-  // Like the real server, the pushed event is also replayable by cursor from the long poll.
-  const pushed: Array<{ cursor: number; store: string; kind: string; id: string; slug: string; message: string }> = [];
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor: 100 + pushed.length, events: [], overflow: false } });
-    const events = pushed.filter((event) => event.cursor > Number(since));
-    return events.length
-      ? route.fulfill({ json: { cursor: 100 + pushed.length, events, overflow: false } })
-      : route.fallback();
-  });
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-    sockets.push(route);
-  });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await openMockedProject(page);
@@ -31921,17 +31642,11 @@ test('Stats This Mac cards show the server host, tint crossed thresholds, and re
 
   // The server pushes a threshold crossing: the client re-reads once and the crossed cards tint.
   snapshot = hostHealthFixture('crossed');
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
-  const crossing = {
-    cursor: 101,
-    store: '',
-    kind: 'host_health',
-    id: 'disk',
-    slug: 'warning',
-    message: 'projected_full',
-  };
-  pushed.push(crossing);
-  for (const socket of sockets) socket.send(JSON.stringify(crossing));
+  // HS2-KDMHCQ: the crossing is the host channel's latest `host_health` value.
+  await publishHostChange(
+    { store: '', kind: 'host_health', id: 'disk', slug: 'warning', message: 'projected_full' },
+    'host_health:',
+  );
   await expect(thisMac.locator('[data-card="disk"]')).toContainText('full in ~8h 36m');
   await expect(thisMac.locator('[data-card="disk"]')).toHaveAttribute('data-status', 'warning');
   await expect(thisMac.locator('[data-card="network"]')).toHaveAttribute('data-status', 'critical');
@@ -31970,24 +31685,16 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
     reads += 1;
     return route.fulfill({ json: snapshot });
   });
-  await mockHostChannel(page, providerHostSocketPath(project.id), {
-    [HOST_CPU_TOPIC]: {
-      seq: 1,
-      status: 'live',
-      sampled_at: new Date().toISOString(),
-      busy_percent: 56,
-      core_percent: [56],
-      interval_ms: 2000,
-    },
-  });
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    return route.fulfill({ json: { cursor: Number(since ?? 100), events: [], overflow: false } });
-  });
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-    sockets.push(route);
-  });
+  // HS2-KDMHCQ: the project's host channel carries the CPU sampler and the `host_health` change.
+  const channels = projectChannels();
+  channels.latest('host', HOST_CPU_TOPIC, {
+    seq: 1,
+    status: 'live',
+    sampled_at: new Date().toISOString(),
+    busy_percent: 56,
+    core_percent: [56],
+    interval_ms: 2000,
+  } satisfies HostCpuFrame);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
   await openMockedProject(page);
@@ -32022,23 +31729,12 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
     }
   }
   expect(reads).toBe(baseline);
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
-  const publish = (cursor: number) => {
-    sockets.forEach((socket) => {
-      socket.send(
-        JSON.stringify({
-          cursor,
-          store: '',
-          kind: 'host_health',
-          id: 'snapshot',
-          slug: 'normal',
-          message: null,
-        }),
-      );
-    });
+  await expect.poll(() => channels.followers('host', 'host_health:')).toBeGreaterThan(0);
+  const publish = () => {
+    channels.publish({ store: '', kind: 'host_health', id: 'snapshot', slug: 'normal', message: null });
   };
   snapshot.signals.memory.available_bytes = 0;
-  publish(101);
+  publish();
   await expect(resources.getByRole('region', { name: 'RAM: 100%' })).toBeVisible();
   await showProjectSidebarAt(page, 390);
   await projectPageTab.click();
@@ -32051,14 +31747,14 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
   await hostTab.click();
   await expect(hostTab).toHaveAttribute('aria-selected', 'true');
   snapshot.valid_until_ms = now - 1;
-  publish(102);
+  publish();
   const unavailableRam = resources.getByRole('region', { name: 'RAM: Unavailable' });
   await expect(unavailableRam).toBeVisible();
   await expect(resources.getByRole('region', { name: 'RAM: 100%' })).toHaveCount(0);
   snapshot.valid_until_ms = Date.now() + 60_000;
   snapshot.signals.memory.available_bytes = null;
   snapshot.signals.memory.total_bytes = null;
-  publish(103);
+  publish();
   await expect.poll(() => reads).toBe(baseline + 3);
   await expect(unavailableRam).toBeVisible();
 });
@@ -32172,14 +31868,8 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
     reads += 1;
     return route.fulfill({ json: usage });
   });
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    return route.fulfill({ json: { cursor: Number(since ?? 100), events: [], overflow: false } });
-  });
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-    sockets.push(route);
-  });
+  // HS2-KDMHCQ: `provider_usage` and `host_health` are the host channel's latest values.
+  const channels = projectChannels();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await openMockedProject(page);
@@ -32241,10 +31931,9 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
   expect(reads).toBe(baseline);
 
   // A provider_usage event rereads once: accounts, stale, unavailable, and not reported.
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await expect.poll(() => channels.followers('host', 'provider_usage:')).toBeGreaterThan(0);
   usage = edgeAllowances(Date.now());
-  for (const socket of sockets)
-    socket.send(JSON.stringify({ cursor: 101, store: '', kind: 'provider_usage', id: 'host', slug: 'changed' }));
+  channels.publish({ store: '', kind: 'provider_usage', id: 'host', slug: 'changed' });
   await expect(summary.getByText('Claude Code · personal')).toBeVisible();
   await expect.poll(() => reads).toBe(baseline + 1);
   await expect(summary.locator('[data-allowance-stale="true"] [data-allowance-when]')).toHaveText(/^As of /u);
@@ -32272,16 +31961,14 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
   }
   await page.emulateMedia({ colorScheme: 'light' });
   // An unrelated event reads nothing (a real observation window for a negative check, not a settle delay).
-  for (const socket of sockets)
-    socket.send(JSON.stringify({ cursor: 102, store: '', kind: 'host_health', id: 'snapshot', slug: 'normal' }));
+  channels.publish({ store: '', kind: 'host_health', id: 'snapshot', slug: 'normal' });
   await page.waitForTimeout(500);
   expect(reads).toBe(baseline + 1);
 
   // HS2-6Q98HJ: a bound Claude Code session reports its status line; the server names only the provider
   // in `provider_usage`, and the one reread shows that session's windows with resets as its own card.
   usage = sessionAllowances(Date.now());
-  for (const socket of sockets)
-    socket.send(JSON.stringify({ cursor: 103, store: '', kind: 'provider_usage', id: 'claude', slug: '' }));
+  channels.publish({ store: '', kind: 'provider_usage', id: 'claude', slug: '' });
   const session = summary.getByRole('region', { name: 'Claude Code · latest session' });
   await expect(session).toBeVisible();
   await expect.poll(() => reads).toBe(baseline + 2);
@@ -32306,8 +31993,7 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
   await page.emulateMedia({ colorScheme: 'light' });
   // The session ends: no bound session reports, so Claude Code reads "Not reported", never zero.
   usage = sessionAllowances(Date.now(), false);
-  for (const socket of sockets)
-    socket.send(JSON.stringify({ cursor: 104, store: '', kind: 'provider_usage', id: 'claude', slug: '' }));
+  channels.publish({ store: '', kind: 'provider_usage', id: 'claude', slug: '' });
   await expect(summary.getByLabel('Claude Code · latest session: Not reported')).toBeVisible();
   await expect.poll(() => reads).toBe(baseline + 3);
   await expect(bar('claude_code/five_hour')).toHaveCount(0);
@@ -32882,10 +32568,6 @@ test('shows phase durations in project Stats and reloads them for a chosen date 
       },
     });
   });
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.routeWebSocket(/\/__hotsheet\/project-api\/demo-checkout\/ws\/sync(?:\?|$)/u, (socket) => {
-    sockets.push(socket);
-  });
   await page.route('**/checkouts/demo-checkout/confidence-report', (route) =>
     route.fulfill({ json: { completions: 0, scored: 0, bands: [], events: [] } }),
   );
@@ -32924,14 +32606,11 @@ test('shows phase durations in project Stats and reloads them for a chosen date 
   await expect(panel).toContainText('3 completed tickets, 2 with phase history.');
   const settled = reports.length;
   // A ticket change on the project's stream reloads the open report for its range, keeping the table.
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await expect.poll(() => projectChannels().followers('tickets', 'store:*')).toBeGreaterThan(0);
   await to.fill('2026-12-31');
   await expect.poll(() => reports.length).toBe(settled + 1);
-  sockets.at(-1)!.send(
-    JSON.stringify({
-      cursor: 1,
-      ...ticketChangeEvent('changed', { connection_id: 'git-local', native_id: 'PHASE1', slug: 'HS2-PHASE1' }),
-    }),
+  await publishTicketChange(
+    ticketChangeEvent('changed', { connection_id: 'git-local', native_id: 'PHASE1', slug: 'HS2-PHASE1' }),
   );
   await expect.poll(() => reports.length).toBe(settled + 2);
   expect(reports.at(-1)).toEqual({ until: '2027-01-01' });
@@ -40821,12 +40500,13 @@ test('switches already-open projects from cache within one frame and rejects sta
           const input = args[0],
             url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
           // Name each early request so a regression says which route jumped the paint (HS2-8YHY6V).
-          // The change stream's long poll is not a refresh: with no change multiplexer here, each open
-          // project's direct poll can end and be reissued whatever the user does, so one can start
-          // inside the switch frame by chance (HS2-PR03G5, HS2-EZN3NY).
+          // A change long poll is not a refresh: with no change multiplexer here, each open project's
+          // direct poll can end and be reissued whatever the user does, so one can start inside the
+          // switch frame by chance (HS2-PR03G5, HS2-EZN3NY). Every change long poll, the change
+          // stream's and each channel's, ends in `/poll` (HS2-KDMHCQ).
           if (
             url.includes('/__hotsheet/project-api/') &&
-            !new URL(url, location.href).pathname.endsWith('/ws/poll') &&
+            !new URL(url, location.href).pathname.endsWith('/poll') &&
             !state.__projectSwitchPainted
           )
             state.__projectRefreshBeforePaint!.push(url);
@@ -40960,15 +40640,13 @@ test('keeps the new-ticket composer open when it is opened right after a project
 });
 
 /**
- * HS2-V94A8M: Playwright's `networkidle` (no request for 500 ms), minus the change stream's long
- * poll. A live page keeps that genuine long poll open (HS2-AZ11V9), so `networkidle` never comes.
+ * HS2-V94A8M: Playwright's `networkidle` (no request for 500 ms), minus the change long polls. A live
+ * page keeps a genuine long poll open (HS2-AZ11V9), so `networkidle` never comes. Every change long
+ * poll, the change stream's, its multiplexer's and each channel's, ends in `/poll` (HS2-KDMHCQ).
  * Tracking starts when this is called, so start it before releasing the work being awaited.
  */
 function trackNetworkQuietExceptChangePolls(page: Page) {
-  const isChangePoll = (url: string) => {
-    const path = new URL(url).pathname;
-    return path.endsWith('/ws/poll') || path.endsWith('/change-mux/poll');
-  };
+  const isChangePoll = (url: string) => new URL(url).pathname.endsWith('/poll');
   const inFlight = new Set<import('@playwright/test').Request>();
   const started = (request: import('@playwright/test').Request) => {
     if (!isChangePoll(request.url())) inFlight.add(request);
@@ -43607,12 +43285,6 @@ test('keeps a production attachment label edit open while a live ticket update r
     writes.push(route.request().postDataJSON() as Record<string, unknown>);
     return route.fulfill({ json: { store: 'git-local', ...liveFull } });
   });
-  const polls: import('@playwright/test').Route[] = [];
-  await page.route('**/ws/poll*', (route) => {
-    if (new URL(route.request().url()).searchParams.get('since') === null)
-      return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-    polls.push(route);
-  });
   await page.goto('/');
   await openMockedProject(page);
   await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
@@ -43626,14 +43298,9 @@ test('keeps a production attachment label edit open while a live ticket update r
   // Another collaborator retitles the ticket; the change stream refreshes and rerenders the inspector.
   const readsBefore = ticketReads;
   liveFull = { ...liveFull, title: 'Retitled while a label is being edited' };
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  await polls.shift()!.fulfill({
-    json: {
-      cursor: 2,
-      events: [ticketChangeEvent('updated', { connection_id: 'demo-checkout', native_id: '01', slug: 'HS2-DEMO01' })],
-      overflow: false,
-    },
-  });
+  await publishTicketChange(
+    ticketChangeEvent('updated', { connection_id: 'demo-checkout', native_id: '01', slug: 'HS2-DEMO01' }),
+  );
   await expect.poll(() => ticketReads).toBeGreaterThan(readsBefore);
   await expect(page.getByRole('heading', { name: 'Retitled while a label is being edited' })).toBeVisible();
   // The editor stays open, focused, and keeps the typed draft across that rerender.
@@ -43977,10 +43644,8 @@ test('keeps an unmergeable attachment label recovery copy in a conflict card and
 test('shows the conflict card instead of overwriting when a finished label edit overlaps a newer label, and announces a clean merge (HS2-ESHNH3)', async ({
   page,
 }) => {
-  const writes: Array<{ attachment_ids: string[]; batch_label?: string; batch_id?: string }> = [],
-    polls: import('@playwright/test').Route[] = [];
+  const writes: Array<{ attachment_ids: string[]; batch_label?: string; batch_id?: string }> = [];
   let ticketReads = 0,
-    cursor = 1,
     liveFull = {
       ...full,
       attachments: full.attachments.map((item) => ({ ...item, batch_id: 'b1', batch_label: 'Repro' })),
@@ -44001,24 +43666,13 @@ test('shows the conflict card instead of overwriting when a finished label edit 
     if (body.batch_label !== undefined) setLabel(body.batch_label);
     return route.fulfill({ json: { store: 'git-local', ...liveFull } });
   });
-  await page.route('**/ws/poll*', (route) => {
-    if (new URL(route.request().url()).searchParams.get('since') === null)
-      return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   /** Another collaborator relabels the batch; the change stream refreshes the open inspector. */
   const relabelElsewhere = async (label: string) => {
     setLabel(label);
     const readsBefore = ticketReads;
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
-    cursor += 1;
-    await polls.shift()!.fulfill({
-      json: {
-        cursor,
-        events: [ticketChangeEvent('updated', { connection_id: 'demo-checkout', native_id: '01', slug: 'HS2-DEMO01' })],
-        overflow: false,
-      },
-    });
+    await publishTicketChange(
+      ticketChangeEvent('updated', { connection_id: 'demo-checkout', native_id: '01', slug: 'HS2-DEMO01' }),
+    );
     await expect.poll(() => ticketReads).toBeGreaterThan(readsBefore);
   };
   const storedDraft = () =>
@@ -44331,25 +43985,14 @@ test('keeps the open new-ticket composer and its draft through a background tick
   page,
 }) => {
   await mockProject(page);
-  let liveRows = [row, backlogRow, archiveRow, notStartedRow, completedRow, verifiedRow, startedRow2, startedRow3],
-    cursor = 0;
-  const polls: Array<import('@playwright/test').Route> = [];
+  let liveRows = [row, backlogRow, archiveRow, notStartedRow, completedRow, verifiedRow, startedRow2, startedRow3];
   await page.route(/\/tickets(?:\?.*)?$/, (route) =>
     route.request().method() === 'GET'
       ? route.fulfill({ json: ticketsJson(route.request(), liveRows) })
       : route.fallback(),
   );
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    polls.push(route);
-  });
   const emit = async (kind: string, id: string, slug: string) => {
-    await expect.poll(() => polls.length).toBeGreaterThan(0);
-    cursor += 1;
-    await polls
-      .shift()!
-      .fulfill({ json: { cursor, events: [{ store: 'git-local', kind, id, slug }], overflow: false } });
+    await publishTicketChange({ store: 'git-local', kind, id, slug });
   };
   await page.goto('/');
   await openMockedProject(page);
@@ -45689,15 +45332,9 @@ test('a server size-limit crossing event brings up the repository size banner wi
   });
   let current = sizeReport('ok', 4_000_000_000),
     sizeRequests = 0;
-  const pending: Array<import('@playwright/test').Route> = [];
   await page.route('**/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout/repository/size', (route) => {
     sizeRequests += 1;
     return route.fulfill({ json: current });
-  });
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) return route.fulfill({ json: { cursor: 4, events: [], overflow: false } });
-    pending.push(route);
   });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
@@ -45708,21 +45345,12 @@ test('a server size-limit crossing event brings up the repository size banner wi
 
   // The server's background sync pushed the store past the soft limit.
   current = sizeReport('warning', 5_400_000_000);
-  await expect.poll(() => pending.length).toBeGreaterThan(0);
-  await pending.shift()!.fulfill({
-    json: {
-      cursor: 5,
-      events: [
-        {
-          store: 'abc123',
-          kind: 'repository_size',
-          id: 'demo-checkout',
-          slug: 'warning',
-          message: "ticket store /work/demo.hs2 is 5.4 GB of git objects, over GitHub's 5.0 GB soft limit",
-        },
-      ],
-      overflow: false,
-    },
+  await publishTicketChange({
+    store: 'abc123',
+    kind: 'repository_size',
+    id: 'demo-checkout',
+    slug: 'warning',
+    message: "ticket store /work/demo.hs2 is 5.4 GB of git objects, over GitHub's 5.0 GB soft limit",
   });
   await expect(banner).toBeVisible({ timeout: 15_000 });
   await expect(banner).toContainText("Ticket store: demo.hs2 is over GitHub's 5 GB soft limit");
@@ -45734,16 +45362,14 @@ test('a server size-limit crossing event brings up the repository size banner wi
   await expect(banner).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/claude/hs2-kkfey5-banner-after-event-narrow.png' });
 
-  // Another checkout's crossing reloads nothing here.
-  await expect.poll(() => pending.length).toBeGreaterThan(0);
-  await pending.shift()!.fulfill({
-    json: {
-      cursor: 6,
-      events: [{ store: 'other', kind: 'repository_size', id: 'other-checkout', slug: 'critical' }],
-      overflow: false,
-    },
-  });
-  await expect.poll(() => pending.length).toBeGreaterThan(0);
+  // Another checkout's crossing reloads nothing here. The channel applies its changes in order, so the
+  // ticket read a later change starts proves the crossing was handled (HS2-KDMHCQ).
+  await publishTicketChange({ store: 'other', kind: 'repository_size', id: 'other-checkout', slug: 'critical' });
+  const ticketRefresh = page.waitForResponse((response) => response.url().includes('/checkouts/demo-checkout/tickets'));
+  await publishTicketChange(
+    ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-DEMO01' }),
+  );
+  await ticketRefresh;
   expect(sizeRequests).toBe(2);
 });
 
@@ -46317,29 +45943,17 @@ test('reconciles permissions from the change stream with no polling timer, backi
   await page.clock.install();
   await mockProject(page);
   let pending: Array<{ id: number; connection: string; tool: string; action: string; project?: string }> = [];
-  const permissionGets: string[] = [],
-    handshakes: number[] = [];
+  const permissionGets: string[] = [];
   await page.route('**/permissions', (route) => {
     permissionGets.push(route.request().url());
     return route.fulfill({ json: pending });
   });
-  const polls: Array<import('@playwright/test').Route> = [];
-  let cursor = 0,
-    authFailing = false;
-  await page.route('**/ws/poll*', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since');
-    if (since === null) {
-      handshakes.push(Date.now());
-      if (authFailing) return route.fulfill({ status: 401, json: { error: 'missing or invalid secret' } });
-      return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    }
-    if (authFailing) return route.fulfill({ status: 401, json: { error: 'missing or invalid secret' } });
-    polls.push(route);
-  });
+  // HS2-KDMHCQ: permission events and the outage come from the project's channels.
+  const channels = projectChannels();
   await page.goto('/');
   await openMockedProject(page);
   await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toBeVisible();
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
+  await expectProjectChannelsFollowed();
   await expect.poll(() => permissionGets.length).toBeGreaterThan(0);
 
   // Idle: ten minutes of app time issue no permission request at all.
@@ -46358,29 +45972,27 @@ test('reconciles permissions from the change stream with no polling timer, backi
       project: '/work/demo',
     }),
   ];
-  cursor += 1;
-  await polls.shift()!.fulfill({
-    json: { cursor, events: [permissionAskedEvent('31')], overflow: false },
-  });
+  await publishHostChange(permissionAskedEvent('31'), HOST_PERMISSIONS_TOPIC);
   const popup = page.locator('[data-component="permission-request-popup"]');
   await expect(popup).toBeVisible();
   expect(permissionGets.length).toBe(idleBaseline + 1);
 
-  // Outage with a protocol/auth error: the stream backs off; it never spins and never
-  // turns failures into permission requests.
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  authFailing = true;
+  // Outage: the channels back off; they never spin and never turn failures into permission requests.
+  await expectProjectChannelsFollowed();
+  mockChannelsDown = true;
   const beforeOutage = permissionGets.length;
-  await polls.shift()!.fulfill({ status: 401, json: { error: 'missing or invalid secret' } });
-  handshakes.length = 0;
+  const triesBefore = channels.attempts() + channels.polls();
+  expect(await channels.closeSockets()).toBeGreaterThan(0);
   await page.clock.runFor(60_000);
-  expect(handshakes.length).toBeGreaterThan(0);
-  expect(handshakes.length).toBeLessThanOrEqual(10);
+  const tries = channels.attempts() + channels.polls() - triesBefore;
+  expect(tries).toBeGreaterThan(0);
+  // At most ten reconnects a minute for each of the project's tickets and host channels.
+  expect(tries).toBeLessThanOrEqual(20);
   expect(permissionGets.length).toBe(beforeOutage);
 
   // Recovery: the fresh handshake resyncs, so a resolution missed during the outage is repaired.
   pending = [];
-  authFailing = false;
+  mockChannelsDown = false;
   await page.clock.runFor(60_000);
   await expect(popup).toHaveCount(0);
   expect(permissionGets.length).toBeGreaterThan(beforeOutage);
@@ -46397,8 +46009,11 @@ test('surfaces a real server permission request through the live stream with no 
     const forwarded: string[] = [];
     // Only project discovery is a fixture; the change stream and permission routes are the
     // real server's, reached through the paths the project bridge forwards them to.
+    // HS2-KDMHCQ: the project's host channel, which carries its permission events, is the real
+    // server's too; the ten minutes of fake idle time below outlast the server's real heartbeats.
+    await pipeHostChannel(page, server, { heartbeats: false });
     await page.route(
-      /\/__hotsheet\/project-api\/demo-checkout\/(ws\/poll|permissions|connections)(\/\d+)?(\?.*)?$/,
+      /\/__hotsheet\/project-api\/demo-checkout\/(permissions|connections)(\/\d+)?(\?.*)?$/,
       async (route) => {
         const incoming = new URL(route.request().url()),
           path = incoming.pathname.replace('/__hotsheet/project-api/demo-checkout', '');
@@ -46691,8 +46306,8 @@ test('restores an idle server failure when a persisted conversation still has an
       }),
     conversationDatabase,
   );
-  // Reopening after a missed terminal event must reconcile from GET /connections alone.
-  await page.route(/\/ws\/poll(?:\?|$)/, (route) => route.fulfill({ json: { events: [], cursor: 0 } }));
+  // Reopening after a missed terminal event must reconcile from GET /connections alone: a fresh page's
+  // channels replay nothing from before it opened (HS2-KDMHCQ).
   await page.reload();
   await expect(drawer.getByRole('img', { name: 'Stopped: Selected model is at capacity' })).toBeVisible();
   await expect(drawer.getByRole('alert')).toContainText('Selected model is at capacity');
@@ -46746,24 +46361,17 @@ test('coalesces streamed conversation storage writes and flushes before reload (
 
 test('bounds app renders during a sustained conversation stream (HS2-0PFQ8V)', async ({ page }, testInfo) => {
   await mockProject(page);
-  let connectionId: string | undefined,
-    cursor = 0;
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
+  let connectionId: string | undefined;
+  // HS2-KDMHCQ: the turn's events reach the page on the project's host channel, scripted here alone.
+  const channels = projectChannels();
+  mockDriveEventsMuted = true;
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
     if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
   });
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-    sockets.push(route);
-    route.onClose(() => {
-      const index = sockets.indexOf(route);
-      if (index >= 0) sockets.splice(index, 1);
-    });
-  });
   await page.goto('/');
   await openMockedProject(page);
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await expect.poll(() => channels.followers('host', HOST_STORE_EVENTS_TOPIC)).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
   await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
   const drawer = page.locator('[data-component="terminal-drawer"]');
@@ -46782,23 +46390,17 @@ test('bounds app renders during a sustained conversation stream (HS2-0PFQ8V)', a
     for (let index = 1; index <= 21; index += 1) {
       if (index === 4) await streamPaused;
       await new Promise((resolve) => setTimeout(resolve, 20));
-      cursor += 1;
-      defined(sockets[0]).send(
-        JSON.stringify({
-          cursor,
-          store: '/work/demo.hs2',
-          kind: 'turn_event',
-          id: connectionId,
-          slug: 'codex',
-          turn: {
-            connection_id: connectionId,
-            event:
-              index <= 20
-                ? { type: 'output', content: `stream chunk ${index} ` }
-                : { type: 'done', reason: 'completed' },
-          },
-        }),
-      );
+      channels.publish({
+        store: '/work/demo.hs2',
+        kind: 'turn_event',
+        id: connectionId,
+        slug: 'codex',
+        turn: {
+          connection_id: connectionId,
+          event:
+            index <= 20 ? { type: 'output', content: `stream chunk ${index} ` } : { type: 'done', reason: 'completed' },
+        },
+      });
     }
   })();
   await expect(drawer).toContainText('stream chunk 3');
@@ -46823,24 +46425,17 @@ test('bounds app renders during a sustained conversation stream (HS2-0PFQ8V)', a
 // scrolled-back reader where they are.
 test('streams output into its own bubble without re-rendering the app per chunk (HS2-G2AN7J)', async ({ page }) => {
   await mockProject(page);
-  let connectionId: string | undefined,
-    cursor = 0;
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
+  let connectionId: string | undefined;
+  // HS2-KDMHCQ: the turn's events reach the page on the project's host channel, scripted here alone.
+  const channels = projectChannels();
+  mockDriveEventsMuted = true;
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
     if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
   });
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-    sockets.push(route);
-    route.onClose(() => {
-      const index = sockets.indexOf(route);
-      if (index >= 0) sockets.splice(index, 1);
-    });
-  });
   await page.goto('/');
   await openMockedProject(page);
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await expect.poll(() => channels.followers('host', HOST_STORE_EVENTS_TOPIC)).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
   await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
   const drawer = page.locator('[data-component="terminal-drawer"]');
@@ -46852,17 +46447,13 @@ test('streams output into its own bubble without re-rendering the app per chunk 
   await composer.press('Enter');
   await expect.poll(() => connectionId).toBeTruthy();
   const send = (event: Record<string, unknown>) => {
-    cursor += 1;
-    defined(sockets[0]).send(
-      JSON.stringify({
-        cursor,
-        store: '/work/demo.hs2',
-        kind: 'turn_event',
-        id: connectionId,
-        slug: 'codex',
-        turn: { connection_id: connectionId, event },
-      }),
-    );
+    channels.publish({
+      store: '/work/demo.hs2',
+      kind: 'turn_event',
+      id: connectionId,
+      slug: 'codex',
+      turn: { connection_id: connectionId, event },
+    });
   };
   const chunk = (index: number) => `\n\nParagraph ${index} of the streamed answer, long enough to wrap in the drawer.`;
   // The first chunk replaces the awaiting spinner, which is an app render.
@@ -46929,24 +46520,17 @@ test('streams output into its own bubble without re-rendering the app per chunk 
 // place, as Kerf value holes, instead of re-rendering the whole app once a second.
 test('advances a running turn clock without re-rendering the app each second (HS2-AP0W1V)', async ({ page }) => {
   await mockProject(page);
-  let connectionId: string | undefined,
-    cursor = 0;
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
+  let connectionId: string | undefined;
+  // HS2-KDMHCQ: the turn's events reach the page on the project's host channel, scripted here alone.
+  const channels = projectChannels();
+  mockDriveEventsMuted = true;
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
     if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
   });
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-    sockets.push(route);
-    route.onClose(() => {
-      const index = sockets.indexOf(route);
-      if (index >= 0) sockets.splice(index, 1);
-    });
-  });
   await page.goto('/');
   await openMockedProject(page);
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await expect.poll(() => channels.followers('host', HOST_STORE_EVENTS_TOPIC)).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
   await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
   const drawer = page.locator('[data-component="terminal-drawer"]');
@@ -46977,17 +46561,13 @@ test('advances a running turn clock without re-rendering the app each second (HS
     ),
   ).toBe(true);
   // The turn's done event is a real state change, so it still renders the app.
-  cursor += 1;
-  defined(sockets[0]).send(
-    JSON.stringify({
-      cursor,
-      store: '/work/demo.hs2',
-      kind: 'turn_event',
-      id: connectionId,
-      slug: 'codex',
-      turn: { connection_id: connectionId, event: { type: 'done', reason: 'completed' } },
-    }),
-  );
+  channels.publish({
+    store: '/work/demo.hs2',
+    kind: 'turn_event',
+    id: connectionId,
+    slug: 'codex',
+    turn: { connection_id: connectionId, event: { type: 'done', reason: 'completed' } },
+  });
   await expect.poll(async () => (await renderMetrics(page))?.passes ?? 0).toBeGreaterThan(0);
 });
 
@@ -46995,24 +46575,17 @@ test('advances a running turn clock without re-rendering the app each second (HS
 // timing, which are value holes; they used to render the whole app every 80 ms while the chat was open.
 test('updates a running turn tool step without re-rendering the app (HS2-BWXC69)', async ({ page }) => {
   await mockProject(page);
-  let connectionId: string | undefined,
-    cursor = 0;
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
+  let connectionId: string | undefined;
+  // HS2-KDMHCQ: the turn's events reach the page on the project's host channel, scripted here alone.
+  const channels = projectChannels();
+  mockDriveEventsMuted = true;
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
     if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
   });
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-    sockets.push(route);
-    route.onClose(() => {
-      const index = sockets.indexOf(route);
-      if (index >= 0) sockets.splice(index, 1);
-    });
-  });
   await page.goto('/');
   await openMockedProject(page);
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await expect.poll(() => channels.followers('host', HOST_STORE_EVENTS_TOPIC)).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
   await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
   const drawer = page.locator('[data-component="terminal-drawer"]');
@@ -47025,23 +46598,19 @@ test('updates a running turn tool step without re-rendering the app (HS2-BWXC69)
   const line = drawer.locator('.ai-conversation__composer .ai-conversation__turn-progress');
   await expect(line).toHaveAttribute('data-state', 'working');
   const step = (summary: string, tool?: { name: string; count: number }) => {
-    cursor += 1;
     const now = Date.now();
-    defined(sockets[0]).send(
-      JSON.stringify({
-        cursor,
-        store: '/work/demo.hs2',
-        kind: 'turn_event',
-        id: connectionId,
-        slug: 'codex',
-        turn: {
-          connection_id: connectionId,
-          at_ms: now,
-          ...(tool ? { in_flight_tool: { name: tool.name, started_at_ms: now, count: tool.count } } : {}),
-          event: { type: 'native_activity', source: 'codex', payload: { summary } },
-        },
-      }),
-    );
+    channels.publish({
+      store: '/work/demo.hs2',
+      kind: 'turn_event',
+      id: connectionId,
+      slug: 'codex',
+      turn: {
+        connection_id: connectionId,
+        at_ms: now,
+        ...(tool ? { in_flight_tool: { name: tool.name, started_at_ms: now, count: tool.count } } : {}),
+        event: { type: 'native_activity', source: 'codex', payload: { summary } },
+      },
+    });
   };
   // The first tool changes the line's state from working to tool, a structural change that renders.
   step('Reading the ticket', { name: 'Read', count: 1 });
@@ -47062,23 +46631,19 @@ test('updates a running turn tool step without re-rendering the app (HS2-BWXC69)
   await expect(line).toContainText('last activity just now');
   // Answer text stamped with a changed in-flight tool fills its own bubble and rewrites the line.
   const answer = (content: string, name: string) => {
-    cursor += 1;
     const now = Date.now();
-    defined(sockets[0]).send(
-      JSON.stringify({
-        cursor,
-        store: '/work/demo.hs2',
-        kind: 'turn_event',
-        id: connectionId,
-        slug: 'codex',
-        turn: {
-          connection_id: connectionId,
-          at_ms: now,
-          in_flight_tool: { name, started_at_ms: now, count: 1 },
-          event: { type: 'output', content, truncated: false },
-        },
-      }),
-    );
+    channels.publish({
+      store: '/work/demo.hs2',
+      kind: 'turn_event',
+      id: connectionId,
+      slug: 'codex',
+      turn: {
+        connection_id: connectionId,
+        at_ms: now,
+        in_flight_tool: { name, started_at_ms: now, count: 1 },
+        event: { type: 'output', content, truncated: false },
+      },
+    });
   };
   answer('Partial answer.', 'Edit');
   // The first chunk replaces the awaiting spinner, a structural render; later chunks are not.
@@ -47413,20 +46978,13 @@ test('badges the sidebar chat button with unread AI chat messages and clears it 
   page,
 }) => {
   await mockProject(page);
-  let cursor = 0,
-    connectionId: string | undefined;
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
+  let connectionId: string | undefined;
+  // HS2-KDMHCQ: the turn's events reach the page on the project's host channel, scripted here alone.
+  const channels = projectChannels();
+  mockDriveEventsMuted = true;
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
     if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
-  });
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-    sockets.push(route);
-    route.onClose(() => {
-      const index = sockets.indexOf(route);
-      if (index >= 0) sockets.splice(index, 1);
-    });
   });
   /** Finish the running turn with one reply while its chat is out of view. */
   const finishTurn = (id: string, content: string) => {
@@ -47434,23 +46992,19 @@ test('badges the sidebar chat button with unread AI chat messages and clears it 
       { type: 'output', content },
       { type: 'done', reason: 'completed' },
     ]) {
-      cursor += 1;
-      defined(sockets[0]).send(
-        JSON.stringify({
-          cursor,
-          store: '/work/demo.hs2',
-          kind: 'turn_event',
-          id,
-          slug: 'codex',
-          turn: { connection_id: id, event },
-        }),
-      );
+      channels.publish({
+        store: '/work/demo.hs2',
+        kind: 'turn_event',
+        id,
+        slug: 'codex',
+        turn: { connection_id: id, event },
+      });
     }
   };
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await openMockedProject(page);
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await expect.poll(() => channels.followers('host', HOST_STORE_EVENTS_TOPIC)).toBeGreaterThan(0);
   const chatButton = page.locator('[data-action="open-conversation"]'),
     badge = page.locator('.project-sidebar__conversation-badge'),
     footer = page.locator('.project-sidebar__drive-row');
@@ -47513,37 +47067,26 @@ test('counts AI chat replies that settle while the page is hidden and reads them
   page,
 }) => {
   await mockProject(page);
-  let cursor = 0,
-    connectionId: string | undefined;
-  const sockets: import('@playwright/test').WebSocketRoute[] = [];
-  await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
+  let connectionId: string | undefined;
+  // HS2-KDMHCQ: the turn's events reach the page on the project's host channel, scripted here alone.
+  const channels = projectChannels();
+  mockDriveEventsMuted = true;
   page.on('request', (request) => {
     const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
     if (match && request.method() === 'POST') connectionId = decodeURIComponent(defined(match[1]));
-  });
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-    sockets.push(route);
-    route.onClose(() => {
-      const index = sockets.indexOf(route);
-      if (index >= 0) sockets.splice(index, 1);
-    });
   });
   const finishTurn = (id: string, content: string) => {
     for (const event of [
       { type: 'output', content },
       { type: 'done', reason: 'completed' },
     ]) {
-      cursor += 1;
-      defined(sockets[0]).send(
-        JSON.stringify({
-          cursor,
-          store: '/work/demo.hs2',
-          kind: 'turn_event',
-          id,
-          slug: 'codex',
-          turn: { connection_id: id, event },
-        }),
-      );
+      channels.publish({
+        store: '/work/demo.hs2',
+        kind: 'turn_event',
+        id,
+        slug: 'codex',
+        turn: { connection_id: id, event },
+      });
     }
   };
   /** Emulate the window being hidden or shown the way a browser reports it. */
@@ -47556,7 +47099,7 @@ test('counts AI chat replies that settle while the page is hidden and reads them
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await openMockedProject(page);
-  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await expect.poll(() => channels.followers('host', HOST_STORE_EVENTS_TOPIC)).toBeGreaterThan(0);
   const chatButton = page.locator('[data-action="open-conversation"]'),
     badge = page.locator('.project-sidebar__conversation-badge');
   await expect(badge).toHaveCount(0);

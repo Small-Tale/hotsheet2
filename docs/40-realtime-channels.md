@@ -904,13 +904,16 @@ that is gone:
      (`clients/web/tests/project-channels-fixture.ts`). The fixture serves the project's
      checkout-scoped tickets channel and its host channel over the socket and the genuine long poll.
      Its `publish` routes a recorded change event by kind as `realtime/mirror.rs` does.
-     `openDemoProject` installs it.
+     `openDemoProject` installs it. A spec can also serve Terminal control's `terminal` channel
+     for the terminal kinds, and every mocked project's channels at once (HS2-KDMHCQ).
    - A real-server spec's `routeProjectChangeSocket` also pipes the tickets and host channel
-     sockets, with the bridge's checkout scope.
+     sockets, with the bridge's checkout scope, and the `terminal` channel socket (HS2-KDMHCQ).
    - `clients/web/src/legacy-change-stream-policy.test.ts` holds the browser test files that still
      name the legacy routes to a list that only shrinks.
 2. **Spec migration.** HS2-SEZK6F (mocked and real-server specs) and HS2-KDMHCQ
-   (`providers.spec.ts`) move the remaining specs.
+   (`providers.spec.ts`) move the remaining specs. `providers.spec.ts` takes every change event
+   from its mocked or piped channels; while the client still runs the legacy stream, the listed
+   `idleLegacyChangePoll` fixture (`tests/legacy-change-poll-idle.ts`) keeps that stream's long poll answered and empty.
 3. **Channel-only client.** HS2-S17XGB removes the legacy client, its sharing layers, the
    `hotsheet.legacy-change-stream` switch and the bridge's legacy endpoints.
 4. **Server.** HS2-WFNQKA removes the `/ws/sync` and `/ws/poll` routes and their tests.

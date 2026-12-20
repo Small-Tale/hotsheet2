@@ -374,6 +374,9 @@ export { proxyFetch } from './proxy-fetch.ts';
  * bridge's binding (`terminal-ws-bridge.ts`): the server secret and the real checkout, and for a
  * tickets socket whose tab names itself, the checkout scope (docs/40 §40.15). The page then follows
  * the real server's changes on its channels, which outlive the legacy stream.
+ *
+ * HS2-KDMHCQ: Terminal control's `terminal` channel socket of a project that names a
+ * `terminalControlServerId` is piped too, without a checkout, as the bridge sends it.
  */
 export async function routeProjectChangeSocket(
   page: Page,
@@ -388,15 +391,15 @@ export async function routeProjectChangeSocket(
   // The channel paths are joined from segments for the same reason (HS2-AD0BXV).
   const legacy = ['', 'ws', 'sync'].join('/');
   const channelPath = (channel: string) => ['', 'rt', channel, 'ws'].join('/');
-  const path = new RegExp(`${prefix}(?:${legacy}|${channelPath('(?:tickets|host)')})(?:\\?.*)?$`);
+  const path = new RegExp(`${prefix}(?:${legacy}|${channelPath('(?:tickets|host|terminal)')})(?:\\?.*)?$`);
   await page.routeWebSocket(path, (route) => {
     const incoming = new URL(route.url()),
       rest = incoming.pathname.slice(incoming.pathname.indexOf(prefix) + prefix.length),
-      channel = ['tickets', 'host'].find((name) => rest === channelPath(name)),
+      channel = ['tickets', 'host', 'terminal'].find((name) => rest === channelPath(name)),
       target = new URL(channel ? channelPath(channel) : legacy, server.url);
     target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:';
     target.searchParams.set('secret', server.secret);
-    if (server.checkoutId) target.searchParams.set('checkout', server.checkoutId);
+    if (server.checkoutId && channel !== 'terminal') target.searchParams.set('checkout', server.checkoutId);
     const clients = incoming.searchParams.getAll('client');
     const client = clients.length === 1 ? clients[0] : undefined;
     if (client && channel === 'tickets' && server.checkoutId) {

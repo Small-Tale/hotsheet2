@@ -1063,11 +1063,13 @@ then reload, to use it.
   additive, so the worker protocol stays 1: an older page ignores it, and a
   page ignores a relay of another version without falling back.
 
-`npm run profile:ui:worker` repeats the `HS2-WDTN3W` scenario with the worker
-on. A loopback test server delivers the synthetic events to the worker via
-held change-mux polls and the test waits for the worker's live poll before
-publishing any output (HS2-Y4H9AF). An earlier run on the same build and machine
-gave:
+`npm run profile:ui:worker` repeated the `HS2-WDTN3W` scenario with the worker
+on. A loopback test server delivered the synthetic events to the worker via
+held change-mux polls (HS2-Y4H9AF). HS2-KDMHCQ removed it when
+`providers.spec.ts` moved its change events to the project channels: the change
+mux it fed retires with the legacy change stream (docs/40 §40.21), and
+`npm run profile:worker:real` below profiles the worker against a real server.
+Its last run on one build and machine gave:
 
 | `ai-stream` window (30 AI events) | Before | Main thread after | Worker |
 | --------------------------------- | -----: | ----------------: | -----: |

@@ -24,7 +24,8 @@ import {
  * it names none, and routes it by kind: host must-deliver kinds and the ticket kinds as sequenced
  * events on `store:<store>`, permission and notification kinds on their own topics, and the host
  * latest-value kinds as latest values on `<kind>:<store>`. Terminal kinds belong to Terminal
- * control's channel, which this fixture does not serve.
+ * control's `terminal` channel, on `store:` (§40.17); a spec opts into serving it (HS2-KDMHCQ), and
+ * its project names a `terminalControlServerId` so the page follows it.
  */
 
 /** The change ring's server run the fixture's events name. */
@@ -36,7 +37,7 @@ const NOTIFICATION_KINDS = new Set(['notification', 'notification_acknowledged']
 const HOST_AVAILABLE = [HOST_PERMISSIONS_TOPIC, HOST_MACHINE_PERMISSIONS_TOPIC, HOST_NOTIFICATIONS_TOPIC];
 const POLL_WAIT_CAP_MS = 25_000;
 
-type ChannelName = 'tickets' | 'host';
+type ChannelName = 'tickets' | 'host' | 'terminal';
 
 /** A change event as the server records it; `cursor` and `epoch` default to the fixture's ring. */
 export interface FixtureChangeEvent {
@@ -62,6 +63,8 @@ interface Channel {
   latest: Map<string, { version: number; data: unknown }>;
   sockets: Map<WebSocketRoute, Set<string>>;
   waiters: Set<() => void>;
+  /** Topics a long poll has resumed (named an `after` position) on; that page follows them by poll. */
+  polled: Set<string>;
 }
 
 function covers(patterns: Iterable<string>, topic: string): boolean {
@@ -82,8 +85,31 @@ export interface ProjectChannelsOptions {
    * `welcome` (HS2-KPJWBK, HS2-00JF6R); undefined names none.
    */
   clientBuild?: () => string | undefined;
-  /** The channels to serve; both by default. A spec that mocks the host channel itself names `tickets`. */
+  /**
+   * The channels to serve; `tickets` and `host` by default. A spec that mocks the host channel itself
+   * names `tickets`; one whose terminal kinds reach Terminal control adds `terminal` (HS2-KDMHCQ).
+   */
   channels?: readonly ChannelName[];
+  /**
+   * Also serve every other mocked project's channels at its own API path, its tickets channel scoped
+   * to that project's own checkout. Every project's sockets and polls get the published events, as a
+   * spec's one mocked server's would (HS2-KDMHCQ).
+   */
+  anyProject?: boolean;
+  /**
+   * The heartbeat interval each `welcome` names; 20 s by default. The fixture sends no heartbeat
+   * frames, so a page counts a socket quiet for two intervals as dead and reconnects. A spec whose
+   * cases jump a fake clock or outlast that names `0`, which turns the page's watchdog off
+   * (HS2-KDMHCQ).
+   */
+  heartbeatMs?: number;
+  /**
+   * Whether to serve the channel sockets; true by default. A page whose init script replaces
+   * `WebSocket` with its own fake names `false`: Playwright's socket routing wraps the page's
+   * `WebSocket` and would carry that fake's frames, so the page's channels run on the long poll
+   * alone (HS2-KDMHCQ).
+   */
+  sockets?: boolean;
 }
 
 export async function mockProjectChannels(page: Page, options: ProjectChannelsOptions = {}) {
@@ -93,19 +119,55 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
   // Joined from segments, so the gate's exercise index does not read this fixture as a hook of every
   // bridge route that names a channel path (HS2-9A9G83).
   const channelPath = (name: ChannelName, transport: 'ws' | 'poll') => [apiPath, 'rt', name, transport].join('/');
-  const channels: Record<ChannelName, Channel> = {
-    tickets: { name: 'tickets', seq: 0, events: [], latest: new Map(), sockets: new Map(), waiters: new Set() },
-    host: { name: 'host', seq: 0, events: [], latest: new Map(), sockets: new Map(), waiters: new Set() },
+  const projectPrefix = ['', '__hotsheet', 'project-api', ''].join('/');
+  /** The checkout a channel URL is scoped to, or undefined when this fixture does not serve it. */
+  const servedCheckout = (url: URL, name: ChannelName, transport: 'ws' | 'poll'): string | undefined => {
+    if (url.pathname === channelPath(name, transport)) return checkout;
+    if (!options.anyProject || !url.pathname.startsWith(projectPrefix)) return undefined;
+    const [id, ...rest] = url.pathname.slice(projectPrefix.length).split('/');
+    return id && rest.join('/') === ['rt', name, transport].join('/') ? decodeURIComponent(id) : undefined;
   };
+  const channels: Record<ChannelName, Channel> = {
+    tickets: {
+      name: 'tickets',
+      seq: 0,
+      events: [],
+      latest: new Map(),
+      sockets: new Map(),
+      waiters: new Set(),
+      polled: new Set(),
+    },
+    host: {
+      name: 'host',
+      seq: 0,
+      events: [],
+      latest: new Map(),
+      sockets: new Map(),
+      waiters: new Set(),
+      polled: new Set(),
+    },
+    terminal: {
+      name: 'terminal',
+      seq: 0,
+      events: [],
+      latest: new Map(),
+      sockets: new Map(),
+      waiters: new Set(),
+      polled: new Set(),
+    },
+  };
+  const served = new Set<ChannelName>(options.channels ?? ['tickets', 'host']);
   let ringCursor = 0;
   let welcomes = 0;
   let polls = 0;
   let opened = 0;
+  let attempts = 0;
 
-  const scope = (channel: Channel) =>
-    channel.name === 'tickets'
-      ? { checkout_scope: checkout, change_ring: { epoch: FIXTURE_RING_EPOCH, cursor: ringCursor } }
-      : { available_topics: HOST_AVAILABLE };
+  const scope = (channel: Channel, scoped = checkout) => {
+    if (channel.name === 'tickets')
+      return { checkout_scope: scoped, change_ring: { epoch: FIXTURE_RING_EPOCH, cursor: ringCursor } };
+    return channel.name === 'host' ? { available_topics: HOST_AVAILABLE } : {};
+  };
 
   function wake(channel: Channel) {
     for (const waiter of [...channel.waiters]) waiter();
@@ -133,7 +195,8 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
     wake(channel);
   }
 
-  async function serveSocket(channel: Channel, socket: WebSocketRoute) {
+  async function serveSocket(channel: Channel, socket: WebSocketRoute, scoped: string) {
+    attempts++;
     if (options.down?.()) {
       await socket.close({ code: 1011, reason: 'Server unavailable' });
       return;
@@ -157,8 +220,8 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
             protocol: REALTIME_PROTOCOL,
             epoch: CHANNEL_EPOCH,
             seq: channel.seq,
-            heartbeat_ms: 20_000,
-            ...scope(channel),
+            heartbeat_ms: options.heartbeatMs ?? 20_000,
+            ...scope(channel, scoped),
             ...(options.clientBuild?.() ? { client_build: options.clientBuild() } : {}),
           }),
         );
@@ -183,7 +246,7 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
     });
   }
 
-  async function servePoll(channel: Channel, route: Route) {
+  async function servePoll(channel: Channel, route: Route, scoped: string) {
     polls++;
     if (options.down?.()) {
       await route.fulfill({ status: 503, json: { error: 'Server unavailable' } }).catch(() => undefined);
@@ -198,6 +261,7 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
     }
     const epoch = query.get('epoch');
     const after = query.has('after') ? Number(query.get('after')) : undefined;
+    if (after !== undefined) for (const topic of topics) channel.polled.add(topic);
     const reply = () => {
       const reset = epoch !== null && epoch !== CHANNEL_EPOCH;
       const events =
@@ -223,18 +287,24 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
       });
       answer = reply();
     }
-    await route.fulfill({ json: { ...answer, ...scope(channel) } }).catch(() => undefined);
+    await route.fulfill({ json: { ...answer, ...scope(channel, scoped) } }).catch(() => undefined);
   }
 
+  /** Open channel sockets following `topic`. */
+  const followers = (name: ChannelName, topic: string) =>
+    [...channels[name].sockets.values()].filter((following) => covers(following, topic)).length;
+
   for (const channel of Object.values(channels)) {
-    if (options.channels && !options.channels.includes(channel.name)) continue;
-    await page.routeWebSocket(
-      (url) => url.pathname === channelPath(channel.name, 'ws'),
-      (socket) => serveSocket(channel, socket),
-    );
+    if (!served.has(channel.name)) continue;
+    if (options.sockets !== false)
+      await page.routeWebSocket(
+        (url) => servedCheckout(url, channel.name, 'ws') !== undefined,
+        (socket) => serveSocket(channel, socket, servedCheckout(new URL(socket.url()), channel.name, 'ws') ?? checkout),
+      );
     await page.route(
-      (url) => url.pathname === channelPath(channel.name, 'poll'),
-      (route) => servePoll(channel, route),
+      (url) => servedCheckout(url, channel.name, 'poll') !== undefined,
+      (route) =>
+        servePoll(channel, route, servedCheckout(new URL(route.request().url()), channel.name, 'poll') ?? checkout),
     );
   }
 
@@ -247,9 +317,11 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
       const store = event.store ?? '';
       const recorded = { id: '', slug: '', ...event, store, cursor, epoch: event.epoch ?? FIXTURE_RING_EPOCH };
       const { kind } = recorded;
-      if (kind.startsWith('terminal_') && !isHostLatestKind(kind))
-        throw new Error(`${kind} belongs to Terminal control's terminal channel, which this fixture does not serve`);
-      if (PERMISSION_KINDS.has(kind)) {
+      if (kind.startsWith('terminal_') && !isHostLatestKind(kind)) {
+        if (!served.has('terminal'))
+          throw new Error(`${kind} belongs to Terminal control's terminal channel, which this spec does not serve`);
+        publishMust(channels.terminal, `store:${store}`, recorded);
+      } else if (PERMISSION_KINDS.has(kind)) {
         const nudge = {
           kind,
           id: recorded.id,
@@ -269,11 +341,20 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
       }
       return recorded;
     },
-    /** Channel `welcome`s sent, across both channels. */
+    /**
+     * Set `topic`'s latest value on channel `name` as the server publishes a sampler or snapshot topic,
+     * such as the host channel's CPU frames (HS2-KDMHCQ).
+     */
+    latest(name: ChannelName, topic: string, data: unknown) {
+      publishLatest(channels[name], topic, data);
+    },
+    /** Channel `welcome`s sent, across the served channels. */
     welcomes: () => welcomes,
-    /** Channel sockets accepted, across both channels. */
+    /** Channel sockets accepted, across the served channels. */
     sockets: () => opened,
-    /** Close every open socket of `name` (both channels when omitted), as a dropped connection does. */
+    /** Channel socket opens tried, accepted or refused while `down`, across the served channels (HS2-KDMHCQ). */
+    attempts: () => attempts,
+    /** Close every open socket of `name` (every channel when omitted), as a dropped connection does. */
     async closeSockets(name?: ChannelName) {
       const closing = (name ? [channels[name]] : Object.values(channels)).flatMap((channel) => [
         ...channel.sockets.keys(),
@@ -281,11 +362,16 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
       await Promise.all(closing.map((socket) => socket.close().catch(() => undefined)));
       return closing.length;
     },
-    /** Channel long polls answered or held, across both channels. */
+    /** Channel long polls answered or held, across the served channels. */
     polls: () => polls,
     /** Open channel sockets following `topic`. */
-    followers(name: ChannelName, topic: string) {
-      return [...channels[name].sockets.values()].filter((following) => covers(following, topic)).length;
+    followers,
+    /**
+     * Whether a page follows `topic` on channel `name`: an open socket subscribes to it, or a long
+     * poll has resumed on it, so an event published now reaches that page (HS2-KDMHCQ).
+     */
+    following(name: ChannelName, topic: string) {
+      return followers(name, topic) > 0 || covers(channels[name].polled, topic);
     },
   };
 }

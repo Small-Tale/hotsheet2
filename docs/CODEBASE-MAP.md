@@ -848,12 +848,13 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       terminal-visibility-demo.tsx # Live production dialog fixture with group CRUD and terminal toggles
       command-run-dialog-demo.tsx # CommandRunDialog fixture: run-output / stop-confirmation Presentation setting, open-signal remount, kui-request-close/dismiss/stop fixture events (HS2-CWWX7S, HS2-Z7C27E)
       demo-actions.ts      # Kerf attr() specs (DEMO_ACTIONS/COMPONENTS/FIELDS/MARKERS) for every simple selector the catalog delegates on (HS2-G838PZ)
-    tests/providers.spec.ts  #   Real-browser project onboarding/ticket flows + opt-in UI and binary-PTY load traces (`profile:ui`, `profile:ui:worker`, `profile:pty`)
+    tests/providers.spec.ts  #   Real-browser project onboarding/ticket flows + opt-in UI and binary-PTY load traces (`profile:ui`, `profile:pty`); change events from mocked project channels (HS2-KDMHCQ)
     tests/change-poll-mux.spec.ts # Eight projects with failing WebSockets share one change long-poll (main thread and worker), event fan-out to one project, close drops it; older bridges with missing or rejected mux keep bounded per-project polls (HS2-6W1NNF, HS2-TVASVW)
     tests/change-stream-worker.spec.ts # Two projects followed through the opt-in shared change-stream worker while switching/searching/updating; bounded idle long polls; close cancels one project; setting off keeps the main-thread stream (HS2-SH9179)
     tests/channel-socket-sharing.spec.ts # Real server and real bridge code: two tabs share one channel socket through the SharedWorker, a tab close keeps the other live, a dropped socket reconnects; the app runs a tab's channels on one socket without SharedWorker (HS2-BR87BQ)
     tests/change-stream-shared-worker.spec.ts # Two browser tabs through the real SharedWorker: one browser WebSocket, separate tab events and lifecycle (HS2-NP7R42), and the client-build relay to a tab opened after the announcement (HS2-H14QD4)
     tests/change-stream-project-fixture.ts # Two mocked projects with routed reads, sockets and genuine long polls, shared by the dedicated and SharedWorker change-stream specs
+    tests/legacy-change-poll-idle.ts # Holds every mocked project's legacy change long poll idle while the client still runs it beside the channels; kept apart from the change-stream fixture so providers.spec selection stays per case (HS2-KDMHCQ; removed by HS2-S17XGB)
     tests/real-pty-profile.spec.ts  #   Opt-in isolated local-server/OS-PTY transport profile (`profile:pty:real`)
     tests/firefox-pty-profile.spec.ts  #   Opt-in Firefox WebGL/DOM PTY throughput and park/resume profile (`profile:pty:firefox`)
     tests/terminal-replay-profile.spec.ts  #   Opt-in cold-attach replay profile: replay bytes, compression sizes, throttled phone time to paint, retained heap (`profile:terminal-replay`, HS2-K93QHA)

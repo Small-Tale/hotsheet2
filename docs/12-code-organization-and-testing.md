@@ -2244,11 +2244,13 @@ for the mocked project and refuses it (1006). The page then runs only on its lon
 fallback, so under parallel load live events such as a terminal halt arrived late. The helper
 also pipes the project's `tickets` and `host` channel sockets to the real server with the bridge's
 binding (secret, checkout, and the tickets checkout scope), so the page follows the server on its
-channels too (HS2-AD0BXV). A spec that mocks the server entirely takes its change events from
+channels too (HS2-AD0BXV), and Terminal control's `terminal` channel socket without a checkout
+(HS2-KDMHCQ). A spec that mocks the server entirely takes its change events from
 `mockProjectChannels` (`tests/project-channels-fixture.ts`): it serves the project's scoped
 tickets and host channels over the socket and the long poll, and `publish` routes a recorded
 change event to its channel and topic as `realtime/mirror.rs` does. `openDemoProject` installs it
-and returns the handle. New specs inject change events this way, never through `/ws/sync` or
+and returns the handle; `providers.spec.ts`'s `mockProject` installs it for every mocked project with
+the `terminal` channel added (HS2-KDMHCQ). New specs inject change events this way, never through `/ws/sync` or
 `/ws/poll`; `src/legacy-change-stream-policy.test.ts` (HS2-AD0BXV) holds the browser test files
 that still do to a shrinking list. Such a
 test removes its routes before stopping the server, so the fallback poll that follows the
