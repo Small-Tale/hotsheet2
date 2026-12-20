@@ -32,7 +32,9 @@ replaces.
   the socket is open, and the socket closes when the session is revoked.
 - `GET /rt/{channel}/poll` is a genuine long poll with the same semantics. The client uses it
   only when the WebSocket cannot connect (two consecutive failed opens), and goes back to the
-  WebSocket the next time the channel starts.
+  WebSocket the next time the channel starts. A poll session that resumes a cursor, after a dropped
+  socket or a failed poll, sends its first poll with `wait_ms=0`, so the channel knows at once that
+  the server answers again; later polls wait as usual (HS2-XJ0KD6).
 - An unknown channel is 404. Both routes run on the async workers like other streaming routes.
 - **Through the web host.** A page reaches a project's channel at
   `<apiPath>/rt/{channel}/ws` (`/__hotsheet/project-api/<project>/rt/{channel}/ws`). The web host's
@@ -768,7 +770,8 @@ same two reports, so the lifecycle survives the legacy stream's removal.
   can clear a mismatch after a rebuild.
 - **Wake (HS2-ZTAJ1R).** Without the legacy stream, a wake also wakes every channel of the
   project's server. It only ends a backoff early. While the legacy stream runs, the channels keep
-  their own backoff, as before.
+  their own backoff, as before. A channel on its long poll reports the reconnect from that first
+  zero-wait poll (§40.2), not after a held poll's whole wait (HS2-XJ0KD6).
 - **Client build (HS2-KPJWBK).** The web host's bridge adds `client_build` to each channel socket's
   first `welcome`. The page notes it the way it notes the change mux's announcement. The channel long
   poll carries none; a page on the long poll learns the build from its next socket.
@@ -927,6 +930,12 @@ that is gone:
    the bridge's `projectScopedServerPath`, and one that reads the change ring itself reads a channel
    poll, merging channels by each payload's ring cursor. The fixture's `restart` starts another
    server run (a new channel epoch), as a restarted host does.
+   - A Playwright socket route that closes a socket still lets it open first, so a channel behind
+     one counts no failed open and seldom falls back to its long poll. A real-server spec therefore
+     pipes its tickets channel (`routeProjectChangeSocket`) rather than closing it, and
+     `mockHostChannel` can pipe the host channel to the server while it keeps the sampler topics
+     synthetic. A page-wide fake `WebSocket` (the terminal fixture) refuses channel sockets and the
+     channel mux, so the channels poll the mocked project (HS2-XJ0KD6).
 3. **Channel-only client.** HS2-S17XGB removes the legacy client, its sharing layers, the
    `hotsheet.legacy-change-stream` switch and the bridge's legacy endpoints.
 4. **Server.** HS2-WFNQKA removes the `/ws/sync` and `/ws/poll` routes and their tests.

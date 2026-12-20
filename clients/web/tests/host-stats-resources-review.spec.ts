@@ -12,7 +12,7 @@ import { demoHostHealth } from '../src/ux-demo/live-section-fixtures';
 import { mockHostChannel } from './host-channel-fixture';
 import { openMockedProject } from './open-mocked-project';
 import { setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
 /**
  * The Host Stats page changes from the maintainer's Resources review (HS2-2DEZ8F), exercised in the real
@@ -32,6 +32,11 @@ async function openHostStatsPage(
   const apiPath = `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}`;
   const socketPath = `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}/rt/host/ws`;
   await page.routeWebSocket(/.*/, (route) => void route.close());
+  // The tickets channel is piped to the real server, so the project's stream lifecycle (docs/40
+  // §40.18) resyncs Host Stats without the legacy stream. A closed mock socket opens before it
+  // closes, so the channel never fell back to its long poll (HS2-XJ0KD6). The host channel below
+  // stays the spec's own.
+  await routeProjectChangeSocket(page, server, server.checkoutId);
   const hostChannel = await mockHostChannel(page, socketPath, {
     [HOST_HARDWARE_TOPIC]: hardware,
     ...(cpu ? { [HOST_CPU_TOPIC]: cpu } : {}),

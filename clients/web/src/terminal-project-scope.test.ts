@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { terminalDrawerActivation, terminalProjectOwner } from './terminal-project-scope';
+import { terminalDrawerActivation, terminalProjectOwner, terminalSessionOwner } from './terminal-project-scope';
 import { defined } from './test-defined';
 
 describe('terminalProjectOwner', () => {
@@ -50,6 +50,24 @@ describe('terminalProjectOwner', () => {
   it('keeps cwd-less legacy terminals only when ownership is unambiguous', () => {
     expect(terminalProjectOwner([defined(projects[0])], undefined)).toBe('hotsheet');
     expect(terminalProjectOwner(projects, undefined)).toBeUndefined();
+  });
+});
+
+describe('terminalSessionOwner (HS2-XJ0KD6)', () => {
+  const demo = { id: 'demo', root: '/work/demo' },
+    other = { id: 'other', root: '/work/other' };
+
+  it('never gives the only open project a terminal in another folder that names no launch directory', () => {
+    expect(terminalSessionOwner([demo], { cwd: '/work/other' })).toBeUndefined();
+    expect(terminalSessionOwner([demo], { cwd: '/work/demo/src' })).toBe('demo');
+    expect(terminalSessionOwner([demo, other], { cwd: '/work/other' })).toBe('other');
+  });
+
+  it('prefers the launch directory, then the reported one, and the lone project only without either', () => {
+    expect(terminalSessionOwner([demo, other], { launch_cwd: '/work/demo', cwd: '/work/other' })).toBe('demo');
+    expect(terminalSessionOwner([demo, other], { launch_cwd: '/elsewhere', cwd: '/work/other' })).toBe('other');
+    expect(terminalSessionOwner([demo], { launch_cwd: '', cwd: null })).toBe('demo');
+    expect(terminalSessionOwner([demo, other], {})).toBeUndefined();
   });
 });
 

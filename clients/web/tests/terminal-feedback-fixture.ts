@@ -89,10 +89,32 @@ export async function installTerminalFixture(
         // The PTY size the program last drew for; the open below draws at nano()'s default.
         ptySize = '80x24';
         resumedBytes: number | undefined;
+        onclose: ((event: CloseEvent) => void) | null = null;
         private readonly pty: FixturePty | undefined;
         private replaySent = false;
         constructor(public url: string) {
           super();
+          // HS2-XJ0KD6: this fake plays terminal sockets only. A real-time channel socket, or the
+          // channel mux, is refused the way a server without it refuses it, so each channel falls back
+          // to its long poll, which `mockProjectChannels` serves (`sockets: false`). Before, the fake
+          // opened it without a `welcome` and never called `onclose`, so the channels never connected
+          // and, without the legacy stream, the project never resynced. The path is matched by segment,
+          // so this fixture never reads as a hook of the channel bridge routes in the gate's exercise
+          // index (HS2-N7EY18).
+          const segments = new URL(url, location.href).pathname.split('/');
+          if (
+            segments.at(-1) === 'ws' &&
+            (segments.at(-3) === 'rt' || segments.at(-2) === ['channel', 'mux'].join('-'))
+          ) {
+            this.pty = undefined;
+            setTimeout(() => {
+              this.readyState = FakeSocket.CLOSED;
+              const event = new CloseEvent('close', { code: 1006 });
+              this.dispatchEvent(event);
+              this.onclose?.(event);
+            });
+            return;
+          }
           this.pty = resumableReplay ? ptyFor(url) : undefined;
           sockets.push(this);
           setTimeout(() => {

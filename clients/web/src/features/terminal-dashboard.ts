@@ -11,7 +11,7 @@ import { applyRememberedTabOrder } from '../tab-order';
 import { deriveAiConnectionStates } from '../terminal-ai-connection';
 import { type FeedbackPrimaryCommand, feedbackPrimaryToast } from '../terminal-feedback-primary';
 import { defaultTerminalNames, terminalNameKey, terminalTitle } from '../terminal-names';
-import { terminalProjectOwner } from '../terminal-project-scope';
+import { terminalSessionOwner } from '../terminal-project-scope';
 import { sameTerminalDashboardSnapshot, TerminalSnapshotRefresh } from '../terminal-snapshot-refresh';
 import {
   activeTerminalVisibilityGroup,
@@ -191,11 +191,7 @@ export function createTerminalDashboardController(dependencies: TerminalDashboar
                 ? [refreshDriveConnections(current, true, quiet)]
                 : []),
             ]),
-            owned = infos.filter(
-              (session) =>
-                (terminalProjectOwner(openProjects, session.launch_cwd) ??
-                  terminalProjectOwner(openProjects, session.cwd)) === current.id,
-            ),
+            owned = infos.filter((session) => terminalSessionOwner(openProjects, session) === current.id),
             defaultNames = defaultTerminalNames(owned, aiToolLabel),
             sessions = owned.map((session, index) => {
               const localName = terminalNames()[terminalNameKey(current.id, session.id)];

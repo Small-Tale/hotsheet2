@@ -6,6 +6,7 @@ import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC } from '../src/host-channel-feed';
 import type { HostCpuFrame } from '../src/host-cpu-feed';
 import type { HostHardwareFrame } from '../src/host-hardware-feed';
+import { isRecord, tryParseJson } from '../src/json-value';
 import { isMobileViewport } from '../src/mobile-layout';
 import { projectScopedServerPath } from '../src/project-bridge';
 import { HOST_HEALTH_SNAPSHOT_TOPIC } from '../src/realtime-protocol';
@@ -18,11 +19,19 @@ import { fakeGithubActions } from './fake-github-actions';
 import { mockHostChannel } from './host-channel-fixture';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { openUpstreamSocket, proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 const hostSocketPath = (id: string) => `/__hotsheet/project-api/${encodeURIComponent(id)}/rt/host/ws`;
+/** The real server's host channel for the checkout, as the bridge reaches it (HS2-XJ0KD6). */
+function serverHostChannel(server: { url: string; secret: string; checkoutId: string }): URL {
+  const target = new URL('/rt/host/ws', server.url);
+  target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:';
+  target.searchParams.set('secret', server.secret);
+  target.searchParams.set('checkout', server.checkoutId);
+  return target;
+}
 
 /** Live CI fixtures use the real monitor with a loopback provider and a synthetic token. */
 async function watchedCiFixture() {
@@ -833,16 +842,42 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
     await page.routeWebSocket(/.*/, (route) => {
       void route.close();
     });
-    // Keep the project's tickets channel on its real long poll and serve independent hardware on its own
-    // socket (HS2-SEZK6F).
-    const hardware = await mockHostChannel(page, hostSocketPath(server.checkoutId), {
-      [HOST_HARDWARE_TOPIC]: demoHardwareFrame(Date.now()),
-    });
-    await page.setViewportSize({ width: 1280, height: 900 });
     // One ordered log of the page's requests and of the change deliveries that may cause one. A delivery is
     // logged before the page receives it, so any request it causes follows it here (HS2-WGPTMS).
     const requests: string[] = [],
       jobsChanged = 'DELIVERED jobs_changed';
+    const delivered = (events: Array<{ kind: string; store?: string }>) => {
+      if (events.some((event) => event.kind === 'jobs_changed' && event.store === server.checkoutId))
+        requests.push(jobsChanged);
+    };
+    // The tickets channel is piped to the server, and each frame it sends is logged before the page
+    // gets it. A long poll here could reach the dev bridge past the spec's proxy, whose 404 read as a
+    // lost session once the channel owns the stream lifecycle (HS2-XJ0KD6). The host channel is piped
+    // too: the server mirrors each CI report as `live_state` there, with synthetic hardware beside it.
+    await routeProjectChangeSocket(page, server, server.checkoutId, (route) => {
+      const send = route.send.bind(route);
+      route.send = (message) => {
+        const frame = typeof message === 'string' ? tryParseJson(message) : undefined;
+        if (isRecord(frame) && frame.type === 'event' && isRecord(frame.data))
+          delivered([frame.data as { kind: string; store?: string }]);
+        send(message);
+      };
+    });
+    // Any other project socket stays refused, so a legacy change stream the client still runs keeps
+    // to its long poll, whose deliveries `openProject` observes below.
+    const projectApi = `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}/`;
+    await page.routeWebSocket(
+      (url) => url.pathname.startsWith(projectApi) && !url.pathname.includes('/rt/'),
+      (route) => void route.close(),
+    );
+    const hardware = await mockHostChannel(
+      page,
+      hostSocketPath(server.checkoutId),
+      { [HOST_HARDWARE_TOPIC]: demoHardwareFrame(Date.now()) },
+      [],
+      (socket) => openUpstreamSocket(socket, serverHostChannel(server)),
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
     page.on('request', (request) => {
       const url = new URL(request.url());
       if (url.pathname.startsWith('/__hotsheet/')) requests.push(`${request.method()} ${url.pathname}`);
@@ -859,8 +894,7 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
       } catch {
         return;
       }
-      if (events.some((event) => event.kind === 'jobs_changed' && event.store === server.checkoutId))
-        requests.push(jobsChanged);
+      delivered(events);
     });
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const live = sidebar.locator('[data-component="project-live-section"]');
@@ -888,7 +922,7 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
       return match ? Number(match[1]) * 60 + Number(match[2]) : Number.NaN;
     };
     // Watch three ticks: the clock adds no request, so the only traffic is the change streams' own long
-    // polls (the WebSocket is refused here) and what its deliveries cause. The running report starts the real
+    // polls (only the legacy stream's: the channels use their sockets) and what their deliveries cause. The running report starts the real
     // Job monitor's CI watch, whose `jobs_changed` events re-read the Jobs list; under load they land while
     // the chip ticks (HS2-WGPTMS), so each Jobs read must follow its own delivery. Anything else is a defect.
     await expect.poll(seconds).toBeGreaterThan(await seconds());

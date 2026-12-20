@@ -572,6 +572,36 @@ describe('RealtimeChannel (HS2-78H260)', () => {
     await tick();
     expect(channel.status).toBe('incompatible');
   });
+
+  it('asks a resumed poll session not to wait, so a reconnect is known at once (HS2-XJ0KD6)', async () => {
+    const { channel, pollAt, polls, delays, releaseDelay } = harness({ socketFailuresBeforePoll: 0 });
+    const statuses: RealtimeStatus[] = [];
+    channel.onStatus((status) => statuses.push(status));
+    channel.subscribe('cpu', {});
+    // A first session without a cursor long polls as before.
+    expect(pollAt(0).query.get('wait_ms')).toBe('25000');
+    pollAt(0).resolve({ protocol: 1, epoch: 'E1', seq: 4, reset: false, events: [], latest: [] });
+    await tick();
+    expect(pollAt(1).query.get('wait_ms')).toBe('25000');
+    // The server goes away: each retry of the resumed cursor is a zero-wait poll.
+    pollAt(1).reject(new Error('503'));
+    await tick();
+    expect(delays).toHaveLength(1);
+    await releaseDelay();
+    expect(pollAt(2).query.get('wait_ms')).toBe('0');
+    pollAt(2).reject(new Error('503'));
+    await tick();
+    await releaseDelay();
+    expect(pollAt(3).query.toString()).toBe('protocol=1&epoch=E1&after=4&topic=cpu&wait_ms=0');
+    statuses.length = 0;
+    // The server is back: the prompt reply reports the channel live, then it long polls again.
+    pollAt(3).resolve({ protocol: 1, epoch: 'E1', seq: 4, reset: false, events: [], latest: [] });
+    await tick();
+    expect(statuses).toContain('polling');
+    expect(pollAt(4).query.get('wait_ms')).toBe('25000');
+    expect(polls).toHaveLength(5);
+    expect(delays).toHaveLength(2);
+  });
 });
 
 describe('checkout scope (HS2-44YMZ1)', () => {

@@ -242,14 +242,12 @@ async function installHost(page: Page, target: typeof project = project) {
 /** The host process restarts: its sessions are gone and the bridge sockets drop. */
 async function restartHost(host: Awaited<ReturnType<typeof installHost>>) {
   // The page holds a live bridge subscription before the host goes away: the legacy change mux's while
-  // the client still runs it, or its tickets channel socket (HS2-SEZK6F).
+  // the client still runs it, or its tickets channel (HS2-SEZK6F). After an earlier restart refused
+  // its sockets, the channel follows on its long poll until it next starts (docs/40 §40.2, HS2-XJ0KD6).
   await expect
-    .poll(
-      () => (host.socket !== undefined && host.subscribed > 0) || host.channels.followers('tickets', 'store:') > 0,
-      {
-        timeout: 30_000,
-      },
-    )
+    .poll(() => (host.socket !== undefined && host.subscribed > 0) || host.channels.following('tickets', 'store:'), {
+      timeout: 30_000,
+    })
     .toBe(true);
   host.subscribed = 0;
   host.session = false;

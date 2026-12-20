@@ -461,9 +461,16 @@ export class RealtimeChannel {
     );
   }
 
-  /** Long polls until one fails: `opened` after any successful reply. */
+  /**
+   * Long polls until one fails: `opened` after any successful reply. A session that resumes a cursor
+   * (after a dropped socket or a failed poll) asks its first poll not to wait (HS2-XJ0KD6): a held
+   * poll would hide that the server is back for up to its whole `wait_ms`, so the project's stream
+   * lifecycle (§40.18) would report the reconnect late. One zero-wait request per new session; an
+   * answered session long polls as before.
+   */
   private async pollSession(signal: AbortSignal, recovering: boolean): Promise<'opened' | 'failed' | 'incompatible'> {
     let answered = false;
+    const prompt = recovering || this.cursor.epoch !== undefined;
     while (!signal.aborted) {
       const wake = new AbortController();
       this.pollWake = wake;
@@ -472,7 +479,7 @@ export class RealtimeChannel {
       };
       signal.addEventListener('abort', abortWake, { once: true });
       try {
-        const wait = recovering && !answered ? 0 : (this.options.pollWaitMs ?? DEFAULT_POLL_WAIT_MS);
+        const wait = prompt && !answered ? 0 : (this.options.pollWaitMs ?? DEFAULT_POLL_WAIT_MS);
         const topics = this.topics;
         const query = this.cursor.pollQuery(topics, wait);
         const payload = await this.options.poll(this.options.channel, query, wake.signal);

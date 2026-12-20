@@ -17,7 +17,7 @@ import {
   phoneTopView,
 } from './phone-stack';
 import { setLeftRail } from './project-sidebar-layout';
-import { openUpstreamSocket, proxyFetch, realTicketServer } from './real-ticket-server';
+import { openUpstreamSocket, proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
 /**
@@ -102,10 +102,16 @@ async function openMachines(page: Page, server: Server, localCapacityTopic = fal
   const apiPath = `/__hotsheet/project-api/${localId}`;
   const remoteId = `remote:${BINDING}:${server.checkoutId}`;
   const remotePath = `/__hotsheet/project-api/${encodeURIComponent(remoteId)}`;
-  // Change streams fall back to their long poll through each tab's path.
+  // Each tab's tickets channel is piped to the real server, scoped to the checkout as the bridge does,
+  // so the stream lifecycle (docs/40 §40.18) settles without the legacy stream. A closed mock socket
+  // opens before it closes, so the channel fell back to its long poll only by chance, and a tab's
+  // first resync, with its host health read, could come seconds late (HS2-XJ0KD6). Each host channel
+  // below stays the spec's own proxy.
   await page.routeWebSocket(/.*/u, (route) => {
     void route.close();
   });
+  await routeProjectChangeSocket(page, server, localId);
+  await routeProjectChangeSocket(page, server, encodeURIComponent(remoteId));
   const localCpu = await proxyHostChannel(page, apiPath, server, localCapacityTopic ? localId : undefined);
   const remoteCpu = await proxyHostChannel(page, remotePath, server);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/u, (route) =>

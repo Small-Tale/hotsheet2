@@ -5368,7 +5368,9 @@ therefore appears once in the global grid and only in its owning project's drawe
 projects share the same server process. The service also reports the shell's current
 directory from OSC 7 for display and checkout hosting. When the launch directory belongs to
 no open project, the client uses the reported directory; older servers lacking a separate
-launch directory use that same fallback.
+launch directory use that same fallback. Only a terminal that reports neither directory goes to
+the lone open project, so a terminal in another project's folder never lands in the first project
+restored while the rest are still opening (HS2-XJ0KD6).
 
 The project terminal drawer occupies only the center AppShell column, leaving the project
 sidebar and ticket inspector at full height. It belongs to ticket views only: the
