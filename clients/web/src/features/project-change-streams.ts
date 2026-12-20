@@ -44,6 +44,7 @@ import {
   createProjectChangeConsumer,
   createProjectChangeWake,
   type ProjectChangeResync,
+  type ProjectChangeSink,
   type ProjectChangeStreamOptions,
   startProjectChangeStream,
 } from '../project-change-poll';
@@ -700,7 +701,11 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         // stream that owns the lifecycle owns the check: the legacy stream replays over `/ws/poll`;
         // without it, the scoped tickets channel names its ring watermark and replays the span itself
         // (HS2-X5ARXN). A replayed change another transport already applied is not reconciled again.
+        // HS2-TRRA7H: every other change in the gap (a group rename, a registry publication state)
+        // reaches its handler as if the stream had delivered it, since no stream delivers it later.
         let channelRing: RealtimeChangeRing | undefined;
+        // Created with the change options below; a gap is only replayed after the first handshake.
+        const gapConsumer: { current?: ProjectChangeSink } = {};
         const handshakeGap = createHandshakeGapReconciler({
           replay: async (since) => {
             const api = new Api(current.apiPath);
@@ -711,8 +716,10 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             return ringReplayPage(await api.ticketsRingReplay(ring.epoch, since), ring);
           },
           reconcile: async (page) => {
-            page = legacyChannelFilter(changeLedger)(page);
-            if (!page.overflow && !shouldRefresh(page)) return;
+            if (!page.overflow) {
+              await gapConsumer.current?.deliver(page, false);
+              return;
+            }
             await localTicketMutationBarrier.wait();
             await refresh();
           },
@@ -955,6 +962,8 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         const stopStream = useLegacy ? startStream(current, changeOptions) : () => undefined;
         const ticketsChannel = realtimeChannels?.get?.(current.apiPath, 'tickets');
         const channelsStop = new AbortController();
+        // The gap's changes claim their ring positions in the shared ledger like the legacy stream's.
+        gapConsumer.current = createProjectChangeConsumer(changeOptions, channelsStop.signal);
         let channelQueue = Promise.resolve();
         // The channels' own events were claimed when they arrived; only the legacy stream is narrowed.
         const channelConsumer =

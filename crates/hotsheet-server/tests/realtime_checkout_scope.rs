@@ -854,3 +854,143 @@ async fn hs2_x5arxn_a_scoped_welcome_names_its_ring_position_and_replays_a_read_
     let welcome = hello(&mut unscoped, None).await;
     assert!(welcome.get("change_ring").is_none(), "{welcome}");
 }
+
+/// One HTTP/1.1 GET over the real TCP listener under the native secret, read to its close.
+async fn tcp_get(fixture: &Fixture, path: &str) -> Value {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(fixture.addr).await.unwrap();
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {}\r\nX-Hotsheet-Secret: {SECRET}\r\nConnection: close\r\n\r\n",
+        fixture.addr
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(BOUND, stream.read_to_end(&mut raw))
+        .await
+        .expect("a reply in time")
+        .unwrap();
+    let text = String::from_utf8(raw).unwrap();
+    assert_eq!(&text[9..12], "200", "{text}");
+    let (head, mut body) = text.split_once("\r\n\r\n").unwrap();
+    let mut plain = String::new();
+    if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        loop {
+            let (size, rest) = body.split_once("\r\n").unwrap();
+            let size = usize::from_str_radix(size.trim(), 16).unwrap();
+            if size == 0 {
+                break;
+            }
+            plain.push_str(&rest[..size]);
+            body = &rest[size + 2..];
+        }
+    } else {
+        plain.push_str(body);
+    }
+    serde_json::from_str(&plain).unwrap()
+}
+
+/// The mirrored `group_registry_changed` events of `reply` for `checkout`.
+fn registry_changes<'a>(reply: &'a Value, checkout: &str) -> Vec<&'a Value> {
+    reply["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| {
+            event["data"]["kind"] == "group_registry_changed" && event["data"]["id"] == checkout
+        })
+        .collect()
+}
+
+/// Rename `group` in `checkout`'s registry through the HTTP API.
+async fn rename_group(router: &axum::Router, checkout: &str, group: &str, to: &str) {
+    let (status, body) = call(
+        router,
+        "POST",
+        &format!("/checkouts/{checkout}/groups/rename"),
+        Some(json!({"group": group, "to": to})),
+        &Principal::Native,
+    )
+    .await;
+    assert!(status.is_success(), "{status} {body}");
+}
+
+/// HS2-TRRA7H: a group registry write reaches a checkout-scoped tickets long poll over real TCP,
+/// both ways the client can learn of it. A rename between the project's group read and the
+/// channel's handshake is inside the handshake's change-ring watermark, so only the ring replay
+/// carries it; a rename after the handshake wakes the waiting poll.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_trra7h_a_group_registry_write_reaches_the_scoped_long_poll_on_replay_and_live() {
+    let fixture = fixture().await;
+    let router = &fixture.router;
+    let groups = format!("/checkouts/{}/groups", fixture.a);
+    let (status, created) = call(
+        router,
+        "POST",
+        &groups,
+        Some(json!({"name": "Synthetic board"})),
+        &Principal::Native,
+    )
+    .await;
+    assert!(status.is_success(), "{status} {created}");
+    let group = created["id"].as_str().unwrap().to_owned();
+
+    // The project reads its groups, then another client renames one before the channel handshakes.
+    let stamp = read_stamp(router, &groups).await;
+    rename_group(router, &fixture.a, &group, "Synthetic polish").await;
+    let scope = scope_query(&fixture.a, "tab-groups");
+    let handshake = tcp_get(
+        &fixture,
+        &format!("/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0&{scope}"),
+    )
+    .await;
+    assert_eq!(
+        handshake["checkout_scope"],
+        fixture.a.as_str(),
+        "{handshake}"
+    );
+    let ring_epoch = handshake["change_ring"]["epoch"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let watermark = handshake["change_ring"]["cursor"].as_u64().unwrap();
+    assert!(watermark > stamp, "{handshake}");
+
+    // The handshake-gap replay holds the rename, inside the watermark.
+    let gap = tcp_get(
+        &fixture,
+        &format!(
+            "/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0&ring_epoch={ring_epoch}&ring_after={stamp}&{scope}"
+        ),
+    )
+    .await;
+    assert_eq!(gap["reset"], false, "{gap}");
+    let replayed = registry_changes(&gap, &fixture.a);
+    assert_eq!(replayed.len(), 1, "{gap}");
+    let replayed = &replayed[0]["data"];
+    assert_eq!(replayed["store"], fixture.a.as_str());
+    assert_eq!(replayed["epoch"], ring_epoch.as_str());
+    let cursor = replayed["cursor"].as_u64().unwrap();
+    assert!(cursor > stamp && cursor <= watermark, "{gap}");
+
+    // A rename after the handshake wakes a scoped poll waiting from its sequence.
+    let waiting = format!(
+        "/rt/tickets/poll?protocol=1&topic=store:*&epoch={}&after={}&wait_ms=20000&{scope}",
+        handshake["epoch"].as_str().unwrap(),
+        handshake["seq"].as_u64().unwrap(),
+    );
+    let started = std::time::Instant::now();
+    let (live, ()) = tokio::join!(tcp_get(&fixture, &waiting), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        rename_group(router, &fixture.a, &group, "Synthetic polish again").await;
+    });
+    assert!(started.elapsed() < Duration::from_secs(15), "{live}");
+    let changes = registry_changes(&live, &fixture.a);
+    assert_eq!(changes.len(), 1, "{live}");
+    assert!(
+        changes[0]["data"]["cursor"].as_u64().unwrap() > watermark,
+        "{live}"
+    );
+}

@@ -811,7 +811,9 @@ starts, and replays the span itself.
   - Without the legacy stream, the channel's first scoped resync hands its watermark to the
     HS2-SQKJYG reconciler. A read stamped below it replays the span over the channel
     (`Api.ticketsRingReplay`). A ticket change in that span schedules the ordinary ticket refresh,
-    once.
+    once. Every other change in the span (a group rename, a registry publication state, a repository
+    change) reaches its handler as if the stream had delivered it, since no later delivery carries
+    it (HS2-TRRA7H).
   - A missing watermark (an older server, or a channel that handshook before the project followed it)
     and a `reset` reconcile once, as an overflow.
   - While the legacy stream runs, it keeps its `/ws/poll` replay until HS2-AD0BXV removes it.
@@ -826,7 +828,11 @@ hs2_x5arxn_a_ring_replay_returns_the_mirrored_span_and_resets_what_it_cannot_ser
   `features/runtime-split-controllers.test.ts`, each `# HS2-X5ARXN`. Browser, against the real server:
   `clients/web/tests/handshake-gap-channel.spec.ts`. A write between the ticket read and the channel
   `welcome` appears once, after one collection read, with the legacy stream off (no `/ws/` request)
-  and on.
+  and on. HS2-TRRA7H: real TCP `tests/realtime_checkout_scope.rs #
+hs2_trra7h_a_group_registry_write_reaches_the_scoped_long_poll_on_replay_and_live`, client
+  `features/runtime-split-controllers.test.ts # HS2-TRRA7H`, and browser `ticket-groups.spec.ts #
+HS2-TRRA7H`: a group rename held inside the handshake gap appears after one group read, legacy
+  stream off.
 
 ## 40.20 Sharing channel sockets and long polls (HS2-BR87BQ)
 

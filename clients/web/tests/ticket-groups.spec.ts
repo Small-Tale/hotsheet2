@@ -79,14 +79,24 @@ async function open(
     rewrite,
     beforeFirstBatchReply,
     holdReply,
+    holdRequest,
+    legacyStream = true,
   }: {
     rewrite?: (path: string, body: string) => string | undefined;
     beforeFirstBatchReply?: () => Promise<void>;
     /** Hold a reply the server already answered until the returned promise settles (HS2-55RC78). */
     holdReply?: (method: string, path: string, body: string) => Promise<void> | undefined;
+    /** Hold a request before it reaches the server until the returned promise settles (HS2-TRRA7H). */
+    holdRequest?: (method: string, path: string) => Promise<void> | undefined;
+    /** Run the project's legacy change stream (the default until HS2-S17XGB) or only its channels. */
+    legacyStream?: boolean;
   } = {},
 ) {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+  if (!legacyStream)
+    await page.addInitScript(() => {
+      localStorage.setItem('hotsheet.legacy-change-stream', 'false');
+    });
   await page.routeWebSocket(/.*/, (route) => {
     void route.close();
   });
@@ -99,6 +109,8 @@ async function open(
   await page.route(`**${apiPath}/**`, async (route) => {
     const incoming = new URL(route.request().url());
     try {
+      const before = holdRequest?.(route.request().method(), incoming.pathname.slice(apiPath.length));
+      if (before) await before;
       const forwarded = `${incoming.pathname.slice(apiPath.length)}${incoming.search}`;
       const response = await proxyFetch(route, {
         // A channel poll is scoped to the checkout as the project bridge sends it (HS2-SEZK6F).
@@ -901,6 +913,54 @@ test('HS2-70JS8B shows a group renamed by another client without a reload', asyn
     await expect(group(view, BOARD)).toHaveCount(0);
     expect(groupReads).toBeGreaterThan(0);
     await capture(page, 'hs2-70js8b-renamed-elsewhere-light-1440');
+  }, page);
+});
+
+test('HS2-TRRA7H applies a group rename made before the tickets channel handshake, without the legacy stream', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await withServer(async (server) => {
+    const boardId = (await groupIdOf(server, BOARD))!;
+    // The project reads its tickets and groups, then another client renames the group before the
+    // tickets channel's first poll reaches the server. That handshake's change-ring watermark covers
+    // the rename, which no later delivery carries: only the handshake-gap replay can bring it.
+    let reachedHandshake!: () => void, releaseHandshake!: () => void;
+    const reached = new Promise<void>((resolve) => (reachedHandshake = resolve)),
+      released = new Promise<void>((resolve) => (releaseHandshake = resolve));
+    let held = false;
+    const channelRequests: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.includes('/ws/')) channelRequests.push(url.pathname);
+    });
+    await open(page, server, {
+      legacyStream: false,
+      holdRequest: (method, path) => {
+        if (held || method !== 'GET' || path !== '/rt/tickets/poll') return undefined;
+        held = true;
+        reachedHandshake();
+        return released;
+      },
+    });
+    const view = list(page);
+    await expect(group(view, BOARD)).toBeVisible();
+    await reached;
+    let groupReads = 0;
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/groups')) groupReads += 1;
+    });
+    await server.request(`/checkouts/${server.checkoutId}/groups/rename`, 'POST', {
+      group: boardId,
+      to: 'Board polish',
+    });
+    releaseHandshake();
+    await expect(group(view, 'Board polish')).toBeVisible({ timeout: 30_000 });
+    await expect(group(view, 'Board polish')).toHaveAttribute('data-ticket-group', boardId);
+    await expect(group(view, BOARD)).toHaveCount(0);
+    expect(groupReads).toBe(1);
+    // Only the channels carried it: the page opened no legacy change stream.
+    expect(channelRequests).toEqual([]);
   }, page);
 });
 

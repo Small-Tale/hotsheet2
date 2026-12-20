@@ -2710,7 +2710,7 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     }
   }
 
-  function owner(options: { legacy: boolean; id?: string }) {
+  function owner(options: { legacy: boolean; id?: string; extra?: Record<string, unknown> }) {
     const id = options.id ?? 'a';
     const sockets: LifecycleSocket[] = [],
       polls: { reject: (reason: unknown) => void }[] = [],
@@ -2787,6 +2787,7 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
           wake: wakeChannels,
           close: vi.fn(),
         },
+        ...options.extra,
       } as never);
     controller.syncProjectChangeStreams();
     const socket = (index: number) => defined(sockets[index]);
@@ -2981,6 +2982,39 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     expect(urls).toHaveLength(1);
     expect(quiet.refreshTickets).not.toHaveBeenCalled();
     quiet.controller.dispose();
+  });
+
+  it('HS2-TRRA7H applies every other change in a replayed gap through its handler, in both modes, once', async () => {
+    const registryChange = { ...gapChange(4, 'group_registry_changed'), store: 'a', id: 'a', slug: '' };
+    // Without the legacy stream, the channel's ring replay holds the rename.
+    const channelUrls = stubPolls(() => ringReply([registryChange]));
+    ticketReadCursors.note('/api/a', 3);
+    const reloadTicketGroups = vi.fn<(target: Project) => Promise<undefined>>(async () => undefined);
+    const channel = owner({ legacy: false, extra: { reloadTicketGroups } });
+    channel.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 5 } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(channelUrls).toHaveLength(1);
+    expect(reloadTicketGroups.mock.calls.map(([target]) => target.id)).toEqual(['a']);
+    // A registry change is no ticket change: the ticket collection is not read again.
+    expect(channel.refreshTickets).not.toHaveBeenCalled();
+    // The same position delivered live afterwards is already claimed in the shared ledger.
+    channel.socket(0).onmessage?.({
+      data: JSON.stringify({ type: 'event', seq: 4, topic: 'store:a', data: registryChange }),
+    } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(reloadTicketGroups).toHaveBeenCalledTimes(1);
+    channel.controller.dispose();
+    // With the legacy stream, its `/ws/poll` replay holds the rename.
+    const legacyUrls = stubPolls(() => ({ cursor: 5, epoch: 'R1', events: [registryChange], overflow: false }));
+    ticketReadCursors.note('/api/a', 3);
+    const reloadLegacy = vi.fn(async () => undefined);
+    const legacy = owner({ legacy: true, extra: { reloadTicketGroups: reloadLegacy } });
+    await defined(streams.onResync.get('/api/a'))('initial', 5);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(legacyUrls.map((url) => url.replace(/&client=.*/u, ''))).toEqual(['/api/a/ws/poll?timeout_ms=0&since=3']);
+    expect(reloadLegacy).toHaveBeenCalledTimes(1);
+    expect(legacy.refreshTickets).not.toHaveBeenCalled();
+    legacy.controller.dispose();
   });
 
   it('HS2-X5ARXN reconciles once when the channel names no ring watermark or cannot replay the span', async () => {
