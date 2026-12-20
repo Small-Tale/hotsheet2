@@ -1053,7 +1053,6 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
       const api = new Api('/api', '', { trackBusy: false });
       await expect(api.checkoutTicket('c', 'HS2-ONE')).rejects.toBeInstanceOf(ServerResponseShapeError);
       await expect(api.terminals()).rejects.toBeInstanceOf(ServerResponseShapeError);
-      await expect(api.pollEvents()).rejects.toBeInstanceOf(ServerResponseShapeError);
       await expect(api.transfer('copy', ticket, 'other')).resolves.toBeUndefined();
     } finally {
       fetchMock.mockRestore();

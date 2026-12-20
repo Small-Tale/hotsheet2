@@ -202,14 +202,6 @@ describe.skipIf(!live)('HS2-7DBJMS isolated remote-auth HTTP cases', () => {
       body: JSON.stringify({ root: project }),
     });
     expect(proxied.status).toBe(201);
-    // HS2-ZVSMTZ: the multiplexed change poll rides the remote session to the real server.
-    const muxed = await bridge.request(url('/change-mux/poll'), {
-      method: 'POST',
-      headers: { cookie, origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ version: 1, client: 'synthetic-tab', polls: [{ project: checkoutId, timeout_ms: 0 }] }),
-    });
-    expect(muxed.status).toBe(200);
-    expect(((await muxed.json()) as { results: Array<{ status: number }> }).results[0]?.status).toBe(200);
     // HS2-9FWETT: migration status for a registered checkout, refused for anything else.
     const status = (root: string) =>
       bridge.request(url(`/remote/projects/migration-jobs?root=${encodeURIComponent(root)}`), { headers });
@@ -222,9 +214,10 @@ describe.skipIf(!live)('HS2-7DBJMS isolated remote-auth HTTP cases', () => {
     });
     expect(deniedWrite.status).toBe(403);
 
-    const socket = new WebSocket(`${origin.replace('http:', 'ws:')}/__hotsheet/project-api/${checkoutId}/ws/sync`, {
-      headers: { cookie, origin },
-    });
+    const socket = new WebSocket(
+      `${origin.replace('http:', 'ws:')}/__hotsheet/project-api/${checkoutId}/rt/tickets/ws?client=synthetic-tab`,
+      { headers: { cookie, origin } },
+    );
     await once(socket, 'open');
 
     await execFileAsync(cli, ['-C', store, 'remote', 'sessions', 'revoke', device.id], {
@@ -688,10 +681,10 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       ]);
       const kinds: string[] = [],
         listReads: string[] = [];
-      // HS2-2ZE24K: the change stream reaches the host by WebSocket or, after a fallback, by long poll;
+      // HS2-2ZE24K: the channels reach the host by WebSocket or, after a fallback, by long poll;
       // on the Linux CI runner the plain page had opened no socket when this case looked, so count both.
       let channels = 0;
-      // Every page socket (the change stream runs in a worker) reaches the real host through a relay that
+      // Every page socket reaches the real host through a relay that
       // records the kind of each change event the host sent this session.
       const record = (text: string) => {
         // An event may arrive nested (and escaped) inside a multiplexed envelope.
@@ -705,8 +698,8 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
           socket.send(message);
         });
       });
-      // A long-poll stream (direct or multiplexed) carries the same events in its answers.
-      await context.route(/\/(?:ws|change-mux)\/poll/, async (route) => {
+      // A channel long poll carries the same events in its answers.
+      await context.route(/\/rt\/[a-z]+\/poll/, async (route) => {
         channels += 1;
         // HS2-QY232J: a long poll on a reused keep-alive socket can meet the host's idle close.
         const response = await proxyFetch(route),

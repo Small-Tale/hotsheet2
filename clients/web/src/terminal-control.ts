@@ -161,8 +161,7 @@ export function createTerminalControl<T extends ControlProject>(
     sync,
     /**
      * The project's stream reconnected, or was woken: give an incompatible terminal channel one more
-     * attempt (HS2-WY8QZX's reconnect signal). The legacy stream reports it while it runs, and the
-     * project's tickets channel without it (HS2-00JF6R). The stamps need no reset, because they name
+     * attempt (HS2-WY8QZX's reconnect signal). The project's tickets channel reports it (HS2-00JF6R). The stamps need no reset, because they name
      * the server run (HS2-C47C43).
      */
     streamReconnected(project: T): void {
@@ -171,8 +170,8 @@ export function createTerminalControl<T extends ControlProject>(
       server?.connection?.channel.retryIncompatible();
     },
     /**
-     * Ignore duplicate stamps while continuing to serve the authorized legacy fallback. `epoch` is
-     * the legacy page's change ring epoch.
+     * Whether a page the project's change consumer applies needs a dashboard re-read, ignoring
+     * duplicate stamps. `epoch` is the page's change ring epoch.
      */
     legacyNeedsRefresh(project: T, events: readonly ChangeEvent[], epoch?: string): boolean {
       const id = serverId(project);

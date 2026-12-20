@@ -20,7 +20,6 @@ describe('development server route boundary', () => {
   });
 
   it.each([
-    '/__hotsheet/change-mux/poll',
     '/__hotsheet/remote/projects/open',
     '/__hotsheet/remote/projects/migration-jobs',
     '/__hotsheet/remote/projects/migration-jobs?root=synthetic&after=2',
@@ -40,7 +39,8 @@ describe('development server route boundary', () => {
     '/src/main.tsx',
     '/__hotsheet/not-a-route',
     '/__hotsheet/server-started',
-    '/__hotsheet/change-mux/poller',
+    // HS2-AD0BXV removed the legacy change long-poll mux.
+    '/__hotsheet/change-mux/poll',
     '/__hotsheet/remote/projects/opening',
     '/__hotsheet/remote/projects/migration-jobs-archive',
   ])('leaves %s with Vite', (path) => {

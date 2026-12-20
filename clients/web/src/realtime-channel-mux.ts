@@ -14,7 +14,7 @@
  */
 import type { RealtimeSocket } from './realtime-channel';
 
-/** The bridge endpoint. Separate from the legacy `/__hotsheet/change-mux/ws`, which HS2-AD0BXV removes. */
+/** The bridge endpoint for the channel mux (HS2-BR87BQ). */
 export const CHANNEL_MUX_PATH = '/__hotsheet/channel-mux/ws';
 export const CHANNEL_MUX_VERSION = 1;
 /** Upper bound on the virtual sockets one bridge socket carries; the bridge closes any beyond it. */

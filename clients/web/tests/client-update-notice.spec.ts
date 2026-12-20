@@ -111,7 +111,6 @@ async function installHost(page: Page, withTicket = false) {
     project: project.id,
     channels: ['tickets'],
     clientBuild: () => host.served,
-    legacySocket: true,
   });
   const hostChannel = await mockHostChannel(page, `${project.apiPath}/rt/host/ws`, {}, [
     SYSTEMS_CAPACITY_TOPIC,

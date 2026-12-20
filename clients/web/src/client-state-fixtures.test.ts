@@ -5,14 +5,12 @@ import { signal } from 'kerfjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { filterAdvancedSearchResults } from './advanced-search';
-import type { CheckoutTicketQuery, CustomView, PollResponse, TicketRow } from './api';
+import type { CheckoutTicketQuery, CustomView, TicketRow } from './api';
 import { checkoutTicketCountsFixture } from './checkout-ticket-counts-fixture';
 import { selectAllTickets, type TicketSelectionState, updateTicketSelection } from './components/ticket-selection';
 import { createWorkspaceSearchController, type SidebarSearchCounts } from './features/workspace-search';
 import type { InlineSearchToken } from './inline-search';
 import type { Project } from './interactions/types';
-import { startProjectChangeStream } from './project-change-poll';
-import { defined } from './test-defined';
 import { projectTicketPatch } from './ticket-mutation';
 import { TicketHistory, type TicketPatch } from './ticket-operations';
 import { selectionAfterTicketViewChange, ticketsForView, type TicketView } from './ticket-views';
@@ -88,14 +86,6 @@ interface SearchFixture {
     view: string;
     rows?: RowInput[];
     expect: { visible: string[]; selected_view: string };
-  }>;
-}
-
-interface ReplayFixture {
-  steps: Array<{
-    response?: PollResponse;
-    error?: string;
-    expect: { poll_since: Array<number | null>; resync: string[]; events: string[]; refreshes: number };
   }>;
 }
 
@@ -272,52 +262,6 @@ describe('portable client-state v1 fixtures (HS2-H6RRZN)', () => {
         },
         `step ${index + 1}: ${step.action}`,
       ).toEqual(step.expect);
-    }
-  });
-
-  it('replays ticket events through the shipped long-poll fallback and reconnects after failure', async () => {
-    const data = fixture('replay') as ReplayFixture,
-      polls: Array<{ since: number | undefined; next: ReturnType<typeof deferred<PollResponse>> }> = [],
-      resync: string[] = [],
-      events: string[] = [];
-    let refreshes = 0;
-    const stop = startProjectChangeStream({
-      client: {
-        pollEvents: (since) => {
-          const next = deferred<PollResponse>();
-          polls.push({ since, next });
-          return next.promise;
-        },
-      },
-      refresh: async () => {
-        refreshes += 1;
-      },
-      onEvents: async (page) => {
-        events.push(...page.events.map((event) => event.kind));
-      },
-      onResync: (reason) => {
-        resync.push(reason);
-      },
-      wait: async () => undefined,
-    });
-    try {
-      for (const [index, step] of data.steps.entries()) {
-        await vi.waitFor(() => {
-          expect(polls).toHaveLength(index + 1);
-        });
-        if (step.error) defined(polls[index]).next.reject(new Error(step.error));
-        else defined(polls[index]).next.resolve(step.response!);
-        await vi.waitFor(() => {
-          expect(polls).toHaveLength(index + 2);
-        });
-        expect(
-          { poll_since: polls.map((poll) => poll.since ?? null), resync, events, refreshes },
-          `step ${index + 1}`,
-        ).toEqual(step.expect);
-      }
-    } finally {
-      stop();
-      polls.at(-1)?.next.resolve({ cursor: 12, events: [], overflow: false });
     }
   });
 });

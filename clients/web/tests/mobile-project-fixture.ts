@@ -109,8 +109,6 @@ export async function openDemoProject(
     channels?: readonly ('tickets' | 'host')[];
     /** The channel `welcome`'s `heartbeat_ms`; 0 for a page whose fake clock jumps (HS2-SEZK6F). */
     channelHeartbeatMs?: number;
-    /** Hold the client's legacy change socket open while it runs, for standby's freshness (HS2-SEZK6F). */
-    legacySocket?: boolean;
   } = {},
 ) {
   let repositoryInitialized = false;
@@ -243,7 +241,6 @@ export async function openDemoProject(
     down: populated.pollDown,
     ...(populated.channels ? { channels: populated.channels } : {}),
     ...(populated.channelHeartbeatMs === undefined ? {} : { heartbeatMs: populated.channelHeartbeatMs }),
-    ...(populated.legacySocket ? { legacySocket: true } : {}),
   });
   await page.goto('/');
   // A start screen that never appears fails with the boot's diagnostics (HS2-C10P75).

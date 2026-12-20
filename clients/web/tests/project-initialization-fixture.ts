@@ -221,7 +221,6 @@ export function projectInitializationAnswers(
       waitParam: 'after',
       body: { seq: 0, status: 'starting', sampled_at: null, interval_ms: 1_000, readings: null },
     },
-    { contract: '/ws/poll', waitParam: 'since', body: { cursor: 0, events: [], overflow: false } },
   ];
 }
 

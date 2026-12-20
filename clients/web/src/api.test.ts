@@ -528,23 +528,6 @@ describe('repository setup transport', () => {
 });
 
 describe('change polling transport', () => {
-  it('builds a credential-free same-origin WebSocket URL', () => {
-    expect(new Api('/__hotsheet/project-api/project%20one').changeWebSocketUrl()).toBe(
-      `ws://localhost/__hotsheet/project-api/project%20one/ws/sync?client=${CHANGE_STREAM_CLIENT_ID}`,
-    );
-  });
-  it('requests the secret-hiding project proxy with a cursor and abort signal', async () => {
-    const fetchMock = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(JSON.stringify({ cursor: 8, events: [], overflow: false }), { status: 200 }));
-    const controller = new AbortController();
-    await expect(new Api('/api').pollEvents(7, controller.signal, 1234)).resolves.toMatchObject({ cursor: 8 });
-    expect(fetchMock).toHaveBeenCalledWith(
-      `/api/ws/poll?timeout_ms=1234&since=7&client=${CHANGE_STREAM_CLIENT_ID}`,
-      expect.objectContaining({ signal: controller.signal }),
-    );
-    fetchMock.mockRestore();
-  });
   it('projects known turn events and safely carries unknown newer event types', () => {
     const response = {
       cursor: 12,

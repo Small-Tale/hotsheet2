@@ -1,10 +1,9 @@
 /**
  * HS2-44YMZ1 (docs/40 §40.15, §40.16): a project's ticket change kinds arrive on its `tickets`
- * channel, bound by the bridge to the project's checkout scope. The legacy change stream
- * (`/ws/sync`, `/ws/poll`) still delivers the same events until it is retired, so the two
- * transports share one ledger of change-ring positions: whichever delivers an event first applies
- * it, and the other copy is dropped. There is no switch-over moment, so an event published before
- * the channel's `welcome` is still applied once, by the legacy stream.
+ * channel, bound by the bridge to the project's checkout scope. The project's channels and its
+ * handshake-gap replay (HS2-X5ARXN) share one ledger of change-ring positions: whichever delivers an
+ * event first applies it, and another copy is dropped. The legacy change stream that also delivered
+ * these events was removed with HS2-AD0BXV.
  *
  * Ticket kinds are re-read nudges (§40.8): the server writes its state before it publishes, so a
  * copy the ledger has forgotten costs only one more read, never a wrong state.
@@ -43,8 +42,8 @@ const HOST_KINDS = new Set([
 
 /**
  * Whether the server mirrors `kind` onto the `tickets` channel: every kind that is not a host or
- * terminal kind, including kinds this client does not know yet. `withheld` exists only on the
- * legacy stream, where it marks an event a remote caller may not see.
+ * terminal kind, including kinds this client does not know yet. `withheld` is never mirrored: it
+ * marked an event a remote caller of the removed legacy stream may not see.
  */
 export function isTicketsChannelKind(kind: string): boolean {
   return kind !== 'withheld' && !HOST_KINDS.has(kind) && !kind.startsWith('terminal_');
@@ -80,10 +79,10 @@ export function isLedgerKind(kind: string): boolean {
 }
 
 /**
- * The legacy stream's half of the ledger: its events that a channel already delivered are dropped.
- * Events without a ring position (an older server) pass unchanged.
+ * A replayed page's half of the ledger (HS2-X5ARXN): its events that a channel already delivered
+ * are dropped. Events without a ring position (an older server) pass unchanged.
  */
-export function legacyChannelFilter(ledger: ChangeCursorLedger) {
+export function unclaimedChanges(ledger: ChangeCursorLedger) {
   return (response: PollResponse): PollResponse => {
     if (response.overflow || response.epoch === undefined) return response;
     const { epoch } = response;
@@ -129,16 +128,16 @@ export function ringReplayPage(reply: RealtimePollReply, ring: RealtimeChangeRin
 }
 
 export interface TicketsChannelChangesOptions {
-  /** Apply one event exactly as the legacy stream's consumer would. */
+  /** Apply one event through the project's change consumer. */
   deliver(response: PollResponse): void;
-  /** The channel could not resume its cursor: reconcile as after a legacy overflow. */
+  /** The channel could not resume its cursor: reconcile as after an overflow. */
   reset(): void;
 }
 
 /**
  * Follow the project's checkout-scoped ticket changes. A connection the bridge did not scope (an
  * older bridge or server, a direct connection) would carry every store's events, so the follower
- * applies nothing from it and lets go of the topic; the legacy stream keeps delivering.
+ * applies nothing from it and lets go of the topic.
  */
 export function followTicketsChannel(
   channel: RealtimeChannel,

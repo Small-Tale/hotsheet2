@@ -24,16 +24,6 @@
       "count": 1
     }
   },
-  "src/change-stream-worker-protocol.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "src/change-stream-worker-runtime.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
   "src/client-update-notice.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -354,11 +344,6 @@
       "count": 2
     }
   },
-  "src/project-change-poll.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    }
-  },
   "src/project-startup.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
@@ -387,11 +372,6 @@
   "src/terminal-progressive-work.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
-    }
-  },
-  "src/terminal-ws-bridge.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
     }
   },
   "src/ticket-detail-cache.ts": {

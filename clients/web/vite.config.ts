@@ -274,7 +274,7 @@ export default defineConfig(({ command, isSsrBuild }) => {
                   process.env.HOTSHEET_BROWSER_AUTH_MODE !== 'remote'
                 )
                   throw new Error('A non-loopback browser host requires HOTSHEET_BROWSER_AUTH_MODE=remote.');
-                installProjectWebSocketBridge(server, undefined, undefined, undefined, () => developmentBuildId);
+                installProjectWebSocketBridge(server, undefined, undefined, () => developmentBuildId);
               },
             },
             devServer({

@@ -10,9 +10,6 @@ import { expect, type Page, test, type WebSocket } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { isolateMachineHome } from '../scripts/test-ai-tool-isolation.mjs';
-import { type ChangeEvent, type PollResponse } from '../src/api';
-import { CHANGE_MUX_PATH, multiplexChangePolls, parseChangeMuxRequest } from '../src/change-mux-bridge';
-import { CHANGE_WS_MUX_PATH, parseChangeWsMessage } from '../src/change-ws-mux';
 import {
   closeRemoteServerSessions,
   openReviewedRemoteProject,
@@ -78,37 +75,6 @@ function watchedSockets(page: Page) {
   return { control, io };
 }
 
-async function withholdLegacyQuestions(page: Page) {
-  const withheld = {
-    count: 0,
-    subscribed: new Set<string>(),
-    filter(event: ChangeEvent): ChangeEvent {
-      if (event.kind !== 'terminal_question' || event.id !== 'control-shell') return event;
-      this.count += 1;
-      return { cursor: event.cursor, store: '', kind: 'withheld', id: '', slug: '' };
-    },
-  };
-  await page.routeWebSocket(`**${CHANGE_WS_MUX_PATH}`, (client) => {
-    const server = client.connectToServer();
-    server.onMessage((payload) => {
-      if (typeof payload === 'string') {
-        const frame = parseChangeWsMessage(JSON.parse(payload));
-        if (frame?.type === 'subscribed') withheld.subscribed.add(frame.project);
-        if (frame?.type === 'event') {
-          const event = JSON.parse(frame.data) as ChangeEvent;
-          const filtered = withheld.filter(event);
-          if (filtered !== event) {
-            client.send(JSON.stringify({ ...frame, data: JSON.stringify(filtered) }));
-            return;
-          }
-        }
-      }
-      client.send(payload);
-    });
-  });
-  return withheld;
-}
-
 async function terminalRequest(page: Page, project: OpenedProject, path: string, method: string, body?: object) {
   return page.evaluate(
     async ({ url, method, body }) =>
@@ -140,7 +106,7 @@ async function closeProject(page: Page, project: OpenedProject) {
 }
 
 // The ordinary Vite bridge starts its native bootstrap server in a private home. Both checkouts
-// and their terminal use that server. The harness withholds only this terminal's legacy questions.
+// and their terminal use that server.
 test('shares terminal control while I/O is parked and hands off the closed project route (HS2-3Z0TNH)', async ({
   page,
 }, testInfo) => {
@@ -152,7 +118,6 @@ test('shares terminal control while I/O is parked and hands off the closed proje
 
   try {
     await Promise.all(roots.map((root, index) => createCheckout(root, join(parent, `seed-home-${index}`))));
-    const legacy = await withholdLegacyQuestions(page);
     page.on('response', async (response) => {
       if (new URL(response.url()).pathname !== '/__hotsheet/projects/open' || !response.ok()) return;
       const result = (await response.json()) as OpenedProject;
@@ -219,7 +184,6 @@ test('shares terminal control while I/O is parked and hands off the closed proje
       }),
     ).toBe(204);
     await expect.poll(() => original.questions).toBe(1);
-    await expect.poll(() => legacy.count).toBeGreaterThan(0);
     const popup = page.getByRole('dialog', { name: 'AI waiting for your answer' });
     for (const [label, width] of [
       ['wide', 1440],
@@ -276,52 +240,10 @@ test('shares authenticated remote terminal control and hands off to the other re
   page,
 }, testInfo) => {
   const peer = await realTicketServer({ canonicalRoot: true });
-  const legacy = await withholdLegacyQuestions(page);
-  const bridge = createServer((request, response) => {
-    if (request.url !== CHANGE_MUX_PATH) {
-      response.writeHead(404).end();
-      return;
-    }
-    const headers = {
-      'access-control-allow-origin': '*',
-      'access-control-allow-headers': 'content-type',
-      'access-control-allow-methods': 'POST, OPTIONS',
-      'content-type': 'application/json',
-    };
-    if (request.method === 'OPTIONS') {
-      response.writeHead(204, headers).end();
-      return;
-    }
-    const closed = new AbortController();
-    response.once('close', () => {
-      closed.abort();
-    });
-    void (async () => {
-      request.setEncoding('utf8');
-      let json = '';
-      for await (const part of request) json += String(part);
-      const requested = parseChangeMuxRequest(JSON.parse(json));
-      if (typeof requested === 'string') {
-        response.writeHead(400, headers).end(JSON.stringify({ error: requested }));
-        return;
-      }
-      const result = await multiplexChangePolls(
-        requested,
-        (project, path, signal) =>
-          proxyProjectRequest(project, path, new Request('http://bridge.invalid' + path), signal),
-        closed.signal,
-      );
-      if (closed.signal.aborted) return;
-      for (const reply of result.results) {
-        const body = reply.body as PollResponse | undefined;
-        if (reply.status !== 200 || !Array.isArray(body?.events)) continue;
-        legacy.subscribed.add(reply.project);
-        body.events = body.events.map((event) => legacy.filter(event));
-      }
-      response.writeHead(200, headers).end(JSON.stringify(result));
-    })().catch(() => {
-      response.destroy();
-    });
+  // The private bridge carries only the channel sockets; the page reads everything else through
+  // the routes below.
+  const bridge = createServer((_request, response) => {
+    response.writeHead(404).end();
   });
   installProjectWebSocketBridge({ httpServer: bridge });
   const home = await mkdtemp(join(tmpdir(), 'hs2-remote-control-'));
@@ -398,8 +320,7 @@ test('shares authenticated remote terminal control and hands off to the other re
     const projects = await Promise.all(
       checkouts.map(async (checkout) => {
         const project = await openReviewedRemoteProject(bindingId, checkout.id);
-        if (!project.changeMuxPath) throw new Error('The fixture did not advertise its change multiplexer.');
-        return { ...project, apiPath: base + project.apiPath, changeMuxPath: base + project.changeMuxPath };
+        return { ...project, apiPath: base + project.apiPath };
       }),
     );
     expect(projects[0]?.remoteTerminalControlId).toBeTruthy();
@@ -450,7 +371,6 @@ test('shares authenticated remote terminal control and hands off to the other re
     await page.goto('/');
     await expect(page.locator('[data-tab-kind="project"]')).toHaveCount(2);
     for (const project of projects) await expect(tab(page, project)).toBeVisible();
-    await expect.poll(() => projects.every((project) => legacy.subscribed.has(project.id))).toBe(true);
     await expect.poll(() => control.filter((entry) => entry.ready && !entry.socket.isClosed())).toHaveLength(1);
     const representative = control.find((entry) => entry.ready && !entry.socket.isClosed())!;
     const opened = projects.find((project) =>
@@ -474,7 +394,6 @@ test('shares authenticated remote terminal control and hands off to the other re
       }),
     ).toBe(204);
     await expect.poll(() => representative.questions).toBe(1);
-    await expect.poll(() => legacy.count).toBeGreaterThan(0);
     const popup = page.getByRole('dialog', { name: 'AI waiting for your answer' });
     const reconnectFailure = page.getByText(/^Could not reconnect Synthetic host/);
     for (const [label, width] of [

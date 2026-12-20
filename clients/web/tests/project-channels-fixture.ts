@@ -12,7 +12,7 @@ import {
 /**
  * HS2-AD0BXV: a mocked project's `tickets` and `host` real-time channels (docs/40), so a browser
  * spec delivers change events the way the server mirrors them (`realtime/mirror.rs`) instead of
- * through the legacy change stream that HS2-AD0BXV removes.
+ * through the legacy change stream that HS2-S17XGB removed from the client.
  *
  * - The tickets channel answers as the bridge-scoped connection of `checkout` (§40.15) and names the
  *   change-ring position it was served at (§40.19).
@@ -93,8 +93,7 @@ export interface ProjectChannelsOptions {
   /**
    * Also serve every other mocked project's channels at its own API path, its tickets channel scoped
    * to that project's own checkout. Every project's sockets and polls get the published events, as a
-   * spec's one mocked server's would (HS2-KDMHCQ). The legacy poll and socket answers cover every
-   * project too (HS2-9BP195).
+   * spec's one mocked server's would (HS2-KDMHCQ).
    */
   anyProject?: boolean;
   /**
@@ -111,79 +110,6 @@ export interface ProjectChannelsOptions {
    * alone (HS2-KDMHCQ).
    */
   sockets?: boolean;
-  /**
-   * Answer the client's legacy change long poll empty (503 while `down`), as mocked specs did before
-   * their events moved to the channels (HS2-SEZK6F). On by default; a spec that mocks the legacy
-   * stream itself passes `false`. HS2-S17XGB removes this with the client's legacy stream.
-   */
-  legacyPoll?: boolean;
-  /**
-   * Also hold the client's legacy change socket open and quiet, refused while `down`; off by default,
-   * when it reaches the dev bridge, which refuses a mocked project. A spec whose legacy-stream health
-   * shows on screen (standby's freshness) turns it on (HS2-SEZK6F).
-   */
-  legacySocket?: boolean;
-}
-
-/**
- * Answer the client's legacy change stream with no change while the client still runs it
- * (HS2-SEZK6F): its long poll (`<apiPath>/ws/poll`) answers the handshake and zero-wait catch-ups
- * at once and a long poll when its timeout runs out, as the server does while nothing changes, and
- * with `socket: true` its socket (`<apiPath>/ws/sync`) opens and stays quiet. While `down`, the
- * socket is refused and the poll answers 503. Specs take their events from the project's channels;
- * HS2-S17XGB removes this with the client's legacy stream.
- */
-export async function answerLegacyChangePoll(
-  page: Page,
-  apiPath: string,
-  down?: () => boolean,
-  { socket = false, anyProject = false }: { socket?: boolean; anyProject?: boolean } = {},
-) {
-  // With `anyProject`, every mocked project's legacy stream, as the channels serve every project's;
-  // otherwise another project's stream reaches the dev bridge, whose "session is not open" answer
-  // starts host-restart recovery and its toast (HS2-9BP195). Joined from segments (HS2-9A9G83).
-  const projectPrefix = ['', '__hotsheet', 'project-api', ''].join('/');
-  const legacyPath = (url: URL, leaf: 'sync' | 'poll') => {
-    if (url.pathname === `${apiPath}/ws/${leaf}`) return true;
-    if (!anyProject || !url.pathname.startsWith(projectPrefix)) return false;
-    const [id, ...rest] = url.pathname.slice(projectPrefix.length).split('/');
-    return Boolean(id) && rest.join('/') === ['ws', leaf].join('/');
-  };
-  const open = new Set<WebSocketRoute>();
-  if (socket)
-    await page.routeWebSocket(
-      (url) => legacyPath(url, 'sync'),
-      async (route) => {
-        if (down?.()) {
-          await route.close({ code: 1011, reason: 'Server unavailable' });
-          return;
-        }
-        open.add(route);
-        route.onClose(() => open.delete(route));
-      },
-    );
-  await page.route(
-    (url) => legacyPath(url, 'poll'),
-    async (route) => {
-      if (down?.()) {
-        await route.fulfill({ status: 503, json: { error: 'Server unavailable' } }).catch(() => undefined);
-        return;
-      }
-      const query = new URL(route.request().url()).searchParams;
-      const since = query.get('since');
-      const waitMs = Math.min(Number(query.get('timeout_ms') ?? POLL_WAIT_CAP_MS) || 0, POLL_WAIT_CAP_MS);
-      if (since !== null && waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
-      await route.fulfill({ json: { cursor: Number(since ?? 0), events: [], overflow: false } }).catch(() => undefined);
-    },
-  );
-  return {
-    /** Close the open legacy sockets, as a dropped connection does. */
-    async closeSockets() {
-      const closing = [...open];
-      await Promise.all(closing.map((route) => route.close().catch(() => undefined)));
-      return closing.length;
-    },
-  };
 }
 
 export async function mockProjectChannels(page: Page, options: ProjectChannelsOptions = {}) {
@@ -385,14 +311,6 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
     );
   }
 
-  const legacy =
-    options.legacyPoll === false
-      ? undefined
-      : await answerLegacyChangePoll(page, apiPath, options.down, {
-          socket: options.legacySocket === true && options.sockets !== false,
-          anyProject: options.anyProject === true,
-        });
-
   return {
     apiPath,
     /** Deliver `event` as the server mirrors a recorded change; returns the event with its ring position. */
@@ -459,8 +377,7 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
         ...channel.sockets.keys(),
       ]);
       await Promise.all(closing.map((socket) => socket.close().catch(() => undefined)));
-      // Every socket includes the legacy stream's while the client still runs it (HS2-SEZK6F).
-      return closing.length + (name ? 0 : ((await legacy?.closeSockets()) ?? 0));
+      return closing.length;
     },
     /** Channel long polls answered or held, across the served channels. */
     polls: () => polls,

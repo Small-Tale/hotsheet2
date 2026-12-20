@@ -27,7 +27,6 @@ test('HS2-XYNRBG restores five saved tabs on one paired host', async ({ page }) 
         status: 201,
         json: {
           ...session,
-          changeMuxPath: undefined,
           name: `Synthetic host · Project ${fixture.checkouts.indexOf(checkout) + 1}`,
           remoteHost: 'Synthetic host',
         },

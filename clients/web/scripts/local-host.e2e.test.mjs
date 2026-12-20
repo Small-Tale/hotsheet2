@@ -550,7 +550,10 @@ it(
       phase('host and unhost project');
       const hostsProject = async () =>
         (await (await fetch(`${api}/stores`)).json()).some((store) => store.prefix === 'LH');
-      expect((await fetch(`${api}/ws/poll?timeout_ms=0&since=0&client=e2e-tab`)).status).toBe(200);
+      // The tab names itself on its tickets channel poll, as the page does (docs/40 §40.15, HS2-S17XGB).
+      expect((await fetch(`${api}/rt/tickets/poll?protocol=1&topic=store%3A*&wait_ms=0&client=e2e-tab`)).status).toBe(
+        200,
+      );
       expect(await hostsProject()).toBe(true);
       expect((await fetch(`${api}/close?client=e2e-tab`, { method: 'POST' })).status).toBe(204);
       let unhosted = false;

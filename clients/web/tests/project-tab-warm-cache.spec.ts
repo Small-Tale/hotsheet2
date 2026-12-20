@@ -211,7 +211,7 @@ async function installWorkspace(page: Page) {
   // Each project's channels carry its change events; while the client still runs its legacy stream,
   // that socket stays open and quiet (HS2-SEZK6F).
   const channels = new Map<string, Awaited<ReturnType<typeof mockProjectChannels>>>();
-  for (const { id } of projects) channels.set(id, await mockProjectChannels(page, { project: id, legacySocket: true }));
+  for (const { id } of projects) channels.set(id, await mockProjectChannels(page, { project: id }));
 
   const tab = (index: number) =>
     page.locator(`[data-tab-kind="project"][data-project-id="${projectId(index)}"]`).getByRole('tab');

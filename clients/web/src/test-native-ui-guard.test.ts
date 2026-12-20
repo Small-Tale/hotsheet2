@@ -170,7 +170,6 @@ describe('HS2-Z5S49Z policy: native UI routes are classified', () => {
     'POST /__hotsheet/remotes/pair/:handle/redeem',
     'POST /__hotsheet/server/recover-unhealthy',
     'POST /__hotsheet/remotes/bundle/:handle/register',
-    'POST CHANGE_MUX_PATH',
     'POST REMOTE_PROJECT_OPEN_PATH',
   ]);
 

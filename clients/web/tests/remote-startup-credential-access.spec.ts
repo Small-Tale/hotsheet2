@@ -112,7 +112,7 @@ test('HS2-286111 names either Mac during restored startup and clears the Keychai
     const reading = await next(statusReads);
     const stopped = page.waitForEvent('requestfailed', { predicate: (failed) => failed === reading.request() });
     const session = await fixture.open(checkout);
-    await recovery.fulfill({ status: 201, json: { ...session, changeMuxPath: undefined } });
+    await recovery.fulfill({ status: 201, json: session });
     await expect(placeholder).toHaveCount(0);
     await stopped;
     expect(statusReads).toHaveLength(0);

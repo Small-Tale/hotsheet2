@@ -2,24 +2,8 @@ import type { Signal } from 'kerfjs';
 
 import { applyConversationEvent } from '../ai-conversation';
 import { ticketHighlight } from '../announcer-highlight';
-import {
-  type ActivityEvent,
-  Api,
-  CHANGE_STREAM_CLIENT_ID,
-  type ChangeEvent,
-  type PollResponse,
-  type TurnStreamEnvelope,
-} from '../api';
-import { changeMuxTarget, createChangePollMultiplexers } from '../change-poll-mux';
+import { type ActivityEvent, Api, type ChangeEvent, type PollResponse, type TurnStreamEnvelope } from '../api';
 import { createHandshakeGapReconciler, ticketReadCursors } from '../change-read-gap';
-import {
-  CHANGE_STREAM_HEARTBEAT_IDLE_MS,
-  CHANGE_STREAM_HEARTBEAT_INTERVAL_MS,
-  CHANGE_STREAM_HEARTBEAT_TYPE,
-} from '../change-stream-protocol';
-import { type ChangeStreamWorkerLike, createChangeStreamWorkerHost } from '../change-stream-worker-host';
-import { createChangeWebSocketMultiplexers } from '../change-ws-mux';
-import { noteHostClientBuild } from '../client-update-notice';
 import type { ProjectTabBarMode } from '../components/project-tab-bar';
 import { followHostLatestChanges } from '../host-channel-changes';
 import { followHostConversation } from '../host-conversation';
@@ -42,11 +26,9 @@ import {
   containsTicketChange,
   containsTicketStoreSyncChange,
   createProjectChangeConsumer,
-  createProjectChangeWake,
+  type ProjectChangePollOptions,
   type ProjectChangeResync,
   type ProjectChangeSink,
-  type ProjectChangeStreamOptions,
-  startProjectChangeStream,
 } from '../project-change-poll';
 import { createProjectChangeRefresh } from '../project-change-refresh';
 import { followProjectChannelLifecycle } from '../project-channel-lifecycle';
@@ -61,15 +43,14 @@ import type { RemoteLiveStates } from '../remote-live-states';
 import { isRemoteProjectId, parseRemoteProjectId } from '../remote-projects/identity';
 import { remoteSessionMayHaveChanged } from '../remote-session-access';
 import { type ServerClocks, serverClocks } from '../server-clock';
-import { parsePollResponse } from '../server-response-parsers';
 import { createTerminalControl } from '../terminal-control';
 import {
   type ChangeCursorLedger,
   createChangeCursorLedger,
   followTicketsChannel,
-  legacyChannelFilter,
   ringReplayPage,
   TICKETS_STORE_EVENTS_TOPIC,
+  unclaimedChanges,
 } from '../tickets-channel-changes';
 import type { createDriveConversationsController } from './drive-conversations';
 import type { createPermissionsController } from './permissions';
@@ -266,38 +247,26 @@ export interface ProjectChangeStreamsDependencies {
    * the host's reviewed remote open, HS2-NEABX6) and wakes the stream.
    */
   projectSessionLost?: (project: Project) => void;
-  /**
-   * Run every project's transport in the shared change-stream worker (HS2-SH9179). Off by default;
-   * defaults to the `hotsheet.change-stream-worker` local setting. The main-thread stream remains
-   * the fallback whenever the worker is disabled, unavailable, version-skewed, or crash-looping.
-   */
-  useChangeStreamWorker?: boolean;
-  /** Injected for tests; defaults to the bundled module worker. */
-  createChangeStreamWorker?: () => ChangeStreamWorkerLike | undefined;
-  /**
-   * Run each project's legacy change stream (`/ws/sync`, `/ws/poll`), which owns the stream lifecycle
-   * while it runs. Off, the project's checkout-scoped tickets channel owns it instead (HS2-00JF6R).
-   * Defaults to the `hotsheet.legacy-change-stream` local setting, on unless it is `false`; HS2-AD0BXV
-   * removes the legacy stream and this switch together.
-   */
-  useLegacyChangeStream?: boolean;
   /** Server-clock estimate fed by stamped turn events (HS2-GA5ASE); defaults to the shared one. */
   serverClocks?: ServerClocks;
+  /**
+   * Builds each open project's change consumer, which the project's channels feed (HS2-AD0BXV).
+   * Defaults to `createProjectChangeConsumer`; tests record it to drive the handlers directly.
+   */
+  createChangeConsumer?: (
+    project: Project,
+    options: ProjectChangePollOptions,
+    signal: AbortSignal,
+  ) => ProjectChangeSink;
 }
 
 /**
- * Development builds only: how long the change-stream worker may take to report ready before the
- * host falls back to main-thread streams (HS2-5598QK). Vite compiles the worker's module graph on
- * demand, which under heavy parallel test load can exceed the 2 s a bundled worker needs, so
- * worker-mode browser tests set this explicitly. Production builds ignore it.
+ * Local setting that opts this browser into sharing its channel sockets across tabs through the
+ * change-stream SharedWorker (HS2-SH9179, HS2-BR87BQ, docs/40 §40.20).
  */
-export const CHANGE_STREAM_WORKER_READY_TIMEOUT_SETTING = 'hotsheet.change-stream-worker-ready-timeout-ms';
-
-/** Local setting that opts this browser into the shared change-stream worker (HS2-SH9179). */
 export const CHANGE_STREAM_WORKER_SETTING = 'hotsheet.change-stream-worker';
+/** Local setting that keeps a worker-enabled tab's channel sockets to the tab (`false`). */
 export const CHANGE_STREAM_SHARED_WORKER_SETTING = 'hotsheet.change-stream-shared-worker';
-/** Local setting that turns the legacy change stream off, so the channels own the lifecycle (HS2-00JF6R). */
-export const LEGACY_CHANGE_STREAM_SETTING = 'hotsheet.legacy-change-stream';
 
 /**
  * Keep a stream handler's own failure out of the transport's `onError`, which reports only a
@@ -322,15 +291,6 @@ export function changeStreamWorkerEnabled(): boolean {
   }
 }
 
-/** Whether this browser runs the legacy change stream; only an explicit `false` turns it off (HS2-00JF6R). */
-export function legacyChangeStreamEnabled(): boolean {
-  try {
-    return localStorage.getItem(LEGACY_CHANGE_STREAM_SETTING) !== 'false';
-  } catch {
-    return true;
-  }
-}
-
 /** Opt a worker-enabled tab out of cross-tab sharing for diagnosis or an incompatible context. */
 export function changeStreamSharedWorkerEnabled(): boolean {
   try {
@@ -340,79 +300,9 @@ export function changeStreamSharedWorkerEnabled(): boolean {
   }
 }
 
-/** The worker ready timeout a development build was told to use, or undefined for the default (HS2-5598QK). */
-export function changeStreamWorkerReadyTimeoutMs(development = import.meta.env.DEV): number | undefined {
-  if (!development) return undefined;
-  try {
-    const value = Number(localStorage.getItem(CHANGE_STREAM_WORKER_READY_TIMEOUT_SETTING) ?? '');
-    return Number.isSafeInteger(value) && value > 0 ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The page side of the shared change stream (HS2-NP7R42): heartbeat, lease timeout and pagehide disposal. */
-export const createBundledChangeStreamWorker = (): ChangeStreamWorkerLike | undefined => {
-  if (changeStreamSharedWorkerEnabled() && typeof SharedWorker !== 'undefined') {
-    try {
-      const shared = new SharedWorker(new URL('../change-stream.shared-worker.ts', import.meta.url), {
-        type: 'module',
-        name: 'hotsheet-change-stream',
-      });
-      shared.port.start();
-      let lastHeartbeat = Date.now();
-      let stopped = false;
-      const errors = new Set<(event: Event) => void>();
-      shared.port.addEventListener('message', (event) => {
-        if ((event.data as { type?: unknown } | null)?.type === CHANGE_STREAM_HEARTBEAT_TYPE)
-          lastHeartbeat = Date.now();
-      });
-      const heartbeat = globalThis.setInterval(() => {
-        if (Date.now() - lastHeartbeat > CHANGE_STREAM_HEARTBEAT_IDLE_MS) {
-          for (const listener of errors) listener(new Event('error', { cancelable: true }));
-          return;
-        }
-        shared.port.postMessage({ type: CHANGE_STREAM_HEARTBEAT_TYPE });
-      }, CHANGE_STREAM_HEARTBEAT_INTERVAL_MS);
-      const terminate = () => {
-        if (stopped) return;
-        stopped = true;
-        globalThis.clearInterval(heartbeat);
-        window.removeEventListener('pagehide', onPageHide);
-        shared.port.postMessage({ type: 'dispose' });
-        shared.port.close();
-      };
-      const onPageHide = (event: PageTransitionEvent) => {
-        if (!event.persisted) terminate();
-      };
-      window.addEventListener('pagehide', onPageHide);
-      return {
-        postMessage: (message) => {
-          shared.port.postMessage(message);
-        },
-        addEventListener: (type, listener) => {
-          if (type === 'error') {
-            errors.add(listener);
-            shared.addEventListener('error', listener);
-          } else shared.port.addEventListener(type, listener);
-        },
-        terminate,
-      };
-    } catch {
-      // Older WebKit/Tauri contexts may expose SharedWorker but refuse a module worker.
-    }
-  }
-  return typeof Worker === 'undefined'
-    ? undefined
-    : new Worker(new URL('../change-stream.worker.ts', import.meta.url), {
-        type: 'module',
-        name: 'hotsheet-change-stream',
-      });
-};
-
 /**
- * Owns one live change stream per open project (WebSocket or long poll, never a polling timer)
- * plus the debounced repository refresh each stream schedules. `syncProjectChangeStreams`
+ * Owns one live change feed per open project, its real-time channels (WebSocket or long poll, never
+ * a polling timer; docs/40), plus the debounced repository refresh each feed schedules. `syncProjectChangeStreams`
  * starts streams for newly open projects and stops those of closed projects. Extracted from
  * the application runtime without behavior changes (HS2-3JGWTV).
  */
@@ -477,7 +367,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
   const refreshTerminalControl = contained(async (target: Project) => {
     await refreshTerminalDashboard(true, target);
   });
-  /** Each open project's change-ring ledger, shared by its channels and its legacy stream (HS2-44YMZ1). */
+  /** Each open project's change-ring ledger, shared by its channels and its gap replay (HS2-44YMZ1). */
   const changeLedgers = new Map<string, ChangeCursorLedger>();
   const terminalControl = createTerminalControl(
     (apiPath) => {
@@ -500,7 +390,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
       void refreshTerminalControl(target);
     },
     // HS2-C47C43: a rename on the terminal channel applies once per project, sharing the
-    // project's change ledger with the legacy stream's copy.
+    // project's change ledger with its other channels.
     (target: Project, change) => {
       if (changeLedgers.get(target.id)?.claim(change.epoch, change.cursor) !== true) return;
       applyTerminalRenamed(target, change.id, change.name);
@@ -517,54 +407,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
       console.error('Ticket change refresh failed', reason);
     },
   );
-  const useWorker = dependencies.useChangeStreamWorker ?? changeStreamWorkerEnabled();
-  const useLegacy = dependencies.useLegacyChangeStream ?? legacyChangeStreamEnabled();
   const clocks = dependencies.serverClocks ?? serverClocks;
-  let workerHost: ReturnType<typeof createChangeStreamWorkerHost> | undefined;
-  // Projects whose bridge advertises it share one change long-poll per origin (HS2-6W1NNF),
-  // on the main thread and in the worker alike.
-  const multiplexerFor = createChangePollMultiplexers({ parse: parsePollResponse });
-  const directPollerFor = createChangePollMultiplexers({ parse: parsePollResponse, directOnly: true });
-  // The bridge announces the client build it serves on every (re)subscription (HS2-KPJWBK).
-  const webSocketMultiplexerFor = createChangeWebSocketMultiplexers(undefined, noteHostClientBuild);
-  const changeMuxUrl = (current: Project): string | undefined =>
-    current.changeMuxPath ? new URL(current.changeMuxPath, location.href).href : undefined;
-  const readyTimeout = () => {
-    const readyTimeoutMs = changeStreamWorkerReadyTimeoutMs();
-    return readyTimeoutMs === undefined ? {} : { readyTimeoutMs };
-  };
-  const startStream = (current: Project, directOptions: ProjectChangeStreamOptions): (() => void) => {
-    const muxUrl = changeMuxUrl(current);
-    const project = changeMuxTarget(current.apiPath, '')?.project ?? current.id;
-    const streamOptions: ProjectChangeStreamOptions = muxUrl
-      ? {
-          ...directOptions,
-          client: multiplexerFor(muxUrl, CHANGE_STREAM_CLIENT_ID).client(project, directOptions.client),
-          openWebSocket: (url: string) =>
-            webSocketMultiplexerFor(muxUrl, CHANGE_STREAM_CLIENT_ID).open(current.id, url, CHANGE_STREAM_CLIENT_ID),
-        }
-      : {
-          ...directOptions,
-          client: directPollerFor(
-            new URL(current.apiPath, typeof location === 'undefined' ? 'http://localhost' : location.href).origin,
-            CHANGE_STREAM_CLIENT_ID,
-          ).client(project, directOptions.client),
-        };
-    if (!useWorker) return startProjectChangeStream(streamOptions);
-    workerHost ??= createChangeStreamWorkerHost({
-      createWorker: dependencies.createChangeStreamWorker ?? createBundledChangeStreamWorker,
-      clientId: CHANGE_STREAM_CLIENT_ID,
-      ...readyTimeout(),
-      // The worker owns the bridge socket, so it relays the announced build (HS2-WHW3M1).
-      onClientBuild: noteHostClientBuild,
-    });
-    const api = new Api(current.apiPath);
-    return workerHost.start(current.id, streamOptions, {
-      apiUrl: new URL(current.apiPath, location.href).href.replace(/\/$/u, ''),
-      webSocketUrl: api.changeWebSocketUrl(),
-      ...(muxUrl ? { changeMuxUrl: muxUrl } : {}),
-    });
-  };
   const repositoryRefreshTimers = new Map<string, number>();
   let disposed = false;
   function scheduleRepositoryRefresh(current: Project) {
@@ -692,24 +535,22 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             await loadAnalytics?.(current);
         });
         // HS2-44YMZ1, HS2-C47C43: the checkout-scoped tickets channel, the host channel, Terminal
-        // control's terminal channel and the legacy stream share one ledger of change-ring positions,
-        // so each change applies once, from whichever transport delivers it first.
+        // control's terminal channel and the handshake-gap replay share one ledger of change-ring
+        // positions, so each change applies once, from whichever delivers it first.
         const changeLedger = createChangeCursorLedger();
         changeLedgers.set(current.id, changeLedger);
         // A ticket read stamped before the first handshake may miss changes the stream never
         // delivers: replay only that gap, and reconcile only for a ticket change (HS2-SQKJYG). The
-        // stream that owns the lifecycle owns the check: the legacy stream replays over `/ws/poll`;
-        // without it, the scoped tickets channel names its ring watermark and replays the span itself
-        // (HS2-X5ARXN). A replayed change another transport already applied is not reconciled again.
-        // HS2-TRRA7H: every other change in the gap (a group rename, a registry publication state)
-        // reaches its handler as if the stream had delivered it, since no stream delivers it later.
+        // scoped tickets channel names its ring watermark and replays the span itself (HS2-X5ARXN).
+        // A replayed change a channel already applied is not handled again. HS2-TRRA7H: every other
+        // change in the gap (a group rename, a registry publication state) reaches its handler as if
+        // the channel had delivered it, since no channel delivers it later.
         let channelRing: RealtimeChangeRing | undefined;
         // Created with the change options below; a gap is only replayed after the first handshake.
         const gapConsumer: { current?: ProjectChangeSink } = {};
         const handshakeGap = createHandshakeGapReconciler({
           replay: async (since) => {
             const api = new Api(current.apiPath);
-            if (useLegacy) return api.pollEvents(since, undefined, 0);
             // Only a named watermark starts a replay; a failed one reconciles as an overflow.
             const ring = channelRing;
             if (!ring) throw new Error('The tickets channel named no change-ring position.');
@@ -717,7 +558,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           },
           reconcile: async (page) => {
             if (!page.overflow) {
-              await gapConsumer.current?.deliver(page, false);
+              await gapConsumer.current?.deliver(unclaimedChanges(changeLedger)(page), false);
               return;
             }
             await localTicketMutationBarrier.wait();
@@ -740,7 +581,6 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         const hostResources = isRemoteProjectId(current.id)
           ? []
           : [standbySettings, featureSettings, browserGrants, pairingRequests];
-        const wake = createProjectChangeWake();
         // HS2-X8E1M2: a remote tab follows its server's view of this computer's session.
         const remoteSession = isRemoteProjectId(current.id) ? remoteSessionChanged : undefined;
         // A failure re-reads the session once per failing streak: the first failure after the stream
@@ -812,8 +652,8 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           );
         // Event-driven state reconciles when the stream (re)establishes continuity rather than on a
         // polling timer (HS2-NKCXW4): permissions on every resync, drive connections only after an
-        // outage or overflow (opening the project already loaded them). The legacy stream reports
-        // continuity while it runs; without it, the tickets channel does (HS2-00JF6R).
+        // outage or overflow (opening the project already loaded them). The tickets channel reports
+        // continuity (HS2-00JF6R).
         const resyncProject = async (reason: ProjectChangeResync) => {
           sessionRecheckDue = true;
           onStreamHealth?.(current.id, true);
@@ -860,14 +700,11 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           }
           sessionRecheckDue = false;
         };
-        const changeOptions: ProjectChangeStreamOptions = {
-          wake,
-          client: new Api(current.apiPath),
+        const changeOptions: ProjectChangePollOptions = {
           beforeRefresh: () => localTicketMutationBarrier.wait(),
           shouldRefresh,
-          filterEvents: legacyChannelFilter(changeLedger),
-          onResync: contained(async (reason, cursor) => {
-            if (reason === 'initial') handshakeGap.handshake(cursor);
+          // A channel `reset` reconciles as an overflow.
+          onResync: contained(async (reason) => {
             await resyncProject(reason);
           }),
           refresh,
@@ -959,20 +796,18 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void reloadTicketGroups(current);
           }),
         };
-        const stopStream = useLegacy ? startStream(current, changeOptions) : () => undefined;
         const ticketsChannel = realtimeChannels?.get?.(current.apiPath, 'tickets');
         const channelsStop = new AbortController();
-        // The gap's changes claim their ring positions in the shared ledger like the legacy stream's.
+        // The gap's changes claim their ring positions in the shared ledger before they are delivered.
         gapConsumer.current = createProjectChangeConsumer(changeOptions, channelsStop.signal);
         let channelQueue = Promise.resolve();
-        // The channels' own events were claimed when they arrived; only the legacy stream is narrowed.
-        const channelConsumer =
-          (ticketsChannel || permissionChannel) &&
-          createProjectChangeConsumer({ ...changeOptions, filterEvents: undefined }, channelsStop.signal);
-        // Each channel event runs through the legacy stream's own consumer, one at a time in arrival
+        // The channels' own events were claimed in the ledger when they arrived.
+        const channelConsumer = (
+          dependencies.createChangeConsumer ?? ((_, options, signal) => createProjectChangeConsumer(options, signal))
+        )(current, changeOptions, channelsStop.signal);
+        // Each channel event runs through the project's change consumer, one at a time in arrival
         // order. Order across channels does not matter: every consumer here re-reads (§40.8).
         const deliverChannel = (response: PollResponse, force: boolean) => {
-          if (!channelConsumer) return;
           channelQueue = channelQueue.then(() => channelConsumer.deliver(response, force)).catch(() => undefined);
         };
         const ticketChanges =
@@ -981,14 +816,14 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             deliver: (response) => {
               deliverChannel(response, false);
             },
-            // Missed channel events reconcile like a legacy overflow.
+            // Missed channel events reconcile as an overflow.
             reset: () => {
               deliverChannel({ cursor: 0, events: [], overflow: true }, true);
             },
           });
         // HS2-C47C43: the host latest-value kinds also arrive on the host channel. A reset (another
         // server run, or a cursor past the resend ring) re-reads the host resources, which also
-        // clears their ring-cursor watermarks, as a legacy resync does.
+        // clears their ring-cursor watermarks, as a resync does.
         const rereadHostKinds = contained(async () => {
           await Promise.all([
             ...(projectLiveStore ? [projectLiveStore.resync(new Api(current.apiPath))] : []),
@@ -1011,10 +846,9 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void rereadHostKinds();
             },
           });
-        // HS2-00JF6R: without the legacy stream, the checkout-scoped tickets channel reports the
-        // project's continuity and failures to the same resync and failure handling.
+        // HS2-00JF6R: the checkout-scoped tickets channel reports the project's continuity and
+        // failures to the resync and failure handling.
         const channelLifecycle =
-          !useLegacy &&
           ticketsChannel &&
           followProjectChannelLifecycle(ticketsChannel, {
             resync: (reason) => {
@@ -1029,19 +863,14 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             failed: streamFailed,
           });
         streamWakes.set(current.id, () => {
-          wake.wake();
-          // A wake is the user or the network asking for the project again. Without the legacy
-          // stream, the project's channels are its stream: they retry now, and mismatched ones get
-          // one more attempt (HS2-WY8QZX). With it, the channels keep their own backoff as before.
-          if (!useLegacy) {
-            realtimeChannels?.wake?.(current.apiPath);
-            realtimeChannels?.retryIncompatible(current.apiPath);
-            terminalControl.streamReconnected(current);
-          }
+          // A wake is the user or the network asking for the project again. The project's channels
+          // retry now, and mismatched ones get one more attempt (HS2-WY8QZX).
+          realtimeChannels?.wake?.(current.apiPath);
+          realtimeChannels?.retryIncompatible(current.apiPath);
+          terminalControl.streamReconnected(current);
         });
         projectChangeStreams.set(current.id, () => {
           streamWakes.delete(current.id);
-          stopStream();
           if (channelLifecycle) channelLifecycle.stop();
           channelsStop.abort();
           ticketChanges?.stop();
@@ -1068,8 +897,6 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     for (const stop of projectChangeStreams.values()) stop();
     projectChangeStreams.clear();
     ticketRefresh.dispose();
-    workerHost?.dispose();
-    workerHost = undefined;
     for (const timer of repositoryRefreshTimers.values()) window.clearTimeout(timer);
     repositoryRefreshTimers.clear();
   }

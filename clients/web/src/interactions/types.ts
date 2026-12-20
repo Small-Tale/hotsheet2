@@ -17,8 +17,6 @@ export interface Project {
   name: string;
   stores: string[];
   apiPath: string;
-  /** The bridge's multiplexed change long-poll path, when it serves one (HS2-6W1NNF). */
-  changeMuxPath?: string;
   /** The local bridge's opaque terminal-control owner, shared by this supervised server. */
   terminalControlServerId?: string;
   /** The desktop bridge’s opaque terminal control scope for one reviewed remote credential revision. */

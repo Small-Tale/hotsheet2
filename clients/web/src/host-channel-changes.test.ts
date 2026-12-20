@@ -9,7 +9,7 @@ import {
   parseHostLatestEvent,
 } from './host-channel-changes';
 import { RealtimeChannel, type RealtimeSocket } from './realtime-channel';
-import { createChangeCursorLedger, isLedgerKind, legacyChannelFilter } from './tickets-channel-changes';
+import { createChangeCursorLedger, isLedgerKind, unclaimedChanges } from './tickets-channel-changes';
 
 /** A scripted host socket with the browser's shape. Synthetic data only. */
 class HostSocket implements RealtimeSocket {
@@ -121,13 +121,13 @@ describe('host latest-value change kinds (HS2-C47C43)', () => {
       expect(parseHostLatestEvent(bad), JSON.stringify(bad)).toBeUndefined();
   });
 
-  it('shares the ledger with the legacy stream for host, terminal rename and tickets kinds only', () => {
+  it('shares the ledger across channels and replay for host, terminal rename and tickets kinds only', () => {
     for (const kind of ['live_state', 'pairing_requests', 'terminal_renamed', 'updated', 'jobs_changed'])
       expect(isLedgerKind(kind), kind).toBe(true);
     for (const kind of ['turn_event', 'activity', 'permission_asked', 'terminal_question', 'withheld'])
       expect(isLedgerKind(kind), kind).toBe(false);
     const ledger = createChangeCursorLedger();
-    const filter = legacyChannelFilter(ledger);
+    const filter = unclaimedChanges(ledger);
     ledger.claim('R1', 3);
     ledger.claim('R1', 4);
     const page: PollResponse = {

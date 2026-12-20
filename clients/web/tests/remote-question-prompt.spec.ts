@@ -8,6 +8,7 @@ import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-t
 // through the remote tab's project API, as the bridge forwards it (the bridge's own forwarding is
 // covered against a real paired server by src/remote-project-parity.test.ts).
 const BINDING = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const CONTROL = 'build-host-control';
 
 for (const width of [1440, 900, 390])
   test(`answers a remote project's AI question from the in-app notice at ${width}px (HS2-HSFVHC)`, async ({ page }) => {
@@ -31,6 +32,8 @@ for (const width of [1440, 900, 390])
                 remoteHost: 'Build host',
                 stores: [],
                 apiPath,
+                // The reviewed binding's Terminal control, which carries the terminal kinds (docs/40 §40.17).
+                remoteTerminalControlId: CONTROL,
               },
             })
           : route.fulfill({ status: 404, json: { error: 'Unknown synthetic checkout' } }),
@@ -40,6 +43,8 @@ for (const width of [1440, 900, 390])
         void route.close();
       });
       await routeProjectChangeSocket(page, server, encoded);
+      // HS2-S17XGB: the question reaches the tab only on Terminal control's terminal channel.
+      await routeProjectChangeSocket(page, server, `${encoded}/terminal-control/${CONTROL}`);
       const answers: unknown[] = [];
       await page.context().route(`**${apiPath}/**`, async (route) => {
         const request = route.request(),

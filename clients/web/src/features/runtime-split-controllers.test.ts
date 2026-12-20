@@ -20,6 +20,11 @@ import type { InlineSearchToken } from '../inline-search';
 import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
 import { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
+import {
+  createProjectChangeConsumer,
+  type ProjectChangePollOptions,
+  type ProjectChangeSink,
+} from '../project-change-poll';
 import { PROJECT_SESSION_LOST_MESSAGE } from '../project-session-recovery';
 import { RealtimeChannel, type RealtimeSocket } from '../realtime-channel';
 import { createRefreshBarrier } from '../refresh-barrier';
@@ -30,11 +35,7 @@ import { defined } from '../test-defined';
 import { replaceTicketSearch } from '../ticket-search-model';
 import type { TicketView } from '../ticket-views';
 import { demoHostHealth } from '../ux-demo/live-section-fixtures';
-import {
-  CHANGE_STREAM_WORKER_READY_TIMEOUT_SETTING,
-  changeStreamWorkerReadyTimeoutMs,
-  createProjectChangeStreamsController,
-} from './project-change-streams';
+import { createProjectChangeStreamsController } from './project-change-streams';
 import { createProjectCloseController } from './project-close';
 import { createWorkspaceSearchController, type SidebarSearchCounts } from './workspace-search';
 
@@ -45,28 +46,23 @@ const streams = vi.hoisted(() => ({
   onResync: new Map<string, (reason: 'initial' | 'reconnect' | 'overflow', cursor?: number) => Promise<void>>(),
   refresh: new Map<string, () => Promise<void>>(),
   onError: new Map<string, (reason: unknown) => void>(),
-  filterEvents: new Map<string, (response: PollResponse) => PollResponse>(),
 }));
-vi.mock('../project-change-poll', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../project-change-poll')>()),
-  startProjectChangeStream: (options: {
-    client: { origin?: string };
-    onEvents: (response: unknown) => Promise<void>;
-    onResync: (reason: 'initial' | 'reconnect' | 'overflow', cursor?: number) => Promise<void>;
-    refresh: () => Promise<void>;
-    onError?: (reason: unknown) => void;
-    filterEvents?: (response: PollResponse) => PollResponse;
-  }) => {
-    const id = (options.client as unknown as { origin: string }).origin;
-    streams.started.push(id);
-    streams.onEvents.set(id, options.onEvents);
-    streams.onResync.set(id, options.onResync);
-    streams.refresh.set(id, options.refresh);
-    if (options.onError) streams.onError.set(id, options.onError);
-    if (options.filterEvents) streams.filterEvents.set(id, options.filterEvents);
-    return () => streams.stopped.push(id);
-  },
-}));
+/**
+ * Records each project's change consumer options (HS2-AD0BXV): the project's channels feed this
+ * consumer, so the handlers are driven directly here. Keyed by the project's API path.
+ */
+function recordConsumer(target: Project, options: ProjectChangePollOptions, signal: AbortSignal): ProjectChangeSink {
+  const id = target.apiPath;
+  streams.started.push(id);
+  streams.onEvents.set(id, async (response) => options.onEvents?.(response as PollResponse));
+  streams.onResync.set(id, async (reason, cursor) => options.onResync?.(reason, cursor ?? 0));
+  streams.refresh.set(id, () => options.refresh());
+  streams.onError.set(id, (reason) => {
+    options.onError?.(reason);
+  });
+  signal.addEventListener('abort', () => streams.stopped.push(id), { once: true });
+  return createProjectChangeConsumer(options, signal);
+}
 
 const project = (id: string): Project => ({
   id,
@@ -84,6 +80,11 @@ beforeEach(() => {
   streams.onEvents.clear();
   streams.onResync.clear();
   streams.refresh.clear();
+  // Every project's channel now owns its handshake-gap check (HS2-AD0BXV), so a controller an earlier
+  // case left running would take this case's ticket-read stamps; start each case without followers.
+  const cursors = ticketReadCursors as unknown as { followers: Map<string, unknown>; lowest: Map<string, number> };
+  cursors.followers.clear();
+  cursors.lowest.clear();
   vi.stubGlobal('window', { setTimeout, clearTimeout });
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, 0));
 });
@@ -138,6 +139,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     const projects = signal([project('a'), project('b')]),
       noop = vi.fn(async () => undefined),
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -178,6 +180,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       refreshAdvisoryClaim = vi.fn().mockResolvedValue(undefined);
     const owner = createProjectChangeStreamsController({
+      createChangeConsumer: recordConsumer,
       projects,
       project: () => projects.value[0],
       shellMode: signal('project'),
@@ -224,6 +227,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       refreshed.push(target.id);
     });
     const owner = createProjectChangeStreamsController({
+      createChangeConsumer: recordConsumer,
       projects,
       project: () => projects.value[0],
       shellMode: signal('project'),
@@ -264,32 +268,12 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     expect(refreshTab).toHaveBeenCalledTimes(2);
   });
 
-  it('change streams: a development build reads the worker ready timeout setting, production ignores it (HS2-5598QK)', () => {
-    const store = new Map<string, string>();
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => store.get(key) ?? null,
-    });
-    expect(changeStreamWorkerReadyTimeoutMs(true)).toBeUndefined();
-    store.set(CHANGE_STREAM_WORKER_READY_TIMEOUT_SETTING, '30000');
-    expect(changeStreamWorkerReadyTimeoutMs(true)).toBe(30_000);
-    expect(changeStreamWorkerReadyTimeoutMs(false)).toBeUndefined();
-    for (const invalid of ['0', '-5', '1.5', 'soon', '']) {
-      store.set(CHANGE_STREAM_WORKER_READY_TIMEOUT_SETTING, invalid);
-      expect(changeStreamWorkerReadyTimeoutMs(true), invalid).toBeUndefined();
-    }
-    vi.stubGlobal('localStorage', {
-      getItem: () => {
-        throw new Error('storage blocked');
-      },
-    });
-    expect(changeStreamWorkerReadyTimeoutMs(true)).toBeUndefined();
-  });
-
   it('change streams: permission events and resyncs refresh only their own project', async () => {
     const projects = signal([project('a'), project('b')]),
       noop = vi.fn(async () => undefined),
       refreshPermissions = vi.fn(async () => undefined),
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -325,91 +309,6 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     });
     await streams.onEvents.get('/api/a')!({ events: [{ kind: 'permission_asked', id: '3' }] });
     expect(refreshPermissions.mock.calls).toEqual([['a'], ['b'], ['b'], ['a']]);
-    owner.dispose();
-  });
-
-  it('change streams: a ticket read stamped before the first handshake replays only its gap, never re-reads idle (HS2-SQKJYG)', async () => {
-    const projects = signal([project('a'), project('b'), project('c')]),
-      noop = vi.fn(async () => undefined),
-      refreshed: string[] = [],
-      barrier = createRefreshBarrier(),
-      acknowledgements = new LocalTicketChangeAcknowledgements(),
-      polls: string[] = [],
-      log: Record<string, unknown[]> = {
-        '/api/a': [{ cursor: 4, kind: 'updated', store: 's', id: 'A2', slug: 'A2' }],
-        '/api/c': [{ cursor: 9, kind: 'created', store: 's', id: 'C2', slug: 'C2' }],
-      };
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: string) => {
-        polls.push(input);
-        const base = input.slice(0, input.indexOf('/ws/poll'));
-        return new Response(JSON.stringify({ cursor: 10, events: log[base] ?? [], overflow: false }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }),
-    );
-    // `a` and `c` loaded their tickets before their streams started; `b` is a cold tab.
-    ticketReadCursors.note('/api/a', 3);
-    ticketReadCursors.note('/api/c', 8);
-    const owner = createProjectChangeStreamsController({
-      projects,
-      project: () => projects.value[0],
-      shellMode: signal('project'),
-      statsProjectId: signal(undefined),
-      localTicketMutationBarrier: barrier,
-      localTicketChangeAcknowledgements: acknowledgements,
-      projectTabRefresh: {
-        request: vi.fn(async (target: Project) => {
-          refreshed.push(target.id);
-        }),
-      },
-      turnStreamEvents: () => [],
-      conversationPersistence: { flush: vi.fn() } as never,
-      updateConversation: vi.fn(),
-      deliverConversationActivity: vi.fn(),
-      refreshDriveConnections: noop,
-      refreshPermissions: noop,
-      serverResolvedPermission: vi.fn(),
-      permissionRulesChanged: vi.fn(),
-      applyTerminalRenamed: vi.fn(),
-      refreshTerminalDashboard: noop,
-      refreshProviderOutbox: noop,
-      refreshCommands: noop,
-      refreshCustomViews: noop,
-      refreshRepositoryStatus: noop,
-      loadConfidenceReport: noop,
-      loadRepositorySize: noop,
-    });
-    owner.syncProjectChangeStreams();
-    // `c`'s gap holds only this client's own acknowledged create: it never reconciles.
-    acknowledgements.acknowledge('c', { store: 's', id: 'C2', kind: 'created' });
-    // A local mutation in flight holds `a`'s reconcile until it settles, like any stream refresh.
-    const release = barrier.begin();
-    await streams.onResync.get('/api/a')!('initial', 5);
-    await streams.onResync.get('/api/b')!('initial', 5);
-    await streams.onResync.get('/api/c')!('initial', 9);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(polls.map((url) => url.replace(/&client=.*/u, ''))).toEqual([
-      '/api/a/ws/poll?timeout_ms=0&since=3',
-      '/api/c/ws/poll?timeout_ms=0&since=8',
-    ]);
-    expect(refreshed).toEqual([]);
-    release();
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(refreshed).toEqual(['a']);
-    // Idle and later reads at or after the handshake: no replay and no read, ever.
-    ticketReadCursors.note('/api/a', 5);
-    ticketReadCursors.note('/api/b', 7);
-    await vi.advanceTimersByTimeAsync(60 * 60_000);
-    expect(polls).toHaveLength(2);
-    expect(refreshed).toEqual(['a']);
-    // A reconnect reconciles through the transport's forced delivery, not a replay.
-    await streams.onResync.get('/api/b')!('reconnect', 20);
-    ticketReadCursors.note('/api/b', 6);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(polls).toHaveLength(2);
     owner.dispose();
   });
 
@@ -455,6 +354,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       liveStates = createLiveStateStore(),
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -548,6 +448,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       liveStates = createLiveStateStore(),
       remoteLiveStates = createRemoteLiveStates(),
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -622,6 +523,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       hostHealth = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
       remoteHostHealth = createRemoteHostHealth(),
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -677,6 +579,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       hostHealth = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('stats'),
@@ -722,6 +625,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       standbySettings = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('stats'),
@@ -765,6 +669,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       browserGrants = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('stats'),
@@ -821,6 +726,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       browserGrants = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('stats'),
@@ -875,6 +781,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       remoteSessionChanged = vi.fn(),
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('stats'),
@@ -933,6 +840,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       projectSessionLost = vi.fn(),
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -983,6 +891,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       pairingRequests = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('stats'),
@@ -1028,6 +937,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       health: [string, boolean | undefined][] = [],
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -1078,6 +988,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       noop = vi.fn(async () => undefined),
       loadRepositorySize = vi.fn(async () => undefined),
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -1127,6 +1038,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         event: { type: 'output', content: 'hi', truncated: false },
       },
       owner = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -1172,6 +1084,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       permissionRulesChanged = vi.fn(),
       build = () =>
         createProjectChangeStreamsController({
+          createChangeConsumer: recordConsumer,
           projects,
           project: () => projects.value[0],
           shellMode: signal('project'),
@@ -1939,6 +1852,7 @@ describe('cross-channel event order (HS2-SX3DDS)', () => {
         refreshDriveConnections: vi.fn(async () => undefined),
       },
       controller = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -2091,6 +2005,7 @@ describe('checkout-scoped tickets channel (HS2-44YMZ1)', () => {
       refreshCommands = vi.fn(async () => undefined),
       refreshPermissions = vi.fn(async () => undefined),
       controller = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -2141,44 +2056,34 @@ describe('checkout-scoped tickets channel (HS2-44YMZ1)', () => {
       } as never);
     controller.syncProjectChangeStreams();
     const tickets = () => defined(sockets.get('/api/a|tickets')?.[0]);
-    const legacy = async (...events: unknown[]) => {
-      const page = defined(streams.filterEvents.get('/api/a'))({
-        cursor: 0,
-        epoch: 'R1',
-        overflow: false,
-        events,
-      } as PollResponse);
-      if (page.events.length) await defined(streams.onEvents.get('/api/a'))(page);
-      return page.events;
-    };
     const settle = () => vi.advanceTimersByTimeAsync(500);
-    return { controller, tickets, legacy, settle, request, refreshCommands, refreshPermissions };
+    return { controller, tickets, settle, request, refreshCommands, refreshPermissions };
   }
 
-  it('applies a ticket change once, from whichever transport delivers it first', async () => {
-    const { controller, tickets, legacy, settle, request, refreshCommands } = owner();
+  it('applies a ticket change once per change-ring position', async () => {
+    const { controller, tickets, settle, request, refreshCommands } = owner();
     tickets().open({ checkout_scope: 'a' });
     expect(tickets().sent[0]).toMatchObject({ type: 'hello', topics: ['store:*'] });
-    // The channel delivers first: the project's tickets are read, and the legacy copy is dropped.
     tickets().receive({ type: 'event', topic: 'store:S1', seq: 1, data: updated(10) });
     await settle();
     expect(request).toHaveBeenCalledTimes(1);
-    expect(await legacy(updated(10))).toEqual([]);
-    // The legacy stream delivers first: the channel copy is dropped.
-    expect(await legacy(updated(11, 'command_updated'))).toHaveLength(1);
-    expect(refreshCommands).toHaveBeenCalledTimes(1);
     tickets().receive({ type: 'event', topic: 'store:S1', seq: 2, data: updated(11, 'command_updated') });
     await settle();
     expect(refreshCommands).toHaveBeenCalledTimes(1);
-    // Kinds of other channels always pass the legacy stream.
-    expect(await legacy({ ...updated(12), kind: 'live_state' })).toHaveLength(1);
+    // HS2-AD0BXV: another copy of an applied ring position (a replayed span) applies nothing.
+    tickets().receive({ type: 'event', topic: 'store:S1', seq: 3, data: updated(11, 'command_updated') });
+    await settle();
+    expect(refreshCommands).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(1);
     controller.dispose();
   });
 
-  it('reconciles a channel reset like a legacy overflow', async () => {
+  it('reconciles a channel reset like an overflow', async () => {
     const { controller, tickets, settle, request, refreshPermissions } = owner();
     tickets().open({ checkout_scope: 'a' });
     await settle();
+    // A welcome without a ring watermark reconciles once (HS2-X5ARXN).
+    request.mockClear();
     refreshPermissions.mockClear();
     tickets().receive({ type: 'reset', epoch: 'C2', seq: 3 });
     await settle();
@@ -2187,8 +2092,8 @@ describe('checkout-scoped tickets channel (HS2-44YMZ1)', () => {
     controller.dispose();
   });
 
-  it('ignores an unscoped tickets connection and keeps the legacy stream whole', async () => {
-    const { controller, tickets, legacy, settle, request } = owner();
+  it('ignores an unscoped tickets connection', async () => {
+    const { controller, tickets, settle, request } = owner();
     tickets().open({});
     // Its only topic is released, so the channel closes the socket and sends nothing more on it.
     expect(tickets().readyState).toBe(3);
@@ -2196,7 +2101,6 @@ describe('checkout-scoped tickets channel (HS2-44YMZ1)', () => {
     tickets().receive({ type: 'event', topic: 'store:S1', seq: 1, data: updated(10) });
     await settle();
     expect(request).not.toHaveBeenCalled();
-    expect(await legacy(updated(10))).toHaveLength(1);
     controller.dispose();
   });
 });
@@ -2250,6 +2154,7 @@ describe('host latest kinds and terminal renames on their channels (HS2-C47C43)'
       standbySettings = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
       hostHealth = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
       controller = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -2303,16 +2208,6 @@ describe('host latest kinds and terminal renames on their channels (HS2-C47C43)'
     controller.syncProjectChangeStreams();
     const host = () => defined(hostSockets[0]);
     const terminal = () => defined(ChannelSocket.opened.find((socket) => socket.url.includes('/rt/terminal/ws')));
-    const legacy = async (...events: unknown[]) => {
-      const page = defined(streams.filterEvents.get('/api/a'))({
-        cursor: 0,
-        epoch: 'R1',
-        overflow: false,
-        events,
-      } as PollResponse);
-      if (page.events.length) await defined(streams.onEvents.get('/api/a'))(page);
-      return page.events;
-    };
     const settle = () => vi.advanceTimersByTimeAsync(500);
     const kinds = (spy: { mock: { calls: unknown[][] } }) =>
       spy.mock.calls.map(([events]) => (events as ChangeEvent[]).map((event) => [event.kind, event.cursor]));
@@ -2320,7 +2215,6 @@ describe('host latest kinds and terminal renames on their channels (HS2-C47C43)'
       controller,
       host,
       terminal,
-      legacy,
       settle,
       kinds,
       standbySettings,
@@ -2331,17 +2225,13 @@ describe('host latest kinds and terminal renames on their channels (HS2-C47C43)'
     };
   }
 
-  it('applies a host latest value once, from whichever transport delivers it first', async () => {
-    const { controller, host, legacy, settle, kinds, standbySettings, hostHealth, refreshTerminalDashboard } = owner();
+  it('applies each host latest value through the project consumer', async () => {
+    const { controller, host, settle, kinds, standbySettings, hostHealth, refreshTerminalDashboard } = owner();
     host().open();
     expect(host().sent[0]?.topics).toEqual(expect.arrayContaining([...HOST_LATEST_TOPICS]));
-    // The host channel delivers first: the settings are read, and the legacy copy is dropped.
     host().receive({ type: 'latest', topic: 'standby_settings:', version: 1, data: change('standby_settings', 10) });
     await settle();
     expect(kinds(standbySettings.applyEvents)).toEqual([[['standby_settings', 10]]]);
-    expect(await legacy(change('standby_settings', 10))).toEqual([]);
-    // The legacy stream delivers first: the channel copy is dropped.
-    expect(await legacy(change('host_health', 11))).toHaveLength(1);
     host().receive({ type: 'latest', topic: 'host_health:', version: 2, data: change('host_health', 11) });
     await settle();
     expect(kinds(hostHealth.applyEvents).filter((batch) => batch.length)).toEqual([
@@ -2354,7 +2244,7 @@ describe('host latest kinds and terminal renames on their channels (HS2-C47C43)'
     host().receive({ type: 'latest', topic: 'mcp_presence:S1', version: 3, data: change('mcp_presence', 12) });
     await settle();
     expect(refreshTerminalDashboard).toHaveBeenCalled();
-    // A value from an older server without the ring epoch stays with the legacy stream.
+    // A value from an older server without the ring epoch is not applied.
     host().receive({
       type: 'latest',
       topic: 'standby_settings:',
@@ -2381,8 +2271,8 @@ describe('host latest kinds and terminal renames on their channels (HS2-C47C43)'
     controller.dispose();
   });
 
-  it('renames a terminal once, from the terminal channel or the legacy stream', async () => {
-    const { controller, terminal, legacy, applyTerminalRenamed, projects } = owner();
+  it('renames a terminal once per ring position, from the terminal channel', async () => {
+    const { controller, terminal, applyTerminalRenamed, projects } = owner();
     terminal().open();
     expect(terminal().sent[0]).toMatchObject({ type: 'hello', topics: ['store:'] });
     terminal().receive({
@@ -2392,14 +2282,18 @@ describe('host latest kinds and terminal renames on their channels (HS2-C47C43)'
       data: change('terminal_renamed', 20, { id: 'term-1', message: 'Synthetic build' }),
     });
     expect(applyTerminalRenamed).toHaveBeenCalledExactlyOnceWith(projects.value[0], 'term-1', 'Synthetic build');
-    expect(await legacy(change('terminal_renamed', 20, { id: 'term-1', message: 'Synthetic build' }))).toEqual([]);
-    // The legacy stream delivers first.
-    expect(await legacy(change('terminal_renamed', 21, { id: 'term-1' }))).toHaveLength(1);
-    expect(applyTerminalRenamed).toHaveBeenLastCalledWith(projects.value[0], 'term-1', undefined);
     terminal().receive({
       type: 'event',
       topic: 'store:',
       seq: 2,
+      data: change('terminal_renamed', 21, { id: 'term-1' }),
+    });
+    expect(applyTerminalRenamed).toHaveBeenLastCalledWith(projects.value[0], 'term-1', undefined);
+    // Another copy of an applied ring position renames nothing.
+    terminal().receive({
+      type: 'event',
+      topic: 'store:',
+      seq: 3,
       data: change('terminal_renamed', 21, { id: 'term-1' }),
     });
     expect(applyTerminalRenamed).toHaveBeenCalledTimes(2);
@@ -2408,7 +2302,7 @@ describe('host latest kinds and terminal renames on their channels (HS2-C47C43)'
     terminal().receive({
       type: 'event',
       topic: 'store:',
-      seq: 3,
+      seq: 4,
       data: change('terminal_renamed', 22, { id: 'term-1' }),
     });
     expect(applyTerminalRenamed).toHaveBeenCalledTimes(2);
@@ -2515,6 +2409,7 @@ describe('host channel conversation and machine permissions (HS2-5Z8HY5)', () =>
         close: vi.fn(),
       },
       controller = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -2710,7 +2605,7 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     }
   }
 
-  function owner(options: { legacy: boolean; id?: string; extra?: Record<string, unknown> }) {
+  function owner(options: { id?: string; extra?: Record<string, unknown> } = {}) {
     const id = options.id ?? 'a';
     const sockets: LifecycleSocket[] = [],
       polls: { reject: (reason: unknown) => void }[] = [],
@@ -2728,6 +2623,7 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
       wakeChannels = vi.fn(),
       refreshTickets = vi.fn(async () => undefined),
       controller = createProjectChangeStreamsController({
+        createChangeConsumer: recordConsumer,
         projects,
         project: () => projects.value[0],
         shellMode: signal('project'),
@@ -2755,7 +2651,6 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
         remoteSessionChanged,
         projectSessionLost,
         onStreamHealth: (_projectId: string, live: boolean | undefined) => health.push(live),
-        useLegacyChangeStream: options.legacy,
         realtimeChannels: {
           get: (apiPath: string, name: 'tickets' | 'host' | 'terminal') => {
             const key = `${apiPath}|${name}`;
@@ -2814,9 +2709,8 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     };
   }
 
-  it('runs the resync re-reads and stream health from the channel when the legacy stream is off', async () => {
-    const t = owner({ legacy: false });
-    expect(streams.started).toEqual([]);
+  it('runs the resync re-reads and stream health from the channel', async () => {
+    const t = owner();
     t.socket(0).open();
     await t.settle();
     expect(t.health).toEqual([true]);
@@ -2843,7 +2737,7 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
   });
 
   it('rechecks the session once per failing streak, and reopens a lost project session', async () => {
-    const t = owner({ legacy: false, id: remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'far-ab12cd') });
+    const t = owner({ id: remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'far-ab12cd') });
     t.socket(0).open();
     await t.settle();
     // Opening the tab already read its session.
@@ -2869,36 +2763,12 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     t.controller.dispose();
   });
 
-  it('wakes the project channels and retries mismatched ones only without the legacy stream', () => {
-    const channelOnly = owner({ legacy: false });
+  it('wakes the project channels and retries mismatched ones', () => {
+    const channelOnly = owner();
     channelOnly.controller.wakeProjectChangeStream('a');
     expect(channelOnly.wakeChannels).toHaveBeenCalledWith('/api/a');
     expect(channelOnly.retryIncompatible).toHaveBeenCalledWith('/api/a');
     channelOnly.controller.dispose();
-    const legacy = owner({ legacy: true });
-    legacy.controller.wakeProjectChangeStream();
-    // The channels keep their own backoff while the legacy stream runs.
-    expect(legacy.wakeChannels).not.toHaveBeenCalled();
-    expect(legacy.retryIncompatible).not.toHaveBeenCalled();
-    legacy.controller.dispose();
-  });
-
-  it('leaves the lifecycle to the legacy stream while it runs', async () => {
-    const t = owner({ legacy: true });
-    expect(streams.started).toEqual(['/api/a']);
-    t.socket(0).open();
-    await t.settle();
-    t.socket(0).drop();
-    await t.settle();
-    expect(t.health).toEqual([]);
-    expect(t.refreshPermissions).not.toHaveBeenCalled();
-    expect(t.browserGrantsResync).not.toHaveBeenCalled();
-    await defined(streams.onResync.get('/api/a'))('initial', 1);
-    expect(t.health).toEqual([true]);
-    expect(t.refreshPermissions).toHaveBeenCalledTimes(1);
-    defined(streams.onError.get('/api/a'))(new Error(PROJECT_SESSION_LOST_MESSAGE));
-    expect(t.projectSessionLost).toHaveBeenCalledTimes(1);
-    t.controller.dispose();
   });
 
   // HS2-X5ARXN: the handshake-gap check of HS2-SQKJYG, from the tickets channel's ring watermark.
@@ -2935,10 +2805,10 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     change_ring: { epoch: 'R1', cursor: 6 },
   });
 
-  it('HS2-X5ARXN replays a read gap from the channel without the legacy stream, once, never idle', async () => {
+  it('HS2-X5ARXN replays a read gap from the channel, once, never idle', async () => {
     const urls = stubPolls(() => ringReply([gapChange(4)]));
     ticketReadCursors.note('/api/a', 3);
-    const t = owner({ legacy: false });
+    const t = owner();
     t.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 5 } });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(urls).toHaveLength(1);
@@ -2969,14 +2839,14 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
   it('HS2-X5ARXN an idle start costs nothing, a gap without a ticket change reads nothing', async () => {
     const urls = stubPolls(() => ringReply([gapChange(6, 'jobs_changed')]));
     ticketReadCursors.note('/api/a', 5);
-    const idle = owner({ legacy: false });
+    const idle = owner();
     idle.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 5 } });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(urls).toEqual([]);
     expect(idle.refreshTickets).not.toHaveBeenCalled();
     idle.controller.dispose();
     ticketReadCursors.note('/api/a', 5);
-    const quiet = owner({ legacy: false });
+    const quiet = owner();
     quiet.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 6 } });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(urls).toHaveLength(1);
@@ -2984,13 +2854,13 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     quiet.controller.dispose();
   });
 
-  it('HS2-TRRA7H applies every other change in a replayed gap through its handler, in both modes, once', async () => {
+  it('HS2-TRRA7H applies every other change in a replayed gap through its handler, once', async () => {
     const registryChange = { ...gapChange(4, 'group_registry_changed'), store: 'a', id: 'a', slug: '' };
-    // Without the legacy stream, the channel's ring replay holds the rename.
+    // The channel's ring replay holds the rename.
     const channelUrls = stubPolls(() => ringReply([registryChange]));
     ticketReadCursors.note('/api/a', 3);
     const reloadTicketGroups = vi.fn<(target: Project) => Promise<undefined>>(async () => undefined);
-    const channel = owner({ legacy: false, extra: { reloadTicketGroups } });
+    const channel = owner({ extra: { reloadTicketGroups } });
     channel.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 5 } });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(channelUrls).toHaveLength(1);
@@ -3004,30 +2874,19 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(reloadTicketGroups).toHaveBeenCalledTimes(1);
     channel.controller.dispose();
-    // With the legacy stream, its `/ws/poll` replay holds the rename.
-    const legacyUrls = stubPolls(() => ({ cursor: 5, epoch: 'R1', events: [registryChange], overflow: false }));
-    ticketReadCursors.note('/api/a', 3);
-    const reloadLegacy = vi.fn(async () => undefined);
-    const legacy = owner({ legacy: true, extra: { reloadTicketGroups: reloadLegacy } });
-    await defined(streams.onResync.get('/api/a'))('initial', 5);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(legacyUrls.map((url) => url.replace(/&client=.*/u, ''))).toEqual(['/api/a/ws/poll?timeout_ms=0&since=3']);
-    expect(reloadLegacy).toHaveBeenCalledTimes(1);
-    expect(legacy.refreshTickets).not.toHaveBeenCalled();
-    legacy.controller.dispose();
   });
 
   it('HS2-X5ARXN reconciles once when the channel names no ring watermark or cannot replay the span', async () => {
     const urls = stubPolls(() => ({ ...ringReply([]), reset: true }));
     ticketReadCursors.note('/api/a', 3);
-    const unnamed = owner({ legacy: false });
+    const unnamed = owner();
     unnamed.socket(0).open({ checkout_scope: 'a' });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(urls).toEqual([]);
     expect(unnamed.refreshTickets).toHaveBeenCalledTimes(1);
     unnamed.controller.dispose();
     ticketReadCursors.note('/api/a', 3);
-    const evicted = owner({ legacy: false });
+    const evicted = owner();
     evicted.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 5 } });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(urls).toHaveLength(1);
@@ -3035,20 +2894,17 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     evicted.controller.dispose();
   });
 
-  it('HS2-X5ARXN keeps the legacy replay while the legacy stream runs, without reconciling a change twice', async () => {
-    const urls = stubPolls(() => ({ cursor: 5, epoch: 'R1', events: [gapChange(4)], overflow: false }));
+  it('HS2-X5ARXN does not reconcile a replayed change the channel already applied (HS2-AD0BXV)', async () => {
+    const urls = stubPolls(() => ringReply([gapChange(4)]));
     ticketReadCursors.note('/api/a', 3);
-    const t = owner({ legacy: true });
-    t.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 3 } });
-    // The channel delivered the change first; the legacy gap replay then finds nothing new.
+    const t = owner();
+    t.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 5 } });
+    // The channel delivers the change before the replay answers; the replayed copy is not reconciled.
     t.socket(0).onmessage?.({
       data: JSON.stringify({ type: 'event', seq: 1, topic: 'store:s', data: gapChange(4) }),
     } as MessageEvent);
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(t.refreshTickets).toHaveBeenCalledTimes(1);
-    await defined(streams.onResync.get('/api/a'))('initial', 5);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(urls.map((url) => url.replace(/&client=.*/u, ''))).toEqual(['/api/a/ws/poll?timeout_ms=0&since=3']);
+    expect(urls).toHaveLength(1);
     expect(t.refreshTickets).toHaveBeenCalledTimes(1);
     t.controller.dispose();
   });

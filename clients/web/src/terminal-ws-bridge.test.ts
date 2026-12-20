@@ -5,7 +5,6 @@ import { type Duplex, PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 
-import { CHANGE_WS_MUX_PATH, type ChangeWsMessage } from './change-ws-mux';
 import {
   browserProjectWebSocketTarget,
   browserTerminalAttachTarget,
@@ -97,21 +96,22 @@ describe('terminal WebSocket bridge', () => {
     ).resolves.toBe('project:main');
   });
 
-  it('routes the credential-free project sync path separately from terminal attaches', async () => {
+  it('routes a terminal attach to its resolver and no longer serves the removed /ws/sync path (HS2-AD0BXV)', async () => {
     const terminal = vi.fn(async (project: string, id: string) => `terminal:${project}:${id}`),
-      sync = vi.fn(async (project: string) => `sync:${project}`);
+      channel = vi.fn(async (project: string) => `ws://server.invalid/rt/tickets/ws?checkout=${project}`);
     await expect(
-      browserProjectWebSocketTarget('/__hotsheet/project-api/project%20one/ws/sync', terminal, sync),
-    ).resolves.toBe('sync:project one');
-    await expect(
-      browserProjectWebSocketTarget('/__hotsheet/project-api/project%20one/terminals/main/attach', terminal, sync),
+      browserProjectWebSocketTarget('/__hotsheet/project-api/project%20one/terminals/main/attach', terminal, channel),
     ).resolves.toBe('terminal:project one:main');
-    expect(sync).toHaveBeenCalledOnce();
-    // The browser tab's client id passes through so the server can track which projects are open.
-    await expect(
-      browserProjectWebSocketTarget('/__hotsheet/project-api/project%20one/ws/sync?client=tab-1', terminal, sync),
-    ).resolves.toBe('sync:project one');
-    expect(sync).toHaveBeenLastCalledWith('project one', 'tab-1');
+    expect(
+      await browserProjectWebSocketTarget(
+        '/__hotsheet/project-api/project%20one/ws/sync?client=tab-1',
+        terminal,
+        channel,
+      ),
+    ).toBeUndefined();
+    expect(channel).not.toHaveBeenCalled();
+    expect(isProjectWebSocketPath('/__hotsheet/project-api/p/ws/sync?client=c')).toBe(false);
+    expect(isProjectWebSocketPath('/__hotsheet/change-mux/ws')).toBe(false);
   });
 
   it('forwards text and binary frames across an actual WebSocket upgrade', async () => {
@@ -219,7 +219,7 @@ describe('terminal WebSocket bridge', () => {
     });
     const upstreamPort = await listen(upstreamHttp),
       bridgeHttp = createServer(),
-      sync = vi.fn(() => `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=server-only&checkout=p&client=tab`);
+      sync = vi.fn(() => `ws://127.0.0.1:${upstreamPort}/rt/tickets/ws?secret=server-only&checkout=p`);
     servers.push(bridgeHttp);
     installProjectWebSocketBridge({ httpServer: bridgeHttp }, () => undefined, sync);
     const bridgePort = await listen(bridgeHttp);
@@ -247,7 +247,7 @@ describe('terminal WebSocket bridge', () => {
     ).resolves.toBeUndefined();
     // HS2-PYP3P1, HS2-MA5VQA: the tickets channel keeps the session's own checkout for its target lines and
     // orchestration timeline; the terminal has none.
-    const session = () => 'ws://127.0.0.1:1/ws/sync?secret=server-only&checkout=p&client=tab';
+    const session = () => 'ws://127.0.0.1:1/rt/tickets/ws?secret=server-only&checkout=p';
     await expect(
       browserProjectWebSocketTarget('/__hotsheet/project-api/p/rt/tickets/ws?checkout=other', () => undefined, session),
     ).resolves.toBe('ws://127.0.0.1:1/rt/tickets/ws?secret=server-only&checkout=p');
@@ -275,7 +275,7 @@ describe('terminal WebSocket bridge', () => {
       browserProjectWebSocketTarget(
         '/__hotsheet/project-api/p/rt/tickets/ws?client=tab-1',
         () => undefined,
-        () => 'ws://127.0.0.1:1/ws/sync?secret=server-only',
+        () => 'ws://127.0.0.1:1/rt/tickets/ws?secret=server-only',
       ),
     ).resolves.toBe('ws://127.0.0.1:1/rt/tickets/ws?secret=server-only');
   });
@@ -320,7 +320,7 @@ describe('terminal WebSocket bridge', () => {
     );
     const port = await listen(bridgeHttp);
     for (const path of [
-      '/__hotsheet/project-api/closed/ws/sync',
+      '/__hotsheet/project-api/closed/rt/tickets/ws',
       '/__hotsheet/project-api/closed/terminals/t1/attach',
     ]) {
       const started = Date.now(),
@@ -349,7 +349,7 @@ describe('terminal WebSocket bridge', () => {
     expect(foreign[0]?.destroyed).toBe(false);
     defined(foreign[0]).destroy();
     other.terminate();
-    expect(isProjectWebSocketPath('/__hotsheet/project-api/p/ws/sync?client=c')).toBe(true);
+    expect(isProjectWebSocketPath('/__hotsheet/project-api/p/rt/tickets/ws?client=c')).toBe(true);
     expect(isProjectWebSocketPath('/vite-hmr')).toBe(false);
     expect(isProjectWebSocketPath(undefined)).toBe(false);
   });
@@ -367,7 +367,7 @@ describe('terminal WebSocket bridge', () => {
     );
     const projectSocket = new PassThrough(),
       foreignSocket = new PassThrough();
-    httpServer.emit('upgrade', { url: '/__hotsheet/project-api/p/ws/sync' }, projectSocket, Buffer.alloc(0));
+    httpServer.emit('upgrade', { url: '/__hotsheet/project-api/p/rt/tickets/ws' }, projectSocket, Buffer.alloc(0));
     httpServer.emit('upgrade', { url: '/vite-hmr' }, foreignSocket, Buffer.alloc(0));
     // Node's HTTP server leaves upgraded sockets without an error listener; a reset while the target
     // is still resolving used to throw out of the dev server's event loop.
@@ -376,430 +376,10 @@ describe('terminal WebSocket bridge', () => {
     ).not.toThrow();
     expect(projectSocket.destroyed).toBe(true);
     // A resolve that settles after the reset neither writes to nor upgrades the dead socket.
-    finishResolve('ws://127.0.0.1:1/ws/sync');
+    finishResolve('ws://127.0.0.1:1/rt/tickets/ws');
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(foreignSocket.listenerCount('error')).toBe(0);
     foreignSocket.destroy();
-  });
-
-  it('forwards live project change frames without exposing the upstream secret', async () => {
-    const upstreamHttp = createServer(),
-      upstream = new WebSocketServer({ server: upstreamHttp });
-    servers.push(upstream, upstreamHttp);
-    let upstreamUrl = '';
-    upstream.on('connection', (socket, request) => {
-      upstreamUrl = request.url ?? '';
-      socket.send(JSON.stringify({ cursor: 1, store: 'local', kind: 'created', id: '01', slug: 'HS2-ONE' }));
-      socket.send('overflow');
-      socket.close();
-    });
-    const upstreamPort = await listen(upstreamHttp),
-      bridgeHttp = createServer();
-    servers.push(bridgeHttp);
-    installProjectWebSocketBridge(
-      { httpServer: bridgeHttp },
-      async () => undefined,
-      () => `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=server-only`,
-    );
-    const bridgePort = await listen(bridgeHttp),
-      browserUrl = `ws://127.0.0.1:${bridgePort}/__hotsheet/project-api/project/ws/sync`;
-    expect(browserUrl).not.toContain('secret');
-    const client = new WebSocket(browserUrl),
-      frames: string[] = [];
-    client.on('message', (data) => frames.push(webSocketRawText(data)));
-    await once(client, 'close');
-    expect(frames).toHaveLength(2);
-    expect(JSON.parse(defined(frames[0]))).toMatchObject({ cursor: 1, kind: 'created' });
-    expect(frames[1]).toBe('overflow');
-    expect(upstreamUrl).toBe('/ws/sync?secret=server-only');
-  });
-
-  it('uses one upstream for two checkouts and routes each store to its project', async () => {
-    const upstreamHttp = createServer(),
-      upstream = new WebSocketServer({ server: upstreamHttp });
-    servers.push(upstream, upstreamHttp);
-    const upstreams = new Set<WebSocket>(),
-      targets: string[] = [];
-    upstream.on('connection', (socket, request) => {
-      upstreams.add(socket);
-      targets.push(request.url ?? '');
-      socket.on('close', () => upstreams.delete(socket));
-    });
-    const upstreamPort = await listen(upstreamHttp),
-      bridgeHttp = createServer();
-    servers.push(bridgeHttp);
-    installProjectWebSocketBridge(
-      { httpServer: bridgeHttp },
-      () => undefined,
-      (project, client) =>
-        `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=server-only&checkout=${encodeURIComponent(project)}&client=${client}`,
-      (project) => [project],
-    );
-    const bridgePort = await listen(bridgeHttp),
-      browser = new WebSocket(`ws://127.0.0.1:${bridgePort}${CHANGE_WS_MUX_PATH}`),
-      frames: ChangeWsMessage[] = [];
-    browser.on('message', (data) => {
-      frames.push(JSON.parse(webSocketRawText(data)) as ChangeWsMessage);
-    });
-    await once(browser, 'open');
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'a', client: 'tab', subscription: 1 }));
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'b', client: 'tab', subscription: 2 }));
-    await vi.waitFor(() => {
-      expect(frames.filter((frame) => frame.type === 'subscribed')).toHaveLength(2);
-    });
-    expect(
-      frames
-        .filter((frame) => frame.type === 'subscribed')
-        .map((frame) => frame.subscription)
-        .sort(),
-    ).toEqual([1, 2]);
-    await vi.waitFor(() => {
-      expect(upstreams.size).toBe(1);
-    });
-    expect(
-      targets.some(
-        (target) => new URL(target, 'http://localhost').searchParams.getAll('checkout').sort().join() === 'a,b',
-      ),
-    ).toBe(true);
-    const [shared] = upstreams;
-    defined(shared).send('{"cursor":1,"store":"a","kind":"created","id":"1","slug":"HS2-A"}');
-    defined(shared).send('{"cursor":9,"store":"b","kind":"created","id":"9","slug":"HS2-B"}');
-    await vi.waitFor(() => {
-      expect(frames.filter((frame) => frame.type === 'event')).toHaveLength(2);
-    });
-    expect(
-      frames
-        .filter((frame) => frame.type === 'event')
-        .map((frame) => frame.project)
-        .sort(),
-    ).toEqual(['a', 'b']);
-    expect(
-      frames
-        .filter((frame) => frame.type === 'event')
-        .map((frame) => frame.subscription)
-        .sort(),
-    ).toEqual([1, 2]);
-    browser.send(JSON.stringify({ version: 2, type: 'unsubscribe', project: 'a', client: 'tab', subscription: 1 }));
-    await vi.waitFor(() => {
-      expect([...upstreams].some((socket) => socket !== shared)).toBe(true);
-    });
-    await vi.waitFor(() => {
-      expect(upstreams.size).toBe(1);
-    });
-    const [remaining] = upstreams;
-    expect(new URL(targets.at(-1)!, 'http://localhost').searchParams.getAll('checkout')).toEqual(['b']);
-    defined(remaining).send('{"cursor":10,"store":"b","kind":"changed","id":"9","slug":"HS2-B"}');
-    await vi.waitFor(() => {
-      expect(frames.filter((frame) => frame.type === 'event')).toHaveLength(3);
-    });
-    expect(frames.at(-1)).toMatchObject({ project: 'b', type: 'event' });
-    browser.close();
-    await once(browser, 'close');
-  });
-
-  it('delivers overflow before closing each affected shared subscription (HS2-8H4ZTX)', async () => {
-    const upstreamHttp = createServer(),
-      upstream = new WebSocketServer({ server: upstreamHttp }),
-      bridgeHttp = createServer(),
-      upstreams = new Map<WebSocket, string[]>();
-    servers.push(upstream, upstreamHttp, bridgeHttp);
-    upstream.on('connection', (socket, request) => {
-      upstreams.set(socket, new URL(request.url ?? '/', 'http://localhost').searchParams.getAll('checkout'));
-      socket.on('close', () => upstreams.delete(socket));
-    });
-    const upstreamPort = await listen(upstreamHttp);
-    installProjectWebSocketBridge(
-      { httpServer: bridgeHttp },
-      () => undefined,
-      (project, client) => `ws://127.0.0.1:${upstreamPort}/ws/sync?checkout=${project}&client=${client}`,
-      (project) => [project],
-    );
-    const bridgePort = await listen(bridgeHttp),
-      browser = new WebSocket(`ws://127.0.0.1:${bridgePort}${CHANGE_WS_MUX_PATH}`),
-      frames: ChangeWsMessage[] = [],
-      subscriptions = [
-        ['a', 1],
-        ['b', 2],
-      ] as const;
-    browser.on('message', (data) => frames.push(JSON.parse(webSocketRawText(data)) as ChangeWsMessage));
-    await once(browser, 'open');
-    for (const [project, subscription] of subscriptions) {
-      browser.send(JSON.stringify({ version: 2, type: 'subscribe', project, client: 'tab', subscription }));
-    }
-    await vi.waitFor(() => {
-      expect(frames.filter((frame) => frame.type === 'subscribed')).toHaveLength(2);
-      expect([...upstreams.values()]).toEqual([['a', 'b']]);
-    });
-    const [shared] = upstreams.keys();
-    defined(shared).send('overflow');
-    defined(shared).close();
-    await vi.waitFor(() => {
-      expect(frames.filter((frame) => frame.type === 'closed')).toHaveLength(2);
-    });
-    for (const [project, subscription] of subscriptions) {
-      expect(frames.filter((frame) => frame.project === project)).toEqual([
-        { version: 2, type: 'subscribed', project, client: 'tab', subscription },
-        { version: 2, type: 'event', project, client: 'tab', subscription, data: 'overflow' },
-        { version: 2, type: 'closed', project, client: 'tab', subscription },
-      ]);
-    }
-    expect(browser.readyState).toBe(WebSocket.OPEN);
-    const closed = once(browser, 'close');
-    browser.close();
-    await closed;
-  });
-
-  it('uses current store memberships for live add, relink, remove, and shared-store delivery', async () => {
-    const upstreamHttp = createServer(),
-      upstream = new WebSocketServer({ server: upstreamHttp });
-    servers.push(upstream, upstreamHttp);
-    const upstreams = new Set<WebSocket>();
-    upstream.on('connection', (socket) => upstreams.add(socket));
-    const upstreamPort = await listen(upstreamHttp),
-      bridgeHttp = createServer(),
-      memberships = new Map<string, string[] | undefined>([
-        ['a', ['old']],
-        ['b', ['shared']],
-      ]);
-    servers.push(bridgeHttp);
-    installProjectWebSocketBridge(
-      { httpServer: bridgeHttp },
-      () => undefined,
-      (project, client) =>
-        `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=server-only&checkout=${project}&client=${client}`,
-      (project) => memberships.get(project),
-    );
-    const bridgePort = await listen(bridgeHttp),
-      browser = new WebSocket(`ws://127.0.0.1:${bridgePort}${CHANGE_WS_MUX_PATH}`),
-      frames: ChangeWsMessage[] = [];
-    browser.on('message', (data) => {
-      frames.push(JSON.parse(webSocketRawText(data)) as ChangeWsMessage);
-    });
-    await once(browser, 'open');
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'a', client: 'tab', subscription: 1 }));
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'b', client: 'tab', subscription: 2 }));
-    await vi.waitFor(() => {
-      expect(upstreams.size).toBe(1);
-    });
-    await vi.waitFor(() => {
-      expect(frames.filter((frame) => frame.type === 'subscribed')).toHaveLength(2);
-    });
-    const [socket] = upstreams,
-      deliver = async (store: string, expected: string[]) => {
-        const before = frames.filter((frame) => frame.type === 'event').length;
-        defined(socket).send(JSON.stringify({ cursor: before + 1, store, kind: 'changed', id: '1', slug: 'HS2-ONE' }));
-        await vi.waitFor(() => {
-          expect(frames.filter((frame) => frame.type === 'event')).toHaveLength(before + expected.length);
-        });
-        expect(
-          frames
-            .filter((frame) => frame.type === 'event')
-            .slice(before)
-            .map((frame) => frame.project)
-            .sort(),
-        ).toEqual(expected);
-      };
-    await deliver('old', ['a']);
-    memberships.set('a', ['old', 'shared']);
-    await deliver('shared', ['a', 'b']);
-    memberships.set('a', undefined);
-    memberships.set('b', ['new']);
-    await deliver('new', ['a', 'b']);
-    memberships.set('a', ['new']);
-    await deliver('new', ['a', 'b']);
-    memberships.set('a', []);
-    await deliver('new', ['b']);
-    browser.close();
-    await once(browser, 'close');
-  });
-
-  it('falls back to individual upstreams when an older server rejects repeated checkout parameters', async () => {
-    const upstreamHttp = createServer(),
-      upstream = new WebSocketServer({ noServer: true });
-    servers.push(upstream, upstreamHttp);
-    const accepted = new Map<string, WebSocket>(),
-      attempted: string[] = [];
-    upstreamHttp.on('upgrade', (request, socket, head) => {
-      const checkouts = new URL(request.url ?? '/', 'http://localhost').searchParams.getAll('checkout');
-      attempted.push(checkouts.join(','));
-      if (checkouts.length > 1) {
-        socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-        return;
-      }
-      upstream.handleUpgrade(request, socket, head, (client) => upstream.emit('connection', client, request));
-    });
-    upstream.on('connection', (socket, request) => {
-      const project = new URL(request.url ?? '/', 'http://localhost').searchParams.get('checkout') ?? '';
-      accepted.set(project, socket);
-      socket.on('close', () => {
-        if (accepted.get(project) === socket) accepted.delete(project);
-      });
-    });
-    const upstreamPort = await listen(upstreamHttp),
-      bridgeHttp = createServer();
-    servers.push(bridgeHttp);
-    installProjectWebSocketBridge(
-      { httpServer: bridgeHttp },
-      () => undefined,
-      (project, client) => {
-        return `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=private&client=${client}&checkout=${project}`;
-      },
-    );
-    const bridgePort = await listen(bridgeHttp),
-      browser = new WebSocket(`ws://127.0.0.1:${bridgePort}${CHANGE_WS_MUX_PATH}`),
-      frames: ChangeWsMessage[] = [];
-    browser.on('message', (data) => {
-      frames.push(JSON.parse(webSocketRawText(data)) as ChangeWsMessage);
-    });
-    await once(browser, 'open');
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'a', client: 'tab', subscription: 1 }));
-    await vi.waitFor(() => {
-      expect(frames.some((frame) => frame.type === 'subscribed' && frame.project === 'a')).toBe(true);
-    });
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'b', client: 'tab', subscription: 2 }));
-    await vi.waitFor(() => {
-      expect(frames.filter((frame) => frame.type === 'subscribed')).toHaveLength(2);
-    });
-    expect(attempted).toContain('a,b');
-    await vi.waitFor(() => {
-      expect([...accepted.keys()].sort()).toEqual(['a', 'b']);
-    });
-    accepted.get('b')!.send('{"cursor":1,"store":"b","kind":"created","id":"1","slug":"HS2-B"}');
-    await vi.waitFor(() => {
-      expect(frames.some((frame) => frame.type === 'event' && frame.project === 'b')).toBe(true);
-    });
-    browser.close();
-    await once(browser, 'close');
-  });
-
-  it('keeps two tabs of the same project present behind one browser socket', async () => {
-    const upstreamHttp = createServer(),
-      upstream = new WebSocketServer({ server: upstreamHttp });
-    servers.push(upstream, upstreamHttp);
-    const upstreams = new Map<string, WebSocket>();
-    upstream.on('connection', (socket, request) => {
-      const client = new URL(request.url ?? '/', 'http://localhost').searchParams.get('client') ?? '';
-      upstreams.set(client, socket);
-      socket.on('close', () => {
-        if (upstreams.get(client) === socket) upstreams.delete(client);
-      });
-    });
-    const upstreamPort = await listen(upstreamHttp),
-      bridgeHttp = createServer();
-    servers.push(bridgeHttp);
-    installProjectWebSocketBridge(
-      { httpServer: bridgeHttp },
-      () => undefined,
-      (project, client) => `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=private&checkout=${project}&client=${client}`,
-    );
-    const bridgePort = await listen(bridgeHttp),
-      browser = new WebSocket(`ws://127.0.0.1:${bridgePort}${CHANGE_WS_MUX_PATH}`),
-      frames: ChangeWsMessage[] = [];
-    browser.on('message', (data) => {
-      frames.push(JSON.parse(webSocketRawText(data)) as ChangeWsMessage);
-    });
-    await once(browser, 'open');
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'same', client: 'tab-a', subscription: 1 }));
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'same', client: 'tab-b', subscription: 2 }));
-    await vi.waitFor(() => {
-      expect(frames.filter((frame) => frame.type === 'subscribed')).toHaveLength(2);
-    });
-    expect([...upstreams.keys()].sort()).toEqual(['tab-a', 'tab-b']);
-    upstreams.get('tab-a')!.send('{"cursor":1,"store":"same","kind":"created","id":"1","slug":"HS2-A"}');
-    upstreams.get('tab-b')!.send('{"cursor":2,"store":"same","kind":"created","id":"2","slug":"HS2-B"}');
-    await vi.waitFor(() => {
-      expect(frames.filter((frame) => frame.type === 'event')).toHaveLength(2);
-    });
-    expect(
-      frames
-        .filter((frame) => frame.type === 'event')
-        .map((frame) => frame.client)
-        .sort(),
-    ).toEqual(['tab-a', 'tab-b']);
-    browser.send(
-      JSON.stringify({ version: 2, type: 'unsubscribe', project: 'same', client: 'tab-a', subscription: 1 }),
-    );
-    await vi.waitFor(() => {
-      expect([...upstreams.keys()]).toEqual(['tab-b']);
-    });
-    upstreams.get('tab-b')!.send('{"cursor":3,"store":"same","kind":"changed","id":"2","slug":"HS2-B"}');
-    await vi.waitFor(() => {
-      expect(frames.filter((frame) => frame.type === 'event')).toHaveLength(3);
-    });
-    expect(frames.at(-1)).toMatchObject({ client: 'tab-b', project: 'same' });
-    browser.close();
-    await once(browser, 'close');
-  });
-});
-
-describe('change bridge client build announcement (HS2-KPJWBK)', () => {
-  it('announces the served build on subscribed and closed answers, never on events', async () => {
-    const upstreamHttp = createServer(),
-      upstream = new WebSocketServer({ server: upstreamHttp });
-    servers.push(upstream, upstreamHttp);
-    const upstreams = new Set<WebSocket>();
-    upstream.on('connection', (socket) => {
-      upstreams.add(socket);
-      socket.on('close', () => upstreams.delete(socket));
-    });
-    const upstreamPort = await listen(upstreamHttp),
-      bridgeHttp = createServer();
-    servers.push(bridgeHttp);
-    installProjectWebSocketBridge(
-      { httpServer: bridgeHttp },
-      () => undefined,
-      // Project "gone" has no session, as after a host restart.
-      (project) => (project === 'gone' ? undefined : `ws://127.0.0.1:${upstreamPort}/ws/sync?checkout=${project}`),
-      () => undefined,
-      () => 'bundle-served',
-    );
-    const bridgePort = await listen(bridgeHttp),
-      browser = new WebSocket(`ws://127.0.0.1:${bridgePort}${CHANGE_WS_MUX_PATH}`),
-      frames: ChangeWsMessage[] = [];
-    browser.on('message', (data) => {
-      frames.push(JSON.parse(webSocketRawText(data)) as ChangeWsMessage);
-    });
-    await once(browser, 'open');
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'a', client: 'tab', subscription: 1 }));
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'gone', client: 'tab', subscription: 2 }));
-    await vi.waitFor(() => {
-      expect(frames.map((frame) => frame.type).sort()).toEqual(['closed', 'subscribed']);
-    });
-    expect(frames.every((frame) => frame.type !== 'event' && frame.client_build === 'bundle-served')).toBe(true);
-    await vi.waitFor(() => {
-      expect(upstreams.size).toBe(1);
-    });
-    defined([...upstreams][0]).send('{"cursor":1,"kind":"created","id":"1","slug":"HS2-A"}');
-    await vi.waitFor(() => {
-      expect(frames.some((frame) => frame.type === 'event')).toBe(true);
-    });
-    expect(frames.find((frame) => frame.type === 'event')).not.toHaveProperty('client_build');
-    browser.close();
-    await once(browser, 'close');
-  });
-
-  it('omits the field when the host does not know its build', async () => {
-    const bridgeHttp = createServer();
-    servers.push(bridgeHttp);
-    installProjectWebSocketBridge(
-      { httpServer: bridgeHttp },
-      () => undefined,
-      () => undefined,
-    );
-    const bridgePort = await listen(bridgeHttp),
-      browser = new WebSocket(`ws://127.0.0.1:${bridgePort}${CHANGE_WS_MUX_PATH}`),
-      frames: Record<string, unknown>[] = [];
-    browser.on('message', (data) => {
-      frames.push(JSON.parse(webSocketRawText(data)) as Record<string, unknown>);
-    });
-    await once(browser, 'open');
-    browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'a', client: 'tab', subscription: 1 }));
-    await vi.waitFor(() => {
-      expect(frames).toHaveLength(1);
-    });
-    expect(frames[0]).toEqual({ version: 2, type: 'closed', client: 'tab', project: 'a', subscription: 1 });
-    browser.close();
-    await once(browser, 'close');
   });
 });
 
@@ -819,8 +399,7 @@ describe('channel welcome client build (HS2-00JF6R)', () => {
     installProjectWebSocketBridge(
       { httpServer: bridgeHttp },
       () => undefined,
-      () => `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=server-only&checkout=p`,
-      () => undefined,
+      () => `ws://127.0.0.1:${upstreamPort}/rt/tickets/ws?secret=server-only&checkout=p`,
       () => 'bundle-served',
     );
     const bridgePort = await listen(bridgeHttp),
@@ -880,8 +459,7 @@ describe('channel mux bridge (HS2-BR87BQ)', () => {
       (project) =>
         project === 'missing'
           ? undefined
-          : `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=server-only&checkout=${project}`,
-      () => undefined,
+          : `ws://127.0.0.1:${upstreamPort}/rt/tickets/ws?secret=server-only&checkout=${project}`,
       () => 'bundle-served',
     );
     const port = await listen(bridgeHttp);

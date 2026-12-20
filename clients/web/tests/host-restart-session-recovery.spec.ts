@@ -1,4 +1,4 @@
-import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 import { REALTIME_PROTOCOL } from '../src/realtime-protocol';
 import { remoteProjectId } from '../src/remote-projects/identity';
@@ -22,8 +22,6 @@ import { ticketsJson } from './ticket-page-fixture';
  * (`POST /__hotsheet/remotes/<binding>/projects/<checkout>/open`), never a local folder open, and send
  * no credentials: the host keeps those.
  */
-const MUX = '/__hotsheet/change-mux/poll';
-const WS_MUX = '/__hotsheet/change-mux/ws';
 const LOST = 'Project session is not open.';
 const project = {
   id: 'restart-project',
@@ -31,7 +29,6 @@ const project = {
   name: 'Restart',
   stores: ['/work/restart.hs2'],
   apiPath: '/__hotsheet/project-api/restart-project',
-  changeMuxPath: MUX,
   compatibility: { kind: 'compatible', revisionMismatch: false, sourceStale: false, canRestartServer: false },
 };
 const BINDING = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -79,11 +76,10 @@ async function installHost(page: Page, target: typeof project = project) {
     openFailure: undefined as string | undefined,
     /** HS2-QKYMNJ: the open answers success but the host still holds no session for the project. */
     openWithoutSession: false,
-    /** When each change read (multiplexed poll or socket subscription) arrived, in `Date.now()` ms. */
+    /** When each change read (tickets channel socket or poll) arrived, in `Date.now()` ms. */
     changeReads: [] as number[],
     /** When each `orchestration/project-type` read arrived (a reopen reads it with the providers). */
     projectTypeReads: [] as number[],
-    socket: undefined as WebSocketRoute | undefined,
     opens: [] as unknown[],
     /** Reviewed remote opens, with the body each carried (HS2-NEABX6). */
     remoteOpens: [] as Array<{ path: string; body: string | null }>,
@@ -91,8 +87,6 @@ async function installHost(page: Page, target: typeof project = project) {
     afterRestart: [] as string[],
     restarted: false,
     documents: 0,
-    /** Subscriptions the bridge answered as held. */
-    subscribed: 0,
     realtimeProtocol: undefined as number | undefined,
     realtimeHellos: 0,
   };
@@ -114,32 +108,7 @@ async function installHost(page: Page, target: typeof project = project) {
       });
       return;
     }
-    if (path !== WS_MUX) {
-      void socket.close();
-      return;
-    }
-    host.socket = socket;
-    socket.onMessage((raw) => {
-      const command = JSON.parse(String(raw)) as {
-        type: string;
-        client: string;
-        project: string;
-        subscription: number;
-      };
-      if (command.type !== 'subscribe') return;
-      host.changeReads.push(Date.now());
-      if (host.session) host.subscribed += 1;
-      socket.send(
-        JSON.stringify({
-          version: 2,
-          // The bridge closes a subscription it cannot resolve to a session.
-          type: host.session ? 'subscribed' : 'closed',
-          client: command.client,
-          project: command.project,
-          subscription: command.subscription,
-        }),
-      );
-    });
+    void socket.close();
   });
   page.on('request', (request) => {
     if (request.resourceType() === 'document') host.documents += 1;
@@ -167,25 +136,6 @@ async function installHost(page: Page, target: typeof project = project) {
       if (host.openFailure) return route.fulfill({ status: 409, json: { error: host.openFailure } });
       host.session = true;
       return route.fulfill({ status: 201, json: target });
-    }
-    if (path === MUX) {
-      host.changeReads.push(Date.now());
-      const polls = (request.postDataJSON() as { polls: { project: string; since?: number; timeout_ms: number }[] })
-        .polls;
-      if (host.session && polls.every((poll) => poll.since !== undefined && poll.timeout_ms > 0))
-        await new Promise((resolve) => setTimeout(resolve, Math.min(2_000, ...polls.map((poll) => poll.timeout_ms))));
-      return route
-        .fulfill({
-          json: {
-            version: 1,
-            results: polls.map((poll) =>
-              host.session
-                ? { project: poll.project, status: 200, body: { cursor: 1, events: [], overflow: false } }
-                : { project: poll.project, status: 404, body: { error: LOST } },
-            ),
-          },
-        })
-        .catch(() => undefined);
     }
     if (path.endsWith('/orchestration/project-type')) host.projectTypeReads.push(Date.now());
     if (path.startsWith(target.apiPath)) {
@@ -241,19 +191,13 @@ async function installHost(page: Page, target: typeof project = project) {
 
 /** The host process restarts: its sessions are gone and the bridge sockets drop. */
 async function restartHost(host: Awaited<ReturnType<typeof installHost>>) {
-  // The page holds a live bridge subscription before the host goes away: the legacy change mux's while
-  // the client still runs it, or its tickets channel (HS2-SEZK6F). After an earlier restart refused
-  // its sockets, the channel follows on its long poll until it next starts (docs/40 §40.2, HS2-XJ0KD6).
-  await expect
-    .poll(() => (host.socket !== undefined && host.subscribed > 0) || host.channels.following('tickets', 'store:'), {
-      timeout: 30_000,
-    })
-    .toBe(true);
-  host.subscribed = 0;
+  // The page follows its tickets channel before the host goes away (HS2-SEZK6F). After an earlier
+  // restart refused its sockets, the channel follows on its long poll until it next starts (docs/40
+  // §40.2, HS2-XJ0KD6).
+  await expect.poll(() => host.channels.following('tickets', 'store:'), { timeout: 30_000 }).toBe(true);
   host.session = false;
   host.restarted = true;
   host.channels.restart();
-  await host.socket?.close();
   await host.channels.closeSockets();
 }
 

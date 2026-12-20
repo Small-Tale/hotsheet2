@@ -81,7 +81,7 @@ test('HS2-RYHPJB answers each project initialization read with its OpenAPI respo
     ['/ai-settings', '/checkouts/{reference}/ai-settings'],
     ['/commands', '/checkouts/{reference}/commands'],
     ['/checkouts/skew/orchestration/timeline', '/checkouts/{owner}/orchestration/timeline'],
-    ['/ws/poll', '/ws/poll'],
+    ['/host-health/hardware', '/host-health/hardware'],
     ['/host-health/cpu', '/host-health/cpu'],
   ])
     expect(answerFor(answers, serverPathOf('skew', defined(browserPath)))?.contract).toBe(contract);

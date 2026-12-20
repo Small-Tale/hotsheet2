@@ -65,7 +65,9 @@ async function openInspector(page: Page, server: Server, longPoll: boolean) {
     milestone: milestone.id,
   });
   await server.request(`${checkout}/tickets/${member.qualified_id}`, 'PATCH', { status: 'started' });
-  let listingReads = 0;
+  let listingReads = 0,
+    listingInFlight = 0,
+    channelFollowing = false;
   if (longPoll) await page.routeWebSocket(/.*/, (route) => void route.close());
   else await routeProjectChangeSocket(page, server, server.checkoutId);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/u, (route) =>
@@ -76,7 +78,14 @@ async function openInspector(page: Page, server: Server, longPoll: boolean) {
   );
   await page.route(`**${apiPath}/**`, async (route) => {
     const incoming = new URL(route.request().url());
-    if (incoming.pathname === `${apiPath}${listingPath}` && route.request().method() === 'GET') listingReads += 1;
+    const listing = incoming.pathname === `${apiPath}${listingPath}` && route.request().method() === 'GET';
+    if (listing) {
+      listingReads += 1;
+      listingInFlight += 1;
+    }
+    // A held tickets poll follows the channel's handshake, whose resync re-reads the milestones.
+    if (incoming.pathname === `${apiPath}/rt/tickets/poll` && incoming.searchParams.has('after'))
+      channelFollowing = true;
     try {
       const response = await proxyFetch(route, {
         // Scoped to the checkout as the project bridge sends it (HS2-SEZK6F).
@@ -87,6 +96,8 @@ async function openInspector(page: Page, server: Server, longPoll: boolean) {
       await route.fulfill({ response });
     } catch {
       await route.abort().catch(() => undefined);
+    } finally {
+      if (listing) listingInFlight -= 1;
     }
   });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -102,6 +113,10 @@ async function openInspector(page: Page, server: Server, longPoll: boolean) {
   await expect(card).toContainText('On Track');
   const stale = page.getByText(/^No update for \d+ hours$/u).filter({ visible: true });
   await expect(stale).toHaveCount(0);
+  // HS2-S17XGB: the tickets channel owns the stream lifecycle. On the long poll its handshake's resync
+  // re-reads the milestones, so the counts start once it follows and that read has settled.
+  if (longPoll) await expect.poll(() => channelFollowing).toBe(true);
+  await expect.poll(() => listingInFlight).toBe(0);
   return { card, heading, stale, reads: () => listingReads };
 }
 

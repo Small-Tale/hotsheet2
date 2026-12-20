@@ -1,6 +1,6 @@
 import { browserRandomId } from './browser-id';
 import { isTicketCollectionRead, responseChangeCursor, ticketReadCursors } from './change-read-gap';
-import { CHANGE_POLL_DEFAULT_TIMEOUT_MS, type ChangeEventKind, changePollPath } from './change-stream-protocol';
+import type { ChangeEventKind } from './change-stream-protocol';
 import type { CheckoutTicketCounts } from './checkout-ticket-counts-schema';
 import { ciClearQuery } from './ci-runs';
 import type { ClaimBackendScopeName, ClaimBackendWrite } from './claim-backends-response-schema';
@@ -144,7 +144,6 @@ import {
   parsePermissionRequest,
   parsePermissionRule,
   parsePhaseReport,
-  parsePollResponse,
   parseProjectedTicketRows,
   parseProjectTypeView,
   parseProviderAccount,
@@ -2538,7 +2537,7 @@ export class Api {
     this.trackBusy = options.trackBusy ?? true;
   }
   // `trackBusy` defaults to true so ordinary loads and mutations drive the server-busy indicator.
-  // Idle long-poll streams (e.g. pollEvents) pass false: they sit pending by design and must not
+  // Idle long-poll streams (e.g. realtimePoll) pass false: they sit pending by design and must not
   // read as the server being busy (HS2-MW1V3M).
   /**
    * Request an endpoint and validate its 2xx body with the endpoint's response parser
@@ -4647,13 +4646,7 @@ export class Api {
     this.parsed(parseCommandRun, `/command-runs/${encodeURIComponent(id)}?after=${after}`);
   cancelCommandRun = (id: string) =>
     this.parsed(parseCommandRun, `/command-runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
-  changeWebSocketUrl = () => {
-    const url = new URL(`${this.origin}/ws/sync`, typeof location === 'undefined' ? 'http://localhost' : location.href);
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    url.searchParams.set('client', CHANGE_STREAM_CLIENT_ID);
-    return url.toString();
-  };
-  /** A real-time channel's WebSocket (HS2-5K3XFW, docs/40); the web host bridges it like `/ws/sync`. */
+  /** A real-time channel's WebSocket (HS2-5K3XFW, docs/40); the web host bridges it to the project's server. */
   realtimeWebSocketUrl = (channel: RealtimeChannelName) => {
     const url = new URL(
       `${this.origin}/rt/${channel}/ws`,
@@ -4695,8 +4688,6 @@ export class Api {
     query.set('wait_ms', '0');
     return this.realtimePoll('tickets', query, signal ?? new AbortController().signal);
   };
-  pollEvents = (since?: number, signal?: AbortSignal, timeoutMs = CHANGE_POLL_DEFAULT_TIMEOUT_MS) =>
-    this.parsed(parsePollResponse, changePollPath(CHANGE_STREAM_CLIENT_ID, since, timeoutMs), { signal }, false);
   /** Tell the server this tab closed the project, so it can stop hosting what nothing else needs. */
   closeProjectSession = () =>
     this.parsed(ignoreBody, `/close?client=${encodeURIComponent(CHANGE_STREAM_CLIENT_ID)}`, { method: 'POST' });

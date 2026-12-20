@@ -247,7 +247,7 @@ describe('HS2-BT4KN6 private two-server transport', () => {
     if (!address || typeof address === 'string') throw new Error('bridge did not bind');
     const open = async (id: string) => {
       const socket = new WebSocket(
-        `ws://127.0.0.1:${address.port}/__hotsheet/project-api/${encodeURIComponent(remoteProjectId(id, 'same'))}/ws/sync`,
+        `ws://127.0.0.1:${address.port}/__hotsheet/project-api/${encodeURIComponent(remoteProjectId(id, 'same'))}/rt/tickets/ws`,
       );
       clients.push(socket);
       await once(socket, 'open');
@@ -263,8 +263,13 @@ describe('HS2-BT4KN6 private two-server transport', () => {
       inspect();
     });
     expect(seen).toEqual([
-      { peer: 'left', url: '/ws/sync?checkout=same', cookie: 'hs2_remote_session=left-token', csrf: 'left-csrf' },
-      { peer: 'right', url: '/ws/sync?checkout=same', cookie: 'hs2_remote_session=right-token', csrf: 'right-csrf' },
+      { peer: 'left', url: '/rt/tickets/ws?checkout=same', cookie: 'hs2_remote_session=left-token', csrf: 'left-csrf' },
+      {
+        peer: 'right',
+        url: '/rt/tickets/ws?checkout=same',
+        cookie: 'hs2_remote_session=right-token',
+        csrf: 'right-csrf',
+      },
     ]);
     closeRemoteServerSessions(first);
     await once(left, 'close');

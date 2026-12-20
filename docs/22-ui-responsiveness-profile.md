@@ -1032,6 +1032,13 @@ after both rendering investigations.
 
 ## Shared change-stream worker prototype
 
+> **2026-12-20 (HS2-S17XGB):** the web client no longer runs the legacy change
+> stream, so the dedicated worker, its host, runtime and protocol described
+> below were removed. The SharedWorker (`change-stream-shared-hub.ts`) now
+> relays only real-time channel sockets, and `hotsheet.change-stream-worker`
+> gates only that cross-tab channel sharing (docs/40 §40.20, §40.21). The rest
+> of this section records the prototype and its measurements.
+
 `HS2-SH9179` adds an opt-in dedicated worker that owns every open project's
 change transport. It is off by default. Set the local setting
 `hotsheet.change-stream-worker` to `true` in the browser's `localStorage`,

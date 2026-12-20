@@ -8,9 +8,8 @@ import { basename, dirname, relative, resolve, sep } from 'node:path';
 
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import WebSocket from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 
-import { CHANGE_WS_MUX_PATH } from './change-ws-mux';
 import { spawnSync } from './child-process';
 import { CLIENT_BUILD_META_NAME } from './client-build';
 import { DESKTOP_STORAGE_PATH } from './desktop-storage-contract';
@@ -32,6 +31,8 @@ import {
   stampBrowserAuthMode,
   startLocalHost,
 } from './local-host';
+import { projectSessionRegistry } from './project-bridge';
+import { CHANNEL_MUX_PATH } from './realtime-channel-mux';
 import { webSocketRawText } from './terminal-ws-bridge';
 import { defined } from './test-defined';
 
@@ -254,23 +255,41 @@ describe('local host client build announcement (HS2-KPJWBK)', () => {
       resolve(dist, 'index.html'),
       `<!doctype html><head><meta name="${CLIENT_BUILD_META_NAME}" content="${id}"></head>`,
     );
-  /** Start a real host, subscribe once on its change bridge, and return the announced build. */
+  /**
+   * Start a real host, open one channel socket through its bridge to a synthetic project server, and
+   * return the build the bridge added to the channel's `welcome` (HS2-00JF6R; the legacy change mux
+   * that announced it before was removed with HS2-AD0BXV).
+   */
   const announcedAfterStart = async (): Promise<unknown> => {
+    const upstream = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await once(upstream, 'listening');
+    upstream.on('connection', (socket) => {
+      socket.send(JSON.stringify({ type: 'welcome', protocol: 1, epoch: 'E1', seq: 0, heartbeat_ms: 20_000 }));
+    });
+    const upstreamAddress = upstream.address();
+    if (!upstreamAddress || typeof upstreamAddress === 'string') throw new Error('missing upstream address');
+    const registry = projectSessionRegistry();
+    registry.set('build-fixture', { url: `http://127.0.0.1:${upstreamAddress.port}`, secret: 'synthetic-secret' });
     const server = await startLocalHost({ port: 0, distRoot: dist });
     try {
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('missing host address');
-      const browser = new WebSocket(`ws://127.0.0.1:${address.port}${CHANGE_WS_MUX_PATH}`);
-      await once(browser, 'open');
+      const browser = new WebSocket(
+        `ws://127.0.0.1:${address.port}/__hotsheet/project-api/build-fixture/rt/tickets/ws`,
+      );
       const answer = once(browser, 'message');
-      browser.send(JSON.stringify({ version: 2, type: 'subscribe', project: 'gone', client: 'tab', subscription: 1 }));
       const [data] = (await answer) as [WebSocket.RawData];
       browser.close();
       await once(browser, 'close');
       return (JSON.parse(webSocketRawText(data)) as { client_build?: unknown }).client_build;
     } finally {
+      registry.delete('build-fixture');
       server.closeAllConnections();
       await new Promise((resolveClose) => server.close(resolveClose));
+      for (const client of upstream.clients) client.terminate();
+      await new Promise((resolveClose) => {
+        upstream.close(resolveClose);
+      });
     }
   };
 
@@ -425,7 +444,7 @@ describe('direct TLS browser host (HS2-747RTD)', () => {
         expect(document.status).toBe(200);
         expect(document.body).toContain('<meta name="hotsheet-browser-auth" content="local">');
 
-        const browser = new WebSocket(`wss://127.0.0.1:${address.port}${CHANGE_WS_MUX_PATH}`, { ca: certificate });
+        const browser = new WebSocket(`wss://127.0.0.1:${address.port}${CHANNEL_MUX_PATH}`, { ca: certificate });
         await once(browser, 'open');
         browser.close();
         await once(browser, 'close');

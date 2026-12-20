@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Checkout } from './api';
 import {
-  changePollSessionHeaders,
   createDevApp,
   forwardsRemoteAuthPath,
   remoteAuthOpenPath,
@@ -14,7 +13,6 @@ import {
 import { createLocalHostApp } from './local-host';
 import type { MigrationJobApi } from './migration-job-bridge';
 import { openRegisteredProject, type ProjectSession, UnregisteredRemoteProjectError } from './project-bridge';
-import { defined } from './test-defined';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -84,8 +82,7 @@ describe('HS2-3HC9HT remote project open', () => {
     checkRemoteSession?: (headers: Headers) => Promise<Response>,
   ) {
     // Every injectable between `dev` and `openRemote` keeps its default.
-    const defaults = Array.from({ length: 10 }, () => undefined) as [
-      undefined,
+    const defaults = Array.from({ length: 9 }, () => undefined) as [
       undefined,
       undefined,
       undefined,
@@ -149,8 +146,7 @@ describe('HS2-CD8YNK remote writes behind a TLS-terminating proxy', () => {
   function app(check: (headers: Headers) => Promise<Response>) {
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
     const openRemote = vi.fn<(root: string) => Promise<unknown>>(async () => ({ id: 'synthetic' }));
-    const defaults = Array.from({ length: 10 }, () => undefined) as [
-      undefined,
+    const defaults = Array.from({ length: 9 }, () => undefined) as [
       undefined,
       undefined,
       undefined,
@@ -199,69 +195,6 @@ describe('HS2-CD8YNK remote writes behind a TLS-terminating proxy', () => {
   });
 });
 
-describe('HS2-ZVSMTZ remote change-poll multiplexer', () => {
-  const PAIRED = 'https://synthetic-host.example.ts.net';
-  const cookie = 'hs2_remote=synthetic-session; hs2_remote_csrf=synthetic-csrf';
-  function app(ok = true) {
-    vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
-    const forward = vi.fn<(project: string, path: string, signal: AbortSignal, browser: Headers) => Promise<Response>>(
-      async () => Response.json({ events: [], cursor: 3 }),
-    );
-    const check = vi.fn<(headers: Headers) => Promise<Response>>(async () =>
-      ok ? Response.json({ origin: PAIRED }) : Response.json({ error: 'no' }, { status: 401 }),
-    );
-    const defaults = Array.from({ length: 9 }, () => undefined) as [
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-    ];
-    return { forward, app: createDevApp(true, ...defaults, forward, undefined, check) };
-  }
-  const poll = (target: ReturnType<typeof createDevApp>, headers: Record<string, string>) =>
-    target.request('http://synthetic-host.example.ts.net/__hotsheet/change-mux/poll', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...headers },
-      body: JSON.stringify({
-        version: 1,
-        client: 'synthetic-client',
-        polls: [{ project: 'synthetic-a1b2', timeout_ms: 0 }],
-      }),
-    });
-
-  it('forwards each upstream poll with the browser session cookie only', async () => {
-    const { app: target, forward } = app();
-    const response = await poll(target, { cookie, origin: PAIRED, 'x-hotsheet-secret': 'spoofed' });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ results: [{ project: 'synthetic-a1b2', status: 200 }] });
-    expect(forward).toHaveBeenCalledTimes(1);
-    const browser = defined(forward.mock.calls[0])[3];
-    expect(changePollSessionHeaders(browser).get('cookie')).toBe(cookie);
-    expect([...changePollSessionHeaders(browser).keys()]).toEqual(['cookie']);
-  });
-
-  it('refuses an unauthenticated, revoked, or cross-origin multiplexed poll', async () => {
-    for (const [reason, ok, headers, status] of [
-      ['no cookie', true, { origin: PAIRED }, 401],
-      ['revoked session', false, { cookie, origin: PAIRED }, 401],
-      ['foreign origin', true, { cookie, origin: 'https://foreign.example' }, 403],
-    ] as const) {
-      const { app: target, forward } = app(ok);
-      expect((await poll(target, headers)).status, reason).toBe(status);
-      expect(forward, reason).not.toHaveBeenCalled();
-    }
-  });
-
-  it('builds no session headers for a browser without a cookie', () => {
-    expect([...changePollSessionHeaders(new Headers({ origin: PAIRED })).keys()]).toEqual([]);
-  });
-});
-
 describe('HS2-9FWETT remote HS1 migration status', () => {
   const registered: Checkout[] = [
     { id: 'synthetic-a1b2', root: '/synthetic/registered', alias: 'registered', stores: [] },
@@ -283,7 +216,7 @@ describe('HS2-9FWETT remote HS1 migration status', () => {
     ];
     return {
       watch,
-      app: createDevApp(true, ...before, async () => registered, jobs, undefined, undefined, undefined, check),
+      app: createDevApp(true, ...before, async () => registered, jobs, undefined, undefined, check),
     };
   }
   const get = (target: ReturnType<typeof createDevApp>, root: string, headers: Record<string, string> = {}) =>
@@ -327,9 +260,8 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
   function app(check: (headers: Headers) => Promise<Response>) {
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
     const chooseFolder = vi.fn<() => Promise<string | undefined>>(async () => '/synthetic/chosen');
-    // `chooseFolder` is the third injectable; the nine after it and `openRemote` keep their defaults.
-    const defaults = Array.from({ length: 8 }, () => undefined) as [
-      undefined,
+    // `chooseFolder` is the third injectable; the eight after it and `openRemote` keep their defaults.
+    const defaults = Array.from({ length: 7 }, () => undefined) as [
       undefined,
       undefined,
       undefined,
@@ -404,14 +336,13 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
     expect(check).not.toHaveBeenCalled();
   });
 
-  it('HS2-F04J42 admits only a local-grant session to a cross-server tab and its change polls', async () => {
+  it('HS2-F04J42 admits only a local-grant session to a cross-server tab', async () => {
     const remote = encodeURIComponent('remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:synthetic');
     expect(remoteRouteKind(`/__hotsheet/project-api/${remote}/tickets`)).toBe('host');
     expect(remoteRouteKind('/__hotsheet/project-api/remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:synthetic/tickets')).toBe('host');
     expect(remoteRouteKind('/__hotsheet/project-api/local-checkout/tickets')).toBe('session');
     function target(device: Record<string, unknown>) {
       vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
-      const forward = vi.fn<(project: string) => Promise<Response>>(async () => Response.json({ events: [] }));
       const defaults = Array.from({ length: 7 }, () => undefined) as [
         undefined,
         undefined,
@@ -421,51 +352,22 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
         undefined,
         undefined,
       ];
-      const bridge = createDevApp(true, undefined, undefined, ...defaults, forward, undefined, grants(device));
-      return { bridge, forward };
+      return createDevApp(true, undefined, undefined, ...defaults, undefined, grants(device));
     }
     // Plain and admin-only sessions never reach the host owner's peer credentials.
     for (const device of [{}, { admin: true }]) {
-      const { bridge, forward } = target(device);
-      const tab = await bridge.request(`${ORIGIN}/__hotsheet/project-api/${remote}/tickets`, { headers: { cookie } });
+      const tab = await target(device).request(`${ORIGIN}/__hotsheet/project-api/${remote}/tickets`, {
+        headers: { cookie },
+      });
       expect(tab.status).toBe(404);
       expect(await tab.text()).not.toContain('Project session is not open');
-      const muxed = await bridge.request(`${ORIGIN}/__hotsheet/change-mux/poll`, {
-        method: 'POST',
-        headers: { cookie, origin: ORIGIN, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          version: 1,
-          client: 'tab',
-          polls: [
-            { project: decodeURIComponent(remote), timeout_ms: 0 },
-            { project: 'local-checkout', timeout_ms: 0 },
-          ],
-        }),
-      });
-      expect(muxed.status).toBe(200);
-      const { results } = (await muxed.json()) as { results: Array<{ project: string; status: number }> };
-      expect(results.map((result) => [result.project, result.status])).toEqual([
-        [decodeURIComponent(remote), 404],
-        ['local-checkout', 200],
-      ]);
-      expect(forward.mock.calls.map(([project]) => project)).toEqual(['local-checkout']);
     }
     // The local grant reaches the tab (no session is open here, so the proxy itself answers).
-    const { bridge, forward } = target({ local: true });
-    const tab = await bridge.request(`${ORIGIN}/__hotsheet/project-api/${remote}/tickets`, { headers: { cookie } });
+    const tab = await target({ local: true }).request(`${ORIGIN}/__hotsheet/project-api/${remote}/tickets`, {
+      headers: { cookie },
+    });
     expect(tab.status).toBe(404);
     expect(await tab.json()).toEqual({ error: 'Project session is not open.' });
-    const muxed = await bridge.request(`${ORIGIN}/__hotsheet/change-mux/poll`, {
-      method: 'POST',
-      headers: { cookie, origin: ORIGIN, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        version: 1,
-        client: 'tab',
-        polls: [{ project: decodeURIComponent(remote), timeout_ms: 0 }],
-      }),
-    });
-    expect(muxed.status).toBe(200);
-    expect(forward.mock.calls.map(([project]) => project)).toEqual([decodeURIComponent(remote)]);
   });
 
   it('HS2-HBM3JN admits only a local-grant session to the cross-server desktop registry', async () => {
@@ -548,8 +450,7 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
 describe('HS2-4B0KSD session failures reach the page by kind', () => {
   function app(check: (headers: Headers) => Promise<Response>) {
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
-    const defaults = Array.from({ length: 10 }, () => undefined) as [
-      undefined,
+    const defaults = Array.from({ length: 9 }, () => undefined) as [
       undefined,
       undefined,
       undefined,
@@ -603,8 +504,7 @@ describe('HS2-4B0KSD session failures reach the page by kind', () => {
 describe('HS2-EVNG66 the launch screen reads the start phase while the host server starts', () => {
   function app(check: (headers: Headers, signal?: AbortSignal) => Promise<Response>, dev: boolean = true) {
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
-    const defaults = Array.from({ length: 10 }, () => undefined) as [
-      undefined,
+    const defaults = Array.from({ length: 9 }, () => undefined) as [
       undefined,
       undefined,
       undefined,

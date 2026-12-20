@@ -80,7 +80,6 @@ async function open(
     beforeFirstBatchReply,
     holdReply,
     holdRequest,
-    legacyStream = true,
   }: {
     rewrite?: (path: string, body: string) => string | undefined;
     beforeFirstBatchReply?: () => Promise<void>;
@@ -88,15 +87,9 @@ async function open(
     holdReply?: (method: string, path: string, body: string) => Promise<void> | undefined;
     /** Hold a request before it reaches the server until the returned promise settles (HS2-TRRA7H). */
     holdRequest?: (method: string, path: string) => Promise<void> | undefined;
-    /** Run the project's legacy change stream (the default until HS2-S17XGB) or only its channels. */
-    legacyStream?: boolean;
   } = {},
 ) {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
-  if (!legacyStream)
-    await page.addInitScript(() => {
-      localStorage.setItem('hotsheet.legacy-change-stream', 'false');
-    });
   await page.routeWebSocket(/.*/, (route) => {
     void route.close();
   });
@@ -916,9 +909,7 @@ test('HS2-70JS8B shows a group renamed by another client without a reload', asyn
   }, page);
 });
 
-test('HS2-TRRA7H applies a group rename made before the tickets channel handshake, without the legacy stream', async ({
-  page,
-}) => {
+test('HS2-TRRA7H applies a group rename made before the tickets channel handshake', async ({ page }) => {
   test.setTimeout(120_000);
   await withServer(async (server) => {
     const boardId = (await groupIdOf(server, BOARD))!;
@@ -935,7 +926,6 @@ test('HS2-TRRA7H applies a group rename made before the tickets channel handshak
       if (url.pathname.includes('/ws/')) channelRequests.push(url.pathname);
     });
     await open(page, server, {
-      legacyStream: false,
       holdRequest: (method, path) => {
         if (held || method !== 'GET' || path !== '/rt/tickets/poll') return undefined;
         held = true;
@@ -959,7 +949,7 @@ test('HS2-TRRA7H applies a group rename made before the tickets channel handshak
     await expect(group(view, 'Board polish')).toHaveAttribute('data-ticket-group', boardId);
     await expect(group(view, BOARD)).toHaveCount(0);
     expect(groupReads).toBe(1);
-    // Only the channels carried it: the page opened no legacy change stream.
+    // Only the channels carried it: the page made no legacy change-stream request (HS2-S17XGB).
     expect(channelRequests).toEqual([]);
   }, page);
 });
@@ -1754,8 +1744,8 @@ test('HS2-VFYSQK HS2-1CWD0H warns in the project shell while the group registry 
     // its publication state changes arrive as separate `group_registry_sync` events whose
     // timing depends on the background committer, so reads are counted against announcements.
     // HS2-SEZK6F: the change long polls are the project's channels (each event's payload under
-    // `data`) and, while the client still runs it, its legacy stream (the event itself). The page
-    // applies each change once by its ring cursor, so a response announces only cursors not seen.
+    // `data`). The page applies each change once by its ring cursor, so a response announces only
+    // cursors not seen.
     let groupAnnouncements = 0;
     const announced = new Set<number>();
     page.on('response', (response) => {

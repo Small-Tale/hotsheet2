@@ -5,7 +5,6 @@ import { basename, dirname, extname, resolve } from 'node:path';
 
 import { cargoDebugBinary } from '../scripts/cargo-debug-binary.mjs';
 import type { Checkout } from './api';
-import { CHANGE_MUX_PATH } from './change-mux-bridge';
 import { spawn } from './child-process';
 import { restoreLegacyCodexHookCli } from './codex-hook-compat';
 import { assessCompatibility, type CompatibilityAssessment, type ServerCompatibility } from './compatibility';
@@ -92,8 +91,6 @@ export interface ProjectSession {
   name: string;
   stores: string[];
   apiPath: string;
-  /** Advertises the multiplexed change long-poll (HS2-6W1NNF); older bridges omit it. */
-  changeMuxPath?: string;
   /** An opaque scope shared only by admitted local opens on the same supervised server. */
   terminalControlServerId?: string;
   /** An opaque scope shared by desktop opens using the same reviewed remote credential revision. */
@@ -144,8 +141,6 @@ interface SessionTarget {
   serverStore?: string;
   terminalControlServerId?: string;
   ticketStore?: string;
-  storeIds?: string[];
-  storeRefresh?: number;
   remote?: {
     bindingId: string;
     bindingRevision: number;
@@ -1976,7 +1971,6 @@ export async function openReviewedRemoteProject(bindingId: string, checkoutId: s
       remoteHost: remoteHostLabel(discovery.host_name, connection.binding.origin),
       stores: [],
       apiPath: `/__hotsheet/project-api/${encodeURIComponent(id)}`,
-      changeMuxPath: CHANGE_MUX_PATH,
       ...(terminalControlId ? { remoteTerminalControlId: terminalControlId } : {}),
       compatibility,
       needsTicketSetup: false,
@@ -2082,16 +2076,14 @@ async function openPreparedLocalProject(
     registrationRepairAvailable =
       !hs1DataPresent && backedUp ? await hasHs1Registrations(root).catch(() => true) : false,
     hs1PostgresVersion = hs1DataPresent ? (await readFile(hs1MarkerPath, 'utf8').catch(() => '')).trim() : '';
-  const storeIds = await changeStoreIds(opened.checkout.stores);
   const terminalControlServerId = localTerminalControlId(plan.serverStore);
-  sessions.set(opened.checkout.id, { ...target, ticketStore: activeStore, storeIds, terminalControlServerId });
+  sessions.set(opened.checkout.id, { ...target, ticketStore: activeStore, terminalControlServerId });
   return {
     id: opened.checkout.id,
     root: opened.checkout.root,
     name: opened.checkout.alias,
     stores: opened.checkout.stores,
     apiPath: `/__hotsheet/project-api/${encodeURIComponent(opened.checkout.id)}`,
-    changeMuxPath: CHANGE_MUX_PATH,
     ...(terminalControlServerId ? { terminalControlServerId } : {}),
     compatibility,
     ...(setupResult.warning ? { setupWarning: setupResult.warning } : {}),
@@ -2341,41 +2333,6 @@ export async function browserAuthRequest(path: string, request: Request, owner =
     signal: request.signal,
   });
   return new Response(response.body, { status: response.status, headers: response.headers });
-}
-
-async function changeStoreIds(stores: string[]): Promise<string[]> {
-  return Promise.all(
-    stores.map(async (store) =>
-      createHash('sha256')
-        .update(await realpath(store).catch(() => store))
-        .digest('hex')
-        .slice(0, 16),
-    ),
-  );
-}
-
-/** Source mutations can change several open checkouts when a shared source is relinked. */
-async function refreshChangeStoreMembership(target: SessionTarget): Promise<void> {
-  const affected = [...sessions.entries()].filter(
-    ([, session]) => session.serverStore === target.serverStore && session.url === target.url,
-  );
-  // Unknown membership is safely fanned out by the WebSocket bridge during refresh or failure.
-  for (const [, session] of affected) {
-    session.storeIds = undefined;
-    session.storeRefresh = (session.storeRefresh ?? 0) + 1;
-  }
-  await Promise.all(
-    affected.map(async ([id, session]) => {
-      const revision = session.storeRefresh;
-      try {
-        const checkout = await serverRequest(target, `/checkouts/${encodeURIComponent(id)}`, parseCheckout);
-        const ids = await changeStoreIds(checkout.stores);
-        if (sessions.get(id) === session && session.storeRefresh === revision) session.storeIds = ids;
-      } catch {
-        // Keep safe fan-out until a later source mutation or project reopen refreshes it.
-      }
-    }),
-  );
 }
 
 /** The remote checkout's root on its own host, cached on the session (HS2-PPHJMZ). Only the
@@ -2681,27 +2638,16 @@ export async function proxyProjectRequest(
   headers.delete('host');
   const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.arrayBuffer();
   const serverPath = projectScopedServerPath(projectId, path);
-  const [serverPathname = ''] = serverPath.split('?');
-  const sourceMutation =
-    /\/checkouts\/[^/]+\/sources\/[^/]+(?:\/relink)?$/.test(serverPathname) &&
-    (request.method === 'PUT' || request.method === 'DELETE' || request.method === 'PATCH') &&
-    !serverPathname.endsWith('/color');
   const forward = async () => {
     mark?.('dispatch');
-    const response = await fetch(
-      remoteBrowserAuthRequired()
-        ? new URL(serverPath, target.url)
-        : authenticatedServerUrl(target.url, serverPath, target.secret),
-      {
-        method: request.method,
-        headers,
-        body,
-        redirect: 'manual',
-        ...(signal ? { signal } : {}),
-      },
-    );
+    const response = await fetch(new URL(serverPath, target.url), {
+      method: request.method,
+      headers,
+      body,
+      redirect: 'manual',
+      ...(signal ? { signal } : {}),
+    });
     mark?.('headers');
-    if (response.ok && sourceMutation) await refreshChangeStoreMembership(target);
     return new Response(response.body, { status: response.status, headers: response.headers });
   };
   try {
@@ -2765,10 +2711,9 @@ export function projectScopedServerPath(projectId: string, path: string): string
       // an AI command's configured action runs on the host (HS2-17Y2EC).
       /^\/commands\/[^/]+\/(?:run|launches|ai-run)$/.test(pathname) ||
       /^\/command-runs\/[^/]+(?:\/cancel)?$/.test(pathname);
-  // The server learns which projects are open from which checkout each change stream serves
-  // (HS2-ARJ9J1); the browser only knows its project, so the bridge names the checkout.
+  // The server learns which projects are open from which checkout each channel serves (HS2-ARJ9J1,
+  // HS2-BR4TFX); the browser only knows its project, so the bridge names the checkout.
   let search = query.join('?');
-  if (pathname === '/ws/poll') search = `${search}${search ? '&' : ''}checkout=${encodeURIComponent(projectId)}`;
   if (pathname === '/rt/host/poll') {
     const params = new URLSearchParams(search);
     const topics = params.getAll('topic');
@@ -2829,16 +2774,6 @@ export async function revealCorruptTicket(
   await launch(command.command, command.args);
 }
 
-/** Build the loopback-only upstream URL, retaining poll auth for older HS2 servers. */
-export function authenticatedServerUrl(origin: string, path: string, secret: string): string {
-  const url = new URL(path, origin);
-  // Polling originally predated standard API header auth. Keep the legacy query form on
-  // this server-side hop so a new client bridge can long-poll an older running server.
-  // The browser-facing bridge URL never contains this secret.
-  if (url.pathname === '/ws/poll' && !url.searchParams.has('secret')) url.searchParams.set('secret', secret);
-  return url.toString();
-}
-
 /** Resolve a browser-facing project session to its authenticated terminal attach URL.
  * This runs only inside the local bridge; the returned URL and secret never reach browser JS. */
 export async function projectTerminalWebSocketUrl(projectId: string, terminalId: string): Promise<string | undefined> {
@@ -2864,9 +2799,10 @@ export async function projectTerminalWebSocketUrl(projectId: string, terminalId:
   return authenticatedTerminalWebSocketUrl(target.url, terminalId, target.secret);
 }
 
-/** Resolve a browser-facing project session to its authenticated change-stream URL.
- * The browser connects only to the credential-free Vite bridge path. */
-export async function projectChangeWebSocketUrl(projectId: string, client?: string): Promise<string | undefined> {
+/** Resolve a browser-facing project session to its authenticated real-time channel socket URL
+ * (`/rt/tickets/ws`; the bridge sets the channel's own path). The browser connects only to the
+ * credential-free web host bridge path. */
+export async function projectChannelWebSocketUrl(projectId: string): Promise<string | undefined> {
   const target = sessions.get(projectId);
   if (!target) return undefined;
   if (target.remote) await requireCurrentRemoteBinding(target.remote.connection);
@@ -2875,12 +2811,11 @@ export async function projectChangeWebSocketUrl(projectId: string, client?: stri
     const bootstrap = await ensureServer(await bootstrapStore());
     if (bootstrap.url !== target.url) return undefined;
   }
-  const url = new URL('/ws/sync', target.url);
+  const url = new URL('/rt/tickets/ws', target.url);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   if (!remoteBrowserAuthRequired() && !target.remote) url.searchParams.set('secret', target.secret);
-  // Which checkout and tab this stream serves, so the server knows the project is open (HS2-ARJ9J1).
+  // Which checkout this socket serves; a tickets channel also binds its checkout scope (HS2-44YMZ1).
   url.searchParams.set('checkout', target.remote?.checkoutId ?? projectId);
-  if (client) url.searchParams.set('client', client);
   return url.toString();
 }
 
@@ -2924,11 +2859,6 @@ export async function projectRemoteWebSocketOptions(
     ...(credentials.client_certificate_pem ? { cert: credentials.client_certificate_pem } : {}),
     ...(credentials.client_key_pem ? { key: credentials.client_key_pem } : {}),
   };
-}
-
-/** Hosted Git store ids used to route a shared upstream event to its open projects. */
-export function projectChangeStoreIds(projectId: string): string[] | undefined {
-  return sessions.get(projectId)?.storeIds;
 }
 
 export function authenticatedTerminalWebSocketUrl(origin: string, terminalId: string, secret: string): string {
@@ -2990,7 +2920,6 @@ export async function runHs1MigrationJob(
       body: JSON.stringify({ provider: 'git', locator: result.ticketStore, make_default: true }),
     },
   );
-  await refreshChangeStoreMembership(target);
   await ownedRunner(toolBinary(), ['link', result.ticketStore], job.root);
   return { ...result, stores: checkout.stores };
 }

@@ -50,7 +50,7 @@ export class RealtimeIncompatibleError extends Error {}
 
 export interface RealtimeChannelOptions {
   channel: RealtimeChannelName;
-  /** Open the channel WebSocket (`/rt/{channel}/ws`, authenticated like `/ws/sync`). */
+  /** Open the channel WebSocket (`/rt/{channel}/ws`). */
   openSocket: (channel: RealtimeChannelName) => RealtimeSocket;
   /**
    * One long poll (`GET /rt/{channel}/poll?<query>`): resolves with the parsed JSON body, rejects

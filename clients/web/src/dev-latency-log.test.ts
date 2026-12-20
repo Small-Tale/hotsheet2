@@ -128,7 +128,7 @@ describe('dev bridge latency route', () => {
         .mockImplementation(() =>
           Promise.resolve(Response.json({ requests: [] }, { headers: { 'server-timing': 'handler;dur=0.5' } })),
         );
-    registry.set(project, { url: 'http://127.0.0.1:19999', secret: 'private-fixture', storeIds: [] });
+    registry.set(project, { url: 'http://127.0.0.1:19999', secret: 'private-fixture' });
     try {
       const path = `/__hotsheet/project-api/${project}/permissions`;
       const response = await app(true).request(path);

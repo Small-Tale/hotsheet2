@@ -13,8 +13,6 @@ it('HS2-J0T5TF prevents new fixed Playwright waits', () => {
   // HS2-35MB8R owns converting the remaining fixed waits. Lower the ceiling as they are removed.
   const legacyWaits: Record<string, number> = {
     'bulk-status-sequencing.spec.ts': 2,
-    'change-poll-mux.spec.ts': 2,
-    'change-stream-worker.spec.ts': 4,
     'client-update-notice.spec.ts': 1,
     'dev-latency.spec.ts': 1,
     'host-restart-session-recovery.spec.ts': 1,

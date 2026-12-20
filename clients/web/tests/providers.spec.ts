@@ -47,7 +47,6 @@ import { activateKeepingFocus, appCommandModifier, focusTabKey, pressLineStart }
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
 import { mockHostChannel } from './host-channel-fixture';
-import { idleLegacyChangePoll } from './legacy-change-poll-idle';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
 import {
   assertPhoneInspectorRoundTrips,
@@ -4791,7 +4790,6 @@ async function mockProject(
     sockets: !fakeSocketPages.has(page),
   });
   mockChannels = live.channels;
-  await idleLegacyChangePoll(page);
   return patches;
 }
 

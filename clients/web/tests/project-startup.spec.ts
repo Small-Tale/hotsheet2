@@ -4,7 +4,6 @@ import type { Capabilities } from '../src/api';
 import type { Project } from '../src/interactions/types';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { defined } from '../src/test-defined';
-import { idleLegacyChangePoll } from './legacy-change-poll-idle';
 import { projectTab } from './open-mocked-project';
 import { expectDroppedPhoneInspector } from './phone-stack';
 import { mockProjectChannels } from './project-channels-fixture';
@@ -272,12 +271,8 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
       return route.fulfill({ json: [] });
     return route.fulfill({ status: 404, json: { error: `No fixture for ${path}` } });
   });
-  // Every project's channels idle as a quiet server's do, remote tabs' included, and while the client
-  // still runs its legacy stream each local project's socket stays open and quiet and every legacy
-  // poll idles (HS2-SEZK6F).
-  await idleLegacyChangePoll(page);
-  for (const name of projects.keys())
-    await mockProjectChannels(page, { project: name, legacySocket: true, anyProject: name === 'alpha' });
+  // Every project's channels idle as a quiet server's do, remote tabs' included (HS2-SEZK6F).
+  for (const name of projects.keys()) await mockProjectChannels(page, { project: name, anyProject: name === 'alpha' });
   return { attempts, calls, openBodies, pending, unavailable, projects, ticketGates, fullTicketGates, patches };
 }
 const heavyCalls = (calls: string[]) =>
@@ -1506,7 +1501,7 @@ async function remoteRegistryFixture(page: Page, hosts: Array<{ id: string; labe
   // the legacy stream (HS2-SEZK6F).
   for (const host of hosts)
     for (const checkout of host.checkouts)
-      await mockProjectChannels(page, { project: remoteProjectId(host.id, checkout), legacySocket: true });
+      await mockProjectChannels(page, { project: remoteProjectId(host.id, checkout) });
   return { up, openGates, failures, sessions, calls };
 }
 
@@ -1776,7 +1771,7 @@ test('keeps an open remote tab with a reconnecting state while its host drops mi
   const id = remoteProjectId(LAPTOP, 'two'),
     host = { down: false };
   // The remote project's channels refuse sockets and fail polls while its host is down (HS2-SEZK6F).
-  const channels = await mockProjectChannels(page, { project: id, down: () => host.down, legacySocket: true });
+  const channels = await mockProjectChannels(page, { project: id, down: () => host.down });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   const tab = page.locator(`[data-tab-kind="project"][data-project-id="${id}"]`);
@@ -1810,7 +1805,7 @@ test('a click on a reconnecting remote tab retries its change stream at once, no
     host = { down: false, failedPolls: 0 };
   // The remote project's channels refuse sockets and fail polls while its host is down; the failed
   // polls count the stream's retries (HS2-SEZK6F).
-  const channels = await mockProjectChannels(page, { project: id, down: () => host.down, legacySocket: true });
+  const channels = await mockProjectChannels(page, { project: id, down: () => host.down });
   page.on('response', (response) => {
     if (response.status() === 503 && new URL(response.url()).pathname.startsWith(channels.apiPath))
       host.failedPolls += 1;

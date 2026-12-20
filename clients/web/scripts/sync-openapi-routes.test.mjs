@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 
-import { CHANGE_POLL_MAX_TIMEOUT_MS } from '../src/change-stream-protocol';
 import { routeCoverageErrors } from './check-openapi-routes.mjs';
 import {
   contractPathCount,
@@ -121,17 +120,20 @@ describe('HS2-0BT74F protected, WebSocket and claim-token contracts', () => {
   const attach = contract.paths['/terminals/{id}/attach'].get;
   const resourceToken = contract.paths['/resource-claim-token/{action}'].post;
 
-  it('HS2-DETC2H keeps the native, bridge and OpenAPI change-poll ceilings aligned', () => {
+  it('HS2-DETC2H keeps the native and OpenAPI change-poll ceilings aligned', () => {
     // HS2-9Z828M: HS2-BMG3CP moved the native ceiling into change_contract.rs; the route clamps with it.
     const server = new URL('../../../crates/hotsheet-server/src/', import.meta.url);
     const contractSource = readFileSync(new URL('change_contract.rs', server), 'utf8');
     const nativeMaximum = /^pub\(crate\) const POLL_MAX_TIMEOUT_MS: u64 = ([\d_]+);$/m.exec(contractSource)?.[1];
-    expect(Number(nativeMaximum?.replaceAll('_', ''))).toBe(CHANGE_POLL_MAX_TIMEOUT_MS);
+    // HS2-S17XGB: the web client no longer polls `/ws/poll`; the server route keeps its ceiling until
+    // HS2-WFNQKA removes it, so the native constant and the OpenAPI maximum still agree.
+    const ceiling = Number(nativeMaximum?.replaceAll('_', ''));
+    expect(ceiling).toBe(55_000);
     expect(readFileSync(new URL('routes/store_scoped.rs', server), 'utf8')).toContain(
       '.min(crate::change_contract::POLL_MAX_TIMEOUT_MS)',
     );
     expect(contract.paths['/ws/poll'].get.parameters.find(({ name }) => name === 'timeout_ms')?.schema.maximum).toBe(
-      CHANGE_POLL_MAX_TIMEOUT_MS,
+      ceiling,
     );
   });
 

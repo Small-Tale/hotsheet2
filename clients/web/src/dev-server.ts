@@ -1,12 +1,6 @@
 import { type Context, Hono } from 'hono';
 
 import type { Checkout } from './api';
-import {
-  CHANGE_MUX_PATH,
-  type ChangeMuxForward,
-  multiplexChangePolls,
-  parseChangeMuxRequest,
-} from './change-mux-bridge';
 import type { ConversationExportPayload } from './conversation-export';
 import { createConversationExportBridge } from './conversation-export-bridge';
 import { createDevLatencyLog } from './dev-latency-log';
@@ -42,7 +36,6 @@ import {
   UnregisteredRemoteProjectError,
   watchStartupCredentialAccess,
 } from './project-bridge';
-import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import { REGISTERED_PROJECTS_PATH, type RegisteredProject } from './registered-projects-model';
 import { CREDENTIAL_ACCESS_WAIT_MS, parseCredentialAccessQuery } from './remote-projects/credential-access';
 import {
@@ -69,15 +62,6 @@ import { parseServerStartQuery } from './server-start-status';
 import { NATIVE_UI_REFUSED_CODE, nativeUiRefusalUnderTest } from './test-native-ui-guard';
 import { refuseRepositoryProjectUnderTest } from './test-project-root-guard';
 
-/** A remote session's polls ride the browser's own session cookie, as its project-api requests
- * do; the proxy adds the CSRF header from it and never forwards a loopback secret (HS2-ZVSMTZ). */
-export function changePollSessionHeaders(browser: Headers): Headers {
-  const headers = new Headers();
-  const cookie = browser.get('cookie');
-  if (cookie) headers.set('cookie', cookie);
-  return headers;
-}
-
 /** Which grant a remote-mode bridge route needs (HS2-85W6BE, HS2-DXM0YN): any live session
  * (`session`), the admin grant (`management`), or the local grant (`host`). */
 export function remoteRouteKind(path: string): 'session' | 'management' | 'host' {
@@ -90,7 +74,6 @@ export function remoteRouteKind(path: string): 'session' | 'management' | 'host'
     path === '/__hotsheet/checkouts' ||
     path === REMOTE_PROJECT_OPEN_PATH ||
     path === REMOTE_MIGRATION_JOBS_PATH ||
-    path === CHANGE_MUX_PATH ||
     path.startsWith('/__hotsheet/project-api/') ||
     ['/__hotsheet/remote-auth/me', '/__hotsheet/remote-auth/rotate', '/__hotsheet/remote-auth/logout'].includes(path);
   return remote ? 'session' : 'host';
@@ -185,18 +168,6 @@ export function createDevApp(
   listCheckouts: () => Promise<Checkout[]> = listServerCheckouts,
   jobs: MigrationJobApi = migrationJobApi,
   latencyLog: Pick<ReturnType<typeof createDevLatencyLog>, 'record' | 'recent' | 'file'> = createDevLatencyLog(),
-  forwardChangePoll: (project: string, path: string, signal: AbortSignal, browser: Headers) => Promise<Response> = (
-    project,
-    path,
-    signal,
-    browser,
-  ) =>
-    proxyProjectRequest(
-      project,
-      path,
-      new Request(new URL(path, 'http://bridge.invalid'), { headers: changePollSessionHeaders(browser) }),
-      signal,
-    ),
   openRemote: (root: string) => Promise<unknown> = openRegisteredProject,
   checkRemoteSession: (headers: Headers, signal?: AbortSignal) => Promise<Response> = (headers, signal) =>
     browserAuthRequest('/remote-auth/me', new Request('http://bridge.invalid/remote-auth/me', { headers, signal })),
@@ -650,26 +621,6 @@ export function createDevApp(
         400,
       );
     }
-  });
-  // Every open project's change long-poll over one browser request (HS2-6W1NNF), so projects
-  // whose WebSockets fail cannot fill the browser's per-origin HTTP/1.1 connection pool.
-  app.post(CHANGE_MUX_PATH, async (context) => {
-    if (!local) return context.notFound();
-    let body: unknown;
-    try {
-      body = await context.req.json();
-    } catch {
-      return context.json({ error: 'Expected a JSON body.' }, 400);
-    }
-    const request = parseChangeMuxRequest(body);
-    if (typeof request === 'string') return context.json({ error: request }, 400);
-    const browser = context.req.raw.headers;
-    const remoteAllowed = mayUseRemoteProjects(context.req.raw);
-    const forward: ChangeMuxForward = (project, path, signal) =>
-      !remoteAllowed && isRemoteProjectId(project)
-        ? Promise.resolve(Response.json({ error: PROJECT_SESSION_LOST_MESSAGE }, { status: 404 }))
-        : forwardChangePoll(project, path, signal, browser);
-    return context.json(await multiplexChangePolls(request, forward, context.req.raw.signal));
   });
   app.all('/__hotsheet/project-api/:project/*', async (context) => {
     if (!local) return context.notFound();

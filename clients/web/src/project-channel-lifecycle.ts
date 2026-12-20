@@ -1,10 +1,9 @@
 /**
  * HS2-00JF6R (docs/40 §40.18): a project's stream lifecycle from its checkout-scoped `tickets`
- * channel. The legacy change stream (`/ws/sync`, `/ws/poll`) reports when it (re)establishes
- * continuity and when it fails; the project's resync re-reads, stream health, session recheck,
- * session-lost reopen and the source-qualified reconnect signal (HS2-WY8QZX) all hang off those two
- * reports. This module derives the same two reports from the channel, so the project keeps them
- * once the legacy stream is retired (HS2-AD0BXV).
+ * channel: when it (re)establishes continuity and when it fails. The project's resync re-reads,
+ * stream health, session recheck, session-lost reopen and the source-qualified reconnect signal
+ * (HS2-WY8QZX) all hang off those two reports, which the retired legacy change stream used to make
+ * (HS2-S17XGB).
  *
  * Only a connection the bridge bound to the project's checkout counts: an unscoped one (an older
  * bridge or server, a direct connection) is not the project's stream, and the tickets follower lets

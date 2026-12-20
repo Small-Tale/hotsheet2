@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
-import { CHANGE_WS_MUX_PATH } from './change-ws-mux';
+import { CHANNEL_MUX_PATH } from './realtime-channel-mux';
 import { hideRemoteProjects, installProjectWebSocketBridge } from './terminal-ws-bridge';
 
 const grants = vi.hoisted(() => ({ local: false }));
@@ -24,14 +24,14 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => new Promise((done) => server.close(done))));
 });
 
-async function bridge(resolveSync: (project: string) => string | undefined) {
+async function bridge(resolveChannel: (project: string) => string | undefined) {
   vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
   const http = createServer();
   servers.push(http);
   installProjectWebSocketBridge(
     { httpServer: http },
     () => undefined,
-    resolveSync,
+    resolveChannel,
     () => undefined,
   );
   await new Promise<void>((done) => {
@@ -62,45 +62,46 @@ describe('HS2-F04J42 cross-server tabs on a remote-mode host need the local gran
 
   it('refuses a remote project socket to a plain session without resolving it', async () => {
     grants.local = false;
-    const resolveSync = vi.fn<(project: string) => string | undefined>(() => undefined);
-    const { open } = await bridge(resolveSync);
-    const client = open(`/__hotsheet/project-api/${REMOTE}/ws/sync`);
+    const resolveChannel = vi.fn<(project: string) => string | undefined>(() => undefined);
+    const { open } = await bridge(resolveChannel);
+    const client = open(`/__hotsheet/project-api/${REMOTE}/rt/tickets/ws`);
     const [, response] = (await once(client, 'unexpected-response')) as [unknown, { statusCode?: number }];
     expect(response.statusCode).toBe(404);
-    expect(resolveSync).not.toHaveBeenCalled();
+    expect(resolveChannel).not.toHaveBeenCalled();
     client.terminate();
     // The same session still resolves this host's own projects.
-    const local = open('/__hotsheet/project-api/local-checkout/ws/sync');
+    const local = open('/__hotsheet/project-api/local-checkout/rt/tickets/ws');
     await once(local, 'unexpected-response');
-    expect(resolveSync).toHaveBeenCalledWith('local-checkout', undefined);
+    expect(resolveChannel).toHaveBeenCalledWith('local-checkout');
     local.terminate();
   });
 
   it('resolves a remote project socket for a local-grant session', async () => {
     grants.local = true;
-    const resolveSync = vi.fn<(project: string) => string | undefined>(() => undefined);
-    const { open } = await bridge(resolveSync);
-    const client = open(`/__hotsheet/project-api/${REMOTE}/ws/sync`);
+    const resolveChannel = vi.fn<(project: string) => string | undefined>(() => undefined);
+    const { open } = await bridge(resolveChannel);
+    const client = open(`/__hotsheet/project-api/${REMOTE}/rt/tickets/ws`);
     await once(client, 'unexpected-response');
-    expect(resolveSync).toHaveBeenCalledWith(decodeURIComponent(REMOTE), undefined);
+    expect(resolveChannel).toHaveBeenCalledWith(decodeURIComponent(REMOTE));
     client.terminate();
   });
 
-  it('closes a change-mux subscription to a remote project for a plain session', async () => {
+  it('closes a channel mux socket to a remote project for a plain session', async () => {
     grants.local = false;
-    const resolveSync = vi.fn<(project: string) => string | undefined>(() => undefined);
-    const { open } = await bridge(resolveSync);
-    const client = open(CHANGE_WS_MUX_PATH);
+    const resolveChannel = vi.fn<(project: string) => string | undefined>(() => undefined);
+    const { open } = await bridge(resolveChannel);
+    const client = open(CHANNEL_MUX_PATH);
     await once(client, 'open');
     const answer = new Promise<unknown>((done) => {
       client.on('message', (data) => {
         done(JSON.parse((data as Buffer).toString()));
       });
     });
-    const project = decodeURIComponent(REMOTE);
-    client.send(JSON.stringify({ version: 2, type: 'subscribe', project, client: 'tab', subscription: 1 }));
-    expect(await answer).toMatchObject({ type: 'closed', project, subscription: 1 });
-    expect(resolveSync).not.toHaveBeenCalled();
+    client.send(
+      JSON.stringify({ version: 1, type: 'open', id: 1, path: `/__hotsheet/project-api/${REMOTE}/rt/tickets/ws` }),
+    );
+    expect(await answer).toMatchObject({ type: 'closed', id: 1 });
+    expect(resolveChannel).not.toHaveBeenCalled();
     client.close();
   });
 });

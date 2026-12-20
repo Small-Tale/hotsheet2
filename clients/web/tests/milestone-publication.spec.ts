@@ -6,7 +6,6 @@ import { expect, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { projectScopedServerPath } from '../src/project-bridge';
-import { idleLegacyChangePoll } from './legacy-change-poll-idle';
 import { openMilestoneSettings } from './milestone-settings-entry';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
@@ -77,8 +76,6 @@ test('the real Milestones workspace follows publication failure and recovery (HS
         await route.abort().catch(() => undefined);
       }
     });
-    // The client's legacy stream, while it still runs, idles instead of replaying unfiltered events.
-    await idleLegacyChangePoll(page);
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await openMockedProject(page);
     await openMilestoneSettings(page);

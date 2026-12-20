@@ -1,7 +1,8 @@
 /**
- * Cross-context direct-poll slots for bridges without change multiplexing (HS2-GDF4ZJ).
+ * Cross-context direct-poll slots (HS2-GDF4ZJ), held by the real-time channels' long polls
+ * (HS2-BR87BQ, `realtime-poll-slots.ts`).
  *
- * Four Web Locks bound the direct change long polls held by every tab and worker of the
+ * Four Web Locks bound the direct long polls held by every tab and worker of the
  * origin, leaving HTTP/1.1 connections for ordinary API work. HS2-EZN3NY: a granted poll
  * learns whether any other poll is waiting for a slot, so it can hold the caller's whole
  * long-poll window when nobody waits and rotate on a short cap only under real contention.
@@ -19,6 +20,12 @@ import {
 } from './change-poll-slot-leases';
 
 const SLOT_COUNT = 4;
+/**
+ * Under contention (more polls than slots, or another context waiting for a slot), direct polls
+ * rotate on this cap, and a held full-window poll yields once it has had this long. Without
+ * contention a direct poll holds the caller's whole window (HS2-EZN3NY).
+ */
+export const DIRECT_POLL_TIMEOUT_MS = 1_000;
 const LOCK_PREFIX = 'hotsheet-direct-change-poll-';
 const CHANNEL_NAME = 'hotsheet-direct-change-poll';
 

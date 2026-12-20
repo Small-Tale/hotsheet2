@@ -363,17 +363,13 @@ export async function realTicketServer(
 export { proxyFetch } from './proxy-fetch.ts';
 
 /**
- * Route a mocked project's change WebSocket to this real server (HS2-B3Z8DS). Tests that mock the
- * project as `demo-checkout` and proxy only its HTTP routes left `/ws/sync` to reach the shared
- * Vite bridge, which has no session for the mocked project (or another test's stale one), so it
- * refused the upgrade (1006). The page then ran on its long-poll fallback, and under parallel load
- * events such as a terminal halt arrived late. Pipe the socket to the same server the HTTP proxy
- * uses, so the page receives live events the way a real bridge session does.
- *
- * HS2-AD0BXV: the project's `tickets` and `host` channel sockets are piped the same way, with the
- * bridge's binding (`terminal-ws-bridge.ts`): the server secret and the real checkout, and for a
- * tickets socket whose tab names itself, the checkout scope (docs/40 §40.15). The page then follows
- * the real server's changes on its channels, which outlive the legacy stream.
+ * Route a mocked project's channel sockets to this real server (HS2-B3Z8DS, HS2-AD0BXV). Tests that
+ * mock the project as `demo-checkout` and proxy only its HTTP routes would leave the sockets to the
+ * shared Vite bridge, which has no session for the mocked project (or another test's stale one), so
+ * it refuses the upgrade and the page runs on its long-poll fallback. The project's `tickets` and
+ * `host` channel sockets are piped to the same server the HTTP proxy uses, with the bridge's binding
+ * (`terminal-ws-bridge.ts`): the server secret and the real checkout, and for a tickets socket whose
+ * tab names itself, the checkout scope (docs/40 §40.15).
  *
  * HS2-KDMHCQ: Terminal control's `terminal` channel socket of a project that names a
  * `terminalControlServerId` is piped too, without a checkout, as the bridge sends it.
@@ -389,14 +385,13 @@ export async function routeProjectChangeSocket(
   // as a fixture hook it would select all of providers.spec for every bridge change.
   const prefix = ['', '__hotsheet', 'project-api', projectId].join('/');
   // The channel paths are joined from segments for the same reason (HS2-AD0BXV).
-  const legacy = ['', 'ws', 'sync'].join('/');
   const channelPath = (channel: string) => ['', 'rt', channel, 'ws'].join('/');
-  const path = new RegExp(`${prefix}(?:${legacy}|${channelPath('(?:tickets|host|terminal)')})(?:\\?.*)?$`);
+  const path = new RegExp(`${prefix}${channelPath('(tickets|host|terminal)')}(?:\\?.*)?$`);
   await page.routeWebSocket(path, (route) => {
     const incoming = new URL(route.url()),
       rest = incoming.pathname.slice(incoming.pathname.indexOf(prefix) + prefix.length),
-      channel = ['tickets', 'host', 'terminal'].find((name) => rest === channelPath(name)),
-      target = new URL(channel ? channelPath(channel) : legacy, server.url);
+      channel = ['tickets', 'host', 'terminal'].find((name) => rest === channelPath(name)) ?? 'tickets',
+      target = new URL(channelPath(channel), server.url);
     target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:';
     target.searchParams.set('secret', server.secret);
     if (server.checkoutId && channel !== 'terminal') target.searchParams.set('checkout', server.checkoutId);
@@ -405,7 +400,7 @@ export async function routeProjectChangeSocket(
     if (client && channel === 'tickets' && server.checkoutId) {
       target.searchParams.set('scope', 'checkout');
       target.searchParams.set('client', client);
-    } else if (client && !channel) target.searchParams.set('client', client);
+    }
     const upstream = openUpstreamSocket(route, target);
     if (!upstream) return;
     const pending: Array<string | Buffer> = [];

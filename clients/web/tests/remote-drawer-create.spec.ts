@@ -77,8 +77,7 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
     });
     // Each tab's tickets channel idles, and while the client still runs its legacy stream that socket
     // stays open and quiet; the turn events ride the host sockets below (HS2-SEZK6F).
-    for (const item of checkouts)
-      await mockProjectChannels(page, { project: item.remoteId, channels: ['tickets'], legacySocket: true });
+    for (const item of checkouts) await mockProjectChannels(page, { project: item.remoteId, channels: ['tickets'] });
     // HS2-5Z8HY5: a remote host delivers turn events on its host channel, never the change stream.
     const hostSockets: WebSocketRoute[] = [];
     let hostSeq = 0;
@@ -347,7 +346,7 @@ test('explains read-only and revoked remote access in the drawer (HS2-NHB2XF)', 
       socket.send(Buffer.from('Live remote output\r\n'));
     });
     // Each tab's channels idle; its legacy socket stays open and quiet while the client runs it (HS2-SEZK6F).
-    for (const tab of tabs) await mockProjectChannels(page, { project: tab.remoteId, legacySocket: true });
+    for (const tab of tabs) await mockProjectChannels(page, { project: tab.remoteId });
     for (const tab of tabs) {
       await page.context().route(`**${tab.apiPath}/**`, async (route) => {
         const request = route.request();
@@ -504,7 +503,7 @@ test('follows remote role changes live and locks rename and close while read-onl
       socket.send(Buffer.from('Live remote output\r\n'));
     });
     // The remote tab's channels; its legacy socket stays open and quiet while the client runs it.
-    const channels = await mockProjectChannels(page, { project: remoteId, legacySocket: true });
+    const channels = await mockProjectChannels(page, { project: remoteId });
     // The remote server changed some session's grants: the anonymous event it pushes to every subscriber,
     // a host latest value (HS2-SEZK6F).
     const pushGrantsEvent = () => {
@@ -673,7 +672,7 @@ test('HS2-FGE5TH shows a closing remote terminal tab busy until the host answers
       socket.send(Buffer.from('Remote output\r\n'));
     });
     // The remote tab's channels idle; its legacy socket stays open and quiet while the client runs it.
-    await mockProjectChannels(page, { project: remoteId, legacySocket: true });
+    await mockProjectChannels(page, { project: remoteId });
     await page.context().route(`**${apiPath}/**`, async (route) => {
       const request = route.request();
       const incoming = new URL(request.url());

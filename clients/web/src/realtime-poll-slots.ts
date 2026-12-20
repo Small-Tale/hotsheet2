@@ -14,8 +14,7 @@
  *
  * Waiting for a slot sends nothing, and no timer runs while nothing is contended.
  */
-import { DIRECT_POLL_TIMEOUT_MS } from './change-poll-mux';
-import type { DirectPollSlots } from './change-poll-slots';
+import { DIRECT_POLL_TIMEOUT_MS, type DirectPollSlots } from './change-poll-slots';
 import type { RealtimeChannelOptions } from './realtime-channel';
 
 type ChannelPoll = RealtimeChannelOptions['poll'];

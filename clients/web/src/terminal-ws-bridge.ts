@@ -3,13 +3,11 @@ import type { Duplex } from 'node:stream';
 
 import WebSocket, { WebSocketServer } from 'ws';
 
-import { CHANGE_WS_MUX_PATH, type ChangeWsCommand, type ChangeWsMessage, parseChangeWsCommand } from './change-ws-mux';
 import {
   browserAuthRequest,
   isTicketsScopeClient,
   onRemoteProjectSessionClosed,
-  projectChangeStoreIds,
-  projectChangeWebSocketUrl,
+  projectChannelWebSocketUrl,
   projectRemoteWebSocketOptions,
   projectTerminalWebSocketUrl,
   remoteBrowserAuthRequired,
@@ -26,11 +24,11 @@ import { isRemoteProjectId } from './remote-projects/identity';
 import { closeLikeUpstream, relayableCloseCode } from './ws-close-relay';
 
 const browserAttach = /^\/__hotsheet\/project-api\/([^/]+)\/terminals\/([^/]+)\/attach$/;
-const browserSync = /^\/__hotsheet\/project-api\/([^/]+)\/ws\/sync$/;
-/** A real-time channel socket (HS2-78H260, docs/40); it reaches the project's server like `/ws/sync`. */
+/** A real-time channel socket (HS2-78H260, docs/40); it reaches the project's own server. */
 const browserRealtime = CHANNEL_MUX_SOCKET_PATH;
 type TargetResolver = (projectId: string, terminalId: string) => string | undefined | Promise<string | undefined>;
-type SyncTargetResolver = (projectId: string, client?: string) => string | undefined | Promise<string | undefined>;
+/** The project's authenticated channel socket address on its server (HS2-AD0BXV). */
+type ChannelTargetResolver = (projectId: string) => string | undefined | Promise<string | undefined>;
 
 /** A resolver that never yields a cross-server tab, for a session without the local grant (HS2-F04J42). */
 export function hideRemoteProjects<Rest extends unknown[]>(
@@ -38,7 +36,6 @@ export function hideRemoteProjects<Rest extends unknown[]>(
 ): (projectId: string, ...rest: Rest) => string | undefined | Promise<string | undefined> {
   return (projectId, ...rest) => (isRemoteProjectId(projectId) ? undefined : resolve(projectId, ...rest));
 }
-type StoreResolver = (projectId: string) => string[] | undefined;
 /** The web client build this host serves (HS2-KPJWBK); undefined when it is unknown. */
 type ClientBuildResolver = () => string | undefined;
 type RemoteUpstreamOptions = NonNullable<Awaited<ReturnType<typeof projectRemoteWebSocketOptions>>>;
@@ -53,7 +50,7 @@ export function webSocketRawText(data: WebSocket.RawData): string {
  * A real-time channel's `welcome` frame with the served client build added (HS2-KPJWBK, HS2-00JF6R),
  * or undefined for any other frame or an unknown build, which then passes unchanged. Every channel
  * (re)connection starts with one, so a page that outlived a host restart learns of a newer bundle
- * without polling, as the change mux's subscription answers tell it today.
+ * without polling.
  */
 export function withRealtimeClientBuild(frame: string, build: string | undefined): string | undefined {
   if (!build) return undefined;
@@ -106,26 +103,23 @@ export function withTerminalReplayParams(target: string, browser: URLSearchParam
 export async function browserProjectWebSocketTarget(
   requestUrl: string | undefined,
   resolveTerminal: TargetResolver = projectTerminalWebSocketUrl,
-  resolveSync: SyncTargetResolver = projectChangeWebSocketUrl,
+  resolveChannel: ChannelTargetResolver = projectChannelWebSocketUrl,
 ): Promise<string | undefined> {
   if (!requestUrl) return undefined;
   const url = new URL(requestUrl, 'http://localhost'),
-    sync = url.pathname.match(browserSync),
     realtime = url.pathname.match(browserRealtime);
   if (realtime) {
-    // The project's authenticated server address, with the channel's path in place of the change
-    // stream's. The host channel (Systems capacity) and the tickets channel (orchestration target
+    // The project's authenticated server address, with this channel's path. The host channel (Systems capacity) and the tickets channel (orchestration target
     // lines, HS2-PYP3P1, timeline, HS2-MA5VQA, run events, HS2-MV2YGD, and worker views, HS2-RK9DY5)
     // use the server-side session's checkout; the terminal channel has none. A terminal-control
     // scope (HS2-3Z0TNH) only ever names the terminal channel.
     const [, project, terminalControl, channel] = realtime;
     if (project === undefined || (terminalControl && channel !== 'terminal')) return undefined;
     try {
-      const resolved = await resolveSync(decodeURIComponent(project));
+      const resolved = await resolveChannel(decodeURIComponent(project));
       if (resolved === undefined) return undefined;
       const target = new URL(resolved);
       target.pathname = `/rt/${channel}/ws`;
-      target.searchParams.delete('client');
       if (channel === 'terminal') target.searchParams.delete('checkout');
       // HS2-44YMZ1: a tab that names itself binds its tickets channel to this project's checkout
       // scope (docs/40 §40.15), so the server delivers only the checkout's own and linked stores'
@@ -145,14 +139,6 @@ export async function browserProjectWebSocketTarget(
       return undefined;
     }
   }
-  const syncProject = sync?.[1];
-  if (syncProject !== undefined) {
-    try {
-      return await resolveSync(decodeURIComponent(syncProject), url.searchParams.get('client') ?? undefined);
-    } catch {
-      return undefined;
-    }
-  }
   return browserTerminalAttachTarget(requestUrl, resolveTerminal);
 }
 
@@ -160,333 +146,7 @@ export async function browserProjectWebSocketTarget(
 export function isProjectWebSocketPath(requestUrl: string | undefined): boolean {
   if (!requestUrl) return false;
   const { pathname } = new URL(requestUrl, 'http://localhost');
-  return (
-    pathname === CHANGE_WS_MUX_PATH ||
-    pathname === CHANNEL_MUX_PATH ||
-    browserSync.test(pathname) ||
-    browserRealtime.test(pathname) ||
-    browserAttach.test(pathname)
-  );
-}
-
-function serveChangeMux(
-  browser: WebSocket,
-  resolveSync: SyncTargetResolver,
-  resolveStores: StoreResolver,
-  clientBuild: ClientBuildResolver,
-  upstreamHeaders?: Record<string, string>,
-  remoteOptions: (project: string) => Promise<RemoteUpstreamOptions | undefined> = projectRemoteWebSocketOptions,
-): void {
-  type Subscription = {
-    client: string;
-    project: string;
-    subscription: number;
-    target: string;
-    acknowledged: boolean;
-    options?: RemoteUpstreamOptions;
-  };
-  type Group = {
-    base: string;
-    members: Map<string, Subscription>;
-    active?: WebSocket;
-    candidate?: WebSocket;
-    activeProjects: string;
-    legacy: boolean;
-    direct: Map<string, WebSocket>;
-  };
-  const subscriptions = new Map<string, Subscription>();
-  const pending = new Map<string, { token: symbol; subscription: number }>();
-  const groups = new Map<string, Group>();
-  const keyOf = (client: string, project: string) => `${client}\u0000${project}`;
-  const send = (message: ChangeWsMessage) => {
-    if (browser.readyState !== WebSocket.OPEN) return;
-    // Every (re)subscription answer announces the served client build, so a page that outlived a
-    // host restart learns of a newer bundle without any polling (HS2-KPJWBK).
-    const build = message.type === 'event' ? undefined : clientBuild();
-    browser.send(JSON.stringify(build ? { ...message, client_build: build } : message));
-  };
-  const groupBase = (target: string, client: string, project: string): string => {
-    const url = new URL(target);
-    url.searchParams.delete('checkout');
-    return `${client}\n${url.toString()}${project.startsWith('remote:') ? `\n${project}` : ''}`;
-  };
-  const ack = (member: Subscription) => {
-    if (member.acknowledged) return;
-    member.acknowledged = true;
-    send({
-      version: 2,
-      type: 'subscribed',
-      client: member.client,
-      project: member.project,
-      subscription: member.subscription,
-    });
-  };
-  const deliver = (group: Group, raw: WebSocket.RawData) => {
-    const data = webSocketRawText(raw);
-    let store: string | undefined;
-    try {
-      const event = JSON.parse(data) as { store?: unknown };
-      if (typeof event.store === 'string') store = event.store;
-    } catch {
-      // An older upstream frame has no routing metadata; preserve its broad delivery.
-    }
-    const members = [...group.members.values()];
-    // Source links can change without replacing the browser subscription. Unknown membership
-    // receives the event until the project bridge refreshes its store ids.
-    const matched = store
-      ? members.filter((member) => {
-          const stores = resolveStores(member.project);
-          return !stores || stores.includes(store);
-        })
-      : [];
-    // Unknown or newly linked stores keep the old machine-wide delivery semantics.
-    for (const member of matched.length ? matched : members)
-      if (member.acknowledged)
-        send({
-          version: 2,
-          type: 'event',
-          client: member.client,
-          project: member.project,
-          subscription: member.subscription,
-          data,
-        });
-  };
-  const reconcile = (group: Group) => {
-    group.candidate?.close();
-    group.candidate = undefined;
-    if (group.members.size === 0) {
-      group.active?.close();
-      for (const socket of group.direct.values()) socket.close();
-      groups.delete(group.base);
-      return;
-    }
-    if (group.legacy) {
-      let waiting = 0;
-      for (const member of group.members.values()) {
-        const key = keyOf(member.client, member.project);
-        if (group.direct.has(key)) continue;
-        waiting += 1;
-        const socket = new WebSocket(member.target, {
-          headers: member.options?.headers ?? upstreamHeaders,
-          ...member.options,
-        });
-        group.direct.set(key, socket);
-        socket.on('open', () => {
-          if (group.direct.get(key) !== socket) return;
-          ack(member);
-          waiting -= 1;
-          if (waiting === 0) {
-            group.active?.close();
-            group.active = undefined;
-          }
-        });
-        socket.on('message', (data) => {
-          if (group.direct.get(key) === socket && member.acknowledged)
-            send({
-              version: 2,
-              type: 'event',
-              client: member.client,
-              project: member.project,
-              subscription: member.subscription,
-              data: webSocketRawText(data),
-            });
-        });
-        const closed = () => {
-          if (group.direct.get(key) !== socket) return;
-          group.direct.delete(key);
-          if (subscriptions.get(key) === member) {
-            group.members.delete(key);
-            subscriptions.delete(key);
-            send({
-              version: 2,
-              type: 'closed',
-              client: member.client,
-              project: member.project,
-              subscription: member.subscription,
-            });
-          }
-        };
-        socket.on('close', closed);
-        socket.on('error', closed);
-      }
-      if (waiting === 0) {
-        group.active?.close();
-        group.active = undefined;
-      }
-      return;
-    }
-    const members = [...group.members.values()];
-    const [first] = members;
-    if (!first) return;
-    const projects = members
-      .map((member) => member.project)
-      .sort()
-      .join('\u0000');
-    if (group.active?.readyState === WebSocket.OPEN && group.activeProjects === projects) {
-      for (const member of members) ack(member);
-      return;
-    }
-    const url = new URL(first.target);
-    url.searchParams.delete('checkout');
-    for (const member of members) {
-      const checkout = new URL(member.target).searchParams.get('checkout');
-      if (checkout) url.searchParams.append('checkout', checkout);
-    }
-    const candidate = new WebSocket(url.toString(), {
-      headers: first.options?.headers ?? upstreamHeaders,
-      ...first.options,
-    });
-    group.candidate = candidate;
-    candidate.on('open', () => {
-      if (group.candidate !== candidate) return;
-      const previous = group.active;
-      group.active = candidate;
-      group.activeProjects = projects;
-      group.candidate = undefined;
-      for (const member of group.members.values()) ack(member);
-      previous?.close();
-    });
-    candidate.on('message', (data) => {
-      if (group.active === candidate) deliver(group, data);
-    });
-    const closed = () => {
-      if (group.candidate === candidate) {
-        group.candidate = undefined;
-        if (members.length > 1) {
-          // A pre-multi-checkout server rejects duplicate checkout parameters.
-          group.legacy = true;
-          reconcile(group);
-        } else {
-          const member = first;
-          const key = keyOf(member.client, member.project);
-          if (group.members.get(key) === member) {
-            group.members.delete(key);
-            subscriptions.delete(key);
-            send({
-              version: 2,
-              type: 'closed',
-              client: member.client,
-              project: member.project,
-              subscription: member.subscription,
-            });
-          }
-        }
-      } else if (group.active === candidate) {
-        group.active = undefined;
-        group.candidate?.close();
-        group.candidate = undefined;
-        for (const member of group.members.values()) {
-          subscriptions.delete(keyOf(member.client, member.project));
-          send({
-            version: 2,
-            type: 'closed',
-            client: member.client,
-            project: member.project,
-            subscription: member.subscription,
-          });
-        }
-        group.members.clear();
-        groups.delete(group.base);
-      }
-    };
-    candidate.on('close', closed);
-    candidate.on('error', closed);
-  };
-  const remove = (member: Subscription) => {
-    const group = groups.get(groupBase(member.target, member.client, member.project));
-    const key = keyOf(member.client, member.project);
-    if (!group || group.members.get(key) !== member) return;
-    group.members.delete(key);
-    subscriptions.delete(key);
-    group.direct.get(key)?.close();
-    group.direct.delete(key);
-    reconcile(group);
-  };
-  const stopWatchingRevocation = onRemoteProjectSessionClosed((projectId) => {
-    for (const member of [...subscriptions.values()]) if (member.project === projectId) remove(member);
-  });
-  browser.on('message', (raw) => {
-    let command: ChangeWsCommand | undefined;
-    try {
-      const text = webSocketRawText(raw);
-      command = parseChangeWsCommand(JSON.parse(text) as unknown);
-    } catch {
-      // The protocol is versioned and malformed frames never reach an upstream server.
-    }
-    if (!command) {
-      browser.close(1008, 'Invalid change mux command');
-      return;
-    }
-    const { project, client } = command;
-    const key = keyOf(client, project);
-    if (command.type === 'unsubscribe') {
-      if (pending.get(key)?.subscription === command.subscription) pending.delete(key);
-      if (subscriptions.get(key)?.subscription === command.subscription) {
-        remove(subscriptions.get(key)!);
-      }
-      return;
-    }
-    const existing = subscriptions.get(key);
-    if (existing) {
-      if (existing.subscription === command.subscription) {
-        if (existing.acknowledged)
-          send({ version: 2, type: 'subscribed', client, project, subscription: command.subscription });
-        return;
-      }
-      remove(existing);
-    }
-    if (pending.get(key)?.subscription === command.subscription) return;
-    const token = Symbol(project);
-    pending.set(key, { token, subscription: command.subscription });
-    void Promise.resolve()
-      .then(() => resolveSync(project, command.client))
-      .then(async (target) => {
-        if (pending.get(key)?.token !== token) return;
-        pending.delete(key);
-        if (!target || browser.readyState !== WebSocket.OPEN) {
-          send({ version: 2, type: 'closed', client, project, subscription: command.subscription });
-          return;
-        }
-        const options = await remoteOptions(project);
-        const member: Subscription = {
-          client,
-          project,
-          subscription: command.subscription,
-          target,
-          acknowledged: false,
-          options,
-        };
-        subscriptions.set(key, member);
-        const base = groupBase(target, client, project);
-        let group = groups.get(base);
-        if (!group) {
-          group = { base, members: new Map(), activeProjects: '', legacy: false, direct: new Map() };
-          groups.set(base, group);
-        }
-        group.members.set(key, member);
-        reconcile(group);
-      })
-      .catch(() => {
-        if (pending.get(key)?.token !== token) return;
-        pending.delete(key);
-        send({ version: 2, type: 'closed', client, project, subscription: command.subscription });
-      });
-  });
-  browser.on('close', () => {
-    stopWatchingRevocation();
-    pending.clear();
-    for (const group of groups.values()) {
-      group.active?.close();
-      group.candidate?.close();
-      for (const socket of group.direct.values()) socket.close();
-      group.active = undefined;
-      group.candidate = undefined;
-      group.members.clear();
-      group.direct.clear();
-    }
-    subscriptions.clear();
-    groups.clear();
-  });
+  return pathname === CHANNEL_MUX_PATH || browserRealtime.test(pathname) || browserAttach.test(pathname);
 }
 
 /** A browser project socket path resolved to its authenticated upstream (HS2-BR87BQ). */
@@ -506,9 +166,9 @@ interface ResolvedProjectUpstream {
 async function resolveProjectUpstream(
   requestUrl: string | undefined,
   terminalTarget: TargetResolver,
-  syncTarget: SyncTargetResolver,
+  channelTarget: ChannelTargetResolver,
 ): Promise<ResolvedProjectUpstream | undefined> {
-  const target = await browserProjectWebSocketTarget(requestUrl, terminalTarget, syncTarget);
+  const target = await browserProjectWebSocketTarget(requestUrl, terminalTarget, channelTarget);
   if (!target) return undefined;
   const pathname = new URL(requestUrl ?? '/', 'http://localhost').pathname;
   const project = pathname.match(/\/__hotsheet\/project-api\/([^/]+)\//)?.[1];
@@ -721,8 +381,7 @@ export function installProjectWebSocketBridge(
     } | null;
   },
   resolveTerminal: TargetResolver = projectTerminalWebSocketUrl,
-  resolveSync: SyncTargetResolver = projectChangeWebSocketUrl,
-  resolveStores: StoreResolver = projectChangeStoreIds,
+  resolveChannel: ChannelTargetResolver = projectChannelWebSocketUrl,
   clientBuild: ClientBuildResolver = () => undefined,
 ): void {
   const browserServer = new WebSocketServer({ noServer: true });
@@ -737,7 +396,7 @@ export function installProjectWebSocketBridge(
       socket.destroy();
     });
     void (async () => {
-      let syncTarget = resolveSync,
+      let channelTarget = resolveChannel,
         terminalTarget = resolveTerminal;
       const remote = remoteBrowserAuthRequired();
       const upstreamHeaders =
@@ -766,27 +425,21 @@ export function installProjectWebSocketBridge(
         // (HS2-F04J42).
         const device: unknown = await checked.json().catch(() => undefined);
         if (!(typeof device === 'object' && device !== null && (device as { local?: unknown }).local === true)) {
-          syncTarget = hideRemoteProjects(resolveSync);
+          channelTarget = hideRemoteProjects(resolveChannel);
           terminalTarget = hideRemoteProjects(resolveTerminal);
         }
       }
       if (socket.destroyed) return;
-      if (new URL(request.url ?? '/', 'http://localhost').pathname === CHANGE_WS_MUX_PATH) {
-        browserServer.handleUpgrade(request, socket, head, (browser) => {
-          serveChangeMux(browser, syncTarget, resolveStores, clientBuild, upstreamHeaders);
-        });
-        return;
-      }
       if (new URL(request.url ?? '/', 'http://localhost').pathname === CHANNEL_MUX_PATH) {
         browserServer.handleUpgrade(request, socket, head, (browser) => {
-          serveChannelMux(browser, (path) => resolveProjectUpstream(path, terminalTarget, syncTarget), {
+          serveChannelMux(browser, (path) => resolveProjectUpstream(path, terminalTarget, channelTarget), {
             upstreamHeaders,
             clientBuild,
           });
         });
         return;
       }
-      void resolveProjectUpstream(request.url, terminalTarget, syncTarget)
+      void resolveProjectUpstream(request.url, terminalTarget, channelTarget)
         .then((resolved) => {
           if (!resolved) {
             // A Hot Sheet path the bridge cannot resolve (no open session, unreachable server) used to

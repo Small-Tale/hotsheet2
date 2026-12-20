@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import { projectScopedServerPath } from '../src/project-bridge';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 import { startScreenOpenProject, waitForStartScreen } from './start-screen';
@@ -100,6 +101,10 @@ export async function planTwoSteps(server: Server) {
   };
 }
 
+/** A forwarded path, with the checkout scope the bridge gives a channel long poll (HS2-S17XGB). */
+const scopedChannelPath = (checkoutId: string, forwarded: string) =>
+  forwarded.startsWith('/rt/') ? projectScopedServerPath(checkoutId, forwarded) : forwarded;
+
 /** Open the server's project in the real app through the dev bridge, then the Orchestration view. */
 export async function openOrchestration(page: Page, server: Server, name = 'Launch') {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
@@ -116,7 +121,8 @@ export async function openOrchestration(page: Page, server: Server, name = 'Laun
     const incoming = new URL(route.request().url());
     try {
       const response = await proxyFetch(route, {
-        url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+        // The channels' long polls carry the checkout scope the bridge adds (docs/40 §40.21).
+        url: `${server.url}${scopedChannelPath(server.checkoutId, incoming.pathname.slice(apiPath.length) + incoming.search)}`,
         headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
         timeout: 60_000,
       });

@@ -688,7 +688,7 @@ export function startLocalHost({
     server: LocalHostServer = tls ? createTlsServer({ cert: tls.cert, key: tls.key }, handle) : createServer(handle),
     scheme = tls ? 'https' : 'http';
   const clientBuild = servedClientBuildId(distRoot);
-  installProjectWebSocketBridge({ httpServer: server }, undefined, undefined, undefined, () => clientBuild);
+  installProjectWebSocketBridge({ httpServer: server }, undefined, undefined, () => clientBuild);
   installPeerWebSocketGateway(server);
   return new Promise((resolveListen, reject) => {
     server.once('error', reject);

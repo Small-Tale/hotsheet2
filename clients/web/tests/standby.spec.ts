@@ -99,7 +99,6 @@ async function openStandbyProject(page: Page, settings: Host['settings'] = { ena
     // The page's fake clock jumps idle stretches past any heartbeat the mocked channels would send.
     channelHeartbeatMs: 0,
     // Standby's freshness follows the legacy stream's health while the client still runs it.
-    legacySocket: true,
   });
   await expect(page.getByRole('tab', { name: /demo/ })).toBeVisible();
   return host as Host;

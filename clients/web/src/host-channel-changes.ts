@@ -1,10 +1,8 @@
 /**
  * HS2-C47C43 (docs/40 §40.8, §40.16): a project's host latest-value kinds arrive on its `host`
- * channel. The legacy change stream (`/ws/sync`, `/ws/poll`) still delivers the same events until it
- * is retired, so both transports share the project's ledger of change-ring positions
- * (`tickets-channel-changes.ts`): whichever delivers an event first applies it, and the other copy is
- * dropped. There is no switch-over moment, so nothing published before the channel's `welcome` is
- * lost.
+ * channel. They share the project's ledger of change-ring positions (`tickets-channel-changes.ts`):
+ * whichever delivers an event first applies it, and another copy is dropped. A subscribe sends each
+ * topic's current value, so nothing published before the channel's `welcome` is lost.
  *
  * Each kind is a snapshot or a re-read nudge (§40.8): the server writes its state before it
  * publishes, so a coalesced value or a copy the ledger has forgotten costs at most one more read,
@@ -35,7 +33,7 @@ export const HOST_LATEST_KINDS: ReadonlySet<string> = new Set([
   'tool_capacity',
 ]);
 
-/** Whether the project takes `kind` from its host channel as well as the legacy stream. */
+/** Whether the project takes `kind` from its host channel. */
 export function isHostLatestKind(kind: string): boolean {
   return HOST_LATEST_KINDS.has(kind);
 }
@@ -64,17 +62,16 @@ export function parseHostLatestEvent(data: unknown): (ChangeEvent & { cursor: nu
 }
 
 export interface HostLatestChangesOptions {
-  /** Apply one event exactly as the legacy stream's consumer would. */
+  /** Apply one event through the project's change consumer. */
   deliver(response: PollResponse): void;
   /** The channel could not resume its cursor: re-read the host resources. */
   reset(): void;
 }
 
 /**
- * Follow the project's host latest values. The host channel is not checkout-scoped, like the legacy
- * stream, which also carries every store's host kinds; the server withholds from a remote caller the
- * kinds `/ws/sync` withholds. An older server whose values name no ring epoch delivers nothing here,
- * and the legacy stream keeps delivering.
+ * Follow the project's host latest values. The host channel is not checkout-scoped: it carries every
+ * store's host kinds, and the server withholds pairing requests and code-plugin status from a remote
+ * caller that may not see them. An older server whose values name no ring epoch delivers nothing here.
  */
 export function followHostLatestChanges(
   channel: RealtimeChannel,

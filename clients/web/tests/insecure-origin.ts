@@ -56,7 +56,8 @@ export async function insecureOriginProxy(
     installProjectWebSocketBridge(
       { httpServer: server },
       (_project, terminal) => `${socketBase}/terminals/${terminal}/attach?secret=${terminalServer.secret}`,
-      () => `${socketBase}/ws/sync?secret=${terminalServer.secret}`,
+      // The channel resolver: the bridge sets each channel's own path and binds the checkout scope.
+      () => `${socketBase}/rt/tickets/ws?secret=${terminalServer.secret}&checkout=${terminalServer.checkoutId}`,
     );
   }
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

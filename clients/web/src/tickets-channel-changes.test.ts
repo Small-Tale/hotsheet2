@@ -6,10 +6,10 @@ import {
   createChangeCursorLedger,
   followTicketsChannel,
   isTicketsChannelKind,
-  legacyChannelFilter,
   parseTicketsChannelEvent,
   ringReplayPage,
   TICKETS_STORE_EVENTS_TOPIC,
+  unclaimedChanges,
 } from './tickets-channel-changes';
 
 /** A scripted tickets socket with the browser's shape. Synthetic data only. */
@@ -119,9 +119,9 @@ describe('tickets channel change kinds (HS2-44YMZ1)', () => {
     expect(ledger.claim('R1', 2)).toBe(false);
   });
 
-  it('drops only the legacy tickets events already claimed, never an overflow or unpositioned page', () => {
+  it('drops only the replayed tickets events already claimed, never an overflow or unpositioned page', () => {
     const ledger = createChangeCursorLedger();
-    const filter = legacyChannelFilter(ledger);
+    const filter = unclaimedChanges(ledger);
     const unpositioned: ChangeEvent = { kind: 'updated', store: 'S1', id: 'ticket-4', slug: 'SYN-4' };
     ledger.claim('R1', 5);
     const page: PollResponse = {
@@ -220,7 +220,7 @@ describe('ring replay pages (HS2-X5ARXN)', () => {
   it('feeds the shared ledger, so a change another transport applied is not reconciled again', () => {
     const ledger = createChangeCursorLedger();
     expect(ledger.claim('R1', 10)).toBe(true);
-    const page = legacyChannelFilter(ledger)(ringReplayPage(reply([change(10), change(11)]), ring));
+    const page = unclaimedChanges(ledger)(ringReplayPage(reply([change(10), change(11)]), ring));
     expect(page.events).toEqual([change(11)]);
   });
 });

@@ -8,7 +8,6 @@ import { type HostHealthSnapshot, parseHostHealth, parseHostHealthSnapshot } fro
 import { HOST_HEALTH_SNAPSHOT_TOPIC, parseServerMessage } from '../src/realtime-protocol';
 import { diskGrowthFixture, hostHealthFixture, LONG_WORKTREE_LABEL } from '../src/ux-demo/host-health-fixtures';
 import { desktopApp } from './desktop-draft-files-fixture';
-import { idleLegacyChangePoll } from './legacy-change-poll-idle';
 import { openUpstreamSocket, proxyFetch } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 import { startScreenOpenProject, waitForStartScreen } from './start-screen';
@@ -58,9 +57,6 @@ test('HS2-5K3XFW visible Stats uses host health snapshots without re-reading and
       const snapshot = parseHostHealth(await response.json());
       await route.fulfill({ response, json: redactHost(snapshot, 'Synthetic Stats baseline') });
     });
-    // While the client still runs its legacy change stream, it idles: the host channel below carries
-    // the invalidation (HS2-SEZK6F).
-    await idleLegacyChangePoll(page);
     await page.routeWebSocket(
       (url) => url.pathname === `${prefix}/rt/host/ws`,
       (browser) => {

@@ -5,7 +5,6 @@ import type { FullTicket, LiveStateList } from '../src/api';
 import { parseServerMessage } from '../src/realtime-protocol';
 import { defined } from '../src/test-defined';
 import { desktopApp } from './desktop-draft-files-fixture';
-import { idleLegacyChangePoll } from './legacy-change-poll-idle';
 import { openUpstreamSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 import { startScreenOpenProject, waitForStartScreen } from './start-screen';
@@ -39,9 +38,6 @@ test('HS2-5K3XFW visible Stats reads live agent state over the host channel and 
     page.on('request', (request) => {
       if (new URL(request.url()).pathname === `${prefix}/live-state`) liveStateReads++;
     });
-    // While the client still runs its legacy change stream, it idles, so the visible update proves
-    // delivery from the real host channel (HS2-SEZK6F).
-    await idleLegacyChangePoll(page);
     await page.routeWebSocket(
       (url) => url.pathname === `${prefix}/rt/host/ws`,
       (browser) => {

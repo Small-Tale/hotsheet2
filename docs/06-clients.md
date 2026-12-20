@@ -399,9 +399,9 @@ any other session gets 404 and is never offered Remote Project (HS2-HBM3JN). The
 dialog shows the host's JSON error or a readable message for its status. It never
 shows a raw parser error for a reply that is not JSON. The same session opens a
 paired server's projects there: `/__hotsheet/project-api/remote:*`, the remote members
-of both change multiplexers and their WebSockets need the local grant, because a
+of the channel mux and their channel WebSockets need the local grant, because a
 cross-server tab rides the host owner's peer credentials. Any other session gets 404,
-a closed subscription or a refused upgrade (HS2-F04J42).
+a closed virtual socket or a refused upgrade (HS2-F04J42).
 
 **Remote project open (HS2-3HC9HT).** A remote browser opens projects through
 `POST /__hotsheet/remote/projects/open` rather than the local
@@ -2488,9 +2488,9 @@ checkout name>`, where the host is the machine name the peer last reported on th
   the attempt settles. The status clears when Keychain answers or the placeholder closes.
   Selection changes cancel the old status request. Credential entry stays in macOS.
   Selecting a project tab, and the window's `online` event for every project, wake a stream
-  that is backing off: it retries at once and its backoff starts over, through the main-thread
-  stream and the change-stream worker alike (a `wake` worker message). A live stream ignores a
-  wake, so a wake never adds a request or timer of its own (HS2-ZTAJ1R).
+  that is backing off: it wakes every channel of the project's server, which retries at once and
+  starts its backoff over (docs/40 §40.18). A live channel ignores a wake, so a wake never adds a
+  request or timer of its own (HS2-ZTAJ1R).
   A project that remains unavailable stays in the tab bar with a red title and error icon;
   selecting it explains the cause in plain language and offers Retry and Close Tab (HS2-ZKAVZZ).
   Known causes each get their own title, explanation, and primary action: the folder was moved or
@@ -2543,7 +2543,7 @@ checkout name>`, where the host is the machine name the peer last reported on th
   still reported promptly. An instance (same pid, URL, and start time) verified healthy in the
   last 10 s is reused without another request, so a burst of project opens or reconnects does
   not re-probe; a failed forward forgets that verification before re-supervising (HS2-TANE0V).
-  The shared Hono bridge handles `POST /__hotsheet/change-mux/poll`,
+  The shared Hono bridge handles
   `POST /__hotsheet/remote/projects/open`, and `GET /__hotsheet/remote/projects/migration-jobs`
   with its registered route validation and access rules (HS2-HPFVMH).
   When an HTTP browser auth forward rejects with the initiating browser request's own
@@ -2617,9 +2617,9 @@ checkout name>`, where the host is the machine name the peer last reported on th
   build hashes its content-hashed script and stylesheet names, so the same source yields the same
   id, and the development server uses one id per process. The page reads the id of the bundle it
   loaded. The host (the production host from its pinned `dist/index.html`, the Vite dev bridge
-  from its process id) adds an optional `client_build` field to every `subscribed` and
-  `closed` answer on the multiplexed change WebSocket. A host restart always drops that socket,
-  and each reconnect re-subscribes, so the page hears the current build without a timer or a
+  from its process id) adds an optional `client_build` field to each channel socket's first
+  `welcome` (docs/40 §40.18). A host restart always drops that socket, and each reconnect
+  receives a new `welcome`, so the page hears the current build without a timer or a
   visibility request. Older pages ignore the field, and older hosts omit it. When both ids are
   known and differ, the shell shows the informational, dismissible `ClientUpdateNoticeBanner`
   ("A newer version of Hot Sheet is available") with Dismiss and Reload. It never reloads by
@@ -2628,15 +2628,14 @@ checkout name>`, where the host is the machine name the peer last reported on th
   project session, still reloads, because the recovery copies restore drafts when their editors
   reopen. Dismissal is global and keyed on the loaded and served pair, so a later host build
   announces again. The connection details dialog shows the loaded and served client bundles
-  beside the host-selected server build. When the opt-in change-stream worker owns the bridge
-  socket, it relays the announcement to each page as a versioned `client-build` message, after
-  its `ready` and only when the build changes; a SharedWorker also gives it to tabs that connect
-  later (HS2-WHW3M1).
+  beside the host-selected server build. A channel socket relayed through the SharedWorker
+  carries the same `welcome` to its tab (docs/40 §40.20); the legacy worker's `client-build`
+  message (HS2-WHW3M1) was removed with HS2-S17XGB.
   The host keeps each opened project's session only in its process memory, so a restarted host
   answers an open page's project requests with 404 "Project session is not open." while the
   detached server still holds the checkout and its terminals (HS2-6DPA11). The page recovers
-  without a reload: when a local project's change stream gets that answer (directly, or as the
-  project's 404 inside the change multiplex), the page reopens the project's root through
+  without a reload: when a local project's tickets channel long poll gets that answer (the bridge
+  refuses the channel socket of a project it holds no session for), the page reopens the project's root through
   `/__hotsheet/projects/open`, as a reload would. The checkout id is the project's path
   identity, so the tab, its API path, and its terminals stay the same. The stream then retries
   at once, and its resync re-reads the project's collections. One reopen runs at a time per
@@ -3491,87 +3490,31 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   no effort support hide that control and
   omit effort entirely from subsequent turn requests. Connection refresh and transcript updates share the existing
   replay-safe WebSocket/long-poll stream—this surface adds no timer or simple polling.
-  When a bridge advertises `changeMuxPath`, each open project's primary transport uses the
-  credential-free `/__hotsheet/change-mux/ws` browser bridge. One long-poll handshake establishes the replay cursor and
-  one zero-wait replay after the socket opens closes the subscribe race; an idle healthy
-  socket issues no further requests. Disconnects, rejected upgrades, and older servers
-  fall back through `/ws/poll`, replay the missing cursor span, and retry WebSocket with
-  capped exponential backoff. Each backoff window is long-polled rather than slept
-  (HS2-BX4MCH): a page that returns early with events is followed by another long poll
-  for the rest of the window, so a later event is delivered at once instead of waiting out
-  the backoff. Only an empty early page (a server that ignores the poll timeout) sleeps
-  for the rest of the window.
-  The backoff delay is also the replay long-poll's timeout, so it
-  resets once a socket has stayed open and caught up for 10 s. Otherwise a quiet project's
-  every reconnect (a server restart or dev rebuild) grew it toward 30 s, and every open
-  project then held a 30 s replay at once, filling the browser's six HTTP/1.1 connections to
-  the origin and stalling ordinary requests. A socket that drops sooner keeps backing off.
+  Each open project takes its change events from its real-time channels (docs/40 §40.16 to
+  §40.20): the checkout-scoped `tickets` channel, the `host` channel and Terminal control's
+  `terminal` channel, over the WebSocket with the genuine long poll as fallback. HS2-S17XGB removed
+  the legacy change stream (`/ws/sync`, `/ws/poll`), the bridge's change mux
+  (`/__hotsheet/change-mux/{ws,poll}`, `changeMuxPath`) and the legacy change-stream worker
+  transport (docs/40 §40.21). The existing local-mutation barrier, acknowledgement suppression,
+  reset recovery and event consumers receive the same `PollResponse` batches from every channel,
+  and a bounded ledger of change-ring positions applies each change once (HS2-44YMZ1).
   The bridge refuses a project WebSocket path it cannot resolve (no open session, unreachable
   server) with an immediate 404 instead of leaving the upgrade pending until the client's
-  2 s handshake timeout (HS2-CNWHW3). Replay refreshes ticket state only when it carries a ticket
-  invalidation or overflow; an empty replay after a rejected upgrade does not wake the
-  workspace. The existing local-mutation barrier,
-  acknowledgement suppression, overflow recovery, and event consumers receive the same
-  `PollResponse` batches regardless of which transport delivered them.
-  A changed server epoch triggers one authoritative refresh and establishes the new
-  replay position, even when the new server has reached the same cursor or a higher
-  one (HS2-BMBWF9). The main thread and change-stream worker preserve the epoch with
-  the last applied cursor on worker restart or fallback. With an older server that
-  omits the epoch, a cursor rewind also triggers a refresh.
-  **Read-to-handshake continuity (HS2-SQKJYG).** A project's ticket reads and its stream's
-  first handshake run in either order, and the handshake only reports the current cursor.
-  Each ticket-collection read records the server's `X-Hotsheet-Change-Cursor` stamp. When
-  the first handshake's cursor is above the lowest stamp of a read made before it, or a
-  read that finishes later was stamped below it, the stream owner replays that span once
-  with a zero-wait `/ws/poll?since=<stamp>` and schedules the ordinary change refresh only
-  when the span holds an unacknowledged ticket change (or the replay overflowed or failed).
-  An idle start, where the stamp equals the handshake cursor, issues no extra request and
-  no second ticket read, so paged and continuation state stays as loaded. The check runs on
-  the main thread off the `initial` resync, so worker and main-thread streams share it; a
-  server without the header keeps the earlier behavior.
-  Without the legacy stream, the checkout-scoped tickets channel's `welcome` names the change-ring
-  position it was served at, and the span replays over `/rt/tickets/poll` instead of `/ws/poll`
-  (HS2-X5ARXN, docs/40 §40.19).
-  **Multiplexed long-poll (HS2-6W1NNF).** A local bridge that serves
-  `POST /__hotsheet/change-mux/poll` advertises it as `changeMuxPath` in its project-open
-  response. Every project with that path then sends its `/ws/poll` requests through one
-  shared per-origin, per-tab request, on the main thread and in the worker alike. Projects
-  whose WebSockets keep failing therefore hold one browser connection instead of one each.
-  Each project's transport still owns its own cursor, replay, gap checks, backoff, and sink;
-  only the HTTP request is shared.
-  The request carries `{version: 1, client, polls: [{project, since?, timeout_ms}]}`. The
-  bridge forwards each poll to that project's upstream `/ws/poll`, keeping its `checkout=`
-  presence and capping the requested wait at the same 55 seconds as the native route
-  (HS2-DETC2H). It answers with the first completion plus any others that land within 50 ms,
-  and aborts the rest. An aborted poll consumes nothing, because a cursor advances only on a
-  delivered page.
-  A poll that arrives, or a project that closes, while a request is in flight replaces that
-  request with one carrying every waiting project and its remaining deadline. Projects
-  without an answer stay waiting. An upstream error status rejects only that project, and a
-  failed shared request rejects every project it carried; each transport then backs off on
-  its own bounded schedule.
-  Version skew: an older bridge does not advertise the path, so its projects poll directly.
-  A bridge answering 400, 404, 405, or 501, an unsupported or empty answer, or more than 64
-  waiting projects switches that multiplexer permanently to direct per-project polls. An
-  older server behind a new bridge surfaces as that project's own error, as before. Direct
-  fallback in the page, dedicated worker, and shared worker admits at most four browser
-  polls at once per origin. While no other poll waits for a slot, each project holds one
-  genuine long poll for the caller's whole window, so an idle project sends one request
-  per window. Under contention (more waiting projects than slots, or another tab or worker
-  queued for a slot) each poll is capped at one second and queued projects rotate in
-  arrival order; a held full-window poll yields its slot after a one-second minimum turn
-  and is reissued with the same cursor, so the server replays anything it missed. A tab or
-  worker that must wait announces it on a `BroadcastChannel` so holders elsewhere yield
-  (HS2-EZN3NY). Abort and supersede remove obsolete work. A capped poll that held
-  its second and came back empty is not the end of the caller's long poll: the project
-  re-queues behind the others and keeps polling until its own deadline. Before, the
-  transport took that empty page for a full window and slept out the rest of its retry
-  window, up to 30 s, without polling, so a terminal halt could appear many seconds late
-  (HS2-AZ11V9). An empty page that returns well before its timeout (a server that ignores
-  it) still resolves, so this never becomes a tight loop. A page therefore always has a
-  change poll in flight: browser tests never wait for Playwright's `networkidle`. They wait on
-  the state they need, or on the other requests settling with the `/ws/poll` and
-  `/__hotsheet/change-mux/poll` long polls excluded (HS2-V94A8M). Origin-scoped Web Locks
+  2 s handshake timeout (HS2-CNWHW3).
+  **Read-to-handshake continuity (HS2-SQKJYG, HS2-X5ARXN).** A project's ticket reads and its
+  stream's first handshake run in either order. Each ticket-collection read records the server's
+  `X-Hotsheet-Change-Cursor` stamp. The checkout-scoped tickets channel's `welcome` names the
+  change-ring position it was served at; a read stamped below it replays that span once over
+  `/rt/tickets/poll` (docs/40 §40.19). An idle start, where the stamp equals the watermark, issues
+  no extra request and no second ticket read, so paged and continuation state stays as loaded.
+  **Long-poll slots (HS2-GDF4ZJ, HS2-EZN3NY).** Every channel long poll takes one of the origin's
+  four direct-poll slots (`realtime-poll-slots.ts` over `change-poll-slots.ts`). While no other
+  poll waits for a slot, a poll holds its slot for its whole window; under contention each poll is
+  capped at one second, a held poll yields after a one-second turn and is reissued with the same
+  cursor, and a context that must wait announces it on a `BroadcastChannel`. A page therefore
+  always has a change poll in flight: browser tests never wait for Playwright's `networkidle`. They
+  wait on the state they need, or on the other requests settling with the channel long polls
+  excluded (HS2-V94A8M). Origin-scoped Web Locks
   share those four slots across independent tabs and workers, including when SharedWorker
   is unavailable. A closed tab releases its locks (HS2-GDF4ZJ). A context without Web
   Locks (a plain-HTTP origin is not a secure context) or whose Web Locks implementation
@@ -3592,49 +3535,12 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   `BroadcastChannel` scope, so it could not join the origin's leases anyway. A context that has to wait announces it, and holders yield after the one-second
   minimum turn. Waiting sends no requests: it wakes on a release, an expiry, or an abort.
   Without `BroadcastChannel` either, a context cannot see the others and holds one slot.
-  **Multiplexed WebSocket (HS2-QJR1K6).** Projects sharing a bridge use one browser
-  WebSocket. Versioned subscribe/unsubscribe frames add and remove projects without closing
-  the others; every acknowledgement and live event carries its project id and subscription
-  token, so a late frame from a replaced subscription is ignored. The bridge groups projects
-  by authenticated server instance and tab, opens one upstream `/ws/sync` with repeated
-  `checkout=` values, and routes store-tagged events to the projects that use that store.
-  Successful source add, remove, and relink requests refresh the open projects' store ids;
-  each event uses current membership rather than the ids copied when a tab subscribed.
-  An unknown store, or a project whose membership is being refreshed, receives safe broad
-  delivery until its map is current (`HS2-NWKJ08`).
-  Adding or removing a project opens the replacement upstream before closing the old one;
-  the overlapping interval preserves continuity, and each project discards duplicate cursors.
-  If an older server rejects repeated checkouts, the bridge uses individual upstream sockets
-  for that server while retaining the shared browser socket.
-  The browser's per-project transport still owns its own cursor, catchup poll, replay,
-  overflow recovery, and bounded delivery queue. A bridge that rejects or does not answer the
-  multiplexed upgrade falls back to the existing direct project WebSockets. A dropped shared socket
-  closes each virtual project socket, so each transport replays from its own cursor before
-  subscribing again. An upstream `overflow` frame reaches each project that shares
-  that upstream. The main-thread or worker transport obtains a fresh cursor and rebuilds
-  that project's projection before resubscribing (HS2-8H4ZTX). Cross-project delivery
-  and cursors remain isolated.
-  With the off-by-default `hotsheet.change-stream-worker` local setting, a SharedWorker
-  runs the transports for every open project across tabs of one origin when supported
-  (`HS2-NP7R42`). Each tab has its own port, transport state, cursor, delivery queue, and
-  client id. The tabs share one bridge WebSocket per endpoint; its version 2 frames identify
-  both client and project, while the bridge keeps separate upstream presence per client.
-  When WebSockets fail, version 2 change-mux polls carry a client id for every project poll,
-  so even two tabs watching the same project share one browser long-poll request without
-  merging presence or answers. The same setting lets the worker carry every tab's real-time
-  channel sockets on one channel mux socket per web host, and channel long polls always share
-  the four direct-poll slots (HS2-BR87BQ, docs/40 §40.20). Closing one tab only drops that tab's subscriptions. The
-  SharedWorker disposes ports that stop sending heartbeats; a stale port restarts from its
-  last applied cursor. Where SharedWorker is unavailable, a dedicated worker runs the tab's
-  transports; `hotsheet.change-stream-shared-worker=false` also selects this mode.
-  The worker posts only validated, ordered, coalesced change events. The main thread applies
-  them through the same consumer. A
-  version mismatch, an unavailable worker, a worker that does not report ready within 2 s, or
-  repeated crashes fall back to this main-thread stream; a crash restart replays from the last
-  applied cursor. Development builds only read `hotsheet.change-stream-worker-ready-timeout-ms`
-  to wait longer for a worker that Vite compiles on demand; worker-mode browser tests set it
-  (HS2-5598QK)
-  ([22](22-ui-responsiveness-profile.md#shared-change-stream-worker-prototype)).
+  **Sharing (HS2-BR87BQ).** Channel sockets share one browser socket per web host through the
+  channel mux, and with the off-by-default `hotsheet.change-stream-worker` local setting the
+  change-stream SharedWorker relays every tab's channel sockets on one mux socket per web host
+  (`hotsheet.change-stream-shared-worker=false` keeps the sharing to the tab). Closing one tab
+  only ends that tab's sockets (docs/40 §40.20,
+  [22](22-ui-responsiveness-profile.md#shared-change-stream-worker-prototype)).
   While the dialog is closed, streamed transcript/activity state remains retained but the
   conversation surface is not mounted and does not subscribe the application root to those
   high-frequency signals. Opening it projects the accumulated transcript in one pass; background
@@ -4386,9 +4292,8 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   its coalesced authoritative refresh. This prevents a ticket from remaining absent until an
   unrelated search merges it into client state (HS2-SJGRTK). Project switches abort the previous poll. Network failure retries
   with a fresh cursor and bounded exponential backoff without refreshing on every
-  failure; the first successful reconnect reconciles once. The server-side project
-  bridge retains legacy query authentication for `/ws/poll`, so a newer browser client
-  does not spin on immediate authentication failures from an older running server.
+  failure; the first successful reconnect reconciles once. The long poll is the tickets
+  channel's (docs/40 §40.16); HS2-S17XGB removed the client's legacy `/ws/poll` stream.
   Activity/presence events are deliberately outside this ticket-refresh lifecycle.
 
   The default `Queue` view is the active working set and intentionally excludes both

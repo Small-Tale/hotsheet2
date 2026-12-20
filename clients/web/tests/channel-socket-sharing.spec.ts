@@ -25,7 +25,7 @@ async function realBridge(server: { url: string; secret: string; checkoutId: str
     () => undefined,
     (project) => {
       if (project !== server.checkoutId) return undefined;
-      const target = new URL('/ws/sync', server.url);
+      const target = new URL('/rt/tickets/ws', server.url);
       target.protocol = 'ws:';
       target.searchParams.set('secret', server.secret);
       target.searchParams.set('checkout', project);
@@ -164,7 +164,6 @@ test('HS2-BR87BQ the app runs every channel of a tab on one socket without Share
   await context.addInitScript(() => {
     localStorage.setItem('hotsheet.change-stream-worker', 'true');
     localStorage.setItem('hotsheet.change-stream-shared-worker', 'false');
-    localStorage.setItem('hotsheet.legacy-change-stream', 'false');
   });
   const app = await desktopApp(context, baseURL!);
   const { server } = app;

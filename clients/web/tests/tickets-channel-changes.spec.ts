@@ -2,7 +2,6 @@ import { expect, type Locator, type Page, test, type TestInfo } from '@playwrigh
 import WebSocket from 'ws';
 
 import { desktopApp } from './desktop-draft-files-fixture';
-import { answerLegacyChangePoll } from './project-channels-fixture';
 import { openUpstreamSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 import { startScreenOpenProject, waitForStartScreen } from './start-screen';
@@ -41,7 +40,6 @@ test('HS2-44YMZ1 applies another writer’s ticket changes from the checkout-sco
     let active: WebSocket | undefined;
     const clients: (string | null)[] = [];
     const delivered: { kind: string; slug: string; cursor: number; epoch: string }[] = [];
-    await answerLegacyChangePoll(page, prefix);
     await page.routeWebSocket(
       (url) => url.pathname === `${prefix}/rt/tickets/ws`,
       (browser) => {
