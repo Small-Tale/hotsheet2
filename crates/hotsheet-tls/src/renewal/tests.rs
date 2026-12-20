@@ -419,3 +419,179 @@ fn hs2_msxyjn_concurrent_writers_never_lose_a_revocation() {
             .all(|info| info.role == Some(DeviceRole::ReadOnly))
     );
 }
+
+#[test]
+fn hs2_9rnvs5_a_browser_collects_its_renewal_once_and_the_first_handshake_still_retires() {
+    let (_dir, paths) = store();
+    let old = issue_device(&paths, "browser").unwrap();
+    let other = issue_device(&paths, "other").unwrap();
+    let now = wall();
+    // Nothing approved: nothing to collect, and nothing is recorded.
+    assert!(
+        collect_renewal(&paths, &old.fingerprint, now)
+            .unwrap()
+            .is_none()
+    );
+    request_renewal(&paths, &old.fingerprint, now).unwrap();
+    let approved = approve_renewal(&paths, "browser", now + 1).unwrap();
+
+    // Only the older leaf the approval replaces collects: not another device, not the new
+    // leaf, not an unknown fingerprint.
+    for stranger in [&other.fingerprint, &approved.fingerprint, &"0".repeat(64)] {
+        assert!(
+            collect_renewal(&paths, stranger, now + 2)
+                .unwrap()
+                .is_none()
+        );
+    }
+    let before = certificate_status(&paths, &old.fingerprint, now + 2)
+        .unwrap()
+        .unwrap();
+    assert!(before.ready);
+    assert_eq!(before.collected_at, None);
+
+    let material = collect_renewal(&paths, &old.fingerprint, now + 3)
+        .unwrap()
+        .unwrap();
+    assert_eq!(material.fingerprint, approved.fingerprint);
+    assert!(material.key_pem.expose().contains("PRIVATE KEY"));
+    assert_eq!(material.ca_pem, old.ca_pem);
+    let record = std::fs::read_to_string(paths.renewals()).unwrap();
+    assert!(record.contains("\"collected_at\""));
+    assert!(
+        !record.contains("PRIVATE KEY"),
+        "times and fingerprints only"
+    );
+
+    // One-time: a repeat, a PEM fetch and a host export are all refused.
+    assert!(matches!(
+        collect_renewal(&paths, &old.fingerprint, now + 4),
+        Err(TlsError::AlreadyCollected(name)) if name == "browser"
+    ));
+    assert!(matches!(
+        fetch_renewal(&paths, &old.fingerprint, now + 4),
+        Err(TlsError::AlreadyCollected(_))
+    ));
+    assert!(matches!(
+        export_renewal(&paths, "browser", now + 4),
+        Err(TlsError::AlreadyCollected(_))
+    ));
+    // The device learns it collected; nothing more waits for it.
+    let after = certificate_status(&paths, &old.fingerprint, now + 5)
+        .unwrap()
+        .unwrap();
+    assert!(!after.ready);
+    assert_eq!(after.collected_at, Some(now + 3));
+    assert_eq!(after.state, CertificateState::AwaitingDevice);
+    assert_eq!(
+        info(&paths, "browser", now + 5).state,
+        CertificateState::AwaitingDevice
+    );
+
+    // The first handshake with the imported leaf retires the old one, unchanged.
+    assert!(retire_if_renewed(&paths, &approved.fingerprint).unwrap());
+    assert!(load_revoked(&paths).contains(&old.fingerprint));
+    assert!(!paths.renewal_key("browser").exists());
+    assert!(
+        collect_renewal(&paths, &old.fingerprint, now + 6)
+            .unwrap()
+            .is_none()
+    );
+    let current = certificate_status(&paths, &approved.fingerprint, now + 6)
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.collected_at, None);
+    assert!(!current.ready);
+}
+
+#[test]
+fn hs2_9rnvs5_a_pem_fetch_or_host_export_consumes_the_p12_and_renewing_again_recovers() {
+    let (_dir, paths) = store();
+    let old = issue_device(&paths, "browser").unwrap();
+    let now = wall();
+
+    // A desktop binding's PEM fetch keeps retrying, but the key has left: no `.p12`.
+    approve_renewal(&paths, "browser", now).unwrap();
+    fetch_renewal(&paths, &old.fingerprint, now + 1)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        collect_renewal(&paths, &old.fingerprint, now + 2),
+        Err(TlsError::AlreadyCollected(_))
+    ));
+    assert!(
+        fetch_renewal(&paths, &old.fingerprint, now + 3)
+            .unwrap()
+            .is_some()
+    );
+
+    // Renew Certificate issues a fresh leaf and allows one collection of it.
+    let second = approve_renewal(&paths, "browser", now + 4).unwrap();
+    let collected = collect_renewal(&paths, &old.fingerprint, now + 5)
+        .unwrap()
+        .unwrap();
+    assert_eq!(collected.fingerprint, second.fingerprint);
+
+    // After a host export the device's `.p12` is refused too.
+    let third = approve_renewal(&paths, "browser", now + 6).unwrap();
+    assert!(
+        load_revoked(&paths).contains(&second.fingerprint),
+        "unused leaf revoked"
+    );
+    export_renewal(&paths, "browser", now + 7).unwrap();
+    assert!(matches!(
+        collect_renewal(&paths, &old.fingerprint, now + 8),
+        Err(TlsError::AlreadyCollected(_))
+    ));
+    assert!(retire_if_renewed(&paths, &third.fingerprint).unwrap());
+}
+
+#[test]
+fn hs2_9rnvs5_an_older_record_without_collected_at_still_reads() {
+    let (_dir, paths) = store();
+    let old = issue_device(&paths, "desk").unwrap();
+    let now = wall();
+    let approved = approve_renewal(&paths, "desk", now).unwrap();
+    // A record written before HS2-9RNVS5 carries no `collected_at`, and an unrecorded one
+    // is not written back.
+    let record = std::fs::read_to_string(paths.renewals()).unwrap();
+    assert!(!record.contains("collected_at"));
+    let status = certificate_status(&paths, &old.fingerprint, now)
+        .unwrap()
+        .unwrap();
+    assert!(status.ready);
+    assert_eq!(status.collected_at, None);
+    assert_eq!(
+        collect_renewal(&paths, &old.fingerprint, now + 1)
+            .unwrap()
+            .unwrap()
+            .fingerprint,
+        approved.fingerprint
+    );
+}
+
+#[test]
+fn hs2_9rnvs5_concurrent_collections_hand_the_key_out_once() {
+    let (_dir, paths) = store();
+    let old = issue_device(&paths, "browser").unwrap();
+    let now = wall();
+    approve_renewal(&paths, "browser", now).unwrap();
+    let results = std::thread::scope(|scope| {
+        let workers = (0..6)
+            .map(|_| scope.spawn(|| collect_renewal(&paths, &old.fingerprint, now + 1)))
+            .collect::<Vec<_>>();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let handed = results
+        .iter()
+        .filter(|result| matches!(result, Ok(Some(_))))
+        .count();
+    let refused = results
+        .iter()
+        .filter(|result| matches!(result, Err(TlsError::AlreadyCollected(_))))
+        .count();
+    assert_eq!((handed, refused), (1, 5));
+}

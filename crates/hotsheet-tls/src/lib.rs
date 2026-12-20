@@ -36,9 +36,9 @@ pub use pkcs12::{
 };
 pub use renewal::{
     CertificateInfo, CertificateState, DeviceRenewalStatus, HostCertificateInfo,
-    REMINDER_DAYS_LEFT, approve_renewal, certificate_status, export_renewal, fetch_renewal,
-    host_certificate, list_certificates, reminder_days_left, renew_host, request_renewal,
-    retire_if_renewed, set_device_role_seeded,
+    REMINDER_DAYS_LEFT, approve_renewal, certificate_status, collect_renewal, export_renewal,
+    fetch_renewal, host_certificate, list_certificates, reminder_days_left, renew_host,
+    request_renewal, retire_if_renewed, set_device_role_seeded,
 };
 
 /// Why a certificate operation failed.
@@ -67,6 +67,12 @@ pub enum TlsError {
         "the renewal for device {0} was already exported; run cert renew {0} to issue a fresh one (the unused one is revoked)"
     )]
     AlreadyExported(String),
+    /// HS2-9RNVS5: the device collected its renewal as a one-time `.p12` (or the key already
+    /// left by another path); renew again for another.
+    #[error(
+        "the renewal for device {0} was already collected; run cert renew {0} to issue a fresh one (the unused one is revoked)"
+    )]
+    AlreadyCollected(String),
     #[error("ACL: {0}")]
     Acl(#[from] serde_json::Error),
 }

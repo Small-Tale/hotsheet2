@@ -1,23 +1,16 @@
 import { Badge } from '@kerfjs/ui/badge';
-import { Button } from '@kerfjs/ui/button';
-import { rem, remify } from '@kerfjs/ui/css-values';
+import { rem } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { List } from '@kerfjs/ui/list';
 import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListHeader } from '@kerfjs/ui/list-header';
-import { ListInsetText } from '@kerfjs/ui/list-inset-text';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { RadioGroup } from '@kerfjs/ui/radio-group';
-import { Row } from '@kerfjs/ui/row';
-import { Spacer } from '@kerfjs/ui/spacer';
-import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
-import { TextField } from '@kerfjs/ui/text-field';
 import {
   Ban,
   Check,
   Clock,
-  Copy,
   Download,
   Eye,
   House,
@@ -54,6 +47,7 @@ import {
   type RemoteDeviceList,
   remoteDeviceSummary,
 } from '../remote-devices-model';
+import { CertificatePackageDialog } from './certificate-package-dialog';
 
 export interface RemoteDevicesSettingsProps {
   state?: RemoteDevicesState;
@@ -262,103 +256,39 @@ function renewalDownloadDialog(dialog: RenewalDownloadDialog, busy: readonly str
   const downloading = busy.includes(`certificate:${dialog.name}`),
     done = dialog.downloaded;
   return (
-    <DialogSurface
+    <CertificatePackageDialog
       label="Download Renewal"
-      describedBy={RENEWAL_DESCRIPTION_ID}
-      // The body owns no inset: prose sits on the title's 17px text edge through ListInsetText, and each
-      // control's own text column lands there through an 8px control inset, as in ConfirmationDialog.
-      bodyInset="none"
-      viewportGutter={remify(16)}
+      descriptionId={RENEWAL_DESCRIPTION_ID}
+      actions={{
+        close: ACTIONS.closeRenewalDownload.value,
+        confirm: ACTIONS.confirmRenewalDownload.value,
+        copy: ACTIONS.copyRenewalPassphrase.value,
+      }}
       rootAttributes={{
         ...NOTIFICATIONS_AND_LINKS_TARGETS.renewalDownloadDialog.attrs,
         'data-key': `renewal-download-${dialog.name}`,
         'data-certificate-name': dialog.name,
-        'data-renewal-download-state': done ? 'downloaded' : 'choosing',
-        'data-controlled-open': 'true',
       }}
-      footer={
-        done ? (
-          <Row vAlign="middle" gap="xs" flex>
-            <Button
-              type="button"
-              emphasis="secondary"
-              icon={<LucideIcon icon={Copy} name="copy" />}
-              action={ACTIONS.copyRenewalPassphrase.value}
-            >
-              Copy Passphrase
-            </Button>
-            <Spacer flex />
-            <Button type="button" tone="brand" action={ACTIONS.closeRenewalDownload.value}>
-              Done
-            </Button>
-          </Row>
-        ) : (
-          <Row vAlign="middle" gap="xs" flex>
-            <Button type="button" emphasis="secondary" action={ACTIONS.closeRenewalDownload.value}>
-              Cancel
-            </Button>
-            <Spacer flex />
-            <Button
-              type="button"
-              tone="brand"
-              icon={<LucideIcon icon={Download} name="download" />}
-              action={ACTIONS.confirmRenewalDownload.value}
-              loading={downloading}
-              disabled={downloading}
-            >
-              Download
-            </Button>
-          </Row>
-        )
+      description={`The renewed certificate for ${dialog.name} downloads once, in one format. Copy it privately to the device, import it there, then delete it.`}
+      choice={
+        <RadioGroup
+          label="Format"
+          name="renewal-download-format"
+          value={dialog.format}
+          choices={RENEWAL_FORMATS}
+          action={ACTIONS.chooseRenewalDownloadFormat.value}
+          disabled={downloading}
+        />
       }
-    >
-      {done ? (
-        <List gap="m">
-          <ListInsetText>
-            <Text flush id={RENEWAL_DESCRIPTION_ID}>
-              {`Downloaded ${done.fileName}. Import it on ${dialog.name} with this passphrase. It shows only now and is not saved, so copy it before you close this dialog.`}
-            </Text>
-          </ListInsetText>
-          <List controlInsets="rbl">
-            <TextField
-              label="Passphrase"
-              value={done.passphrase}
-              readOnly
-              autocomplete="off"
-              autocapitalize="off"
-              autocorrect="off"
-              spellcheck={false}
-              rootAttributes={{ 'data-renewal-passphrase': '' }}
-            />
-          </List>
-        </List>
-      ) : (
-        <List gap="m">
-          <ListInsetText>
-            <Text flush tone="quiet" id={RENEWAL_DESCRIPTION_ID}>
-              {`The renewed certificate for ${dialog.name} downloads once, in one format. Copy it privately to the device, import it there, then delete it.`}
-            </Text>
-          </ListInsetText>
-          <List controlInsets={writeError ? 'rl' : 'rbl'}>
-            <RadioGroup
-              label="Format"
-              name="renewal-download-format"
-              value={dialog.format}
-              choices={RENEWAL_FORMATS}
-              action={ACTIONS.chooseRenewalDownloadFormat.value}
-              disabled={downloading}
-            />
-          </List>
-          {writeError ? (
-            <ListInsetText sides="rbl">
-              <Text flush tone="danger" role="alert">
-                {writeError}
-              </Text>
-            </ListInsetText>
-          ) : null}
-        </List>
-      )}
-    </DialogSurface>
+      downloading={downloading}
+      error={writeError}
+      downloaded={
+        done && {
+          message: `Downloaded ${done.fileName}. Import it on ${dialog.name} with this passphrase. It shows only now and is not saved, so copy it before you close this dialog.`,
+          passphrase: done.passphrase,
+        }
+      }
+    />
   );
 }
 

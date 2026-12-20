@@ -522,6 +522,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "certificate-package-dialog",
+      "name": "CertificatePackageDialog",
+      "kind": "component",
+      "purpose": "Shared one-time .p12 dialog: what downloads (with an optional choice), then the generated passphrase in a read-only field with Copy Passphrase and Done (HS2-KQ8NEP, HS2-9RNVS5).",
+      "useWhen": [
+        "A password-protected certificate package downloads once and its passphrase must show once."
+      ],
+      "avoidWhen": [
+        "A download needs no passphrase; save it directly."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/certificate-package-dialog.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "change-evidence-dialog",
       "name": "ChangeEvidenceDialog",
       "kind": "component",
@@ -1036,6 +1057,48 @@
       ],
       "publicTokens": [],
       "source": "src/components/development-strategy-settings.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
+      "id": "device-certificate-banner",
+      "name": "DeviceCertificateBanner",
+      "kind": "component",
+      "purpose": "Banner for this browser's own mTLS device certificate: Renew Soon with Request Renewal, an approved renewal with Download Renewed Certificate…, or what happens next (HS2-9RNVS5).",
+      "useWhen": [
+        "This page reaches the server over its own client certificate and that certificate is in its reminder days, requested, approved or downloaded."
+      ],
+      "avoidWhen": [
+        "A desktop remote binding's certificate; the remote tab's approval reminder and automatic collection serve it."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/device-certificate-banner.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
+      "id": "device-certificate-dialog",
+      "name": "DeviceCertificateDialog",
+      "kind": "component",
+      "purpose": "Download Renewed Certificate…: a browser collects its approved renewal once as a password-protected .p12 and reads the passphrase once (HS2-9RNVS5).",
+      "useWhen": [
+        "This browser's own certificate has an approved renewal to download."
+      ],
+      "avoidWhen": [
+        "The host hands a renewal over for another device; App Settings → Devices → Download Renewal… does that."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/device-certificate-dialog.tsx",
       "geometry": {
         "margin": "none",
         "border": "child",

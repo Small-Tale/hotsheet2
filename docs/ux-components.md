@@ -2592,8 +2592,11 @@ synthetic data.
   popover. `AiToolSettings` shows discovered tools and their setup actions.
 - `Hs1MigrationDialog` and `Hs1MigrationBanner` present the existing HS1 migration flow.
   See [migration requirements](07-migration.md).
-- `RemoteDevicesSettings` handles browser pairing requests and paired devices. Native
-  device certificate bundle and QR enrollment are **planned** under HS2-KQ8NEP.
+- `RemoteDevicesSettings` handles browser pairing requests and paired devices. Its
+  Download Renewal… and a browser's `DeviceCertificateDialog` both compose
+  `CertificatePackageDialog`, which shows a one-time `.p12` passphrase (HS2-KQ8NEP, HS2-9RNVS5).
+  `DeviceCertificateBanner` shows this browser's own mTLS certificate reminder, request and
+  download states (HS2-9RNVS5). QR enrollment is **planned**.
   See [remote access requirements](08-distributed-and-remote.md).
 
 ### 8.3 Settings

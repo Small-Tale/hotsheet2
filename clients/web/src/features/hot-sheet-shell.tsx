@@ -202,6 +202,8 @@ export interface HotSheetShellDependencies {
   remotePlaceholders?: Signal<readonly RemoteTabPlaceholder[]>;
   /** The remote approval reminder for the current workspace, if one is due (HS2-4B0KSD). */
   remoteApprovalReminder?: (projectId: string | undefined) => ApprovalReminder | undefined;
+  /** This browser's own mTLS certificate banner, when it needs attention (HS2-9RNVS5). */
+  deviceCertificateBanner?: () => SafeHtml | undefined;
   /** Open remote projects whose server stopped answering (HS2-WNK73S). */
   remoteStreamsDown?: Signal<ReadonlySet<string>>;
   incompatibleServerName?: (project: Project) => string | undefined;
@@ -337,6 +339,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     desktopRemoteServers,
     remotePlaceholders = signal<readonly RemoteTabPlaceholder[]>([]),
     remoteApprovalReminder = () => undefined,
+    deviceCertificateBanner = () => undefined,
     remoteStreamsDown = signal<ReadonlySet<string>>(new Set()),
     incompatibleServerName = () => undefined,
     projectTabClaimClock,
@@ -1040,6 +1043,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
               const reminder = remoteApprovalReminder(current.id);
               return reminder && <RemoteApprovalReminderBanner reminder={reminder} />;
             })()}
+            {deviceCertificateBanner()}
             {RepositorySizeBanner({
               report: repositorySizeReport(current.id),
               dismissed: current.repositorySizeWarningDismissed,

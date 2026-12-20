@@ -493,9 +493,13 @@ async fn enforce_client_access(
 const READ_ONLY_REFUSAL_DRAIN: usize = 64 * 1024;
 
 fn read_only_request_allowed(method: &axum::http::Method, path: &str) -> bool {
-    // HS2-MSXYJN: a read-only device still asks for, and collects, its own renewal.
+    // HS2-MSXYJN: a read-only device still asks for, and collects, its own renewal, also as a
+    // one-time `.p12` (HS2-9RNVS5).
     if *method == axum::http::Method::POST
-        && matches!(path, "/cert-renewal" | "/cert-renewal/fetch")
+        && matches!(
+            path,
+            "/cert-renewal" | "/cert-renewal/fetch" | "/cert-renewal/fetch-p12"
+        )
     {
         return true;
     }

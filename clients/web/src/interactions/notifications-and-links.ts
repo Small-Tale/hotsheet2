@@ -5,6 +5,7 @@ import { createScope } from 'kerfjs/scope';
 import { Api } from '../api';
 import { browserRandomId } from '../browser-id';
 import type { createClientNotifications } from '../client-notifications';
+import { wireDeviceCertificateRenewal } from '../components/device-certificate-interactions';
 import { type NotificationView } from '../components/notification-navigation';
 import { wireNotificationSettings } from '../components/notification-settings-interactions';
 import {
@@ -19,6 +20,7 @@ import {
 import { type PermissionRuleFilters } from '../components/permission-rules-settings';
 import { wireRegisteredProjectsSettings } from '../components/registered-projects-settings-interactions';
 import { wireRemoteDevicesSettings } from '../components/remote-devices-settings-interactions';
+import type { DeviceCertificateRenewal } from '../features/device-certificate-renewal';
 import { focusMinimizedControl, nextFrames } from '../features/minimized-dialogs';
 import type { NotificationSettings } from '../features/notification-settings';
 import type { RegisteredProjects } from '../features/registered-projects';
@@ -138,6 +140,8 @@ export interface NotificationAndLinkInteractionsDependencies {
   readonly notificationSettings?: NotificationSettings;
   /** App Settings → Devices (HS2-DXM0YN); absent in compositions without it. */
   readonly remoteDevices?: RemoteDevices;
+  /** This browser's own certificate banner and its download dialog (HS2-9RNVS5). */
+  readonly deviceCertificate?: DeviceCertificateRenewal;
   readonly registeredProjects?: RegisteredProjects;
   /** The inspector's advisory process-claim notice actions (HS2-K7CZR2). */
   readonly handleAdvisoryAction: (action: AdvisoryAction) => Promise<void>;
@@ -204,6 +208,7 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
     cancelTicketLinkChoice,
     notificationSettings,
     remoteDevices,
+    deviceCertificate,
     registeredProjects,
     clientNotifications,
     handleAdvisoryAction,
@@ -1005,6 +1010,8 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
   if (notificationSettings) lifetime.add(wireNotificationSettings(document.body, notificationSettings));
   // App Settings → Devices (HS2-DXM0YN): the same handlers the catalog demo installs.
   if (remoteDevices) lifetime.add(wireRemoteDevicesSettings(document.body, remoteDevices));
+  // HS2-9RNVS5: this browser's certificate banner; the same handlers the catalog demo installs.
+  if (deviceCertificate) lifetime.add(wireDeviceCertificateRenewal(document.body, deviceCertificate));
   // App Settings → Projects (HS2-R806FZ): the same handlers the catalog demo installs.
   if (registeredProjects) lifetime.add(wireRegisteredProjectsSettings(document.body, registeredProjects));
   return () => {

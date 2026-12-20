@@ -9326,6 +9326,210 @@
       }
     },
     {
+      "id": "device-certificate-banner",
+      "name": "DeviceCertificateBanner",
+      "kind": "component",
+      "purpose": "Banner for this browser's own mTLS device certificate: Renew Soon with Request Renewal, an approved renewal with Download Renewed Certificate\u2026, or what happens next (HS2-9RNVS5).",
+      "source": "src/components/device-certificate-banner.tsx",
+      "publicExports": [
+        {
+          "name": "DeviceCertificateBanner"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/device-certificate-banner.tsx",
+        "src/components/device-certificate-interactions.ts",
+        "src/features/device-certificate-renewal.ts",
+        "src/device-certificate-model.ts"
+      ],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/device-certificate-banner.tsx",
+        "composition": "src/components/device-certificate-banner.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "This page reaches the server over its own client certificate and that certificate is in its reminder days, requested, approved or downloaded."
+        ],
+        "avoidWhen": [
+          "A desktop remote binding's certificate; the remote tab's approval reminder and automatic collection serve it."
+        ],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
+      "id": "device-certificate-dialog",
+      "name": "DeviceCertificateDialog",
+      "kind": "component",
+      "purpose": "Download Renewed Certificate\u2026: a browser collects its approved renewal once as a password-protected .p12 and reads the passphrase once (HS2-9RNVS5).",
+      "source": "src/components/device-certificate-dialog.tsx",
+      "publicExports": [
+        {
+          "name": "DeviceCertificateDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/device-certificate-dialog.tsx",
+        "src/components/device-certificate-interactions.ts",
+        "src/features/device-certificate-renewal.ts"
+      ],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/device-certificate-dialog.tsx",
+        "composition": "src/components/device-certificate-dialog.tsx"
+      },
+      "selection": {
+        "useWhen": ["This browser's own certificate has an approved renewal to download."],
+        "avoidWhen": [
+          "The host hands a renewal over for another device; App Settings \u2192 Devices \u2192 Download Renewal\u2026 does that."
+        ],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
+      "id": "certificate-package-dialog",
+      "name": "CertificatePackageDialog",
+      "kind": "component",
+      "purpose": "Shared one-time .p12 dialog: what downloads (with an optional choice), then the generated passphrase in a read-only field with Copy Passphrase and Done (HS2-KQ8NEP, HS2-9RNVS5).",
+      "source": "src/components/certificate-package-dialog.tsx",
+      "publicExports": [
+        {
+          "name": "CertificatePackageDialog"
+        }
+      ],
+      "sourceLinks": ["src/components/certificate-package-dialog.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/certificate-package-dialog.tsx",
+        "composition": "src/components/certificate-package-dialog.tsx"
+      },
+      "selection": {
+        "useWhen": ["A password-protected certificate package downloads once and its passphrase must show once."],
+        "avoidWhen": ["A download needs no passphrase; save it directly."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "remote-reconnecting-banner",
       "name": "RemoteReconnectingBanner",
       "kind": "component",

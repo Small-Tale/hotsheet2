@@ -2058,6 +2058,16 @@ Automation proves the package's contents, passphrase checks and the one-time exp
 6. Renewal: expire a test certificate as in the renewal steps above, choose Renew Certificate, then Download Renewal… → Certificate Package (.p12) → Download in App Settings → Devices. Confirm the dialog shows the passphrase once with Copy Passphrase, Done drops it, and the row turns to Waiting for Device. Import the renewal on the device with that passphrase and confirm its first connection retires the old certificate. Confirm `cert export <device> --bundle -` and a second Download now refuse with "already exported".
 7. Delete every test file and remove the test identities and profiles from each device.
 
+### A browser collects its renewed certificate (HS2-9RNVS5)
+
+Automation proves the route's identity rule, the one-time record and its interplay with PEM fetch and host export, the package contents, and retirement over a live mTLS socket (`crates/hotsheet-tls/src/renewal/tests.rs`, `crates/hotsheet-server/tests/mtls_renewal.rs`), and the banner and passphrase dialog through the real app with the page's device requests sent over a real client certificate (`clients/web/tests/browser-certificate-renewal.spec.ts`). Only a real browser proves that it presents its OS-installed certificate, imports the renewal and switches to it after a restart. No Hot Sheet listener serves the web client over mTLS yet, so these steps drive the device routes from the browser's developer console on the mTLS origin. On a host with `cert init --host <LAN address>` and an mTLS listener (`serve --bind 0.0.0.0:8787`), for Safari, Chrome and Firefox in turn:
+
+1. Issue a test certificate with `cert issue <device> --p12 <device>.p12`, import it as in "Import a device .p12 package" above (Keychain Access for Safari and Chrome, Firefox's certificate manager for Firefox), and open `https://<LAN address>:8787/cert-renewal`. Choose the certificate when asked and confirm the JSON names `<device>` with `"ready": false`.
+2. From the console on that origin run `await (await fetch('/cert-renewal', {method: 'POST'})).json()` and confirm `"state": "renewal_requested"`. On the host, confirm App Settings → Devices shows the row as Renewal Requested with a badge, then choose Renew Certificate.
+3. Run `await (await fetch('/cert-renewal/fetch-p12', {method: 'POST'})).json()`, save `p12_base64` as `<device>-renewal.p12` (for example `atob` into a Blob and an object URL), and note the passphrase. Confirm in the Network panel that the answer carries `Cache-Control: no-store`. Run the same call again and confirm 409 `already_collected`.
+4. Import the renewal with that passphrase into the same store, remove the old identity, and restart the browser. Open `https://<LAN address>:8787/cert-renewal` again, choose the new identity, and confirm `"state": "ok"` and an expiry about 90 days out. On the host, confirm the row is OK with the new fingerprint, and that the old identity (re-imported from step 1) now fails the handshake.
+5. Confirm the host log and `renewals.json` hold no passphrase or key material. Delete every test file and remove the test identities.
+
 ### Show in Drawer for a remote orchestrated project (HS2-6E32N4)
 
 Automated tests cover the peer's answers over real TLS and the client's routing with

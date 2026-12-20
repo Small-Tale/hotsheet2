@@ -1592,6 +1592,70 @@
       }
     },
     {
+      "key": "hotsheet-web:certificate-package-dialog",
+      "package": "hotsheet-web",
+      "id": "certificate-package-dialog",
+      "name": "CertificatePackageDialog",
+      "kind": "component",
+      "purpose": "Shared one-time .p12 dialog: what downloads (with an optional choice), then the generated passphrase in a read-only field with Copy Passphrase and Done (HS2-KQ8NEP, HS2-9RNVS5).",
+      "publicExports": [
+        {
+          "name": "CertificatePackageDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/certificate-package-dialog.tsx"
+      ],
+      "source": "src/components/certificate-package-dialog.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/certificate-package-dialog.tsx",
+        "composition": "src/components/certificate-package-dialog.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:change-evidence-dialog",
       "package": "hotsheet-web",
       "id": "change-evidence-dialog",
@@ -3154,6 +3218,139 @@
       "provenance": {
         "selection": "src/components/development-strategy-settings.tsx",
         "composition": "src/components/development-strategy-settings.tsx"
+      }
+    },
+    {
+      "key": "hotsheet-web:device-certificate-banner",
+      "package": "hotsheet-web",
+      "id": "device-certificate-banner",
+      "name": "DeviceCertificateBanner",
+      "kind": "component",
+      "purpose": "Banner for this browser's own mTLS device certificate: Renew Soon with Request Renewal, an approved renewal with Download Renewed Certificate…, or what happens next (HS2-9RNVS5).",
+      "publicExports": [
+        {
+          "name": "DeviceCertificateBanner"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/device-certificate-banner.tsx",
+        "src/components/device-certificate-interactions.ts",
+        "src/features/device-certificate-renewal.ts",
+        "src/device-certificate-model.ts"
+      ],
+      "source": "src/components/device-certificate-banner.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/device-certificate-banner.tsx",
+        "composition": "src/components/device-certificate-banner.tsx"
+      }
+    },
+    {
+      "key": "hotsheet-web:device-certificate-dialog",
+      "package": "hotsheet-web",
+      "id": "device-certificate-dialog",
+      "name": "DeviceCertificateDialog",
+      "kind": "component",
+      "purpose": "Download Renewed Certificate…: a browser collects its approved renewal once as a password-protected .p12 and reads the passphrase once (HS2-9RNVS5).",
+      "publicExports": [
+        {
+          "name": "DeviceCertificateDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/device-certificate-dialog.tsx",
+        "src/components/device-certificate-interactions.ts",
+        "src/features/device-certificate-renewal.ts"
+      ],
+      "source": "src/components/device-certificate-dialog.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/device-certificate-dialog.tsx",
+        "composition": "src/components/device-certificate-dialog.tsx"
       }
     },
     {

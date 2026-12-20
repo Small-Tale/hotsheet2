@@ -137,6 +137,8 @@ export interface HotSheetAppDependencies {
   /** HS2-77SRHC: the Orchestration view's Show All Decisions… dialog. */
   orchestrationDecisionsDialog: () => SafeHtml;
   milestoneDialog?: () => SafeHtml;
+  /** HS2-9RNVS5: this browser's Download Renewed Certificate… dialog, while open. */
+  deviceCertificateDialog?: () => SafeHtml | undefined;
   /** HS2-F27PB6: a worker's scoped Git status dialog, opened from its Workers card. */
   workerGitStatusDialog?: () => SafeHtml;
   composerAttachmentError: Signal<boolean>;
@@ -660,6 +662,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
         {commandDialogSurface()}
         {orchestrationDecisionsDialog()}
         {dependencies.milestoneDialog?.()}
+        {dependencies.deviceCertificateDialog?.()}
         {dependencies.workerGitStatusDialog?.()}
         <ConnectionDetailsSurface
           assessment={project()?.compatibility}

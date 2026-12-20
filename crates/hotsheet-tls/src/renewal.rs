@@ -12,6 +12,10 @@
 //!   ([`fetch_renewal`]), and only that leaf receives them. The first handshake with the new
 //!   leaf retires the older one ([`retire_if_renewed`]): it is revoked, its role dropped and
 //!   the waiting key deleted. A lost answer can therefore be fetched again.
+//! - A browser using an OS-installed certificate cannot store a renewal itself, so it collects
+//!   it as a password-protected `.p12` instead ([`collect_renewal`], HS2-9RNVS5). That handover
+//!   is one-time: it is recorded with the approval, a repeat is refused, and so is a later PEM
+//!   fetch. A `.p12` is likewise refused once the key left by a PEM fetch or a host export.
 //! - A device whose leaf already expired cannot authenticate, so the host exports the
 //!   approved renewal instead ([`export_renewal`], `cert export` or App Settings → Devices →
 //!   Download Renewal) and copies it by hand. The export is one-time (HS2-6GZ1XX): it is
@@ -118,6 +122,9 @@ pub struct DeviceRenewalStatus {
     pub renewal_requested_at: Option<i64>,
     /// An approved renewal waits for this device: fetch it.
     pub ready: bool,
+    /// HS2-9RNVS5: when this device collected the renewal as a one-time `.p12`; it then imports
+    /// it, and nothing more waits for it.
+    pub collected_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -149,6 +156,10 @@ struct Approved {
     /// HS2-6GZ1XX: when the host exported the approved leaf and key; one export per approval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     exported_at: Option<i64>,
+    /// HS2-9RNVS5: when the device collected the approved leaf and key as a one-time `.p12`
+    /// over its own connection. No further handover follows, in any format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    collected_at: Option<i64>,
 }
 
 fn load(paths: &Paths) -> Result<Renewals, TlsError> {
@@ -248,7 +259,10 @@ pub fn list_certificates(paths: &Paths, now: i64) -> Result<Vec<CertificateInfo>
             CertificateState::Revoked
         } else if let Some(approved) = approved {
             // HS2-6GZ1XX: once exported, the host waits for the device to import it.
-            if approved.old_expires_at <= now && approved.exported_at.is_none() {
+            if approved.old_expires_at <= now
+                && approved.exported_at.is_none()
+                && approved.collected_at.is_none()
+            {
                 CertificateState::ExportNeeded
             } else {
                 CertificateState::AwaitingDevice
@@ -331,11 +345,14 @@ pub fn certificate_status(
     let Some((name, old)) = owner_of(paths, &renewals, fingerprint)? else {
         return Ok(None);
     };
-    let (issued_at, expires_at) = match renewals
+    let approved = renewals
         .devices
         .get(&name)
-        .and_then(|renewal| renewal.approved.as_ref())
-    {
+        .and_then(|renewal| renewal.approved.as_ref());
+    let collected_at = approved
+        .filter(|_| old)
+        .and_then(|approved| approved.collected_at);
+    let (issued_at, expires_at) = match approved {
         Some(approved) if old => (approved.old_issued_at, approved.old_expires_at),
         _ => {
             let leaf = read_leaf(&paths.device_cert(&name))?
@@ -362,7 +379,8 @@ pub fn certificate_status(
         state,
         reminder_days_left,
         renewal_requested_at: if old { None } else { requested },
-        ready: old,
+        ready: old && collected_at.is_none(),
+        collected_at,
     }))
 }
 
@@ -453,6 +471,7 @@ fn approve_renewal_unlocked(
                 new_fingerprint: renewed.fingerprint.clone(),
                 delivered_at: None,
                 exported_at: None,
+                collected_at: None,
             }),
         },
     );
@@ -492,6 +511,8 @@ fn waiting_material(paths: &Paths, name: &str) -> Result<DeviceCert, TlsError> {
 
 /// The approved renewal for the device presenting `fingerprint`, which must be the older
 /// leaf the approval replaces. Any other leaf, this device's new one included, gets `None`.
+/// It can be fetched again until the new leaf is first used, unless the device collected it
+/// as a one-time `.p12` ([`collect_renewal`]): then [`TlsError::AlreadyCollected`].
 pub fn fetch_renewal(
     paths: &Paths,
     fingerprint: &str,
@@ -509,16 +530,66 @@ fn fetch_renewal_unlocked(
     let Some((name, true)) = owner_of(paths, &renewals, fingerprint)? else {
         return Ok(None);
     };
-    let material = waiting_material(paths, &name)?;
-    if let Some(approved) = renewals
+    let approved = renewals
         .devices
         .get_mut(&name)
-        .and_then(|renewal| renewal.approved.as_mut())
+        .and_then(|renewal| renewal.approved.as_mut());
+    if approved
+        .as_ref()
+        .is_some_and(|approved| approved.collected_at.is_some())
+    {
+        return Err(TlsError::AlreadyCollected(name));
+    }
+    let material = waiting_material(paths, &name)?;
+    if let Some(approved) = approved
         && approved.delivered_at.is_none()
     {
         approved.delivered_at = Some(now);
         save(paths, &renewals)?;
     }
+    Ok(Some(material))
+}
+
+/// The device presenting `fingerprint` collects its approved renewal once, to package it as a
+/// password-protected `.p12` (HS2-9RNVS5): a browser using an OS-installed certificate cannot
+/// store a renewal itself. The same identity rule as [`fetch_renewal`]: only the older leaf the
+/// approval replaces, `None` for any other. The collection is recorded at `now` under the TLS
+/// lock, so two requests can never both receive the key. It is refused with
+/// [`TlsError::AlreadyCollected`] once the key left this approval by any path: a `.p12`
+/// collection, a PEM fetch or a host export. The host's Renew Certificate issues a fresh one.
+pub fn collect_renewal(
+    paths: &Paths,
+    fingerprint: &str,
+    now: i64,
+) -> Result<Option<DeviceCert>, TlsError> {
+    crate::with_lock(paths, || collect_renewal_unlocked(paths, fingerprint, now))
+}
+
+fn collect_renewal_unlocked(
+    paths: &Paths,
+    fingerprint: &str,
+    now: i64,
+) -> Result<Option<DeviceCert>, TlsError> {
+    let mut renewals = load(paths)?;
+    let Some((name, true)) = owner_of(paths, &renewals, fingerprint)? else {
+        return Ok(None);
+    };
+    let Some(approved) = renewals
+        .devices
+        .get_mut(&name)
+        .and_then(|renewal| renewal.approved.as_mut())
+    else {
+        return Ok(None);
+    };
+    if approved.collected_at.is_some()
+        || approved.delivered_at.is_some()
+        || approved.exported_at.is_some()
+    {
+        return Err(TlsError::AlreadyCollected(name));
+    }
+    let material = waiting_material(paths, &name)?;
+    approved.collected_at = Some(now);
+    save(paths, &renewals)?;
     Ok(Some(material))
 }
 
@@ -544,6 +615,10 @@ fn export_renewal_unlocked(paths: &Paths, name: &str, now: i64) -> Result<Device
     };
     if approved.exported_at.is_some() {
         return Err(TlsError::AlreadyExported(name.to_string()));
+    }
+    // HS2-9RNVS5: the device already collected the key itself as a one-time `.p12`.
+    if approved.collected_at.is_some() {
+        return Err(TlsError::AlreadyCollected(name.to_string()));
     }
     let material = waiting_material(paths, name)?;
     approved.exported_at = Some(now);

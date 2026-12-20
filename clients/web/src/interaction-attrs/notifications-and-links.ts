@@ -106,6 +106,12 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   confirmRenewalDownload: action('confirm-renewal-download'),
   closeRenewalDownload: action('close-renewal-download'),
   copyRenewalPassphrase: action('copy-renewal-passphrase'),
+  /** HS2-9RNVS5: this browser's own certificate banner and its Download Renewed Certificate… dialog. */
+  requestDeviceCertificateRenewal: action('request-device-certificate-renewal'),
+  openDeviceCertificateDownload: action('open-device-certificate-download'),
+  confirmDeviceCertificateDownload: action('confirm-device-certificate-download'),
+  closeDeviceCertificateDownload: action('close-device-certificate-download'),
+  copyDeviceCertificatePassphrase: action('copy-device-certificate-passphrase'),
   setClientCertificateRole: action('set-client-certificate-role'),
   revokeClientCertificate: action('revoke-client-certificate'),
   renewHostCertificate: action('renew-host-certificate'),
@@ -129,4 +135,6 @@ export const NOTIFICATIONS_AND_LINKS_TARGETS = {
   notificationRuleDialog: attr('data-dialog-component', 'notification-rule-dialog'),
   /** HS2-KQ8NEP: App Settings → Devices → Download Renewal…. */
   renewalDownloadDialog: attr('data-dialog-component', 'renewal-download-dialog'),
+  /** HS2-9RNVS5: a browser's Download Renewed Certificate…. */
+  deviceCertificateDialog: attr('data-dialog-component', 'device-certificate-dialog'),
 } as const;

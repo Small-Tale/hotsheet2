@@ -22821,37 +22821,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required:
-                  - file_name
-                  - media_type
-                  - p12_base64
-                  - passphrase
-                  - friendly_name
-                  - fingerprint
-                  - algorithm
-                properties:
-                  file_name:
-                    description: The suggested file name, <name>-renewal.p12.
-                    type: string
-                  media_type:
-                    type: string
-                    enum:
-                      - application/x-pkcs12
-                  p12_base64:
-                    description: The PKCS#12 archive, standard base64.
-                    type: string
-                  passphrase:
-                    description: The generated passphrase (six groups of four lowercase base32 characters).
-                    type: string
-                  friendly_name:
-                    description: The private key's friendly name, the device name.
-                    type: string
-                  fingerprint:
-                    description: SHA-256 of the renewed certificate's DER, hex.
-                    type: string
-                  algorithm:
-                    type: string
+                $ref: '#/components/schemas/CertificatePackage'
         default:
           description:
             Manager credential missing, host access required, mTLS not initialized, no approved renewal (no_renewal),
@@ -22938,7 +22908,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/RenewedCertificate'
         default:
-          description: certificate_required, or no_renewal (409) when nothing waits for this certificate.
+          description:
+            certificate_required, no_renewal (409) when nothing waits for this certificate, or already_collected (409)
+            once the device collected it as a one-time .p12.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /cert-renewal/fetch-p12:
+    post:
+      operationId: fetch_renewed_device_certificate_p12
+      summary: Collect an approved renewal once as a password-protected PKCS#12 package (HS2-9RNVS5)
+      description:
+        Download Renewed Certificate for a browser using an OS-installed certificate, which cannot store PEM itself.
+        Answers only over mTLS and only to the certificate the approval replaces, like POST /cert-renewal/fetch, and is
+        refused with the same codes before approval. One-time; the collection is recorded with the approval, so a
+        repeat, or a request after a PEM fetch or host export handed the key out, gets 409 already_collected, and a PEM
+        fetch after it gets the same. The host's Renew Certificate issues a fresh one. The server generates the
+        passphrase for this answer alone; neither is stored or logged, and the answer is never cached. The first
+        handshake with the imported certificate revokes the older one. Read-only certificates may collect.
+      responses:
+        '200':
+          description:
+            The package and its passphrase, with Cache-Control no-store, Pragma no-cache and X-Content-Type-Options
+            nosniff.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificatePackage'
+        default:
+          description:
+            certificate_required without a device certificate, no_renewal (409) when nothing waits for this certificate,
+            or already_collected (409) once the key was handed out.
           content:
             application/json:
               schema:
@@ -24941,6 +24948,7 @@ components:
         - reminder_days_left
         - renewal_requested_at
         - ready
+        - collected_at
       properties:
         name:
           type: string
@@ -24962,8 +24970,52 @@ components:
             - 'null'
           format: int64
         ready:
-          description: An approved renewal waits for this certificate; collect it with POST /cert-renewal/fetch.
+          description:
+            An approved renewal waits for this certificate; collect it with POST /cert-renewal/fetch or, once, POST
+            /cert-renewal/fetch-p12.
           type: boolean
+        collected_at:
+          description:
+            When this certificate collected its renewal as a one-time .p12 (HS2-9RNVS5); nothing more waits for it.
+          type:
+            - integer
+            - 'null'
+          format: int64
+    CertificatePackage:
+      description:
+        A renewed device certificate, its private key and the project CA as a password-protected PKCS#12 package, with
+        the passphrase generated for this answer alone (HS2-KQ8NEP, HS2-9RNVS5).
+      type: object
+      required:
+        - file_name
+        - media_type
+        - p12_base64
+        - passphrase
+        - friendly_name
+        - fingerprint
+        - algorithm
+      properties:
+        file_name:
+          description: The suggested file name, <name>-renewal.p12.
+          type: string
+        media_type:
+          type: string
+          enum:
+            - application/x-pkcs12
+        p12_base64:
+          description: The PKCS#12 archive, standard base64.
+          type: string
+        passphrase:
+          description: The generated passphrase (six groups of four lowercase base32 characters).
+          type: string
+        friendly_name:
+          description: The private key's friendly name, the device name.
+          type: string
+        fingerprint:
+          description: SHA-256 of the renewed certificate's DER, hex.
+          type: string
+        algorithm:
+          type: string
     RenewedCertificate:
       description: An approved renewal, answered only to the certificate it replaces (HS2-MSXYJN).
       type: object

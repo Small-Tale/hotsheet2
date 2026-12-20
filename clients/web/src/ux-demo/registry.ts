@@ -23,6 +23,7 @@ import { demoModule as automationSettings } from './automation-settings-demo';
 import { demoModule as awayDigest } from './away-digest-demo';
 import { demoModule as bootFailureScreen } from './boot-failure-screen-demo';
 import { demoModule as bulkTicketDialog } from './bulk-ticket-dialog-demo';
+import { demoModule as certificatePackageDialog } from './certificate-package-dialog-demo';
 import { demoModule as changeEvidenceDialog } from './change-evidence-dialog-demo';
 import { demoModule as choiceCard } from './choice-card-demo';
 import { demoModule as claimBackendDialog } from './claim-backend-dialog-demo';
@@ -48,6 +49,8 @@ import { demoModule as cpuCoreMeter } from './cpu-core-meter-demo';
 import type { DemoEntry, DemoModule } from './demo-module';
 import { demoModule as desktopRemoteDialog } from './desktop-remote-dialog-demo';
 import { demoModule as developmentStrategySettings } from './development-strategy-settings-demo';
+import { demoModule as deviceCertificateBanner } from './device-certificate-banner-demo';
+import { demoModule as deviceCertificateDialog } from './device-certificate-dialog-demo';
 import { demoModule as dialogLayout } from './dialog-layout-demo';
 import { demoModule as driveControl } from './drive-control-demo';
 import { demoModule as driveOptionsMenu } from './drive-options-menu-demo';
@@ -261,6 +264,7 @@ export const demoModules: readonly DemoModule[] = [
   projectSetupWarningBanner,
   remoteProjectPlaceholder,
   remoteApprovalReminderBanner,
+  deviceCertificateBanner,
   remoteReconnectingBanner,
   serverBuildNoticeBanner,
   sourceStaleNoticeBanner,
@@ -337,6 +341,8 @@ export const demoModules: readonly DemoModule[] = [
   notificationChannelDialog,
   notificationRuleDialog,
   remoteDevicesSettings,
+  certificatePackageDialog,
+  deviceCertificateDialog,
   projectGeneralSettings,
   projectTimeZoneSetting,
   settingScopeControl,

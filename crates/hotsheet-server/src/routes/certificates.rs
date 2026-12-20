@@ -2,8 +2,10 @@
 //!
 //! A device asks, and collects, over its own mTLS connection: `GET /cert-renewal` (its own
 //! certificate's lifetime), `POST /cert-renewal` (ask the host) and `POST /cert-renewal/fetch`
-//! (the approved leaf and key, answered only to the older leaf the approval replaces). The
-//! verified handshake fingerprint is the only identity these routes accept.
+//! (the approved leaf and key, answered only to the older leaf the approval replaces).
+//! `POST /cert-renewal/fetch-p12` (HS2-9RNVS5) hands a browser using an OS-installed
+//! certificate the same renewal once, as a password-protected `.p12`. The verified handshake
+//! fingerprint is the only identity these routes accept.
 //!
 //! The host manages certificates beside paired sessions, with the same manager check:
 //! `/remote-auth/owner/certificates/{name}` (renew, role, revoke) and
@@ -47,6 +49,11 @@ fn storage(error: TlsError) -> ApiError {
             "this renewal was already downloaded; choose Renew Certificate to issue a fresh one (the downloaded one is revoked)",
         )
         .with_code("already_exported"),
+        TlsError::AlreadyCollected(_) => ApiError::new(
+            StatusCode::CONFLICT,
+            "this renewal was already collected; the host chooses Renew Certificate to issue a fresh one (the collected one is revoked)",
+        )
+        .with_code("already_collected"),
         error => {
             tracing::warn!("certificate storage failed: {error}");
             ApiError::new(
@@ -182,13 +189,7 @@ pub(crate) async fn device_fetch(
     let renewed = blocking(move || {
         hotsheet_tls::fetch_renewal(&paths, &fingerprint, now)
             .map_err(storage)?
-            .ok_or_else(|| {
-                ApiError::new(
-                    StatusCode::CONFLICT,
-                    "no approved renewal waits for this certificate",
-                )
-                .with_code("no_renewal")
-            })
+            .ok_or_else(no_renewal)
     })
     .await?;
     announce(&state);
@@ -204,6 +205,46 @@ pub(crate) async fn device_fetch(
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
+}
+
+fn no_renewal() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "no approved renewal waits for this certificate",
+    )
+    .with_code("no_renewal")
+}
+
+/// Download Renewed Certificate (HS2-9RNVS5): the presenting device's approved renewal, once,
+/// as a password-protected `.p12` in the [`P12Export`] shape. A browser using an OS-installed
+/// certificate cannot store PEM itself, so it imports this archive instead. The identity rule
+/// is [`device_fetch`]'s: only the older certificate the approval replaces, refused with the
+/// same codes before approval. The collection is recorded under the TLS lock: a repeat, or a
+/// request after a PEM fetch or host export handed the key out, is refused with 409
+/// `already_collected`, and the host's Renew Certificate recovers. The answer is never cached;
+/// the passphrase is generated for it alone and neither is logged or kept.
+pub(crate) async fn device_fetch_p12(
+    State(state): State<AppState>,
+    fingerprint: Option<Extension<CertificateFingerprint>>,
+) -> Result<Response, ApiError> {
+    let fingerprint = presenting(fingerprint)?;
+    let now = crate::routes::remote_auth::now(&state);
+    let paths = state.tls_paths();
+    let export = blocking(move || {
+        // Generated before the collection is recorded, so a failing random source consumes
+        // nothing.
+        let passphrase = hotsheet_tls::generate_passphrase().map_err(|error| {
+            tracing::warn!("could not generate a .p12 passphrase: {error}");
+            storage_failed()
+        })?;
+        let device = hotsheet_tls::collect_renewal(&paths, &fingerprint, now)
+            .map_err(storage)?
+            .ok_or_else(no_renewal)?;
+        p12_export(device, passphrase)
+    })
+    .await?;
+    announce(&state);
+    Ok(p12_response(export))
 }
 
 fn named(name: &str) -> Result<String, ApiError> {
@@ -358,7 +399,8 @@ pub(crate) async fn owner_export(
     Ok(response)
 }
 
-/// Download Renewal as `.p12` (HS2-KQ8NEP): the answer of [`owner_export_p12`].
+/// Download Renewal as `.p12` (HS2-KQ8NEP): the answer of [`owner_export_p12`], and of the
+/// device's own [`device_fetch_p12`] (HS2-9RNVS5).
 #[derive(Serialize)]
 pub(crate) struct P12Export {
     /// The suggested file name, `<name>-renewal.p12`.
@@ -391,12 +433,6 @@ pub(crate) async fn owner_export_p12(
     let name = named(&name)?;
     let now = crate::routes::remote_auth::now(&state);
     let paths = state.tls_paths();
-    let failed = || {
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "certificate storage failed",
-        )
-    };
     let export = blocking(move || {
         if !paths.is_initialized() {
             return Err(storage(TlsError::NotInitialized));
@@ -404,26 +440,46 @@ pub(crate) async fn owner_export_p12(
         // Generated before the export is recorded, so a failing random source consumes nothing.
         let passphrase = hotsheet_tls::generate_passphrase().map_err(|error| {
             tracing::warn!("could not generate a .p12 passphrase: {error}");
-            failed()
+            storage_failed()
         })?;
         let device = hotsheet_tls::export_renewal(&paths, &name, now).map_err(storage)?;
-        let p12 = hotsheet_tls::package_device(&device, passphrase.expose()).map_err(|error| {
-            tracing::warn!("could not package a renewal as .p12: {error}");
-            failed()
-        })?;
-        use base64::Engine as _;
-        Ok(P12Export {
-            file_name: hotsheet_tls::p12_file_name(&device.name, true),
-            media_type: hotsheet_tls::P12_MEDIA_TYPE,
-            p12_base64: base64::engine::general_purpose::STANDARD.encode(p12).into(),
-            passphrase,
-            friendly_name: device.name.clone(),
-            fingerprint: device.fingerprint,
-            algorithm: hotsheet_tls::P12_ALGORITHM,
-        })
+        p12_export(device, passphrase)
     })
     .await?;
     announce(&state);
+    Ok(p12_response(export))
+}
+
+fn storage_failed() -> ApiError {
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "certificate storage failed",
+    )
+}
+
+/// Package a handed-over renewal under `passphrase` in the [`P12Export`] shape.
+fn p12_export(
+    device: hotsheet_tls::DeviceCert,
+    passphrase: hotsheet_sync::secret::SecretString,
+) -> Result<P12Export, ApiError> {
+    let p12 = hotsheet_tls::package_device(&device, passphrase.expose()).map_err(|error| {
+        tracing::warn!("could not package a renewal as .p12: {error}");
+        storage_failed()
+    })?;
+    use base64::Engine as _;
+    Ok(P12Export {
+        file_name: hotsheet_tls::p12_file_name(&device.name, true),
+        media_type: hotsheet_tls::P12_MEDIA_TYPE,
+        p12_base64: base64::engine::general_purpose::STANDARD.encode(p12).into(),
+        passphrase,
+        friendly_name: device.name.clone(),
+        fingerprint: device.fingerprint,
+        algorithm: hotsheet_tls::P12_ALGORITHM,
+    })
+}
+
+/// A `.p12` answer is JSON that is never cached or sniffed.
+fn p12_response(export: P12Export) -> Response {
     let mut response = Json(export).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -432,7 +488,7 @@ pub(crate) async fn owner_export_p12(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    Ok(response)
+    response
 }
 
 /// Re-sign the host leaf with the same CA; the mTLS listener uses it from its next handshake.

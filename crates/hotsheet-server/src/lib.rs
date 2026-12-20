@@ -3650,6 +3650,11 @@ pub fn app(state: AppState) -> Router {
             "/cert-renewal/fetch",
             post(routes::certificates::device_fetch),
         )
+        // HS2-9RNVS5: a browser's one-time `.p12` of the same renewal.
+        .route(
+            "/cert-renewal/fetch-p12",
+            post(routes::certificates::device_fetch_p12),
+        )
         // GitHub authenticates with its per-hook HMAC, never the local server bearer.
         .route(
             "/webhooks/github/{connection_id}",

@@ -508,17 +508,52 @@ again.
   pair against its reviewed CA and stores it through the registry's private secret store. The
   binding keeps its origin and identity, and its revision advances with a same-identity review
   entry. The next connection uses the new certificate.
+- **A browser collects a `.p12` once (HS2-9RNVS5).** A browser using an OS-installed client
+  certificate cannot store PEM itself. `POST /cert-renewal/fetch-p12` answers it with the same
+  identity rule as `/fetch` (only the older certificate the approval replaces, by its verified
+  handshake fingerprint; `no_renewal` before approval). The answer has the `.p12` export's shape
+  (HS2-KQ8NEP): the archive in base64, `<name>-renewal.p12`, and a passphrase the server generates
+  for this answer alone, with `Cache-Control: no-store`, `Pragma: no-cache` and `nosniff`. Neither
+  is stored or logged.
+  - **One-time.** The collection is recorded with the approval (`collected_at` in `renewals.json`,
+    a time only, absent in older records) under the TLS lock, so two requests can never both
+    receive the key. The key leaves an approval by one path only: a repeat `.p12`, or a `.p12`
+    after a desktop binding's PEM fetch or the host's export, is refused with 409
+    `already_collected`. A PEM fetch or host export after a `.p12` collection is refused the same
+    way. A PEM fetch alone still retries until the first handshake, as above. The host's Renew
+    Certificate issues a fresh certificate, revokes the unused one, and allows one more
+    collection; a download whose answer is lost is recovered the same way.
+  - **What the device sees.** `GET /cert-renewal` carries `collected_at`, and `ready` turns false
+    once the `.p12` is collected, so a desktop binding never tries a PEM fetch that would be
+    refused. A read-only certificate may collect.
+  - **The browser's banner.** A page whose requests reach the server over its own client
+    certificate reads `GET /cert-renewal` once when it loads over HTTPS. Any refusal, such as a
+    paired session through the browser host, hides the banner; nothing polls. In the certificate's
+    reminder days a banner names the certificate and its expiry, with Request Renewal. After a
+    request it says the host approves it in App Settings → Devices. After approval it offers
+    Download Renewed Certificate…, which opens a dialog that says what downloads, with Cancel
+    leading and Download trailing. The page saves the file through a one-off object URL. The
+    dialog then shows the passphrase once in a read-only field with Copy Passphrase and Done, and
+    says to import the file into the computer's or browser's certificate store and restart the
+    browser. The passphrase is shown only there: it never reaches a toast, and the page drops it
+    when the dialog closes. A refusal (already downloaded) shows in the dialog and asks the host
+    to renew again. Afterwards the banner reads Import the renewed certificate. The dialog shares
+    its component (`CertificatePackageDialog`) with Download Renewal….
+  - **Where the page comes from.** No Hot Sheet listener serves the web client over the mTLS
+    listener today. The browser host serves it over HTTPS without a client certificate (§8.2.2),
+    so on that page the banner stays hidden. The route serves any mTLS client, such as `curl
+--cert` or a page served from the mTLS origin.
 - **Retirement.** The first handshake with the new certificate revokes the older one, drops its
-  ACL entry and deletes the waiting key. Until then a lost answer can be fetched again.
-  Revoking a device mid-renewal revokes both certificates.
+  ACL entry and deletes the waiting key. Until then a lost answer can be fetched again, unless a
+  browser collected it as a `.p12`. Revoking a device mid-renewal revokes both certificates.
 - **An expired device** cannot authenticate, so it cannot collect its renewal. Its row shows
   Export Needed after approval. The host hands the renewal over as the private pairing bundle
   (`hotsheet-pairing-bundle/v1`, the device certificate, its key and the CA) and copies it to the
   device. The device imports it with `remote review ... --credentials-file <file>` or the
   desktop's Import Pairing Bundle, and its first connection retires the old certificate. A device
   that imports a client identity itself (a phone, Keychain Access, a browser) takes the same export
-  as a password-protected `.p12` instead (HS2-KQ8NEP, below). HS2-9RNVS5 follows HS2-KQ8NEP for a
-  browser device's renewal.
+  as a password-protected `.p12` instead (HS2-KQ8NEP, below). A browser whose certificate still
+  works collects its renewal as a one-time `.p12` itself (HS2-9RNVS5, above).
 - **Download Renewal (HS2-6GZ1XX)** is the same export from App Settings → Devices, in a browser
   or the desktop app, and `hotsheet-cli cert export <name> --bundle <file>` (or `cert renew <name>
 --bundle <file>`) is its headless path. Both run one workflow:

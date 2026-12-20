@@ -111,6 +111,8 @@ import {
   requiredIntegration,
   selectDevelopmentStrategy,
 } from '../components/development-strategy-settings-interactions';
+import { DeviceCertificateBanner } from '../components/device-certificate-banner';
+import { DeviceCertificateDialog } from '../components/device-certificate-dialog';
 import {
   allowIntegrationWith,
   changeIntegrationAllowField,
@@ -211,6 +213,7 @@ import {
 import { listenForDesktopRecovery } from '../desktop-recovery-flush';
 import { syncDesktopWindowTheme } from '../desktop-window-theme';
 import { developmentStrategyTagSuggestions } from '../development-strategy-tags';
+import { deviceCertificateNotice, deviceCertificateReadable } from '../device-certificate-model';
 import { draftFiles } from '../draft-file-recovery';
 import { flushDraftInputs } from '../draft-input-coalescing';
 import { type PendingDrawerTab } from '../drawer-tab-order';
@@ -229,6 +232,7 @@ import { createCommandSchedulesController } from '../features/command-schedules'
 import { createCommandsController } from '../features/commands';
 import { createConversationArchiveController } from '../features/conversation-archive';
 import { createCorruptTicketRecoveryController } from '../features/corrupt-ticket-recovery';
+import { createDeviceCertificateRenewal } from '../features/device-certificate-renewal';
 import { createDriveConversationsController } from '../features/drive-conversations';
 import { createFeatureAreasController } from '../features/feature-areas';
 import { createFollowUpLinkController } from '../features/follow-up-link';
@@ -420,6 +424,7 @@ import { entryOf } from '../record-entry';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { formatRelativeTime } from '../relative-time';
 import { requestBrowserRenewal } from '../remote-auth-client';
+import { deviceTime } from '../remote-devices-model';
 import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from '../remote-host-health';
 import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from '../remote-live-states';
 import {
@@ -2602,6 +2607,10 @@ export async function startHotSheetWebClient(
     }
   });
   const remoteDevices = createRemoteDevices({ onForbidden: () => void browserGrants.refresh(), showToast });
+  // HS2-9RNVS5: this browser's own mTLS certificate. One read when the page loads over HTTPS, the only
+  // connection that can carry a client certificate; anything but an answer leaves the banner hidden.
+  const deviceCertificate = createDeviceCertificateRenewal({ showToast });
+  if (deviceCertificateReadable(window.location.protocol)) void deviceCertificate.load();
   effect(() => {
     if (selectedSettingsCategory.value === 'devices' && Boolean(project())) remoteDevices.start();
     else remoteDevices.stop();
@@ -8818,6 +8827,12 @@ export async function startHotSheetWebClient(
         approvalReminders.reminder(BROWSER_APPROVAL_SCOPE)
       );
     },
+    deviceCertificateBanner: () => {
+      const notice = deviceCertificateNotice(deviceCertificate.status.value, Date.now() / 1000, (seconds) =>
+        deviceTime(seconds),
+      );
+      return notice && <DeviceCertificateBanner notice={notice} busy={deviceCertificate.busy.value} />;
+    },
     remoteStreamsDown,
     incompatibleServerName: (target) => {
       if (!serverProtocolNotices.requiresRebuild(target.apiPath)) return undefined;
@@ -8963,6 +8978,21 @@ export async function startHotSheetWebClient(
     workerGitStatusDialog: () => (
       <WorkerGitStatusDialog state={workerGitStatus.dialog.value} compact={viewportMobile.value} />
     ),
+    deviceCertificateDialog: () => {
+      const dialog = deviceCertificate.dialog.value,
+        status = deviceCertificate.status.value;
+      return (
+        dialog &&
+        status && (
+          <DeviceCertificateDialog
+            name={status.name}
+            dialog={dialog}
+            downloading={deviceCertificate.busy.value}
+            error={deviceCertificate.error.value}
+          />
+        )
+      );
+    },
     milestoneDialog: () => (
       <MilestoneDialog
         state={milestoneWorkspace.dialog.value}
@@ -10200,6 +10230,7 @@ export async function startHotSheetWebClient(
     terminalLimitsSettings,
     notificationSettings,
     remoteDevices,
+    deviceCertificate,
     orchestrationSettings: orchestrationSurface.settings,
     projectTimeZoneSettings,
     orchestrationTemplates: orchestrationSurface.templates,
