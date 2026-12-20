@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 
 // The workspace grid's ticket sidebar sits on the sidebar's normal surface, not the sunken work
 // surface (HS2-ZJX00P), and its list view keeps the 8px side inset the column view has, so the
@@ -112,11 +113,6 @@ async function mockProject(page: Page) {
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -127,6 +123,8 @@ async function mockProject(page: Page) {
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo' });
   await page.goto('/');
   await openMockedProject(page);
   await expect(page.locator('[data-ticket-slug="HS2-GROUP1"]').first()).toBeVisible();

@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -111,11 +112,6 @@ async function mockProject(page: Page, initialCommands = commands) {
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -125,6 +121,8 @@ async function mockProject(page: Page, initialCommands = commands) {
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo' });
 }
 
 /** The right edges of every section and group arrow and every command row's trailing type icon, in CSS pixels. */

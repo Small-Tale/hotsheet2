@@ -4,6 +4,7 @@ import { matchesSearchExpression } from '../src/advanced-search';
 import type { TicketRow } from '../src/api';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { waitForSettledMotion } from './settled-motion';
 
 /**
@@ -206,9 +207,10 @@ async function openSearchDemo(page: Page) {
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
     if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
     return route.fulfill({ status: 404, json: { error: 'not mocked' } });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo' });
   await page.setViewportSize({ width: 1800, height: 800 });
   await page.goto('/');
   await openMockedProject(page);
@@ -592,9 +594,9 @@ test('keeps the project identity readable beside expanded search at 680px', asyn
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
     if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
     return route.fulfill({ status: 404, json: { error: 'not mocked' } });
   });
+  await mockProjectChannels(page, { project: 'demo' });
   await page.setViewportSize({ width: 680, height: 720 });
   await page.goto('/');
   await openMockedProject(page);

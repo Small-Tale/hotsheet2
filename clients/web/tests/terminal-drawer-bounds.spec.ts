@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
+import { mockProjectChannels } from './project-channels-fixture';
 import { waitForSettledMotion } from './settled-motion';
 
 // HS2-0PF13V: the drawer grid sizes its tiles from the measured drawer bounds. A re-render that
@@ -92,7 +93,6 @@ async function installWorkspace(page: Page) {
       return route.continue();
     }
     const rest = defined(api[2]);
-    if (rest.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
     if (rest.endsWith('/providers'))
       return route.fulfill({
         json: [
@@ -135,6 +135,8 @@ async function installWorkspace(page: Page) {
     if (request.method() === 'GET') return route.fulfill({ json: [] });
     return route.fulfill({ status: 204 });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'a', sockets: false });
 }
 
 const drawer = (page: Page) => page.locator('[data-component="terminal-drawer"]');

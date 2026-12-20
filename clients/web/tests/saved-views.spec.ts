@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { waitForSettledMotion } from './settled-motion';
 
 const project = {
@@ -103,13 +104,10 @@ async function mockSavedViews(page: Page) {
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     return route.continue();
   });
-  await page.routeWebSocket(/\/__hotsheet\/project-api\/[^/]+\/ws\/sync(?:\?.*)?$/, () => undefined);
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'saved-views' });
   // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
   await routeEmptyJobs(page);
   return () => views;

@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { KEYBOARD_SHORTCUTS, shortcutDef } from '../src/keyboard-shortcuts';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
+import { mockProjectChannels } from './project-channels-fixture';
 
 // End-to-end coverage for the view/panel and tab-cycling keyboard shortcuts (HS2-9SHYWD). `ControlOrMeta`
 // maps to Cmd on macOS and Ctrl elsewhere — exactly the app's `mod` modifier — so the same presses
@@ -116,10 +117,6 @@ async function installFixture(page: import('@playwright/test').Page) {
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -131,6 +128,9 @@ async function installFixture(page: import('@playwright/test').Page) {
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo-checkout' });
+  await mockProjectChannels(page, { project: 'other-checkout' });
   await routeAllFeaturesOn(page);
 }
 
@@ -434,8 +434,6 @@ for (const apple of [true, false]) {
       });
     }, apple);
     await installFixture(page);
-    // Keep the real sync client connected without a zero-delay polling fallback in this HTTP fixture.
-    await page.routeWebSocket(/\/__hotsheet\/project-api\/[^/]+\/ws\/sync(?:\?.*)?$/, () => undefined);
     await page.goto('/');
     await page.getByRole('button', { name: 'Open Project' }).click();
     await page.getByRole('button', { name: 'Local Project' }).click();

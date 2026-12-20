@@ -4,6 +4,7 @@ import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { phoneBack, phoneTopReader } from './phone-stack';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketsJson } from './ticket-page-fixture';
 
 /**
@@ -132,11 +133,6 @@ async function mockProjects(page: Page, mutations: Record<string, unknown>[] = [
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
     if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll')) {
-      // A genuine long poll that answers with no change (HS2-Q8WF64 issues no polling of its own).
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-    }
     if (path.endsWith('/tickets') && call.method() === 'GET')
       return route.fulfill({ json: ticketsJson(call, tickets) });
     if (path.endsWith('/tickets') && call.method() === 'POST' && projectId) {
@@ -196,6 +192,9 @@ async function mockProjects(page: Page, mutations: Record<string, unknown>[] = [
     if (!path.startsWith('/__hotsheet/')) return route.continue();
     return route.fulfill({ status: 404, json: { error: `Unhandled ${call.method()} ${path}` } });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'alpha-project' });
+  await mockProjectChannels(page, { project: 'beta-project' });
 }
 
 async function openComposer(page: Page) {

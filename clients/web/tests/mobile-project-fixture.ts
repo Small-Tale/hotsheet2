@@ -107,6 +107,10 @@ export async function openDemoProject(
     featureSettings?: unknown;
     /** The project channels to mock (both by default); a spec that mocks its host channel names `tickets`. */
     channels?: readonly ('tickets' | 'host')[];
+    /** The channel `welcome`'s `heartbeat_ms`; 0 for a page whose fake clock jumps (HS2-SEZK6F). */
+    channelHeartbeatMs?: number;
+    /** Hold the client's legacy change socket open while it runs, for standby's freshness (HS2-SEZK6F). */
+    legacySocket?: boolean;
   } = {},
 ) {
   let repositoryInitialized = false;
@@ -215,12 +219,6 @@ export async function openDemoProject(
             ? populated.standbySettings.put(request.postDataJSON())
             : populated.standbySettings.get(),
       });
-    if (path.endsWith('/ws/poll') && populated.pollDown?.())
-      return route.fulfill({ status: 503, json: { error: 'Server unavailable' } });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     if (path.endsWith('/terminals'))
       return route.fulfill({
         json: withTerminal ? terminals : [],
@@ -240,10 +238,12 @@ export async function openDemoProject(
   // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
   await routeEmptyJobs(page);
   // HS2-AD0BXV: the project's change events arrive on its mocked channels, as they will once the
-  // legacy `/ws/sync` and `/ws/poll` stream is gone.
+  // legacy change stream is gone.
   const channels = await mockProjectChannels(page, {
     down: populated.pollDown,
     ...(populated.channels ? { channels: populated.channels } : {}),
+    ...(populated.channelHeartbeatMs === undefined ? {} : { heartbeatMs: populated.channelHeartbeatMs }),
+    ...(populated.legacySocket ? { legacySocket: true } : {}),
   });
   await page.goto('/');
   // A start screen that never appears fails with the boot's diagnostics (HS2-C10P75).

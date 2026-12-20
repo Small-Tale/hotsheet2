@@ -4,6 +4,7 @@ import { appRequests } from './app-requests';
 import { openGlobalDashboard } from './global-dashboards';
 import { capabilities } from './mobile-project-fixture';
 import { phoneTopView } from './phone-stack';
+import { mockProjectChannels } from './project-channels-fixture';
 
 // HS2-2609BW: the workspace grid ticket rail's project switcher lists open projects directly and
 // gathers minimized ones under a final Minimized Projects submenu. The shipped app restores four
@@ -76,7 +77,6 @@ async function installProjects(page: Page) {
     },
     { roots: projects.map((item) => item.root) },
   );
-  await page.routeWebSocket(/\/ws\/sync(?:\?.*)?$/, () => undefined);
   await page.route(appRequests, async (route) => {
     const request = route.request(),
       path = decodeURIComponent(new URL(request.url()).pathname);
@@ -90,7 +90,6 @@ async function installProjects(page: Page) {
     if (path === '/__hotsheet/remotes') return route.fulfill({ json: [] });
     const item = projects.find((candidate) => path.startsWith(`/__hotsheet/project-api/${candidate.id}/`));
     if (!item) return path.startsWith('/__hotsheet/') ? route.fulfill({ status: 404, json: {} }) : route.continue();
-    if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
     if (path.endsWith('/providers'))
       return route.fulfill({
         json: [
@@ -119,6 +118,10 @@ async function installProjects(page: Page) {
       return route.fulfill({ json: [] });
     return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'alpha-project' });
+  await mockProjectChannels(page, { project: 'beta-project' });
+  await mockProjectChannels(page, { project: 'gamma-project' });
 }
 
 test.use({ deviceScaleFactor: 2 });

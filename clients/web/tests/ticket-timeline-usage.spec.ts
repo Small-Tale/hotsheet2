@@ -4,6 +4,7 @@ import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { openTicketOnPhone, ticketReader } from './phone-stack';
+import { mockProjectChannels } from './project-channels-fixture';
 
 // HS2-ZA7W6E / HS2-J14225: the Timeline tab shows the AI tokens and models recorded in each
 // phase gap next to the elapsed time, and the ticket's per-model total below the rail.
@@ -148,10 +149,6 @@ async function mockProject(page: Page, usageResponse: unknown = usage) {
         },
       });
     }
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     if (path.endsWith('/repository/status'))
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
@@ -163,6 +160,8 @@ async function mockProject(page: Page, usageResponse: unknown = usage) {
     if (path.endsWith('/ai-settings')) return route.fulfill({ json: {} });
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo' });
 }
 
 for (const width of [1280, 768, 390]) {

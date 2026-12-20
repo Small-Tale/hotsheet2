@@ -4,6 +4,7 @@ import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { phoneReaderViews, ticketSurface } from './phone-stack';
+import { mockProjectChannels } from './project-channels-fixture';
 
 // HS2-H1K9YY: rendered Markdown fields (ticket Details and notes) enter their editor on a single
 // click. Links, ticket references, and other controls inside the rendered Markdown keep their own
@@ -145,11 +146,6 @@ async function mockTickets(page: Page, fixture: { note?: string; noteKind?: stri
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       ['/terminals', '/connections', '/commands', '/command-runs', '/views', '/corrupt-tickets'].some((suffix) =>
         path.endsWith(suffix),
@@ -158,6 +154,8 @@ async function mockTickets(page: Page, fixture: { note?: string; noteKind?: stri
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo' });
   return patches;
 }
 

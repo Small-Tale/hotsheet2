@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
 // HS2-T0ENZG: a bound GitHub connection's process claim shows in the list, the column view and the
 // inspector with the same claim indicator and notice a Markdown ticket uses. The real server reads it
@@ -102,8 +102,9 @@ test('HS2-T0ENZG shows a bound provider process-claim holder in the list, column
       });
 
       const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
-      // The page follows changes by genuine long polling through the proxied project API.
       await page.routeWebSocket(/.*/, (route) => void route.close());
+      // HS2-SEZK6F: the project's change sockets reach the real server; every other socket stays closed.
+      await routeProjectChangeSocket(page, server, server.checkoutId);
       await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
         route.fulfill({
           status: 201,

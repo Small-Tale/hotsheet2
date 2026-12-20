@@ -56,9 +56,6 @@ test('a zoomed Workspace Grid terminal claims 80x24 on the real PTY across zoom,
         route.send(message);
       });
     });
-    await page.routeWebSocket(/\/ws\/sync(?:\?.*)?$/, (route) => {
-      route.connectToServer();
-    });
     await page.goto(remoteOrigin);
     // Another device last interacted with the terminal at a small size and keeps heartbeating.
     const driverUrl = `${server.url.replace(/^http/, 'ws')}/terminals/nano/attach?secret=${encodeURIComponent(server.secret)}`;

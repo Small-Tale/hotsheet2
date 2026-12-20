@@ -107,9 +107,6 @@ test('profile WebKit memory through a real ticket and terminal session (HS2-2G23
     await page.routeWebSocket(/\/terminals\/[^/?]+\/attach(?:\?.*)?$/, (route) => {
       route.connectToServer();
     });
-    await page.routeWebSocket(/\/ws\/sync(?:\?.*)?$/, (route) => {
-      route.connectToServer();
-    });
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(`${remoteOrigin}/`);
     await expect(page.locator('[data-component="ticket-list"]')).toBeVisible();

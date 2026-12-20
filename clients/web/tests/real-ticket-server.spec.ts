@@ -12,7 +12,7 @@ test('HS2-N8FTCK closes routed WebSocket upstreams on stop and refuses a reconne
   // reaches the test's handler. The shared upstream helper must refuse it instead of dialing the
   // stopped port, where an upstream without an `error` listener threw an unhandled ECONNREFUSED.
   const server = await realTicketServer(),
-    target = `${server.url.replace(/^http/, 'ws')}/ws/sync?secret=${server.secret}&checkout=${server.checkoutId}`,
+    target = `${server.url.replace(/^http/, 'ws')}/rt/tickets/ws?secret=${server.secret}&checkout=${server.checkoutId}`,
     dialed: boolean[] = [];
   let upstreamOpen: Promise<void> | undefined;
   try {

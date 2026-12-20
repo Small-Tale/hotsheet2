@@ -10,7 +10,7 @@ import { defined } from '../src/test-defined';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { resizeTo, syntheticTool, visibleShare } from './orchestration-real-fixtures';
 import { setLeftRail } from './project-sidebar-layout';
-import { openUpstreamSocket, proxyFetch, realTicketServer } from './real-ticket-server';
+import { openUpstreamSocket, proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
 /**
@@ -958,6 +958,9 @@ test('HS2-5RYXNN a planner waiting on its tool’s first-run question says so in
     let planningReads = 0;
     // HS2-GYJHA3: opening an orchestration project starts its first planning read immediately.
     await openProject(page, server, 'Launch', async () => {
+      // HS2-SEZK6F: the project's change sockets reach the real server, whose stream lifecycle reads
+      // the terminal list Show Planner opens.
+      await routeProjectChangeSocket(page, server, server.checkoutId);
       await page.route(/\/orchestration\/planning\/show$/, (route) => {
         planningReads += 1;
         return route.fulfill({

@@ -1,4 +1,5 @@
 import { appRequests } from './app-requests';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketsJson } from './ticket-page-fixture';
 
 export const project = {
@@ -253,10 +254,6 @@ export async function installTerminalFixture(
     )
       return route.fulfill({ json: [] });
     if (path.endsWith('/tickets')) return route.fulfill({ json: ticketsJson(request, []) });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(new URL(request.url()).searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     if (path.endsWith('/repository/status'))
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
@@ -285,4 +282,6 @@ export async function installTerminalFixture(
       });
     return route.fallback();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'terminal-feedback', sockets: false });
 }

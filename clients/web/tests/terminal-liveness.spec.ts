@@ -61,9 +61,6 @@ async function withDrawerTerminal(
         if (!state.blackholed) route.send(message);
       });
     });
-    await page.routeWebSocket(/\/ws\/sync(?:\?.*)?$/, (route) => {
-      route.connectToServer();
-    });
     await page.goto(remoteOrigin);
 
     await page.getByRole('button', { name: 'Workspace Grid', exact: true }).click();

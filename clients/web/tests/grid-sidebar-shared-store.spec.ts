@@ -3,6 +3,7 @@ import { expect, type Route, test } from '@playwright/test';
 import type { LiveStoreState, SourceCompletion } from '../src/api';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { appRequests } from './app-requests';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketsJson } from './ticket-page-fixture';
 
 const capabilities = {
@@ -88,10 +89,6 @@ function gridAppResponse(route: Route, url: URL) {
     return route.fulfill({
       json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
     });
-  if (path.endsWith('/ws/poll'))
-    return route.fulfill({
-      json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-    });
   return route.continue();
 }
 
@@ -138,6 +135,8 @@ test('counts a project open in two tabs once in All projects (HS2-AZX4H6)', asyn
     if (path.endsWith('/tickets')) return route.fulfill({ json: ticketsJson(request, rows) });
     return gridAppResponse(route, url);
   });
+  // HS2-SEZK6F: each project's change events arrive on its mocked channels.
+  for (const project of ['demo-checkout', 'twin-checkout']) await mockProjectChannels(page, { project });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await expect(page.locator('[data-component="app-shell"]')).toBeVisible({ timeout: 10_000 });
@@ -327,6 +326,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       if (tab && path.endsWith('/tickets')) return gridTickets(route, tab);
       return gridAppResponse(route, url);
     });
+    // HS2-SEZK6F: each tab's change events arrive on its mocked channels.
+    for (const tab of tabs) await mockProjectChannels(page, { project: tab.id });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     for (const tab of tabs) await expect(page.getByRole('tab', { name: new RegExp(tab.name) })).toBeVisible();

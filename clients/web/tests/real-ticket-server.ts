@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import type { Page, WebSocketRoute } from '@playwright/test';
+import type { BrowserContext, Page, WebSocketRoute } from '@playwright/test';
 import WebSocket from 'ws';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
@@ -379,7 +379,7 @@ export { proxyFetch } from './proxy-fetch.ts';
  * `terminalControlServerId` is piped too, without a checkout, as the bridge sends it.
  */
 export async function routeProjectChangeSocket(
-  page: Page,
+  page: Pick<Page, 'routeWebSocket'> | Pick<BrowserContext, 'routeWebSocket'>,
   server: { url: string; secret: string; checkoutId?: string },
   projectId = 'demo-checkout',
   observe?: (route: WebSocketRoute) => void,

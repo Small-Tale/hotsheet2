@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 
 // HS2-DX9X13: reselecting a recently viewed ticket shows it from the cache and reads it again in the
 // background. If the user saved a change while that read was out, the read could answer with the copy
@@ -129,11 +130,6 @@ async function mockRace(page: Page) {
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -145,6 +141,8 @@ async function mockRace(page: Page) {
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo' });
   return { patches, release, heldArrived: () => heldArrived, reads01: () => reads01 };
 }
 

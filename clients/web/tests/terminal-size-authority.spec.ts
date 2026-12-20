@@ -131,9 +131,6 @@ async function openViewer(
       route.send(message);
     });
   });
-  await page.routeWebSocket(/\/ws\/sync(?:\?.*)?$/, (route) => {
-    route.connectToServer();
-  });
   await page.goto(remoteOrigin);
   return viewer;
 }

@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { backOnPhone, openTicketOnPhone, ticketSurface } from './phone-stack';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketsJson } from './ticket-page-fixture';
 
 // HS2-D6RRST: a FEEDBACK NEEDED note card in the sidebar inspector keeps its header on one line.
@@ -99,9 +100,10 @@ async function mock(page: Page) {
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
     if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
     return route.fulfill({ status: 404, json: { error: 'not mocked' } });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo' });
 }
 
 interface HeaderGeometry {

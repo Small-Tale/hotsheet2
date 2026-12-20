@@ -24,8 +24,8 @@ interface Host {
   reads: number;
   rejects: string[];
   rejectFailure?: string;
-  /** The change channel's events, in cursor order. */
-  events: { cursor: number; store: string; kind: string; id: string; slug: string }[];
+  /** The project's mocked channels, which carry the pushed events (HS2-SEZK6F). */
+  channels: Awaited<ReturnType<typeof openDemoProject>>;
   /** Release the Devices list's held long poll with the current list. */
   wake: () => void;
 }
@@ -37,12 +37,11 @@ interface Host {
  */
 async function openHost(page: Page): Promise<Host> {
   const held: (() => void)[] = [];
-  const host: Host = {
+  const host: Omit<Host, 'channels'> & Partial<Pick<Host, 'channels'>> = {
     pending: [],
     revision: 1,
     reads: 0,
     rejects: [],
-    events: [],
     wake: () => {
       for (const release of held.splice(0)) release();
     },
@@ -55,7 +54,7 @@ async function openHost(page: Page): Promise<Host> {
     devices: [],
     pending: host.pending,
   });
-  await openDemoProject(page, false, 1, undefined, undefined, {
+  host.channels = await openDemoProject(page, false, 1, undefined, undefined, {
     remoteAuthOwner: async (route: Route) => {
       const url = new URL(route.request().url());
       if (url.pathname.endsWith('/changes')) {
@@ -74,27 +73,16 @@ async function openHost(page: Page): Promise<Host> {
       host.reads += 1;
       return route.fulfill({ json: list() });
     },
-  });
-  // The project's cursored change channel: every event after `since`, as `/ws/poll` replays them.
-  await page.route('**/ws/poll**', (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since'),
-      after = since === null ? undefined : Number(since),
-      latest = host.events.at(-1)?.cursor ?? 0;
-    return route.fulfill({
-      json: {
-        cursor: after === undefined ? latest : Math.max(after, latest),
-        events: after === undefined ? [] : host.events.filter((event) => event.cursor > after),
-        overflow: false,
-      },
-    });
+    // The page's fake clock jumps an idle hour past any heartbeat the mocked channels would send.
+    channelHeartbeatMs: 0,
   });
   await expect(page.getByRole('tab', { name: /demo/ })).toBeVisible();
-  return host;
+  return host as Host;
 }
 
 /** What the server pushes, to device managers only, when the waiting requests change. */
 function push(host: Host, cursor: number) {
-  host.events.push({ cursor, store: '', kind: 'pairing_requests', id: '', slug: '' });
+  host.channels.publish({ cursor, store: '', kind: 'pairing_requests', id: '', slug: '' });
 }
 
 const settingsChoice = (page: Page) => page.locator('[data-segment-value="settings"]');

@@ -913,7 +913,11 @@ that is gone:
 2. **Spec migration.** HS2-SEZK6F (mocked and real-server specs) and HS2-KDMHCQ
    (`providers.spec.ts`) move the remaining specs. `providers.spec.ts` takes every change event
    from its mocked or piped channels; while the client still runs the legacy stream, the listed
-   `idleLegacyChangePoll` fixture (`tests/legacy-change-poll-idle.ts`) keeps that stream's long poll answered and empty.
+   `idleLegacyChangePoll` fixture (`tests/legacy-change-poll-idle.ts`) keeps that stream's long poll answered and empty. A migrated
+   mocked spec installs `mockProjectChannels` after its catch-all route; until stage 3 the fixture
+   also answers the client's legacy long poll with no change (`answerLegacyChangePoll`). A real-server
+   spec pipes its channel sockets with `routeProjectChangeSocket` instead of closing every socket
+   (HS2-SEZK6F).
 3. **Channel-only client.** HS2-S17XGB removes the legacy client, its sharing layers, the
    `hotsheet.legacy-change-stream` switch and the bridge's legacy endpoints.
 4. **Server.** HS2-WFNQKA removes the `/ws/sync` and `/ws/poll` routes and their tests.

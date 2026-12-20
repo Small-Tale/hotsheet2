@@ -119,9 +119,6 @@ for (const width of [390, 1280]) {
           route.send(message);
         });
       });
-      await page.routeWebSocket(/\/ws\/sync(?:\?.*)?$/, (route) => {
-        route.connectToServer();
-      });
       page.on('pageerror', (error) => {
         // WebKit documents this stackless native event as next-frame deferral
         // (https://webkit.org/blog/9997/resizeobserver-in-webkit/). Kerf's drawer TabBar settles its

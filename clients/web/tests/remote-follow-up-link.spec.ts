@@ -4,6 +4,7 @@ import type { Capabilities, CodeReview } from '../src/api';
 import type { Project } from '../src/interactions/types';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { defined } from '../src/test-defined';
+import { mockProjectChannels } from './project-channels-fixture';
 
 /**
  * HS2-4SPTA4: a ticket in a remote project tab records its follow-ups with the remote host's native
@@ -248,10 +249,6 @@ async function remoteFixture(page: Page) {
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     // The Code Review tab is an experimental feature area; this server has it on.
     if (path.endsWith('/feature-settings') && request.method() === 'GET')
       return route.fulfill({
@@ -268,6 +265,9 @@ async function remoteFixture(page: Page) {
       return route.fulfill({ json: [] });
     return route.fulfill({ status: 404, json: { error: `No fixture for ${path}` } });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'alpha' });
+  await mockProjectChannels(page, { project: remoteId });
   return { ticketReads };
 }
 

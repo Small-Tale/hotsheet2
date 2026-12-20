@@ -2252,7 +2252,11 @@ change event to its channel and topic as `realtime/mirror.rs` does. `openDemoPro
 and returns the handle; `providers.spec.ts`'s `mockProject` installs it for every mocked project with
 the `terminal` channel added (HS2-KDMHCQ). New specs inject change events this way, never through `/ws/sync` or
 `/ws/poll`; `src/legacy-change-stream-policy.test.ts` (HS2-AD0BXV) holds the browser test files
-that still do to a shrinking list. Such a
+that still do to a shrinking list. A mocked spec installs `mockProjectChannels` after its catch-all
+route, one per project it opens, instead of answering the legacy poll itself; the fixture answers the
+client's legacy stream quietly (`answerLegacyChangePoll`) until HS2-S17XGB removes that stream, and a
+page with its own fake `WebSocket` passes `sockets: false` so its channels follow the long poll
+(HS2-SEZK6F). Such a
 test removes its routes before stopping the server, so the fallback poll that follows the
 socket's close does not fail the test. `realTicketServer().stop(page)` does that: it calls
 `unrouteAll({ behavior: 'ignoreErrors' })` on each page or context it is given, then stops

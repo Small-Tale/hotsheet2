@@ -3,7 +3,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { FullTicket } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { backOnPhone } from './phone-stack';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 
@@ -11,6 +11,8 @@ async function openProject(page: Page, server: Server, bulkAssignmentReply: Prom
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
   const bulkPath = `${apiPath}/checkouts/${server.checkoutId}/batch`;
   await page.routeWebSocket(/.*/, (route) => void route.close());
+  // HS2-SEZK6F: the project's change sockets reach the real server; every other socket stays closed.
+  await routeProjectChangeSocket(page, server, server.checkoutId);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
     route.fulfill({
       status: 201,

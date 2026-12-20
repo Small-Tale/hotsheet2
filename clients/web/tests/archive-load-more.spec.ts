@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
 // HS2-9DF0DA: on a live project, another writer's change refreshes the open list. That refresh used
 // to fetch only the first 200 rows and replace the list, so rows appended by Load more flashed and
@@ -23,10 +23,11 @@ test('keeps rows appended by Load more when a concurrent change refreshes the li
       );
     await server.request('/batch', 'POST', { ids, status: 'archive' });
     const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
-    // Change delivery falls back from the (unproxied) WebSocket to the forwarded long poll.
+    // Other sockets stay closed; the project's change sockets reach the real server (HS2-SEZK6F).
     await page.routeWebSocket(/.*/, (route) => {
       void route.close();
     });
+    await routeProjectChangeSocket(page, server, server.checkoutId);
     await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
       route.fulfill({
         status: 201,

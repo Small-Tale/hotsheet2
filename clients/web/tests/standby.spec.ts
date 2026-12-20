@@ -1,8 +1,9 @@
-import { expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { test } from '@playwright/test';
 
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { openDemoProject, project } from './mobile-project-fixture';
+import { mockProjectChannels } from './project-channels-fixture';
 
 const MINUTE = 60_000;
 
@@ -54,8 +55,7 @@ interface Host {
   reads: number;
   puts: unknown[];
   pollDown: boolean;
-  sockets: WebSocketRoute[];
-  refuseSockets: boolean;
+  channels: Awaited<ReturnType<typeof openDemoProject>>;
 }
 
 const settingsView = (configured: Host['settings']) => ({
@@ -65,23 +65,15 @@ const settingsView = (configured: Host['settings']) => ({
 });
 
 async function openStandbyProject(page: Page, settings: Host['settings'] = { enabled: false, idle_minutes: null }) {
-  const host: Host = {
+  const host: Omit<Host, 'channels'> & Partial<Pick<Host, 'channels'>> = {
     now: Date.now(),
     settings,
     reads: 0,
     puts: [],
     pollDown: false,
-    sockets: [],
-    refuseSockets: false,
   };
-  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (socket) => {
-    if (host.refuseSockets) {
-      void socket.close();
-      return;
-    }
-    host.sockets.push(socket);
-  });
-  await openDemoProject(page, false, 1, undefined, undefined, {
+  // HS2-SEZK6F: pushed changes arrive on the project's mocked channels.
+  host.channels = await openDemoProject(page, false, 1, undefined, undefined, {
     liveState: () => ({
       epoch_ms: 1,
       stores: [
@@ -104,9 +96,13 @@ async function openStandbyProject(page: Page, settings: Host['settings'] = { ena
       },
     },
     pollDown: () => host.pollDown,
+    // The page's fake clock jumps idle stretches past any heartbeat the mocked channels would send.
+    channelHeartbeatMs: 0,
+    // Standby's freshness follows the legacy stream's health while the client still runs it.
+    legacySocket: true,
   });
   await expect(page.getByRole('tab', { name: /demo/ })).toBeVisible();
-  return host;
+  return host as Host;
 }
 
 const standby = (page: Page) => page.locator('[data-component="standby-screen"]');
@@ -316,10 +312,9 @@ test.describe('standby (HS2-EQVZTZ)', () => {
     await capture(page, 'all-clear-wide');
 
     // A pushed live-state change brightens only the problem: one amber callout and its row.
-    await expect.poll(() => host.sockets.length).toBeGreaterThan(0);
+    await expect.poll(() => host.channels.sockets()).toBeGreaterThan(0);
     const stalled = store('stw', 'Small Tale Website', 'demo-checkout', 'stalled', host.now, 2);
-    for (const socket of host.sockets)
-      socket.send(JSON.stringify({ cursor: 1, store: 'stw', kind: 'live_state', id: 'stw', slug: '', live: stalled }));
+    host.channels.publish({ cursor: 1, store: 'stw', kind: 'live_state', id: 'stw', slug: '', live: stalled });
     const alert = screen.locator('[data-role="standby-alert"]');
     await expect(alert).toHaveCount(1);
     await expect(alert).toContainText('Small Tale Website stalled');
@@ -338,10 +333,7 @@ test.describe('standby (HS2-EQVZTZ)', () => {
     // A second stalled project on a short laptop display: both callouts, both rows, and the freshness
     // line stay inside the screen instead of clipping under its hidden overflow (HS2-D9F3CA).
     const bothStalled = store('hs2', 'Hot Sheet 2', 'demo-checkout', 'stalled', host.now, 2);
-    for (const socket of host.sockets)
-      socket.send(
-        JSON.stringify({ cursor: 2, store: 'hs2', kind: 'live_state', id: 'hs2', slug: '', live: bothStalled }),
-      );
+    host.channels.publish({ cursor: 2, store: 'hs2', kind: 'live_state', id: 'hs2', slug: '', live: bothStalled });
     await expect(alert).toHaveCount(2);
     for (const size of [
       { width: 800, height: 500 },
@@ -359,8 +351,7 @@ test.describe('standby (HS2-EQVZTZ)', () => {
 
     // The stream drops and stays down: past the reconnect grace the freshness line says so.
     host.pollDown = true;
-    host.refuseSockets = true;
-    for (const socket of host.sockets) await socket.close();
+    await host.channels.closeSockets();
     await page.clock.fastForward(45_000);
     const freshness = screen.locator('[data-role="standby-freshness"]');
     await expect(freshness).toHaveAttribute('data-live', 'false');
@@ -396,7 +387,7 @@ test.describe('standby (HS2-EQVZTZ)', () => {
     await page.clock.install();
     await page.setViewportSize({ width: 1280, height: 800 });
     const host = await openStandbyProject(page, { enabled: false, idle_minutes: null });
-    await expect.poll(() => host.sockets.length).toBeGreaterThan(0);
+    await expect.poll(() => host.channels.sockets()).toBeGreaterThan(0);
     // One read when the project opens, one for its change stream's initial resync.
     await expect.poll(() => host.reads).toBe(2);
     // Standby is off: a long idle stretch neither enters standby nor re-reads the settings.
@@ -409,8 +400,7 @@ test.describe('standby (HS2-EQVZTZ)', () => {
     // The CLI (or another device) turns standby on with a one-minute threshold; the server pushes
     // the cursored event, and the open client re-reads once and re-arms its idle timer.
     host.settings = { enabled: true, idle_minutes: 1 };
-    for (const socket of host.sockets)
-      socket.send(JSON.stringify({ cursor: 1, store: '', kind: 'standby_settings', id: '', slug: '' }));
+    host.channels.publish({ cursor: 1, store: '', kind: 'standby_settings', id: '', slug: '' });
     await expect.poll(() => host.reads).toBe(settled + 1);
     await page.mouse.move(20, 20);
     await page.clock.fastForward(65_000);
@@ -460,7 +450,7 @@ test.describe('standby (HS2-EQVZTZ)', () => {
         },
       });
     });
-    await expect.poll(() => host.sockets.length).toBeGreaterThan(0);
+    await expect.poll(() => host.channels.sockets()).toBeGreaterThan(0);
     const moon = page.getByRole('button', { name: 'Enter Standby' });
     const digest = page.locator('[data-away-digest]');
 
@@ -487,8 +477,7 @@ test.describe('standby (HS2-EQVZTZ)', () => {
         tickets: [{ ticket: 'HS2-M1', slug: 'HS2-M1', title: 'Synthetic question', reason: 'feedback' }],
       },
     };
-    for (const socket of host.sockets)
-      socket.send(JSON.stringify({ cursor: 1, store: 'stw', kind: 'live_state', id: 'stw', slug: '', live: waiting }));
+    host.channels.publish({ cursor: 1, store: 'stw', kind: 'live_state', id: 'stw', slug: '', live: waiting });
     // No snapshot carries these tokens (the pushed series covers five minutes); only the window read does.
     windowTokens = 48_000;
     windowCost = 6.2;
@@ -539,17 +528,14 @@ test.describe('standby (HS2-EQVZTZ)', () => {
     await moon.click();
     await expect(standby(page)).toBeVisible();
     const stalled = store('stw', 'Small Tale Website', 'demo-checkout', 'stalled', host.now, 3);
-    for (const socket of host.sockets)
-      socket.send(
-        JSON.stringify({
-          cursor: 2,
-          store: 'stw',
-          kind: 'live_state',
-          id: 'stw',
-          slug: '',
-          live: { ...stalled, waiting: waiting.waiting },
-        }),
-      );
+    host.channels.publish({
+      cursor: 2,
+      store: 'stw',
+      kind: 'live_state',
+      id: 'stw',
+      slug: '',
+      live: { ...stalled, waiting: waiting.waiting },
+    });
     await page.clock.fastForward(5 * MINUTE);
     await page.keyboard.press('Escape');
     await expect(digest).toBeVisible();
@@ -561,17 +547,14 @@ test.describe('standby (HS2-EQVZTZ)', () => {
     // Dismiss and the close button both close it.
     await moon.click();
     const recovered = store('stw', 'Small Tale Website', 'demo-checkout', 'active', host.now, 4);
-    for (const socket of host.sockets)
-      socket.send(
-        JSON.stringify({
-          cursor: 3,
-          store: 'stw',
-          kind: 'live_state',
-          id: 'stw',
-          slug: '',
-          live: { ...recovered, activity: { ...recovered.activity, stalled: [{ slug: 'STW-9', worker: 'w' }] } },
-        }),
-      );
+    host.channels.publish({
+      cursor: 3,
+      store: 'stw',
+      kind: 'live_state',
+      id: 'stw',
+      slug: '',
+      live: { ...recovered, activity: { ...recovered.activity, stalled: [{ slug: 'STW-9', worker: 'w' }] } },
+    });
     await page.clock.fastForward(5 * MINUTE);
     await page.keyboard.press('Escape');
     await expect(digest).toBeVisible();
@@ -622,6 +605,8 @@ test('standby includes remote project tabs, labelled with their host, until the 
       },
     });
   });
+  // HS2-SEZK6F: the remote tab follows its own mocked channels.
+  await mockProjectChannels(page, { project: remoteId });
   await page.getByRole('button', { name: 'Add Project' }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
   await expect(page.getByRole('tab', { name: /Build host · API/ })).toBeVisible({ timeout: 30_000 });
@@ -711,12 +696,12 @@ test('the away digest includes remote project tabs and reads their window tokens
       },
     });
   });
+  // HS2-SEZK6F: the remote tab's pushed changes arrive on its own mocked channels.
+  const remoteChannels = await mockProjectChannels(page, { project: remoteId });
   await page.getByRole('button', { name: 'Add Project' }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
   await expect(page.getByRole('tab', { name: /Build host · API/ })).toBeVisible({ timeout: 30_000 });
-  const remoteSocket = () =>
-    host.sockets.find((socket) => decodeURIComponent(socket.url()).includes(decodeURIComponent(remotePath)));
-  await expect.poll(() => Boolean(remoteSocket())).toBe(true);
+  await expect.poll(() => remoteChannels.sockets()).toBeGreaterThan(0);
 
   await page.getByRole('button', { name: 'Enter Standby' }).click();
   await expect(standby(page)).toBeVisible();
@@ -728,9 +713,7 @@ test('the away digest includes remote project tabs and reads their window tokens
       tickets: [{ ticket: 'HS2-R1', slug: 'HS2-R1', title: 'Synthetic remote question', reason: 'feedback' }],
     },
   };
-  remoteSocket()!.send(
-    JSON.stringify({ cursor: 1, store: 'hs2', kind: 'live_state', id: 'hs2', slug: '', live: waiting }),
-  );
+  remoteChannels.publish({ store: 'hs2', kind: 'live_state', id: 'hs2', slug: '', live: waiting });
   await expect(
     standby(page).locator('[data-role="standby-row"]', { hasText: 'Build host · Hot Sheet 2' }),
   ).toHaveAttribute('data-alert', 'true');

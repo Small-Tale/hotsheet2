@@ -6,6 +6,7 @@ import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketsJson } from './ticket-page-fixture';
 
 /** Three projects whose tickets link across projects, for the layered reader and phone stack specs. */
@@ -174,10 +175,6 @@ export async function mockLayeredProjects(
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
     if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll')) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-    }
     if (path.endsWith('/tickets') && request.method() === 'GET') {
       const query = url.searchParams.get('text')?.toLocaleLowerCase();
       return route.fulfill({
@@ -241,6 +238,10 @@ export async function mockLayeredProjects(
     if (!path.startsWith('/__hotsheet/')) return route.continue();
     return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'source-project' });
+  await mockProjectChannels(page, { project: 'target-project' });
+  await mockProjectChannels(page, { project: 'third-project' });
   await routeAllFeaturesOn(page);
   // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
   await routeEmptyJobs(page);

@@ -7,6 +7,7 @@ import { defined } from '../src/test-defined';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { appRequests } from './app-requests';
 import { mockHostChannel } from './host-channel-fixture';
+import { mockProjectChannels } from './project-channels-fixture';
 import { showProjectSidebarAt } from './project-sidebar-layout';
 import { ticketsJson } from './ticket-page-fixture';
 
@@ -182,13 +183,13 @@ async function openMockedProjects(page: Page, beforeLoad?: () => Promise<void>) 
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
 
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo-checkout', channels: ['tickets'] });
+  await mockProjectChannels(page, { project: 'other-checkout', channels: ['tickets'] });
+  await mockProjectChannels(page, { project: 'quiet-checkout', channels: ['tickets'] });
   await beforeLoad?.();
   await page.goto('/');
   await expect(page.locator('[data-component="app-shell"]')).toBeVisible({ timeout: 10_000 });

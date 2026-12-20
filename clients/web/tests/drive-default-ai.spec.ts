@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
+import { mockProjectChannels } from './project-channels-fixture';
 
 // Regression for HS2-BECC2T: the sidebar Drive control must reflect the *active*
 // project's default AI tool immediately — on boot restore and on tab switch —
@@ -153,12 +154,6 @@ async function mockTwoProjects(page: import('@playwright/test').Page) {
           const pageSize = url.searchParams.get('page_size');
           return route.fulfill({ json: pageSize ? { items: [], counts: emptyCounts } : [] });
         }
-        if (rest.endsWith('/ws/poll') && request.method() === 'GET') {
-          const since = url.searchParams.get('since');
-          if (since === null) return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-          await new Promise((resolve) => setTimeout(resolve, 1_000));
-          return route.fulfill({ json: { cursor: Number(since), events: [], overflow: false } });
-        }
         // Any other project-scoped GET during boot: an empty, well-formed default.
         if (request.method() === 'GET') return route.fulfill({ json: [] });
         return route.fulfill({ status: 204 });
@@ -167,6 +162,8 @@ async function mockTwoProjects(page: import('@playwright/test').Page) {
     if (path.startsWith('/__hotsheet/')) return route.fulfill({ json: [] });
     return route.continue();
   });
+  // HS2-SEZK6F: each project's change events arrive on its mocked channels.
+  for (const project of Object.values(projects)) await mockProjectChannels(page, { project: project.id });
   await routeAllFeaturesOn(page);
 }
 

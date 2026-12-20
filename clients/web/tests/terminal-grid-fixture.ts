@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { appRequests } from './app-requests';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketsJson } from './ticket-page-fixture';
 
 /** A fake terminal I/O socket the page records, so a spec can count attaches and closes. */
@@ -99,12 +100,10 @@ export async function openGridWorkspace(
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo-checkout', sockets: false });
   await page.goto('/');
 }
 

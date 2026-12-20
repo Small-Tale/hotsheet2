@@ -3,7 +3,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
 import { resizeTo, syntheticTool } from './orchestration-real-fixtures';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { openTimeRange } from './schedule-time-range';
 
 /**
@@ -77,6 +77,8 @@ async function openProject(page: Page, server: Server) {
   await page.routeWebSocket(/.*/, (route) => {
     void route.close();
   });
+  // HS2-SEZK6F: the project's change sockets reach the real server; every other socket stays closed.
+  await routeProjectChangeSocket(page, server, server.checkoutId);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
     route.fulfill({
       status: 201,

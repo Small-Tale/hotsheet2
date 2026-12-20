@@ -5,6 +5,7 @@ import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { waitForSettledMotion } from './settled-motion';
 import { ticketsJson } from './ticket-page-fixture';
 
@@ -154,12 +155,10 @@ async function installFixture(page: import('@playwright/test').Page) {
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'drawer-order', sockets: false });
   await routeAllFeaturesOn(page);
 }
 

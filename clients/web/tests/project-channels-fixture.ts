@@ -110,6 +110,69 @@ export interface ProjectChannelsOptions {
    * alone (HS2-KDMHCQ).
    */
   sockets?: boolean;
+  /**
+   * Answer the client's legacy change long poll empty (503 while `down`), as mocked specs did before
+   * their events moved to the channels (HS2-SEZK6F). On by default; a spec that mocks the legacy
+   * stream itself passes `false`. HS2-S17XGB removes this with the client's legacy stream.
+   */
+  legacyPoll?: boolean;
+  /**
+   * Also hold the client's legacy change socket open and quiet, refused while `down`; off by default,
+   * when it reaches the dev bridge, which refuses a mocked project. A spec whose legacy-stream health
+   * shows on screen (standby's freshness) turns it on (HS2-SEZK6F).
+   */
+  legacySocket?: boolean;
+}
+
+/**
+ * Answer the client's legacy change stream with no change while the client still runs it
+ * (HS2-SEZK6F): its long poll (`<apiPath>/ws/poll`) answers the handshake and zero-wait catch-ups
+ * at once and a long poll when its timeout runs out, as the server does while nothing changes, and
+ * with `socket: true` its socket (`<apiPath>/ws/sync`) opens and stays quiet. While `down`, the
+ * socket is refused and the poll answers 503. Specs take their events from the project's channels;
+ * HS2-S17XGB removes this with the client's legacy stream.
+ */
+export async function answerLegacyChangePoll(
+  page: Page,
+  apiPath: string,
+  down?: () => boolean,
+  { socket = false }: { socket?: boolean } = {},
+) {
+  const open = new Set<WebSocketRoute>();
+  if (socket)
+    await page.routeWebSocket(
+      (url) => url.pathname === `${apiPath}/ws/sync`,
+      async (route) => {
+        if (down?.()) {
+          await route.close({ code: 1011, reason: 'Server unavailable' });
+          return;
+        }
+        open.add(route);
+        route.onClose(() => open.delete(route));
+      },
+    );
+  await page.route(
+    (url) => url.pathname === `${apiPath}/ws/poll`,
+    async (route) => {
+      if (down?.()) {
+        await route.fulfill({ status: 503, json: { error: 'Server unavailable' } }).catch(() => undefined);
+        return;
+      }
+      const query = new URL(route.request().url()).searchParams;
+      const since = query.get('since');
+      const waitMs = Math.min(Number(query.get('timeout_ms') ?? POLL_WAIT_CAP_MS) || 0, POLL_WAIT_CAP_MS);
+      if (since !== null && waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      await route.fulfill({ json: { cursor: Number(since ?? 0), events: [], overflow: false } }).catch(() => undefined);
+    },
+  );
+  return {
+    /** Close the open legacy sockets, as a dropped connection does. */
+    async closeSockets() {
+      const closing = [...open];
+      await Promise.all(closing.map((route) => route.close().catch(() => undefined)));
+      return closing.length;
+    },
+  };
 }
 
 export async function mockProjectChannels(page: Page, options: ProjectChannelsOptions = {}) {
@@ -308,6 +371,13 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
     );
   }
 
+  const legacy =
+    options.legacyPoll === false
+      ? undefined
+      : await answerLegacyChangePoll(page, apiPath, options.down, {
+          socket: options.legacySocket === true && options.sockets !== false,
+        });
+
   return {
     apiPath,
     /** Deliver `event` as the server mirrors a recorded change; returns the event with its ring position. */
@@ -360,7 +430,8 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
         ...channel.sockets.keys(),
       ]);
       await Promise.all(closing.map((socket) => socket.close().catch(() => undefined)));
-      return closing.length;
+      // Every socket includes the legacy stream's while the client still runs it (HS2-SEZK6F).
+      return closing.length + (name ? 0 : ((await legacy?.closeSockets()) ?? 0));
     },
     /** Channel long polls answered or held, across the served channels. */
     polls: () => polls,

@@ -9,7 +9,7 @@ import { isMobileViewport } from '../src/mobile-layout';
 import { defined } from '../src/test-defined';
 import { focusTabKey } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { expectTrailingSwitch } from './switch-geometry';
 import { resizeToLayout } from './viewport-layout';
 
@@ -33,6 +33,8 @@ async function openProject(page: Page, server: Server, puts: string[]) {
   await page.routeWebSocket(/.*/, (route) => {
     void route.close();
   });
+  // HS2-SEZK6F: the project's change sockets reach the real server; every other socket stays closed.
+  await routeProjectChangeSocket(page, server, server.checkoutId);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
     route.fulfill({
       status: 201,

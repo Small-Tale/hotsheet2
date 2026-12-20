@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketsJson } from './ticket-page-fixture';
 
 const row = {
@@ -87,7 +88,6 @@ test('bare annotation shortcuts enter markup through its normal session at every
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
     if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
     if (path.endsWith('/attachments/IMAGE') && request.method() === 'GET')
       return route.fulfill({
         contentType: 'image/svg+xml',
@@ -99,6 +99,8 @@ test('bare annotation shortcuts enter markup through its normal session at every
     }
     return route.fulfill({ status: 404, json: { error: 'not mocked' } });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo' });
 
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/');

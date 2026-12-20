@@ -7,7 +7,7 @@ import {
 } from './inspector-resize-delivery';
 import { openMockedProject } from './open-mocked-project';
 import { backOnPhone, openTicketOnPhone, phoneTicketView } from './phone-stack';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
 // HS2-9S8CV1: a real Markdown checkout 409 names the ticket in its message (`ticket '<slug>' changed
@@ -38,6 +38,8 @@ async function openRealProject(
   await page.routeWebSocket(/.*/, (route) => {
     void route.close();
   });
+  // HS2-SEZK6F: the project's change sockets reach the real server; every other socket stays closed.
+  await routeProjectChangeSocket(page, server, server.checkoutId);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
     route.fulfill({
       status: 201,

@@ -4,6 +4,7 @@ import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { routeAllFeaturesOn } from './feature-areas-route';
+import { mockProjectChannels } from './project-channels-fixture';
 import { realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -129,7 +130,6 @@ async function installWorkspace(page: Page, movedShell = false, projectAAttach?:
     }
     const [, id, rest] = api,
       project = projects.find((item) => item.id === id)!;
-    if (defined(rest).endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
     if (defined(rest).endsWith('/providers'))
       return route.fulfill({
         json: [
@@ -183,6 +183,9 @@ async function installWorkspace(page: Page, movedShell = false, projectAAttach?:
     if (request.method() === 'GET') return route.fulfill({ json: [] });
     return route.fulfill({ status: 204 });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'a', sockets: false });
+  await mockProjectChannels(page, { project: 'b', sockets: false });
   await routeAllFeaturesOn(page);
   await routeEmptyJobs(page);
 }

@@ -4,6 +4,7 @@ import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketsJson } from './ticket-page-fixture';
 
 const sourceProject = {
@@ -183,10 +184,6 @@ test('closes a duplicate within its project and opens a historical cross-project
     )
       return route.fulfill({ json: [] });
     if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll')) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-    }
     if (path.endsWith('/duplicate-backlinks')) {
       const sameProject = path.endsWith('/tickets/git-linked:canonical/duplicate-backlinks');
       return route.fulfill({
@@ -294,6 +291,9 @@ test('closes a duplicate within its project and opens a historical cross-project
     if (!path.startsWith('/__hotsheet/')) return route.continue();
     return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'source-project' });
+  await mockProjectChannels(page, { project: 'target-project' });
   await routeEmptyJobs(page);
 
   await page.setViewportSize({ width: 1080, height: 1190 });

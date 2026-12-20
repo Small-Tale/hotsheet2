@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { capabilities } from './mobile-project-fixture';
+import { mockProjectChannels } from './project-channels-fixture';
 
 /**
  * HS2-1S8MTK: one Ticket groups merge or delete runs at a time across the app (docs/35 §35.5.1),
@@ -60,7 +61,6 @@ async function installProjects(page: Page) {
     },
     projects.map((item) => item.root),
   );
-  await page.routeWebSocket(/\/ws\/sync(?:\?.*)?$/, () => {});
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
   let deleteSeen!: () => void;
@@ -88,7 +88,6 @@ async function installProjects(page: Page) {
     }
     if (path.endsWith('/groups') && request.method() === 'GET')
       return route.fulfill({ json: { groups: groupsOf[item.id], registry: true } });
-    if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
     if (path.endsWith('/providers'))
       return route.fulfill({
         json: [
@@ -116,6 +115,9 @@ async function installProjects(page: Page) {
       return route.fulfill({ json: [] });
     return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'alpha-project' });
+  await mockProjectChannels(page, { project: 'beta-project' });
   return { release, deleteRequested };
 }
 

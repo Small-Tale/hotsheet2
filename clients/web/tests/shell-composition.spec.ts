@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
+import { mockProjectChannels } from './project-channels-fixture';
 
 // The app shell, terminal grid, terminal drawer, and project strip configure one another through
 // props rather than cross-component CSS (HS2-DR549A). These flows drive the real client against the
@@ -97,10 +98,6 @@ async function openProject(page: Page, options: { allFeatures?: boolean } = {}) 
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     if (path.endsWith('/terminals'))
       return route.fulfill({ json: [{ id: 'codex-main', alive: true, busy: false, cwd: '/work/demo' }] });
     if (
@@ -113,6 +110,8 @@ async function openProject(page: Page, options: { allFeatures?: boolean } = {}) 
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'demo-checkout' });
   // Registered after the catch-all so it answers first (Playwright tries the newest route first).
   if (options.allFeatures) await routeAllFeaturesOn(page);
   await page.addInitScript(() => {

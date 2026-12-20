@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 
 import { defined } from '../src/test-defined';
 import { desktopApp } from './desktop-draft-files-fixture';
+import { answerLegacyChangePoll } from './project-channels-fixture';
 import { openUpstreamSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 import { startScreenOpenProject, waitForStartScreen } from './start-screen';
@@ -48,10 +49,7 @@ test('HS2-5K3XFW replays the checkout permission prompt while hidden and refresh
       reconnectHeld = resolve;
     });
     const received: Array<{ kind: string; id: string; cursor: number; message?: string }> = [];
-    await page.route(`**${prefix}/ws/poll*`, async (route) => {
-      if (!new URL(route.request().url()).searchParams.has('since'))
-        await route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-    });
+    await answerLegacyChangePoll(page, prefix);
     await page.routeWebSocket(
       (url) => url.pathname === `${prefix}/rt/host/ws`,
       (browser) => {
@@ -169,12 +167,9 @@ test('HS2-5Z8HY5 a machine-scope permission alias reaches the open project only 
     wire.searchParams.set('checkout', server.checkoutId);
     let welcomes = 0;
     const machine: Array<{ kind: string; store: string }> = [];
-    // The legacy change stream answers its handshake and then holds every later read: only the
-    // host channel can deliver the permission events.
-    await page.route(`**${prefix}/ws/poll*`, async (route) => {
-      if (!new URL(route.request().url()).searchParams.has('since'))
-        await route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-    });
+    // The legacy change stream, while the client still runs it, reports no change: only the host
+    // channel can deliver the permission events.
+    await answerLegacyChangePoll(page, prefix);
     await page.routeWebSocket(
       (url) => url.pathname === `${prefix}/rt/host/ws`,
       (browser) => {

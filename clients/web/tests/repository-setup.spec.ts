@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 
 const project = {
   id: 'no-git',
@@ -173,12 +174,10 @@ test('recovers a project folder without Git and optionally connects origin', asy
     if (path.endsWith('/ai-tools')) return route.fulfill({ json: [] });
     if (path.endsWith('/ai-settings')) return route.fulfill({ json: { tool: 'codex' } });
     if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     return route.continue();
   });
+  // HS2-SEZK6F: the project's change events arrive on its mocked channels.
+  await mockProjectChannels(page, { project: 'no-git' });
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
