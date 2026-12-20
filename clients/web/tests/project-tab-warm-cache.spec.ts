@@ -1,9 +1,10 @@
-import { expect, type Page, type Route, test, type WebSocketRoute } from '@playwright/test';
+import { expect, type Page, type Route, test } from '@playwright/test';
 
 import type { ChangeEvent } from '../src/api';
 import { PROJECT_WARM_CACHE_CAPACITY } from '../src/project-warm-cache';
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
+import { mockProjectChannels } from './project-channels-fixture';
 import { permissionAskedEvent, ticketChangeEvent } from './server-event-fixtures';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -107,16 +108,6 @@ async function installWorkspace(page: Page) {
   // until the test releases it, pinning an in-flight request across a project switch.
   const gates = new Set<string>();
   const gated = new Map<string, Route>();
-  const catchupHolds = new Set<string>(),
-    heldCatchups = new Map<string, Route>();
-  const sockets = new Map<string, WebSocketRoute[]>(),
-    cursor = new Map<string, number>(),
-    events = new Map<string, Array<ChangeEvent & { cursor: number }>>();
-  const pollPage = (id: string, since: string | null) => ({
-    cursor: cursor.get(id) ?? 1,
-    events: since === null ? [] : (events.get(id) ?? []).filter((event) => event.cursor > Number(since)),
-    overflow: false,
-  });
   // Opt-in server-faithful paging (HS2-38MPMC): a project listed here answers with a continuation cursor
   // bound to its request's sort, and rejects a cursor sent with any other sort as stale.
   const pagedProjects = new Set<string>(),
@@ -149,17 +140,6 @@ async function installWorkspace(page: Page) {
     { roots: projects.map((item) => item.root) },
   );
 
-  await page.routeWebSocket(/\/__hotsheet\/project-api\/[^/]+\/ws\/sync(?:\?.*)?$/, (socket) => {
-    const id = decodeURIComponent(new URL(socket.url()).pathname.match(/project-api\/([^/]+)/)?.[1] ?? '');
-    sockets.set(id, [...(sockets.get(id) ?? []), socket]);
-    socket.onClose(() => {
-      sockets.set(
-        id,
-        (sockets.get(id) ?? []).filter((candidate) => candidate !== socket),
-      );
-    });
-  });
-
   await page.route(appRequests, async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
@@ -174,7 +154,7 @@ async function installWorkspace(page: Page) {
       return route.continue();
     }
     const [, id, rest] = api;
-    if (!defined(rest).endsWith('/ws/poll')) requests.push({ project: defined(id), rest: defined(rest) });
+    requests.push({ project: defined(id), rest: defined(rest) });
     const gate = [...gates].find(
       (key) => key.startsWith(`${id}/`) && defined(rest).endsWith(key.slice(defined(id).length)),
     );
@@ -182,15 +162,6 @@ async function installWorkspace(page: Page) {
       gates.delete(gate);
       gated.set(gate, route);
       return;
-    }
-    if (defined(rest).endsWith('/ws/poll')) {
-      cursor.set(defined(id), cursor.get(defined(id)) ?? 1);
-      const since = url.searchParams.get('since');
-      if (since !== null && catchupHolds.delete(defined(id))) {
-        heldCatchups.set(defined(id), route);
-        return;
-      }
-      return route.fulfill({ json: pollPage(defined(id), since) });
     }
     if (defined(rest).endsWith('/providers'))
       return route.fulfill({
@@ -237,6 +208,10 @@ async function installWorkspace(page: Page) {
     if (request.method() === 'GET') return route.fulfill({ json: [] });
     return route.fulfill({ status: 204 });
   });
+  // Each project's channels carry its change events; while the client still runs its legacy stream,
+  // that socket stays open and quiet (HS2-SEZK6F).
+  const channels = new Map<string, Awaited<ReturnType<typeof mockProjectChannels>>>();
+  for (const { id } of projects) channels.set(id, await mockProjectChannels(page, { project: id, legacySocket: true }));
 
   const tab = (index: number) =>
     page.locator(`[data-tab-kind="project"][data-project-id="${projectId(index)}"]`).getByRole('tab');
@@ -277,16 +252,8 @@ async function installWorkspace(page: Page) {
       gated.delete(key);
       await route.fulfill({ json: [] });
     },
-    holdCatchup: (index: number) => {
-      catchupHolds.add(projectId(index));
-    },
-    releaseCatchup: async (index: number) => {
-      const id = projectId(index);
-      await expect.poll(() => heldCatchups.has(id)).toBe(true);
-      const route = heldCatchups.get(id)!;
-      heldCatchups.delete(id);
-      await route.fulfill({ json: pollPage(id, new URL(route.request().url()).searchParams.get('since')) });
-    },
+    /** Drop a project's channel sockets, as a lost connection does; the page reconnects and resumes. */
+    dropChannels: (index: number) => defined(channels.get(projectId(index))).closeSockets('tickets'),
     busyLog: () => page.evaluate(() => [...(window as unknown as { __busyLog: string[] }).__busyLog]),
     clearBusyLog: () =>
       page.evaluate(() => {
@@ -294,13 +261,20 @@ async function installWorkspace(page: Page) {
       }),
     /** Emits a server-shaped ticket change or nudge from `server-event-fixtures` (HS2-CSPDW8, HS2-Y59J3K). */
     emit: async (index: number, change: ChangeEvent) => {
-      const id = projectId(index);
-      await expect.poll(() => sockets.get(id)?.length ?? 0).toBeGreaterThan(0);
-      const next = (cursor.get(id) ?? 1) + 1;
-      cursor.set(id, next);
-      const event = { ...change, cursor: next };
-      events.set(id, [...(events.get(id) ?? []), event]);
-      sockets.get(id)!.at(-1)!.send(JSON.stringify(event));
+      const channel = defined(channels.get(projectId(index)));
+      await expect
+        .poll(() => channel.following('tickets', 'store:git') && channel.following('host', 'permissions'))
+        .toBe(true);
+      channel.publish({ ...change });
+    },
+    /** Whether a project's tickets and host channels both follow its change topics (HS2-SEZK6F). */
+    following: (index: number) => {
+      const channel = defined(channels.get(projectId(index)));
+      return channel.following('tickets', 'store:git') && channel.following('host', 'permissions');
+    },
+    /** Publish a change on a project's channels without waiting for a follower (HS2-SEZK6F). */
+    publish: (index: number, change: ChangeEvent) => {
+      defined(channels.get(projectId(index))).publish({ ...change });
     },
   };
 }
@@ -545,18 +519,17 @@ test('live change events keep a cached background project current so its switch 
   expect(await workspace.busyLog()).toEqual([]);
 });
 
-test('replays a background ticket event emitted during the socket catch-up poll (HS2-T8FR9Q)', async ({ page }) => {
+test('replays a background ticket event emitted while its channel reconnects (HS2-T8FR9Q)', async ({ page }) => {
   const workspace = await installWorkspace(page);
   await bootWorkspace(page, workspace);
-  workspace.holdCatchup(1);
   await warmUp(workspace, [1, 0]);
 
   const before = workspace.requestsFor(1, '/tickets');
   workspace.rows.p1 = [row('P1A'), row('P1LIVE')];
-  // The socket exists, but its zero-wait replay has not returned. The same event must be
-  // delivered by that replay even if the queued socket copy becomes a duplicate.
-  await workspace.emit(1, ticketChangeEvent('created', row('P1LIVE')));
-  await workspace.releaseCatchup(1);
+  // The background project's tickets channel drops, and the event lands before it reconnects: its
+  // resume replays it (docs/40 §40.5, HS2-SEZK6F), as the legacy catch-up poll did.
+  await workspace.dropChannels(1);
+  workspace.publish(1, ticketChangeEvent('created', row('P1LIVE')));
   await expect.poll(() => workspace.requestsFor(1, '/tickets')).toBeGreaterThan(before);
   await expect(workspace.tab(1).locator('..').locator('.project-tab__work')).toHaveAttribute(
     'aria-label',
@@ -572,10 +545,12 @@ test('a stream-triggered permission reconciliation in flight across a warm switc
   const workspace = await installWorkspace(page);
   await bootWorkspace(page, workspace);
   await warmUp(workspace, [1, 0]);
-  // Startup reconciles permissions after the remembered projects open, and the project's
-  // initial stream handshake reconciles them again. Wait for both before measuring whether
-  // the P2 event below causes an unrelated P1 read (HS2-87VA0A).
-  await expect.poll(() => workspace.requestsFor(1, '/permissions')).toBe(2);
+  // Startup reconciles permissions after the remembered projects open, and each of the project's
+  // initial stream handshakes reconciles them again: its channels' and, while the client still runs
+  // it, its legacy stream's. Wait for them before measuring whether the P2 event below causes an
+  // unrelated P1 read (HS2-87VA0A, HS2-SEZK6F).
+  await expect.poll(() => workspace.following(1)).toBe(true);
+  await expect.poll(() => workspace.requestsFor(1, '/permissions')).toBeGreaterThanOrEqual(2);
   await expect(page.locator('[data-component="server-busy-bars"]')).toHaveAttribute('data-visible', 'false');
   await workspace.clearBusyLog();
 

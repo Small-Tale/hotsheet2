@@ -5,6 +5,7 @@ import type { MigrationJob, MigrationProgress } from '../src/migration-progress'
 import { captureDialogAcrossWidths } from './dialog-surface-captures';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { waitForSettledMotion } from './settled-motion';
 import { ticketsJson } from './ticket-page-fixture';
 
@@ -192,16 +193,11 @@ async function mockHs1Project(
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      // Establish the cursor (and answer zero-timeout catch-up) immediately. Idle polls stay
-      // pending until navigation closes them, matching the server's blocking transport.
-      if (!url.searchParams.has('since') || url.searchParams.get('timeout_ms') === '0')
-        return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-      return;
-    }
     // Earlier routes (the empty Jobs list) answer before the dev bridge does (HS2-ABJBRB).
     return route.fallback();
   });
+  // Every project's channels idle as a quiet server's do (HS2-SEZK6F).
+  await mockProjectChannels(page, { project: 'legacy', anyProject: true });
   return {
     state,
     advance: (progress: MigrationProgress) => {

@@ -50,10 +50,12 @@ test('shows the project tab bell only on projects with their own pending permiss
         .locator('[data-tab-kind="project"]')
         .filter({ has: page.locator('.kui-tab-bar-item__name', { hasText: new RegExp(`^${name}$`, 'u') }) });
     const bell = (name: string) => projectTab(name).locator('.project-tab__notification');
-    // Absence is only meaningful once both projects have read the feed that holds the latest change.
-    const refreshed = () =>
+    // Absence is only meaningful once the project that owns the latest change has read the feed. An
+    // exact owner's ask applies once, in that owner's project (docs/40 §40.8, HS2-5Z8HY5), so only
+    // the owner re-reads; the other project keeps the list it last read.
+    const refreshed = (...owners: string[]) =>
       Promise.all(
-        [first, other].map((checkout) =>
+        owners.map((checkout) =>
           page.waitForResponse(
             (response) =>
               response.url().includes(`/__hotsheet/project-api/${checkout}/permissions`) &&
@@ -72,7 +74,7 @@ test('shows the project tab bell only on projects with their own pending permiss
     const popup = page.locator('[data-component="permission-request-popup"]');
 
     // One ask in the unselected first project badges only that tab.
-    let read = refreshed();
+    let read = refreshed(first);
     const firstAsk = ask(first, 'echo synthetic first project');
     await read;
     await expectBells('1 pending notification', undefined);
@@ -85,18 +87,18 @@ test('shows the project tab bell only on projects with their own pending permiss
 
     // Answering the first project's ask clears its bell and leaves the other project's count.
     await expect(popup).toContainText('synthetic first project');
-    read = refreshed();
+    read = refreshed(first);
     await popup.getByRole('button', { name: 'Deny', exact: true }).click();
     await read;
     expect(await firstAsk.answer).toEqual({ decision: 'deny' });
     await expectBells(undefined, '2 pending notifications');
 
     // A withdrawn ask clears from its project, and a new ask badges the first project again.
-    read = refreshed();
+    read = refreshed(other);
     otherSecond.withdraw();
     await read;
     await expectBells(undefined, '1 pending notification');
-    read = refreshed();
+    read = refreshed(first);
     const again = ask(first, 'echo synthetic first project again');
     await read;
     await expectBells('1 pending notification', '1 pending notification');
@@ -156,9 +158,11 @@ test('lists an unattributed permission request once in machine scope (HS2-VA5MGY
         .filter({ has: page.locator('.kui-tab-bar-item__name', { hasText: new RegExp(`^${name}$`, 'u') }) });
     const tabBells = page.locator('[data-tab-kind="project"] .project-tab__notification');
     const toolbarBell = page.getByRole('button', { name: /^Notifications View/u });
-    const refreshed = () =>
+    // A machine-scope or unowned ask applies in every open project; an exact owner's only in its own
+    // (docs/40 §40.8, HS2-5Z8HY5).
+    const refreshed = (...owners: string[]) =>
       Promise.all(
-        [first, other].map((checkout) =>
+        (owners.length ? owners : [first, other]).map((checkout) =>
           page.waitForResponse(
             (response) =>
               response.url().includes(`/__hotsheet/project-api/${checkout}/permissions`) &&
@@ -194,7 +198,7 @@ test('lists an unattributed permission request once in machine scope (HS2-VA5MGY
     }
 
     // A project's own request badges only its tab; the toolbar counts it beside the machine request.
-    read = refreshed();
+    read = refreshed(first);
     const ownAsk = ask(`checkout:${first}`, 'echo synthetic own');
     await read;
     await expect(projectTab('drafts').locator('.project-tab__notification')).toHaveAttribute(

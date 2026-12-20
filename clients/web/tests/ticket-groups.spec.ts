@@ -6,6 +6,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket } from '../src/api';
+import { projectScopedServerPath } from '../src/project-bridge';
 import { defined } from '../src/test-defined';
 import { appCommandModifier, focusTabKey, settingsSelectionModifier } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
@@ -98,8 +99,10 @@ async function open(
   await page.route(`**${apiPath}/**`, async (route) => {
     const incoming = new URL(route.request().url());
     try {
+      const forwarded = `${incoming.pathname.slice(apiPath.length)}${incoming.search}`;
       const response = await proxyFetch(route, {
-        url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+        // A channel poll is scoped to the checkout as the project bridge sends it (HS2-SEZK6F).
+        url: `${server.url}${forwarded.startsWith('/rt/') ? projectScopedServerPath(server.checkoutId, forwarded) : forwarded}`,
         headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
         timeout: 60_000,
       });
@@ -1690,20 +1693,27 @@ test('HS2-VFYSQK HS2-1CWD0H warns in the project shell while the group registry 
     // asks for one reread. A server-side registry write is announced once (HS2-D4QM8V), but
     // its publication state changes arrive as separate `group_registry_sync` events whose
     // timing depends on the background committer, so reads are counted against announcements.
+    // HS2-SEZK6F: the change long polls are the project's channels (each event's payload under
+    // `data`) and, while the client still runs it, its legacy stream (the event itself). The page
+    // applies each change once by its ring cursor, so a response announces only cursors not seen.
     let groupAnnouncements = 0;
+    const announced = new Set<number>();
     page.on('response', (response) => {
-      if (!new URL(response.url()).pathname.endsWith('/ws/poll')) return;
+      if (!new URL(response.url()).pathname.endsWith('/poll')) return;
       void response
         .json()
-        .then((body: { events?: { kind?: string; id?: string }[] }) => {
-          if (
-            body.events?.some(
+        .then((body: { events?: { kind?: string; id?: string; cursor?: number; data?: unknown }[] }) => {
+          const fresh = (body.events ?? [])
+            .map((event) => (event.data ?? event) as { kind?: string; id?: string; cursor?: number })
+            .filter(
               (event) =>
                 (event.kind === 'group_registry_sync' || event.kind === 'group_registry_changed') &&
-                event.id === server.checkoutId,
-            )
-          )
-            groupAnnouncements++;
+                event.id === server.checkoutId &&
+                typeof event.cursor === 'number' &&
+                !announced.has(event.cursor),
+            );
+          for (const event of fresh) announced.add(event.cursor!);
+          if (fresh.length) groupAnnouncements++;
         })
         .catch(() => undefined);
     });

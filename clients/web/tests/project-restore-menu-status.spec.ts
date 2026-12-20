@@ -1,7 +1,8 @@
-import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { capabilities } from './mobile-project-fixture';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketChangeEvent } from './server-event-fixtures';
 
 // HS2-R64JXA: Restore Project rows draw the project tab's own status. The shipped app restores three
@@ -76,10 +77,6 @@ async function installProjects(page: Page) {
     },
     { roots: projects.map((item) => item.root), minimized: ['beta-project', REMOTE_ID] },
   );
-  const sockets = new Map<string, WebSocketRoute>();
-  await page.routeWebSocket(/\/ws\/sync(?:\?.*)?$/, (socket) => {
-    sockets.set(decodeURIComponent(new URL(socket.url()).pathname.match(/project-api\/([^/]+)/)?.[1] ?? ''), socket);
-  });
   await page.route(appRequests, async (route) => {
     const request = route.request(),
       path = decodeURIComponent(new URL(request.url()).pathname);
@@ -93,7 +90,6 @@ async function installProjects(page: Page) {
     if (path === '/__hotsheet/remotes') return route.fulfill({ json: [] });
     const item = projects.find((candidate) => path.startsWith(`/__hotsheet/project-api/${candidate.id}/`));
     if (!item) return path.startsWith('/__hotsheet/') ? route.fulfill({ status: 404, json: {} }) : route.continue();
-    if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
     if (path.endsWith('/providers'))
       return route.fulfill({
         json: [
@@ -122,15 +118,14 @@ async function installProjects(page: Page) {
       return route.fulfill({ json: [] });
     return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
   });
-  /** A live claim event on a background project's stream, as a worker claiming there sends. */
+  // Each project's channels carry its change events (HS2-SEZK6F).
+  const channels = new Map<string, Awaited<ReturnType<typeof mockProjectChannels>>>();
+  for (const { id } of projects) channels.set(id, await mockProjectChannels(page, { project: id }));
+  /** A live claim event on a background project's tickets channel, as a worker claiming there sends. */
   return async (projectId: string) => {
-    await expect.poll(() => sockets.has(projectId)).toBe(true);
-    sockets.get(projectId)!.send(
-      JSON.stringify({
-        cursor: 2,
-        ...ticketChangeEvent('claimed', { connection_id: 'git', native_id: 'BETA01', slug: 'HS2-BETA01' }),
-      }),
-    );
+    const channel = channels.get(projectId)!;
+    await expect.poll(() => channel.following('tickets', 'store:git')).toBe(true);
+    channel.publish(ticketChangeEvent('claimed', { connection_id: 'git', native_id: 'BETA01', slug: 'HS2-BETA01' }));
   };
 }
 

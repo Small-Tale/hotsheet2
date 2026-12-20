@@ -12,6 +12,7 @@ import { routeAllFeaturesOn } from './feature-areas-route';
 import { mockHostChannel } from './host-channel-fixture';
 import { capabilities, DEFAULT_TERMINALS, openDemoProject, project, ticket } from './mobile-project-fixture';
 import { expectDroppedPhoneInspector } from './phone-stack';
+import { mockProjectChannels } from './project-channels-fixture';
 import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -816,10 +817,6 @@ test('mobile replaces the project tabs and view title with select controls (HS2-
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -832,6 +829,9 @@ test('mobile replaces the project tabs and view title with select controls (HS2-
     return route.continue();
   });
   await routeAllFeaturesOn(page);
+  // Every project's channels idle as a quiet server's do; a case that mocks the host channel itself
+  // routes it later, which takes precedence (HS2-SEZK6F).
+  await mockProjectChannels(page, { project: 'demo-checkout', anyProject: true });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open Project' }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();

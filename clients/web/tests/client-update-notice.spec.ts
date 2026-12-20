@@ -100,10 +100,10 @@ async function installHost(page: Page, withTicket = false) {
     attachments: [],
     concurrency_token: host.token,
   });
+  // Every unmocked socket is refused. Until HS2-S17XGB removes the legacy stream, the channels
+  // fixture holds its socket open and silent, so it never falls back to polling (HS2-SEZK6F).
   await page.routeWebSocket(/.*/, (socket) => {
-    // Until HS2-S17XGB removes the legacy stream, its socket stays open and silent, so it never
-    // falls back to polling; every other unmocked socket is refused.
-    if (new URL(socket.url()).pathname !== `${project.apiPath}/ws/sync`) void socket.close();
+    void socket.close();
   });
   // HS2-KK9A2V: the current checkout keeps its independent host channel open while its tickets
   // channel delivers client builds. A refused host socket would legitimately start its own long poll.
@@ -111,6 +111,7 @@ async function installHost(page: Page, withTicket = false) {
     project: project.id,
     channels: ['tickets'],
     clientBuild: () => host.served,
+    legacySocket: true,
   });
   const hostChannel = await mockHostChannel(page, `${project.apiPath}/rt/host/ws`, {}, [
     SYSTEMS_CAPACITY_TOPIC,
@@ -134,13 +135,9 @@ async function installHost(page: Page, withTicket = false) {
       return route.fulfill({ response, body: html });
     }
     if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) return route.fulfill({ status: 201, json: project });
-    if (path.endsWith('/ws/poll')) {
-      // Until HS2-S17XGB removes the legacy stream: a genuine long poll, idle until its timeout.
-      const query = new URL(request.url()).searchParams;
-      if (query.has('since'))
-        await new Promise((resolve) => setTimeout(resolve, Math.min(25_000, Number(query.get('timeout_ms') ?? 0))));
-      return route.fulfill({ json: { cursor: 1, events: [], overflow: false } }).catch(() => undefined);
-    }
+    // Change long polls belong to the channels fixture, which also idles the legacy stream's until
+    // HS2-S17XGB removes it (HS2-SEZK6F).
+    if (path.endsWith('/poll')) return route.fallback();
     if (path.endsWith('/providers')) return route.fulfill({ json: withTicket ? [gitProvider] : [] });
     if (path.endsWith('/tickets')) return route.fulfill({ json: ticketsJson(request, withTicket ? [ticketRow] : []) });
     if (withTicket && /\/tickets\/(?:git-local%3A)?01$/iu.test(path)) {

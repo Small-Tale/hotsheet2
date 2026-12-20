@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-import type { PermissionRequest, PollResponse, TerminalInfo } from '../src/api';
+import type { PermissionRequest, TerminalInfo } from '../src/api';
+import { HOST_MACHINE_PERMISSIONS_TOPIC, REALTIME_PROTOCOL } from '../src/realtime-protocol';
 import { defined } from '../src/test-defined';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
@@ -78,9 +79,29 @@ test('reconciles independent hook and MCP attribution without guessing terminal 
         cwd: app.server.root,
         ...(terminal ? { terminal_id: terminal } : {}),
       });
-    const cursor = async () => (await app.server.request<PollResponse>('/ws/poll?timeout_ms=0')).cursor;
-    const events = async (since: number) =>
-      (await app.server.request<PollResponse>(`/ws/poll?since=${since}&timeout_ms=0`)).events;
+    // The change ring's terminal kinds ride Terminal control's `terminal` channel and its permission
+    // kinds the host channel's machine-wide topic (docs/40 §40.8, §40.17); each mirrored payload keeps
+    // its ring cursor, so merging both by cursor reads them in ring order (HS2-SEZK6F).
+    interface ChannelPoll {
+      epoch: string;
+      seq: number;
+      events: { data: { kind: string; cursor?: number } }[];
+    }
+    const feeds = [
+      ['terminal', 'store:'],
+      ['host', HOST_MACHINE_PERMISSIONS_TOPIC],
+    ] as const;
+    const channelPoll = (channel: string, topic: string, after?: Pick<ChannelPoll, 'epoch' | 'seq'>) =>
+      app.server.request<ChannelPoll>(
+        `/rt/${channel}/poll?protocol=${REALTIME_PROTOCOL}&topic=${encodeURIComponent(topic)}&checkout=${encodeURIComponent(app.server.checkoutId)}${
+          after ? `&epoch=${encodeURIComponent(after.epoch)}&after=${after.seq}&wait_ms=0` : ''
+        }`,
+      );
+    const cursor = () => Promise.all(feeds.map(([channel, topic]) => channelPoll(channel, topic)));
+    const events = async (since: ChannelPoll[]) =>
+      (await Promise.all(feeds.map(([channel, topic], index) => channelPoll(channel, topic, since[index]))))
+        .flatMap((reply) => reply.events.map((event) => event.data))
+        .sort((left, right) => (left.cursor ?? 0) - (right.cursor ?? 0));
     const ask = (terminal?: string) => {
       const controller = new AbortController();
       pending.add(controller);

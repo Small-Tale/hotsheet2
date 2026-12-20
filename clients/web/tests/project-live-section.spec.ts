@@ -7,6 +7,7 @@ import { HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC } from '../src/host-channel-feed';
 import type { HostCpuFrame } from '../src/host-cpu-feed';
 import type { HostHardwareFrame } from '../src/host-hardware-feed';
 import { isMobileViewport } from '../src/mobile-layout';
+import { projectScopedServerPath } from '../src/project-bridge';
 import { HOST_HEALTH_SNAPSHOT_TOPIC } from '../src/realtime-protocol';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { defined } from '../src/test-defined';
@@ -94,7 +95,8 @@ async function openProject(
       path = incoming.pathname.slice(apiPath.length);
     try {
       const response = await proxyFetch(route, {
-        url: `${server.url}${path}${incoming.search}`,
+        // A channel poll is scoped to the checkout as the project bridge sends it (HS2-SEZK6F).
+        url: `${server.url}${path.startsWith('/rt/') ? projectScopedServerPath(server.checkoutId, `${path}${incoming.search}`) : `${path}${incoming.search}`}`,
         headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
         timeout: 60_000,
       });
@@ -831,9 +833,8 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
     await page.routeWebSocket(/.*/, (route) => {
       void route.close();
     });
-    // Keep the project change stream on its real long poll and serve independent hardware on its own socket.
-    // HS2-44YMZ1: the tickets channel answers unscoped, so the ticket-change follower lets it go without a poll.
-    await mockHostChannel(page, `/__hotsheet/project-api/${server.checkoutId}/rt/tickets/ws`);
+    // Keep the project's tickets channel on its real long poll and serve independent hardware on its own
+    // socket (HS2-SEZK6F).
     const hardware = await mockHostChannel(page, hostSocketPath(server.checkoutId), {
       [HOST_HARDWARE_TOPIC]: demoHardwareFrame(Date.now()),
     });
@@ -847,10 +848,14 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
       if (url.pathname.startsWith('/__hotsheet/')) requests.push(`${request.method()} ${url.pathname}`);
     });
     await openProject(page, server, undefined, server.checkoutId, (path, body) => {
-      if (!path.startsWith('/ws/poll')) return;
-      let events: Array<{ kind: string; store?: string }> = [];
+      // A change long poll: the tickets channel's (each event's payload under `data`) or, while the client
+      // still runs it, the legacy stream's (HS2-SEZK6F).
+      if (!path.split('?')[0]!.endsWith('/poll')) return;
+      let events: Array<{ kind: string; store?: string }>;
       try {
-        events = (JSON.parse(body.toString()) as { events?: typeof events }).events ?? [];
+        events = ((JSON.parse(body.toString()) as { events?: Array<{ data?: unknown }> }).events ?? []).map(
+          (event) => (event.data ?? event) as { kind: string; store?: string },
+        );
       } catch {
         return;
       }
@@ -882,8 +887,8 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
       const match = /(\d+):(\d\d)$/u.exec((await chip.textContent()) ?? '');
       return match ? Number(match[1]) * 60 + Number(match[2]) : Number.NaN;
     };
-    // Watch three ticks: the clock adds no request, so the only traffic is the change stream's own long
-    // poll (the WebSocket is refused here) and what its deliveries cause. The running report starts the real
+    // Watch three ticks: the clock adds no request, so the only traffic is the change streams' own long
+    // polls (the WebSocket is refused here) and what its deliveries cause. The running report starts the real
     // Job monitor's CI watch, whose `jobs_changed` events re-read the Jobs list; under load they land while
     // the chip ticks (HS2-WGPTMS), so each Jobs read must follow its own delivery. Anything else is a defect.
     await expect.poll(seconds).toBeGreaterThan(await seconds());
@@ -897,7 +902,8 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
     let undelivered = 0;
     ticked.forEach((entry, index) => {
       if (entry === jobsChanged) undelivered++;
-      else if (/^GET \/__hotsheet\/project-api\/[^/]+\/ws\/poll$/u.test(entry)) return;
+      // The change long polls themselves (HS2-SEZK6F).
+      else if (/^GET \/__hotsheet\/project-api\/[^/]+\/(?:.+\/)?poll$/u.test(entry)) return;
       else if (/^GET \/__hotsheet\/project-api\/[^/]+\/checkouts\/[^/]+\/jobs$/u.test(entry) && undelivered > 0)
         undelivered--;
       else if (index >= quietFrom) unexplained.push(entry);
@@ -1688,7 +1694,8 @@ test('a remote project tab shows its own server host warnings, not the local mac
           path = path.replace(`/checkouts/${encodeURIComponent(remoteId)}`, `/checkouts/${server.checkoutId}`);
         try {
           const response = await proxyFetch(route, {
-            url: `${server.url}${path}${incoming.search}`,
+            // A channel poll is scoped to the checkout as the project bridge sends it (HS2-SEZK6F).
+            url: `${server.url}${path.startsWith('/rt/') ? projectScopedServerPath(server.checkoutId, `${path}${incoming.search}`) : `${path}${incoming.search}`}`,
             headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
             timeout: 60_000,
           });

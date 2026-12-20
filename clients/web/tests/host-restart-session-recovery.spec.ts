@@ -5,6 +5,7 @@ import { remoteProjectId } from '../src/remote-projects/identity';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject, projectTab } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { showProjectSidebarAt } from './project-sidebar-layout';
 import { ticketsJson } from './ticket-page-fixture';
 
@@ -191,7 +192,6 @@ async function installHost(page: Page, target: typeof project = project) {
       if (host.restarted) host.afterRestart.push(`${host.session ? 'served' : '404'} ${request.method()} ${path}`);
       if (!host.session) return route.fulfill({ status: 404, json: { error: LOST } });
     }
-    if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
     if (path.endsWith('/providers')) return route.fulfill({ json: [] });
     if (
       path.endsWith(`/checkouts/${encodeURIComponent(target.id)}/jobs`) ||
@@ -215,17 +215,48 @@ async function installHost(page: Page, target: typeof project = project) {
       return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
     return route.continue();
   });
-  return host;
+  // HS2-SEZK6F: the project's channels (docs/40 §40.18). While the host holds no session the bridge
+  // refuses their sockets, so each channel falls back to its long poll, which answers the bridge's 404.
+  // The host channel stays the spec's own socket, which a case uses for its protocol answer.
+  const channels = await mockProjectChannels(page, {
+    project: target.id,
+    channels: ['tickets'],
+    down: () => !host.session,
+  });
+  await page.route(
+    (url) => url.pathname.startsWith(`${target.apiPath}/rt/`) && url.pathname.endsWith('/poll'),
+    async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/rt/tickets/poll')) host.changeReads.push(Date.now());
+      if (host.restarted) host.afterRestart.push(`${host.session ? 'served' : '404'} GET ${path}`);
+      if (host.session) return route.fallback();
+      return route.fulfill({ status: 404, json: { error: LOST } });
+    },
+  );
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname === `${target.apiPath}/rt/tickets/ws`) host.changeReads.push(Date.now());
+  });
+  return Object.assign(host, { channels });
 }
 
-/** The host process restarts: its sessions are gone and the bridge socket drops. */
+/** The host process restarts: its sessions are gone and the bridge sockets drop. */
 async function restartHost(host: Awaited<ReturnType<typeof installHost>>) {
-  // The page holds a live bridge subscription before the host goes away.
-  await expect.poll(() => host.socket !== undefined && host.subscribed > 0, { timeout: 30_000 }).toBe(true);
+  // The page holds a live bridge subscription before the host goes away: the legacy change mux's while
+  // the client still runs it, or its tickets channel socket (HS2-SEZK6F).
+  await expect
+    .poll(
+      () => (host.socket !== undefined && host.subscribed > 0) || host.channels.followers('tickets', 'store:') > 0,
+      {
+        timeout: 30_000,
+      },
+    )
+    .toBe(true);
   host.subscribed = 0;
   host.session = false;
   host.restarted = true;
-  await host.socket!.close();
+  host.channels.restart();
+  await host.socket?.close();
+  await host.channels.closeSockets();
 }
 
 for (const target of [project, { ...remoteProject, remoteHost: 'peer-build-mac.synthetic.example.test' }]) {

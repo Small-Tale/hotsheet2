@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketsJson } from './ticket-page-fixture';
 
 test.use({ deviceScaleFactor: 2, video: 'on' });
@@ -165,12 +166,10 @@ test('reveals a restored terminal workspace atomically and separates All Project
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     return route.continue();
   });
+  // The page's fake WebSocket keeps the channels on their long polls (HS2-SEZK6F).
+  await mockProjectChannels(page, { project: 'demo-checkout', anyProject: true, sockets: false });
   const video = page.video(),
     ticketRequest = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith('/tickets'));
   await page.goto('/');

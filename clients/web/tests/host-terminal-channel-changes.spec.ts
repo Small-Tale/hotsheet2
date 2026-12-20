@@ -46,10 +46,15 @@ async function createCheckout(root: string, privateHome: string) {
   });
 }
 
-/** Replace the withheld kinds on the legacy change stream with `withheld`, keeping its cursor. */
+/**
+ * Replace the withheld kinds on the legacy change stream with `withheld`, keeping its cursor. The
+ * client runs that stream only until HS2-S17XGB removes it; `ran` says whether it opened (HS2-SEZK6F).
+ */
 async function withholdLegacyKinds(page: Page) {
   const withheld: string[] = [];
+  let opened = false;
   await page.routeWebSocket(`**${CHANGE_WS_MUX_PATH}`, (client) => {
+    opened = true;
     const server = client.connectToServer();
     server.onMessage((payload) => {
       if (typeof payload === 'string') {
@@ -67,7 +72,7 @@ async function withholdLegacyKinds(page: Page) {
       client.send(payload);
     });
   });
-  return withheld;
+  return { withheld, ran: () => opened };
 }
 
 /** The channel frames this page receives, by kind. */
@@ -122,7 +127,7 @@ test('HS2-C47C43 applies terminal renames and feature settings from their channe
   let terminalStarted = false;
   try {
     await createCheckout(root, join(parent, 'seed-home'));
-    const withheld = await withholdLegacyKinds(page);
+    const legacy = await withholdLegacyKinds(page);
     const frames = watchChannels(page);
     page.on('response', async (response) => {
       if (new URL(response.url()).pathname !== '/__hotsheet/projects/open' || !response.ok()) return;
@@ -166,7 +171,8 @@ test('HS2-C47C43 applies terminal renames and feature settings from their channe
     const name = 'Synthetic release shell';
     expect(await projectRequest(page, project, '/terminals/channel-shell/name', 'PUT', { name })).toBe(200);
     await expect(shell).toContainText(name);
-    expect(withheld).toContain('terminal_renamed');
+    // While the legacy stream runs it withholds the kind, so only the channel delivered it.
+    if (legacy.ran()) expect(legacy.withheld).toContain('terminal_renamed');
     expect(frames.some((frame) => frame.channel === 'terminal' && frame.kind === 'terminal_renamed')).toBe(true);
     await captureWidths(page, shell, 'terminal-renamed', testInfo);
 
@@ -180,7 +186,8 @@ test('HS2-C47C43 applies terminal renames and feature settings from their channe
     expect(await projectRequest(page, project, '/feature-settings', 'PUT', { drive: !before })).toBe(200);
     if (before) await expect(drive).not.toBeChecked();
     else await expect(drive).toBeChecked();
-    expect(withheld).toContain('feature_settings');
+    // While the legacy stream runs it withholds the kind, so only the channel delivered it.
+    if (legacy.ran()) expect(legacy.withheld).toContain('feature_settings');
     const latest = frames.find((frame) => frame.channel === 'host' && frame.kind === 'feature_settings');
     expect(latest?.type).toBe('latest');
     expect(latest?.epoch).toEqual(expect.any(String));

@@ -4,6 +4,7 @@ import { expect, type Page, test } from '@playwright/test';
 import WebSocket from 'ws';
 
 import type { HostHealthSnapshot } from '../src/host-health';
+import { projectScopedServerPath } from '../src/project-bridge';
 import { HOST_HEALTH_SNAPSHOT_TOPIC, parseServerMessage } from '../src/realtime-protocol';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { openUpstreamSocket, proxyFetch, realTicketServer } from './real-ticket-server';
@@ -135,7 +136,8 @@ async function openLocalAndRemote(page: Page, server: Server, tabs: readonly Rem
       if (encoded) path = path.replace(`/checkouts/${encoded}`, `/checkouts/${server.checkoutId}`);
       try {
         const response = await proxyFetch(route, {
-          url: `${server.url}${path}${incoming.search}`,
+          // A channel poll is scoped to the checkout as the project bridge sends it (HS2-SEZK6F).
+          url: `${server.url}${path.startsWith('/rt/') ? projectScopedServerPath(server.checkoutId, `${path}${incoming.search}`) : `${path}${incoming.search}`}`,
           headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
           timeout: 60_000,
         });

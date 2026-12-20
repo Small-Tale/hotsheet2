@@ -6,6 +6,7 @@ import WebSocket from 'ws';
 
 import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
 import { isRecord, stringArray, tryParseJson } from '../src/json-value';
+import { projectScopedServerPath } from '../src/project-bridge';
 import { SYSTEMS_CAPACITY_TOPIC } from '../src/realtime-protocol';
 import { hostHealthFixture, LONG_PROCESS_NAME } from '../src/ux-demo/host-health-fixtures';
 import {
@@ -178,7 +179,8 @@ async function openMachines(page: Page, server: Server, localCapacityTopic = fal
       if (encoded) path = path.replace(`/checkouts/${encoded}`, `/checkouts/${server.checkoutId}`);
       try {
         const response = await proxyFetch(route, {
-          url: `${server.url}${path}${incoming.search}`,
+          // A channel poll is scoped to the checkout as the project bridge sends it (HS2-SEZK6F).
+          url: `${server.url}${path.startsWith('/rt/') ? projectScopedServerPath(server.checkoutId, `${path}${incoming.search}`) : `${path}${incoming.search}`}`,
           headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
           timeout: 60_000,
         });

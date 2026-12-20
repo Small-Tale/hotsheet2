@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import WebSocket from 'ws';
 
-import type { PollResponse } from '../src/api';
 import { type HostHealthSnapshot, parseHostHealth, parseHostHealthSnapshot } from '../src/host-health';
 import { HOST_HEALTH_SNAPSHOT_TOPIC, parseServerMessage } from '../src/realtime-protocol';
 import { diskGrowthFixture, hostHealthFixture, LONG_WORKTREE_LABEL } from '../src/ux-demo/host-health-fixtures';
 import { desktopApp } from './desktop-draft-files-fixture';
+import { idleLegacyChangePoll } from './legacy-change-poll-idle';
 import { openUpstreamSocket, proxyFetch } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 import { startScreenOpenProject, waitForStartScreen } from './start-screen';
@@ -58,15 +58,9 @@ test('HS2-5K3XFW visible Stats uses host health snapshots without re-reading and
       const snapshot = parseHostHealth(await response.json());
       await route.fulfill({ response, json: redactHost(snapshot, 'Synthetic Stats baseline') });
     });
-    // Observe the real legacy invalidation and forward it. If the browser still treated
-    // it as a request trigger, the read count below would change after the second update.
-    await page.route(`**${prefix}/ws/poll*`, async (route) => {
-      const response = await proxyFetch(route, { headers: { ...route.request().headers(), connection: 'close' } });
-      if (!response.ok()) return route.fulfill({ response });
-      const payload = (await response.json()) as PollResponse;
-      invalidations += payload.events.filter(({ kind, id }) => kind === 'host_health' && id === 'disks').length;
-      await route.fulfill({ response, json: payload });
-    });
+    // While the client still runs its legacy change stream, it idles: the host channel below carries
+    // the invalidation (HS2-SEZK6F).
+    await idleLegacyChangePoll(page);
     await page.routeWebSocket(
       (url) => url.pathname === `${prefix}/rt/host/ws`,
       (browser) => {
@@ -92,6 +86,15 @@ test('HS2-5K3XFW visible Stats uses host health snapshots without re-reading and
           if (binary) return;
           const text = data.toString('utf8');
           const frame = parseServerMessage(text);
+          // Observe the real invalidation, the host latest kind `host_health` naming the disks, and
+          // forward it. If the browser still treated it as a request trigger, the read count below
+          // would change after the second update.
+          if (
+            frame?.type === 'latest' &&
+            frame.topic.startsWith('host_health:') &&
+            (frame.data as { id?: unknown } | undefined)?.id === 'disks'
+          )
+            invalidations++;
           if (frame?.type !== 'latest' || frame.topic !== HOST_HEALTH_SNAPSHOT_TOPIC) {
             browser.send(text);
             return;

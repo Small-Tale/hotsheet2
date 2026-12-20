@@ -5,6 +5,7 @@ import type { HostCpuFrame } from '../src/host-cpu-feed';
 import type { HostHardwareFrame, HostNetworkKind } from '../src/host-hardware-feed';
 import { formatByteRate } from '../src/host-hardware-readings';
 import type { HostHealthSnapshot } from '../src/host-health';
+import { projectScopedServerPath } from '../src/project-bridge';
 import { defined } from '../src/test-defined';
 import { demoHardwareFrame } from '../src/ux-demo/host-gauge-fixtures';
 import { demoHostHealth } from '../src/ux-demo/live-section-fixtures';
@@ -43,10 +44,12 @@ async function openHostStatsPage(
     }),
   );
   await page.route(`**${apiPath}/**`, async (route) => {
-    const incoming = new URL(route.request().url());
+    const incoming = new URL(route.request().url()),
+      path = incoming.pathname.slice(apiPath.length);
     try {
       const response = await proxyFetch(route, {
-        url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+        // A channel poll is scoped to the checkout as the project bridge sends it (HS2-SEZK6F).
+        url: `${server.url}${path.startsWith('/rt/') ? projectScopedServerPath(server.checkoutId, `${path}${incoming.search}`) : `${path}${incoming.search}`}`,
         headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
         timeout: 60_000,
       });

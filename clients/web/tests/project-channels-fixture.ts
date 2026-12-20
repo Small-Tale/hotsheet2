@@ -221,6 +221,9 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
   };
   const served = new Set<ChannelName>(options.channels ?? ['tickets', 'host']);
   let ringCursor = 0;
+  /** The channels' server run; `restart` starts another, as a restarted host does (HS2-SEZK6F). */
+  let channelEpoch = CHANNEL_EPOCH;
+  let runs = 0;
   let welcomes = 0;
   let polls = 0;
   let opened = 0;
@@ -281,7 +284,7 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
           JSON.stringify({
             type: 'welcome',
             protocol: REALTIME_PROTOCOL,
-            epoch: CHANNEL_EPOCH,
+            epoch: channelEpoch,
             seq: channel.seq,
             heartbeat_ms: options.heartbeatMs ?? 20_000,
             ...scope(channel, scoped),
@@ -289,7 +292,7 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
           }),
         );
         const resume = isRecord(request.resume) ? request.resume : undefined;
-        if (resume?.epoch === CHANNEL_EPOCH && typeof resume.after === 'number') {
+        if (resume?.epoch === channelEpoch && typeof resume.after === 'number') {
           const after = resume.after;
           for (const event of channel.events)
             if (event.seq > after && covers(following, event.topic))
@@ -326,7 +329,7 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
     const after = query.has('after') ? Number(query.get('after')) : undefined;
     if (after !== undefined) for (const topic of topics) channel.polled.add(topic);
     const reply = () => {
-      const reset = epoch !== null && epoch !== CHANNEL_EPOCH;
+      const reset = epoch !== null && epoch !== channelEpoch;
       const events =
         after === undefined || reset
           ? []
@@ -334,7 +337,7 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
       const latest = [...channel.latest]
         .filter(([topic, value]) => covers(topics, topic) && seen.get(topic) !== value.version)
         .map(([topic, value]) => ({ topic, ...value }));
-      return { protocol: REALTIME_PROTOCOL, epoch: CHANNEL_EPOCH, seq: channel.seq, reset, events, latest };
+      return { protocol: REALTIME_PROTOCOL, epoch: channelEpoch, seq: channel.seq, reset, events, latest };
     };
     let answer = reply();
     if (after !== undefined && !answer.reset && !answer.events.length && !answer.latest.length) {
@@ -417,6 +420,20 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
      */
     latest(name: ChannelName, topic: string, data: unknown) {
       publishLatest(channels[name], topic, data);
+    },
+    /**
+     * Start another server run, as a restarted host does: the channels name a new epoch and forget
+     * their events and latest values, so a page that resumes or polls with the old epoch is reset
+     * (docs/40 §40.5, HS2-SEZK6F). Open sockets stay open; close them with `closeSockets`.
+     */
+    restart() {
+      channelEpoch = `${CHANNEL_EPOCH}-${++runs}`;
+      for (const channel of Object.values(channels)) {
+        channel.seq = 0;
+        channel.events = [];
+        channel.latest.clear();
+        channel.polled.clear();
+      }
     },
     /** Channel `welcome`s sent, across the served channels. */
     welcomes: () => welcomes,

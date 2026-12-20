@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketChangeEvent } from './server-event-fixtures';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -137,10 +138,6 @@ test('never renders one project sidebar with another Project Statistics', async 
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -153,6 +150,7 @@ test('never renders one project sidebar with another Project Statistics', async 
     return route.continue();
   });
   await routeAllFeaturesOn(page);
+  await mockProjectChannels(page, { project: 'demo-checkout', anyProject: true });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open Project' }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
@@ -194,8 +192,7 @@ test('never renders one project sidebar with another Project Statistics', async 
 test('an obsolete background count snapshot cannot overwrite a project after an activation round trip', async ({
   page,
 }) => {
-  let demoPoll: import('@playwright/test').Route | undefined,
-    staleTickets: import('@playwright/test').Route | undefined,
+  let staleTickets: import('@playwright/test').Route | undefined,
     finalTickets: import('@playwright/test').Route | undefined;
   let demoTicketRequests = 0;
   const counts = (started: number, completed: number, trend: number[]) => ({
@@ -266,15 +263,6 @@ test('an obsolete background count snapshot cannot overwrite a project after an 
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      if (!other && !demoPoll) {
-        demoPoll = route;
-        return;
-      }
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -287,6 +275,8 @@ test('an obsolete background count snapshot cannot overwrite a project after an 
     return route.continue();
   });
   await routeAllFeaturesOn(page);
+  const demo = await mockProjectChannels(page, { project: 'demo-checkout' });
+  await mockProjectChannels(page, { project: 'other-checkout' });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open Project' }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
@@ -297,14 +287,9 @@ test('an obsolete background count snapshot cannot overwrite a project after an 
   await page.getByRole('button', { name: 'Add Project' }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
   await expect(page.getByRole('tab', { name: 'other' })).toHaveAttribute('aria-selected', 'true');
-  await expect.poll(() => Boolean(demoPoll)).toBe(true);
-  await demoPoll!.fulfill({
-    json: {
-      cursor: 2,
-      events: [ticketChangeEvent('changed', { connection_id: 'git-local', native_id: 'HS2-DEMO', slug: 'HS2-DEMO' })],
-      overflow: false,
-    },
-  });
+  // A change in the background project arrives on its tickets channel.
+  await expect.poll(() => demo.following('tickets', 'store:git-local')).toBe(true);
+  demo.publish(ticketChangeEvent('changed', { connection_id: 'git-local', native_id: 'HS2-DEMO', slug: 'HS2-DEMO' }));
   await expect.poll(() => Boolean(staleTickets)).toBe(true);
   const summary = page.locator('#app-left-rail [data-component="project-summary"]');
   await page.getByRole('tab', { name: 'hotsheet2' }).click();
@@ -407,10 +392,6 @@ test('keeps the authoritative completion trend after a local delete drops the co
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: { cursor: Number(url.searchParams.get('since') ?? 0), events: [], overflow: false },
-      });
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -423,6 +404,7 @@ test('keeps the authoritative completion trend after a local delete drops the co
     return route.continue();
   });
   await routeAllFeaturesOn(page);
+  await mockProjectChannels(page, { project: 'demo-checkout', anyProject: true });
   await page.goto('/');
   await openMockedProject(page);
   const summary = page.locator('#app-left-rail [data-component="project-summary"]'),

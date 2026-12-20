@@ -2,6 +2,7 @@ import { expect, type Page, type Route, test } from '@playwright/test';
 
 import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { installTerminalFixture } from './terminal-feedback-fixture';
 import { printThenEcho } from './terminal-fixture-command';
@@ -205,6 +206,8 @@ async function openProfileProject(
   page: Page,
   server: Awaited<ReturnType<typeof realTicketServer>>,
   intercept?: (route: Route, path: string, url: URL) => Promise<boolean>,
+  /** Routes installed after the project's catch-all, before the page loads (HS2-SEZK6F). */
+  afterRoutes?: () => Promise<void>,
 ) {
   const created: Array<{ id: string; slug: string }> = [];
   for (let start = 0; start < 400; start += 25)
@@ -249,6 +252,7 @@ async function openProfileProject(
       await route.abort().catch(() => undefined);
     }
   });
+  await afterRoutes?.();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await openMockedProject(page);
@@ -496,9 +500,9 @@ test('profiles per-keystroke latency in the remaining dialog and settings fields
  * A scripted Codex drive connection for the conversation composer profile (HS2-Q46GS8). `hs-fake-agent`
  * emulates terminal PTY output, not a drive provider, so this layers the drive routes and turn
  * events of `providers.spec.ts`'s mock project over the real 400-ticket server: the AI catalog and
- * settings, connection create and turns, and the `/ws/poll` long poll that carries `drive_updated`
- * and `turn_event` (the page's WebSockets are closed). Every other request still reaches the real
- * server, so the ticket list and inspector that the composer's renders include are real.
+ * settings, connection create and turns, and the project's mocked channels that carry `drive_updated`
+ * and `turn_event` (HS2-SEZK6F). Every other request still reaches the real server, so the ticket list
+ * and inspector that the composer's renders include are real.
  */
 function conversationDriveFixture(store: string) {
   type Connection = {
@@ -515,19 +519,16 @@ function conversationDriveFixture(store: string) {
     turn_started_at_ms?: number;
     last_event_at_ms?: number;
   };
-  type DriveEvent = { cursor: number; kind: string; id: string; slug: string; turn?: Record<string, unknown> };
+  type DriveEvent = { kind: string; id: string; slug: string; turn?: Record<string, unknown> };
   let connections: Connection[] = [],
-    cursor = 0,
+    channels: Awaited<ReturnType<typeof mockProjectChannels>> | undefined,
     turns = 0,
     chunks = 0,
     streamKind: 'text' | 'activity' | 'tools' = 'text',
     streaming: { connection: Connection; turnId?: string } | undefined;
-  const events: DriveEvent[] = [],
-    waiters = new Set<() => void>();
-  const push = (event: Omit<DriveEvent, 'cursor'>) => {
-    cursor += 1;
-    events.push({ cursor, ...event });
-    for (const wake of [...waiters]) wake();
+  // The project's channels deliver each event: `drive_updated` on tickets, `turn_event` on host.
+  const push = (event: DriveEvent) => {
+    channels?.publish({ store, ...event });
   };
   const updated = (connection: Connection) => {
     push({ kind: 'drive_updated', id: connection.id, slug: connection.tool });
@@ -602,7 +603,7 @@ function conversationDriveFixture(store: string) {
       );
     },
     finishStream,
-    async handle(route: Route, path: string, url: URL): Promise<boolean> {
+    async handle(route: Route, path: string): Promise<boolean> {
       const method = route.request().method();
       if (path === '/ai-tools' && method === 'GET')
         return fulfill(route, [
@@ -674,34 +675,15 @@ function conversationDriveFixture(store: string) {
         finishStream();
         return true;
       }
-      if (path === '/ws/poll' && method === 'GET') {
-        const rawSince = url.searchParams.get('since');
-        if (rawSince === null) return fulfill(route, { cursor, events: [], overflow: false });
-        const since = Number(rawSince),
-          respond = () => {
-            const ready = events.filter((event) => event.cursor > since);
-            return { cursor: ready.length ? cursor : since, events: ready, overflow: false };
-          };
-        const timeoutMs = Math.min(Number(url.searchParams.get('timeout_ms') ?? 25_000), 25_000);
-        if (respond().events.length || !(timeoutMs > 0)) return fulfill(route, respond());
-        // Held until an event arrives or the client's timeout runs out, like the server (HS2-6H4M85).
-        await new Promise<void>((resolve) => {
-          const wake = () => {
-            clearTimeout(timer);
-            waiters.delete(wake);
-            resolve();
-          };
-          const timer = setTimeout(wake, timeoutMs);
-          waiters.add(wake);
-        });
-        await route.fulfill({ json: respond() }).catch(() => undefined);
-        return true;
-      }
       return false;
     },
-    /** Release held polls so the page can close. */
+    /** Deliver the fixture's events on the project's mocked channels. */
+    attach(mocked: Awaited<ReturnType<typeof mockProjectChannels>>) {
+      channels = mocked;
+    },
+    /** Nothing is held: the channels fixture answers the page's polls. */
     close() {
-      for (const wake of [...waiters]) wake();
+      channels = undefined;
     },
   };
 }
@@ -716,7 +698,14 @@ test('profiles per-keystroke latency in the AI conversation composer', async ({ 
     drive = conversationDriveFixture(server.store);
   let streamTimer: ReturnType<typeof setInterval> | undefined;
   try {
-    const { type } = await openProfileProject(page, server, (route, path, url) => drive.handle(route, path, url));
+    const { type } = await openProfileProject(
+      page,
+      server,
+      (route, path) => drive.handle(route, path),
+      async () => {
+        drive.attach(await mockProjectChannels(page, { project: server.checkoutId }));
+      },
+    );
     const seed = async (conversation: ReturnType<Page['locator']>, composer: ReturnType<Page['locator']>) => {
       const messages = conversation.locator('[data-message-id]');
       for (let index = 1; index <= 20; index += 1) {
@@ -1093,8 +1082,13 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
   let streamTimer: ReturnType<typeof setInterval> | undefined;
   const chunkMs = Number(process.env.HOTSHEET_TYPING_CHUNK_MS ?? 50);
   try {
-    const { created, rows } = await openProfileProject(page, server, (route, path, url) =>
-      drive.handle(route, path, url),
+    const { created, rows } = await openProfileProject(
+      page,
+      server,
+      (route, path) => drive.handle(route, path),
+      async () => {
+        drive.attach(await mockProjectChannels(page, { project: server.checkoutId }));
+      },
     );
     await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
     await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');

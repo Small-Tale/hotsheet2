@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { expect, test, type WebSocketRoute } from '@playwright/test';
 
 import { defined } from '../src/test-defined';
+import { mockProjectChannels } from './project-channels-fixture';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 // HS2-72HT9Y: the shipped drawer, opened on a read-write remote project. The Rust fixture owns
@@ -42,7 +43,6 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
     const chats: Array<{ project: string; body: Record<string, unknown> }> = [];
     const turns: Array<{ project: string; content: string }> = [];
     const sockets: string[] = [];
-    const changeSockets: WebSocketRoute[] = [];
     const events: Record<string, unknown>[] = [];
     await page.addInitScript(
       (roots) => {
@@ -75,13 +75,10 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
         if (typeof message !== 'string') socket.send(Buffer.from(`Remote echo: ${message.toString()}\r\n`));
       });
     });
-    await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/ws\/sync/, (socket) => {
-      changeSockets.push(socket);
-      socket.onClose(() => {
-        const index = changeSockets.indexOf(socket);
-        if (index >= 0) changeSockets.splice(index, 1);
-      });
-    });
+    // Each tab's tickets channel idles, and while the client still runs its legacy stream that socket
+    // stays open and quiet; the turn events ride the host sockets below (HS2-SEZK6F).
+    for (const item of checkouts)
+      await mockProjectChannels(page, { project: item.remoteId, channels: ['tickets'], legacySocket: true });
     // HS2-5Z8HY5: a remote host delivers turn events on its host channel, never the change stream.
     const hostSockets: WebSocketRoute[] = [];
     let hostSeq = 0;
@@ -145,16 +142,6 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
         if (path === '/connections')
           return route.fulfill({ json: connections.filter((connection) => connection.project === item.root) });
         if (path === '/drive/sessions') return route.fulfill({ json: [] });
-        if (path === '/ws/poll') {
-          const since = Number(incoming.searchParams.get('since') ?? events.length);
-          return route.fulfill({
-            json: {
-              cursor: events.length,
-              events: events.filter((event) => Number(event.cursor) > since),
-              overflow: false,
-            },
-          });
-        }
         if (path === '/drive/connections' && request.method() === 'POST') {
           const body = request.postDataJSON() as Record<string, unknown>;
           // HS2-TCJQHX: the host receives its native checkout, never a composite browser id.
@@ -190,8 +177,6 @@ test('creates Terminal, AI shell, and AI Chat on the selected remote checkout (H
               turn: { connection_id: connection!.id, turn_id: body.turn_id, event },
             };
             events.push(update);
-            for (const socket of changeSockets.filter((candidate) => candidate.url().includes(item.apiPath)))
-              socket.send(JSON.stringify(update));
             hostSeq++;
             for (const socket of hostSockets.filter((candidate) => candidate.url().includes(item.apiPath)))
               socket.send(JSON.stringify({ type: 'event', seq: hostSeq, topic: `store:${item.root}`, data: update }));
@@ -361,7 +346,8 @@ test('explains read-only and revoked remote access in the drawer (HS2-NHB2XF)', 
       attached.push(socket.url());
       socket.send(Buffer.from('Live remote output\r\n'));
     });
-    await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/ws\/sync/, () => undefined);
+    // Each tab's channels idle; its legacy socket stays open and quiet while the client runs it (HS2-SEZK6F).
+    for (const tab of tabs) await mockProjectChannels(page, { project: tab.remoteId, legacySocket: true });
     for (const tab of tabs) {
       await page.context().route(`**${tab.apiPath}/**`, async (route) => {
         const request = route.request();
@@ -479,8 +465,6 @@ test('follows remote role changes live and locks rename and close while read-onl
     const attached: string[] = [],
       writes: string[] = [],
       sessionReads: number[] = [];
-    const changeSockets: WebSocketRoute[] = [];
-    let cursor = 0;
     await page.addInitScript((root) => {
       localStorage.setItem('hotsheet.open-projects', JSON.stringify([root]));
     }, remoteId);
@@ -519,14 +503,12 @@ test('follows remote role changes live and locks rename and close while read-onl
       attached.push(socket.url());
       socket.send(Buffer.from('Live remote output\r\n'));
     });
-    await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/ws\/sync/, (socket) => {
-      changeSockets.push(socket);
-    });
-    // The remote server changed some session's grants: the anonymous event it pushes to every subscriber.
+    // The remote tab's channels; its legacy socket stays open and quiet while the client runs it.
+    const channels = await mockProjectChannels(page, { project: remoteId, legacySocket: true });
+    // The remote server changed some session's grants: the anonymous event it pushes to every subscriber,
+    // a host latest value (HS2-SEZK6F).
     const pushGrantsEvent = () => {
-      cursor += 1;
-      for (const socket of changeSockets)
-        socket.send(JSON.stringify({ cursor, store: '', kind: 'browser_grants', id: '', slug: '' }));
+      channels.publish({ store: '', kind: 'browser_grants', id: '', slug: '' });
     };
     await page.context().route(`**${apiPath}/**`, async (route) => {
       const request = route.request();
@@ -541,7 +523,6 @@ test('follows remote role changes live and locks rename and close while read-onl
         return route.fulfill({ status: 403, json: { error: 'read-only access' } });
       }
       if (path === '/connections' || path === '/drive/sessions') return route.fulfill({ json: [] });
-      if (path === '/ws/poll') return route.fulfill({ json: { cursor, events: [], overflow: false } });
       try {
         const response = await proxyFetch(route, {
           url: `${server.url}${path}${incoming.search}`,
@@ -565,7 +546,7 @@ test('follows remote role changes live and locks rename and close while read-onl
       readOnly = 'Archive host gave this computer read-only access, so terminals there can’t be started or opened.';
     await expect(notice).toContainText('Read-Only Access');
     await expect(terminalTab).toHaveCount(1);
-    await expect.poll(() => changeSockets.length).toBeGreaterThan(0);
+    await expect.poll(() => channels.following('host', 'browser_grants:')).toBe(true);
 
     // Read-only: the terminal tab keeps its close in place but unavailable with the drawer's reason
     // (HS2-JQASYR), and every command in its menu says why and does nothing.
@@ -691,7 +672,8 @@ test('HS2-FGE5TH shows a closing remote terminal tab busy until the host answers
     await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/terminals\/[^/]+\/attach/, (socket) => {
       socket.send(Buffer.from('Remote output\r\n'));
     });
-    await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/ws\/sync/, () => undefined);
+    // The remote tab's channels idle; its legacy socket stays open and quiet while the client runs it.
+    await mockProjectChannels(page, { project: remoteId, legacySocket: true });
     await page.context().route(`**${apiPath}/**`, async (route) => {
       const request = route.request();
       const incoming = new URL(request.url());
@@ -709,7 +691,6 @@ test('HS2-FGE5TH shows a closing remote terminal tab busy until the host answers
         return status === 204 ? route.fulfill({ status }) : route.fulfill({ status, json: { error: 'host busy' } });
       }
       if (path === '/connections' || path === '/drive/sessions') return route.fulfill({ json: [] });
-      if (path === '/ws/poll') return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
       try {
         const response = await proxyFetch(route, {
           url: `${server.url}${path}${incoming.search}`,

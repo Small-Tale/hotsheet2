@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 import { ticketChangeEvent } from './server-event-fixtures';
 
 // HS2-K9SG2R: two rapid edits to the same field of the same ticket used to self-conflict — the second
@@ -158,11 +159,6 @@ test('rapid same-field edits are sequenced without a false conflict (HS2-K9SG2R)
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -174,6 +170,7 @@ test('rapid same-field edits are sequenced without a false conflict (HS2-K9SG2R)
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  await mockProjectChannels(page, { project: 'demo' });
   await page.goto('/');
   await openMockedProject(page);
   await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT"]').click();
@@ -292,11 +289,6 @@ test('a genuine external same-field write still surfaces a conflict (HS2-K9SG2R)
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -308,6 +300,7 @@ test('a genuine external same-field write still surfaces a conflict (HS2-K9SG2R)
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  await mockProjectChannels(page, { project: 'demo' });
   await page.goto('/');
   await openMockedProject(page);
   await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT"]').click();
@@ -407,11 +400,6 @@ test('typing never writes to the server and one blur saves the whole edit withou
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -423,6 +411,7 @@ test('typing never writes to the server and one blur saves the whole edit withou
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  await mockProjectChannels(page, { project: 'demo' });
   await page.goto('/');
   await openMockedProject(page);
   await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT"]').click();
@@ -534,11 +523,6 @@ test('restores an unsaved edit from its local recovery copy after a reload (HS2-
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -550,6 +534,7 @@ test('restores an unsaved edit from its local recovery copy after a reload (HS2-
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  await mockProjectChannels(page, { project: 'demo' });
   let openedOnce = false;
   const open = async () => {
     await page.goto('/');
@@ -692,11 +677,6 @@ for (const keepTyping of [true, false])
             clean: true,
           },
         });
-      if (path.endsWith('/ws/poll')) {
-        if (url.searchParams.get('since') === null)
-          return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-        return;
-      }
       if (
         path.endsWith('/terminals') ||
         path.endsWith('/connections') ||
@@ -708,6 +688,7 @@ for (const keepTyping of [true, false])
         return route.fulfill({ json: [] });
       return route.continue();
     });
+    await mockProjectChannels(page, { project: 'demo' });
     await page.goto('/');
     await openMockedProject(page);
     await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT"]').click();
@@ -776,7 +757,6 @@ test('an open details edit survives a refresh that drops its ticket from the lis
     details = 'Intro',
     completedElsewhere = false;
   const patches: Array<{ id: string; details?: string }> = [];
-  const polls: import('@playwright/test').Route[] = [];
   const otherRow = { ...listRow, native_id: '02', qualified_id: 'git-local:02', id: '02', slug: 'HS2-OTHER' };
   const full = () => ({
     store: 'git-local',
@@ -842,12 +822,6 @@ test('an open details edit survives a refresh that drops its ticket from the lis
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      polls.push(route);
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -859,6 +833,7 @@ test('an open details edit survives a refresh that drops its ticket from the lis
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  const channels = await mockProjectChannels(page, { project: 'demo' });
   await page.goto('/');
   await openMockedProject(page);
   const editedRow = page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT"]');
@@ -874,14 +849,8 @@ test('an open details edit survives a refresh that drops its ticket from the lis
 
   // Another worker completes HS2-EDIT; its change event refreshes the open view, which no longer lists it.
   completedElsewhere = true;
-  await expect.poll(() => polls.length).toBeGreaterThan(0);
-  await polls.shift()!.fulfill({
-    json: {
-      cursor: 2,
-      events: [ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-EDIT' })],
-      overflow: false,
-    },
-  });
+  await expect.poll(() => channels.following('tickets', 'store:git-local')).toBe(true);
+  channels.publish(ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-EDIT' }));
   await expect(editedRow).toHaveCount(0);
   // Focus leaves wherever the editor was; the server holds the edit, written once to the edited ticket.
   if ((await editor.count()) > 0) await editor.blur();
@@ -991,11 +960,6 @@ test('an open details edit survives a bulk change that moves its ticket out of v
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
     // Live updates stay held after the first read: no change event reaches this test.
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -1007,6 +971,7 @@ test('an open details edit survives a bulk change that moves its ticket out of v
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  await mockProjectChannels(page, { project: 'demo' });
   await page.goto('/');
   await openMockedProject(page);
   const editedRow = page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT"]');
@@ -1144,11 +1109,6 @@ async function heldEditServer(
       return route.fulfill({
         json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
       });
-    if (path.endsWith('/ws/poll')) {
-      if (url.searchParams.get('since') === null)
-        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
-      return;
-    }
     if (
       path.endsWith('/terminals') ||
       path.endsWith('/connections') ||
@@ -1160,6 +1120,7 @@ async function heldEditServer(
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  await mockProjectChannels(page, { project: 'demo' });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await openMockedProject(page);

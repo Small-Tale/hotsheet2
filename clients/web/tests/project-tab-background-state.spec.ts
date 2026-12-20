@@ -1,8 +1,9 @@
-import { expect, type Page, type Route, test, type WebSocketRoute } from '@playwright/test';
+import { expect, type Page, type Route, test } from '@playwright/test';
 
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { mockProjectChannels } from './project-channels-fixture';
 
 const projects = {
   alpha: {
@@ -85,21 +86,8 @@ async function installProjects(page: Page) {
     'alpha-project': [row('ALPHA1', 'Alpha')],
     'beta-project': [row('BETA01', 'Beta')],
   };
-  const sockets = new Map<string, WebSocketRoute[]>(),
-    cursor = new Map<string, number>();
   let holdBetaRefresh = false;
   let heldBetaTickets: Route | undefined;
-
-  await page.routeWebSocket(/\/__hotsheet\/project-api\/[^/]+\/ws\/sync(?:\?.*)?$/, (socket) => {
-    const projectId = decodeURIComponent(new URL(socket.url()).pathname.match(/project-api\/([^/]+)/)?.[1] ?? '');
-    sockets.set(projectId, [...(sockets.get(projectId) ?? []), socket]);
-    socket.onClose(() => {
-      sockets.set(
-        projectId,
-        (sockets.get(projectId) ?? []).filter((candidate) => candidate !== socket),
-      );
-    });
-  });
 
   await page.route(appRequests, async (route) => {
     const request = route.request(),
@@ -112,10 +100,6 @@ async function installProjects(page: Page) {
     if (path === '/__hotsheet/folders/choose') return route.fulfill({ json: { path: projects.beta.root } });
     const projectId = path.match(/project-api\/([^/]+)/)?.[1],
       tickets = projectId ? (rows[projectId] ?? []) : [];
-    if (path.endsWith('/ws/poll') && projectId) {
-      cursor.set(projectId, cursor.get(projectId) ?? 1);
-      return route.fulfill({ json: { cursor: cursor.get(projectId), events: [], overflow: false } });
-    }
     if (path.endsWith('/providers'))
       return route.fulfill({
         json: [
@@ -194,15 +178,14 @@ async function installProjects(page: Page) {
     if (!path.startsWith('/__hotsheet/')) return route.continue();
     return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
   });
+  // Each project's channels carry its change events (HS2-SEZK6F).
+  const channels = new Map<string, Awaited<ReturnType<typeof mockProjectChannels>>>();
+  for (const { id } of Object.values(projects)) channels.set(id, await mockProjectChannels(page, { project: id }));
 
   const emit = async (projectId: string, kind: string) => {
-    await expect.poll(() => sockets.get(projectId)?.length ?? 0).toBeGreaterThan(0);
-    const next = (cursor.get(projectId) ?? 1) + 1;
-    cursor.set(projectId, next);
-    sockets
-      .get(projectId)!
-      .at(-1)!
-      .send(JSON.stringify({ cursor: next, store: 'git', kind, id: 'ticket', slug: 'HS2-BETA01' }));
+    const channel = defined(channels.get(projectId));
+    await expect.poll(() => channel.following('tickets', 'store:git')).toBe(true);
+    channel.publish({ store: 'git', kind, id: 'ticket', slug: 'HS2-BETA01' });
   };
 
   return {

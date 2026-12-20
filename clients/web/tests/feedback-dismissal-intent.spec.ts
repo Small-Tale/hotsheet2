@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
+import { projectScopedServerPath } from '../src/project-bridge';
 import { defined } from '../src/test-defined';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -50,8 +51,10 @@ async function openFeedbackProjects(
         path = url.pathname.slice(apiPath.length),
         patch = request.method() === 'PATCH' && /\/checkouts\/[^/]+\/tickets\/[^/]+$/u.test(path);
       if (patch && server === target) await beforePatch();
+      // Scoped to the checkout as the project bridge sends it, so each project's tickets channel
+      // poll is its checkout-scoped connection (docs/40 §40.15, HS2-SEZK6F).
       const response = await proxyFetch(route, {
-        url: `${server.url}${path}${url.search}`,
+        url: `${server.url}${path.startsWith('/rt/') ? projectScopedServerPath(server.checkoutId, `${path}${url.search}`) : `${path}${url.search}`}`,
         headers: { ...request.headers(), 'X-Hotsheet-Secret': server.secret },
         ...(patch && rewritePatch
           ? { postData: JSON.stringify(rewritePatch(request.postDataJSON() as Record<string, unknown>)) }
@@ -68,7 +71,9 @@ async function openFeedbackProjects(
         });
       }
       if (patch && server === target) await afterPatch?.(request.postDataJSON() as Record<string, unknown>);
-      if (path === '/ws/poll') await refreshGate;
+      // Every change long poll waits: the project's channels and, while the client still runs it, its
+      // legacy stream (HS2-SEZK6F).
+      if (path.endsWith('/poll')) await refreshGate;
       await route.fulfill({ response });
     });
   }

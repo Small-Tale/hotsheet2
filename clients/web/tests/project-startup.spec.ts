@@ -1,11 +1,13 @@
-import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 import type { Capabilities } from '../src/api';
 import type { Project } from '../src/interactions/types';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { defined } from '../src/test-defined';
+import { idleLegacyChangePoll } from './legacy-change-poll-idle';
 import { projectTab } from './open-mocked-project';
 import { expectDroppedPhoneInspector } from './phone-stack';
+import { mockProjectChannels } from './project-channels-fixture';
 import { waitForSettledMotion } from './settled-motion';
 
 const capabilities: Capabilities = {
@@ -98,7 +100,6 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
       }),
     },
   );
-  await page.routeWebSocket(/\/__hotsheet\/project-api\/[^/]+\/ws\/sync(?:\?.*)?$/, () => undefined);
   await page.route('**/__hotsheet/**', async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
@@ -264,14 +265,6 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
           clean: true,
         },
       });
-    if (path.endsWith('/ws/poll'))
-      return route.fulfill({
-        json: {
-          cursor: Number(url.searchParams.get('since') ?? 0),
-          events: [],
-          overflow: false,
-        },
-      });
     if (path.endsWith('/ai-settings')) return route.fulfill({ json: { tool: '', model: '', effort: '' } });
     if (
       /\/(permissions|connections|commands|command-runs|corrupt-tickets|views|ai-tools|sessions|terminals)$/.test(path)
@@ -279,6 +272,12 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
       return route.fulfill({ json: [] });
     return route.fulfill({ status: 404, json: { error: `No fixture for ${path}` } });
   });
+  // Every project's channels idle as a quiet server's do, remote tabs' included, and while the client
+  // still runs its legacy stream each local project's socket stays open and quiet and every legacy
+  // poll idles (HS2-SEZK6F).
+  await idleLegacyChangePoll(page);
+  for (const name of projects.keys())
+    await mockProjectChannels(page, { project: name, legacySocket: true, anyProject: name === 'alpha' });
   return { attempts, calls, openBodies, pending, unavailable, projects, ticketGates, fullTicketGates, patches };
 }
 const heavyCalls = (calls: string[]) =>
@@ -1503,6 +1502,11 @@ async function remoteRegistryFixture(page: Page, hosts: Array<{ id: string; labe
       },
     });
   });
+  // Each remote tab's channels idle; its legacy socket stays open and quiet while the client still runs
+  // the legacy stream (HS2-SEZK6F).
+  for (const host of hosts)
+    for (const checkout of host.checkouts)
+      await mockProjectChannels(page, { project: remoteProjectId(host.id, checkout), legacySocket: true });
   return { up, openGates, failures, sessions, calls };
 }
 
@@ -1770,14 +1774,9 @@ test('keeps an open remote tab with a reconnecting state while its host drops mi
   await startupFixture(page, ['alpha'], 'alpha', false);
   await remoteRegistryFixture(page, [{ id: LAPTOP, label: 'Laptop', checkouts: ['two'] }]);
   const id = remoteProjectId(LAPTOP, 'two'),
-    host = { down: false, sockets: [] as WebSocketRoute[] };
-  await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/ws\/sync(?:\?.*)?$/, (socket) => {
-    if (host.down) void socket.close();
-    else host.sockets.push(socket);
-  });
-  await page.route(/\/__hotsheet\/project-api\/remote[^/]+\/ws\/poll/, (route) =>
-    host.down ? route.fulfill({ status: 502, json: { error: 'Remote server unreachable.' } }) : route.fallback(),
-  );
+    host = { down: false };
+  // The remote project's channels refuse sockets and fail polls while its host is down (HS2-SEZK6F).
+  const channels = await mockProjectChannels(page, { project: id, down: () => host.down, legacySocket: true });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   const tab = page.locator(`[data-tab-kind="project"][data-project-id="${id}"]`);
@@ -1786,7 +1785,7 @@ test('keeps an open remote tab with a reconnecting state while its host drops mi
   const banner = page.locator('[data-component="remote-reconnecting-banner"]');
   await expect(banner).toHaveCount(0);
   host.down = true;
-  for (const socket of host.sockets.splice(0)) await socket.close();
+  await channels.closeSockets();
   // The tab and its loaded tickets stay; past the grace the tab and the workspace say it is reconnecting.
   await expect(banner).toContainText('Reconnecting to Laptop', { timeout: 15_000 });
   await expect(tab).toHaveAttribute('data-disconnected', 'true');
@@ -1808,15 +1807,13 @@ test('a click on a reconnecting remote tab retries its change stream at once, no
   await startupFixture(page, ['alpha'], 'alpha', false);
   await remoteRegistryFixture(page, [{ id: LAPTOP, label: 'Laptop', checkouts: ['two'] }]);
   const id = remoteProjectId(LAPTOP, 'two'),
-    host = { down: false, failedPolls: 0, sockets: [] as WebSocketRoute[] };
-  await page.routeWebSocket(/\/__hotsheet\/project-api\/remote[^/]+\/ws\/sync(?:\?.*)?$/, (socket) => {
-    if (host.down) void socket.close();
-    else host.sockets.push(socket);
-  });
-  await page.route(/\/__hotsheet\/project-api\/remote[^/]+\/ws\/poll/, (route) => {
-    if (!host.down) return route.fallback();
-    host.failedPolls += 1;
-    return route.fulfill({ status: 502, json: { error: 'Remote server unreachable.' } });
+    host = { down: false, failedPolls: 0 };
+  // The remote project's channels refuse sockets and fail polls while its host is down; the failed
+  // polls count the stream's retries (HS2-SEZK6F).
+  const channels = await mockProjectChannels(page, { project: id, down: () => host.down, legacySocket: true });
+  page.on('response', (response) => {
+    if (response.status() === 503 && new URL(response.url()).pathname.startsWith(channels.apiPath))
+      host.failedPolls += 1;
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
@@ -1826,7 +1823,7 @@ test('a click on a reconnecting remote tab retries its change stream at once, no
   await tab.click();
   await expect(page.getByText('Workspace restored work', { exact: true })).toBeVisible();
   host.down = true;
-  for (const socket of host.sockets.splice(0)) await socket.close();
+  await channels.closeSockets();
   await expect(banner).toContainText('Reconnecting to Laptop', { timeout: 15_000 });
   // Let the stream back off until its next retry is many seconds away (500 ms doubling per failure).
   await expect.poll(() => host.failedPolls, { timeout: 60_000 }).toBeGreaterThanOrEqual(7);
