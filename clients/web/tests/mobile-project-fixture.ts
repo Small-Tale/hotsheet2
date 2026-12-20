@@ -1,6 +1,7 @@
 import { allFeaturesOn } from '../src/feature-areas';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
+import { mockProjectChannels } from './project-channels-fixture';
 import { startScreenOpenProject, waitForStartScreen } from './start-screen';
 /**
  * A mocked single-project phone/desktop app fixture shared by the mobile layout and touch field
@@ -96,7 +97,7 @@ export async function openDemoProject(
     standbySettings?: { get: () => unknown; put?: (body: unknown) => unknown };
     /** The host's device-management bridge routes (`/__hotsheet/remote-auth/owner…`, HS2-BZHMEV). */
     remoteAuthOwner?: (route: import('@playwright/test').Route) => Promise<void>;
-    /** Fail `/ws/poll`, as when the server is unreachable. */
+    /** Fail the change stream and the project's channels, as when the server is unreachable. */
     pollDown?: () => boolean;
     /** Extra fields of the `projects/open` answer, such as banner triggers (HS2-YCB15Z). */
     openExtras?: Record<string, unknown>;
@@ -104,6 +105,8 @@ export async function openDemoProject(
     tickets?: readonly (ReturnType<typeof ticket> & { group?: string })[];
     /** The `GET /feature-settings` answer; every feature area is on when omitted (HS2-4TKASN). */
     featureSettings?: unknown;
+    /** The project channels to mock (both by default); a spec that mocks its host channel names `tickets`. */
+    channels?: readonly ('tickets' | 'host')[];
   } = {},
 ) {
   let repositoryInitialized = false;
@@ -236,6 +239,12 @@ export async function openDemoProject(
   });
   // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
   await routeEmptyJobs(page);
+  // HS2-AD0BXV: the project's change events arrive on its mocked channels, as they will once the
+  // legacy `/ws/sync` and `/ws/poll` stream is gone.
+  const channels = await mockProjectChannels(page, {
+    down: populated.pollDown,
+    ...(populated.channels ? { channels: populated.channels } : {}),
+  });
   await page.goto('/');
   // A start screen that never appears fails with the boot's diagnostics (HS2-C10P75).
   await waitForStartScreen(page);
@@ -243,4 +252,5 @@ export async function openDemoProject(
   await page.getByRole('button', { name: 'Local Project' }).click();
   await page.getByRole('textbox', { name: /^Project Folder/ }).fill('/work/demo');
   await page.getByRole('button', { name: 'Open Project', exact: true }).last().click();
+  return channels;
 }

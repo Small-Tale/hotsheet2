@@ -1,6 +1,6 @@
 # 40 — Real-time channels
 
-Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX), and each open project takes its ticket change kinds from that checkout-scoped subscription as well as the legacy change stream, applying each change once (§40.16, HS2-44YMZ1). The host latest-value kinds and terminal renames reach each open project the same way, from its `host` channel and Terminal control's `terminal` channel (§40.17, HS2-C47C43). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each project's checkout-scoped `tickets` channel can also own the stream lifecycle the legacy stream drives (resync re-reads, health, session recheck and reopen, wake, the reconnect signal and the served client build); the legacy stream keeps that role while it runs (§40.18, HS2-00JF6R). That includes handshake-gap replay: a scoped `welcome` names the change-ring position it was served at, and the channel replays a ticket read's gap itself (§40.19, HS2-X5ARXN). Channel sockets can share one browser socket per web host, across tabs through the change-stream SharedWorker, and channel long polls share the origin's four direct-poll slots (§40.20, HS2-BR87BQ). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
+Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX), and each open project takes its ticket change kinds from that checkout-scoped subscription as well as the legacy change stream, applying each change once (§40.16, HS2-44YMZ1). The host latest-value kinds and terminal renames reach each open project the same way, from its `host` channel and Terminal control's `terminal` channel (§40.17, HS2-C47C43). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each project's checkout-scoped `tickets` channel can also own the stream lifecycle the legacy stream drives (resync re-reads, health, session recheck and reopen, wake, the reconnect signal and the served client build); the legacy stream keeps that role while it runs (§40.18, HS2-00JF6R). That includes handshake-gap replay: a scoped `welcome` names the change-ring position it was served at, and the channel replays a ticket read's gap itself (§40.19, HS2-X5ARXN). Channel sockets can share one browser socket per web host, across tabs through the change-stream SharedWorker, and channel long polls share the origin's four direct-poll slots (§40.20, HS2-BR87BQ). Retiring the legacy stream is staged (§40.21, HS2-AD0BXV): browser specs take their change events from mocked or piped channels first. Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
 
 | Channel    | Carries                                    | Ticket     |
 | ---------- | ------------------------------------------ | ---------- |
@@ -892,3 +892,27 @@ now share the same way, so HS2-AD0BXV can remove the legacy stream without losin
   Two tabs share one channel socket through the SharedWorker, the other tab stays live when one
   closes, and a dropped socket reconnects; and the app runs every channel of a tab on one socket
   without SharedWorker, through a reconnect.
+
+## 40.21 Retiring the legacy change stream (HS2-AD0BXV)
+
+Every kind the legacy change stream (`/ws/sync`, `/ws/poll`) delivers now has a channel replacement
+(§40.16 to §40.20). The removal happens in stages, so the browser suite never depends on a stream
+that is gone:
+
+1. **Test fixtures (shipped).**
+   - A mocked project takes its change events from `mockProjectChannels`
+     (`clients/web/tests/project-channels-fixture.ts`). The fixture serves the project's
+     checkout-scoped tickets channel and its host channel over the socket and the genuine long poll.
+     Its `publish` routes a recorded change event by kind as `realtime/mirror.rs` does.
+     `openDemoProject` installs it.
+   - A real-server spec's `routeProjectChangeSocket` also pipes the tickets and host channel
+     sockets, with the bridge's checkout scope.
+   - `clients/web/src/legacy-change-stream-policy.test.ts` holds the browser test files that still
+     name the legacy routes to a list that only shrinks.
+2. **Spec migration.** HS2-SEZK6F (mocked and real-server specs) and HS2-KDMHCQ
+   (`providers.spec.ts`) move the remaining specs.
+3. **Channel-only client.** HS2-S17XGB removes the legacy client, its sharing layers, the
+   `hotsheet.legacy-change-stream` switch and the bridge's legacy endpoints.
+4. **Server.** HS2-WFNQKA removes the `/ws/sync` and `/ws/poll` routes and their tests.
+
+There is no compatibility period (§40.1). Until stage 4 the server still answers the legacy routes.

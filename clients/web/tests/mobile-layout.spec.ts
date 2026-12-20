@@ -1810,7 +1810,7 @@ test('keeps the Project Pane until the selected host reports and remembers Host 
       });
     },
   );
-  await openDemoProject(page);
+  await openDemoProject(page, undefined, undefined, undefined, undefined, { channels: ['tickets'] });
   await page.evaluate((key) => {
     localStorage.setItem(key, 'host-stats');
   }, pageKey);
@@ -1913,7 +1913,7 @@ test('Project and Host Stats pages each drive the sidebar Pane scroll dividers (
   // same app-root wireScrollDividers call that HS2-TAZJ0V pins for the single-page Pane.
   await page.setViewportSize({ width: 1440, height: 600 });
   await mockReportingSidebarHost(page);
-  await openDemoProject(page);
+  await openDemoProject(page, undefined, undefined, undefined, undefined, { channels: ['tickets'] });
 
   const sidebar = page.locator('#app-left-rail [data-component="pane"]').first(),
     header = sidebar.locator('> .kui-pane__header'),
@@ -1996,7 +1996,7 @@ test('the Project sidebar footer and page dots fit the 600px desktop floor and a
   // height the sidebar Pane's footer and the PagedView page dots must stay on screen and clickable.
   await page.setViewportSize({ width: 1440, height: 600 });
   await mockReportingSidebarHost(page);
-  await openDemoProject(page);
+  await openDemoProject(page, undefined, undefined, undefined, undefined, { channels: ['tickets'] });
 
   const sidebar = page.locator('#app-left-rail [data-component="pane"]').first(),
     footer = sidebar.locator('> .kui-pane__footer'),

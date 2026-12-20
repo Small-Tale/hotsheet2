@@ -369,6 +369,11 @@ export { proxyFetch } from './proxy-fetch.ts';
  * refused the upgrade (1006). The page then ran on its long-poll fallback, and under parallel load
  * events such as a terminal halt arrived late. Pipe the socket to the same server the HTTP proxy
  * uses, so the page receives live events the way a real bridge session does.
+ *
+ * HS2-AD0BXV: the project's `tickets` and `host` channel sockets are piped the same way, with the
+ * bridge's binding (`terminal-ws-bridge.ts`): the server secret and the real checkout, and for a
+ * tickets socket whose tab names itself, the checkout scope (docs/40 §40.15). The page then follows
+ * the real server's changes on its channels, which outlive the legacy stream.
  */
 export async function routeProjectChangeSocket(
   page: Page,
@@ -380,15 +385,24 @@ export async function routeProjectChangeSocket(
   // as a `project-api/*/ws` route hook of that bridge in the gate's exercise index (HS2-N7EY18);
   // as a fixture hook it would select all of providers.spec for every bridge change.
   const prefix = ['', '__hotsheet', 'project-api', projectId].join('/');
-  const path = new RegExp(`${prefix}/ws/sync(?:\\?.*)?$`);
+  // The channel paths are joined from segments for the same reason (HS2-AD0BXV).
+  const legacy = ['', 'ws', 'sync'].join('/');
+  const channelPath = (channel: string) => ['', 'rt', channel, 'ws'].join('/');
+  const path = new RegExp(`${prefix}(?:${legacy}|${channelPath('(?:tickets|host)')})(?:\\?.*)?$`);
   await page.routeWebSocket(path, (route) => {
     const incoming = new URL(route.url()),
-      target = new URL('/ws/sync', server.url);
+      rest = incoming.pathname.slice(incoming.pathname.indexOf(prefix) + prefix.length),
+      channel = ['tickets', 'host'].find((name) => rest === channelPath(name)),
+      target = new URL(channel ? channelPath(channel) : legacy, server.url);
     target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:';
     target.searchParams.set('secret', server.secret);
     if (server.checkoutId) target.searchParams.set('checkout', server.checkoutId);
-    const client = incoming.searchParams.get('client');
-    if (client) target.searchParams.set('client', client);
+    const clients = incoming.searchParams.getAll('client');
+    const client = clients.length === 1 ? clients[0] : undefined;
+    if (client && channel === 'tickets' && server.checkoutId) {
+      target.searchParams.set('scope', 'checkout');
+      target.searchParams.set('client', client);
+    } else if (client && !channel) target.searchParams.set('client', client);
     const upstream = openUpstreamSocket(route, target);
     if (!upstream) return;
     const pending: Array<string | Buffer> = [];
@@ -402,6 +416,7 @@ export async function routeProjectChangeSocket(
     upstream.on('message', (data: Buffer, binary) => {
       if (upstream.readyState === WebSocket.OPEN) route.send(binary ? data : data.toString('utf8'));
     });
-    observe?.(route);
+    // The project's change socket: its tickets channel, which carries the ticket and job kinds.
+    if (channel === 'tickets') observe?.(route);
   });
 }

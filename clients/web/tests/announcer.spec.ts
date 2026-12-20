@@ -1106,7 +1106,6 @@ test('HS2-5PSQJQ plays a retained cross-project digest in the real shell across 
 
 test('HS2-5PSQJQ narrates a new live activity once after a replayable stream event', async ({ page }) => {
   await page.addInitScript(() => {
-    Object.defineProperty(window, 'WebSocket', { configurable: true, value: undefined });
     const spoken: string[] = [];
     Object.defineProperty(window, '__announcerSpoken', { value: spoken });
     Object.defineProperty(window, 'SpeechSynthesisUtterance', {
@@ -1128,40 +1127,26 @@ test('HS2-5PSQJQ narrates a new live activity once after a replayable stream eve
       },
     });
   });
-  await openDemoProject(page);
+  const channels = await openDemoProject(page);
   await page.route('**/checkouts/demo-checkout/activity**', (route) => route.fulfill({ json: [] }));
   await page.route('**/checkouts/demo-checkout/activity/current-diff', (route) =>
     route.fulfill({ json: { diff: '+const live = false;', truncated: false } }),
   );
-  let send = false;
-  await page.route('**/ws/poll**', (route) => {
-    if (!send) return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-    send = false;
-    return route.fulfill({
-      json: {
-        cursor: 1,
-        overflow: false,
-        events: [
-          {
-            cursor: 1,
-            ...activityEvent('synthetic-store', {
-              id: 'live-1',
-              ts: '2026-11-01T01:01:00Z',
-              tool: 'codex',
-              kind: 'edit',
-              summary: 'Changed the synthetic live file',
-              detail: { path: 'src/live.ts', diff: '+const live = true;' },
-              importance: 'high',
-            }),
-          },
-        ],
-      },
-    });
-  });
   await page.getByRole('button', { name: 'Announcer' }).click();
   const overlay = page.locator('[data-component="announcer-overlay"]');
   await overlay.getByRole('button', { name: 'Live' }).click();
-  send = true;
+  // HS2-AD0BXV: the live activity arrives on the project's host channel.
+  channels.publish(
+    activityEvent('synthetic-store', {
+      id: 'live-1',
+      ts: '2026-11-01T01:01:00Z',
+      tool: 'codex',
+      kind: 'edit',
+      summary: 'Changed the synthetic live file',
+      detail: { path: 'src/live.ts', diff: '+const live = true;' },
+      importance: 'high',
+    }),
+  );
   await expect(overlay).toContainText('Changed the synthetic live file');
   await expect(overlay).not.toContainText('+const live = true;');
   await overlay.getByRole('button', { name: 'View current diff' }).click();
@@ -1174,7 +1159,6 @@ test('HS2-5PSQJQ narrates a new live activity once after a replayable stream eve
 test('HS2-RKYCTP edits a live burst into an intent summary and speaks the headline', async ({ page }) => {
   await page.clock.install();
   await page.addInitScript(() => {
-    Object.defineProperty(window, 'WebSocket', { configurable: true, value: undefined });
     const spoken: string[] = [];
     Object.defineProperty(window, '__announcerSpoken', { value: spoken });
     Object.defineProperty(window, 'SpeechSynthesisUtterance', {
@@ -1197,7 +1181,7 @@ test('HS2-RKYCTP edits a live burst into an intent summary and speaks the headli
       },
     });
   });
-  await openDemoProject(page);
+  const channels = await openDemoProject(page);
   await page.route('**/checkouts/demo-checkout/activity**', (route) => route.fulfill({ json: [] }));
   // Codex's real command shape: every command runs inside `zsh -lc`.
   const command = (id: string, script: string, detail: Record<string, unknown> = {}): ServerActivity => ({
@@ -1219,20 +1203,15 @@ test('HS2-RKYCTP edits a live burst into an intent summary and speaks the headli
     ],
     [command('b-6', 'rg -n failing src'), command('b-7', 'sed -n 1,40p src/speech.ts')],
   ];
-  let cursor = 0;
-  let release = 0;
-  await page.route('**/ws/poll**', (route) => {
-    const batch = release > 0 ? batches.shift() : undefined;
-    if (!batch) return route.fulfill({ json: { cursor, events: [], overflow: false } });
-    release -= 1;
-    const events = batch.map((activity) => ({ cursor: ++cursor, ...activityEvent('synthetic-store', activity) }));
-    return route.fulfill({ json: { cursor, overflow: false, events } });
-  });
+  // HS2-AD0BXV: each burst arrives on the project's host channel.
+  const release = () => {
+    for (const activity of batches.shift() ?? []) channels.publish(activityEvent('synthetic-store', activity));
+  };
   const spoken = () => page.evaluate(() => (window as unknown as { __announcerSpoken: string[] }).__announcerSpoken);
   await page.getByRole('button', { name: 'Announcer' }).click();
   const overlay = page.locator('[data-component="announcer-overlay"]');
   await overlay.getByRole('button', { name: 'Live' }).click();
-  release = 1;
+  release();
   // Five events become two entries: the footwork summarized on screen but not said (HS2-G3HJZH), then
   // the failing test run said at once, by the agent in the first person.
   await expect.poll(spoken).toEqual(['For demo, I ran the unit tests, and they failed.']);
@@ -1258,7 +1237,7 @@ test('HS2-RKYCTP edits a live burst into an intent summary and speaks the headli
   }
   await overlay.getByRole('button', { name: 'Next Activity' }).click();
   // Routine steps alone wait for their window; once settled, live mode shows them without saying them.
-  release = 1;
+  release();
   await expect(overlay.locator('.announcer__count')).toHaveText('2 / 3');
   await page.clock.fastForward(46_000);
   await expect(overlay.locator('.announcer__count')).toHaveText('3 / 3');
