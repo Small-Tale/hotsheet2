@@ -820,6 +820,9 @@ test('keeps background import failure and retry owned by its project across navi
   }
   // HS2-EEBM4W: Details opens a modal dialog instead of expanding text under the banner.
   const details = page.locator('[data-hs1-job-details="true"]');
+  // The dialog's own Close: Kerf hosts a toast over an open modal, inside it, and the toast has its
+  // own Close (HS2-9BP195).
+  const detailsClose = details.getByRole('button', { name: 'Close' }).and(page.locator(':not([data-app-toast-close])'));
   for (const [width, close] of [
     [1100, 'escape'],
     [390, 'button'],
@@ -838,7 +841,7 @@ test('keeps background import failure and retry owned by its project across navi
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `target/visual-captures/hs2-eebm4w-details-${width}.png` });
     if (close === 'escape') await page.keyboard.press('Escape');
-    else await details.getByRole('button', { name: 'Close' }).click();
+    else await detailsClose.click();
     await expect(details).toHaveCount(0);
   }
   await page.setViewportSize({ width: 1100, height: 800 });
@@ -856,7 +859,7 @@ test('keeps background import failure and retry owned by its project across navi
     fullPage: true,
     animations: 'disabled',
   });
-  await details.getByRole('button', { name: 'Close' }).click();
+  await detailsClose.click();
   await expect(details).toHaveCount(0);
   await page.setViewportSize({ width: 1100, height: 800 });
   await banner.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -872,6 +875,8 @@ test('keeps background import failure and retry owned by its project across navi
   await page.locator('[data-project-id="legacy"]').click();
   await expect(banner).toContainText('27 tickets imported');
   await expect(page.locator('[data-component="hs1-cleanup-banner"] [data-component="state-banner"]')).toHaveCount(0);
+  // Every project's mocked stream stays open, so no project ever looks lost to host-restart recovery (HS2-9BP195).
+  await expect(page.locator('[data-app-toast]', { hasText: 'after the host restarted' })).toHaveCount(0);
   await page.screenshot({
     path: testInfo.outputPath('hs1-background-import-success-wide.png'),
     fullPage: true,

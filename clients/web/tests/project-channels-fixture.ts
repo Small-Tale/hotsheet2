@@ -93,7 +93,8 @@ export interface ProjectChannelsOptions {
   /**
    * Also serve every other mocked project's channels at its own API path, its tickets channel scoped
    * to that project's own checkout. Every project's sockets and polls get the published events, as a
-   * spec's one mocked server's would (HS2-KDMHCQ).
+   * spec's one mocked server's would (HS2-KDMHCQ). The legacy poll and socket answers cover every
+   * project too (HS2-9BP195).
    */
   anyProject?: boolean;
   /**
@@ -136,12 +137,22 @@ export async function answerLegacyChangePoll(
   page: Page,
   apiPath: string,
   down?: () => boolean,
-  { socket = false }: { socket?: boolean } = {},
+  { socket = false, anyProject = false }: { socket?: boolean; anyProject?: boolean } = {},
 ) {
+  // With `anyProject`, every mocked project's legacy stream, as the channels serve every project's;
+  // otherwise another project's stream reaches the dev bridge, whose "session is not open" answer
+  // starts host-restart recovery and its toast (HS2-9BP195). Joined from segments (HS2-9A9G83).
+  const projectPrefix = ['', '__hotsheet', 'project-api', ''].join('/');
+  const legacyPath = (url: URL, leaf: 'sync' | 'poll') => {
+    if (url.pathname === `${apiPath}/ws/${leaf}`) return true;
+    if (!anyProject || !url.pathname.startsWith(projectPrefix)) return false;
+    const [id, ...rest] = url.pathname.slice(projectPrefix.length).split('/');
+    return Boolean(id) && rest.join('/') === ['ws', leaf].join('/');
+  };
   const open = new Set<WebSocketRoute>();
   if (socket)
     await page.routeWebSocket(
-      (url) => url.pathname === `${apiPath}/ws/sync`,
+      (url) => legacyPath(url, 'sync'),
       async (route) => {
         if (down?.()) {
           await route.close({ code: 1011, reason: 'Server unavailable' });
@@ -152,7 +163,7 @@ export async function answerLegacyChangePoll(
       },
     );
   await page.route(
-    (url) => url.pathname === `${apiPath}/ws/poll`,
+    (url) => legacyPath(url, 'poll'),
     async (route) => {
       if (down?.()) {
         await route.fulfill({ status: 503, json: { error: 'Server unavailable' } }).catch(() => undefined);
@@ -379,6 +390,7 @@ export async function mockProjectChannels(page: Page, options: ProjectChannelsOp
       ? undefined
       : await answerLegacyChangePoll(page, apiPath, options.down, {
           socket: options.legacySocket === true && options.sockets !== false,
+          anyProject: options.anyProject === true,
         });
 
   return {

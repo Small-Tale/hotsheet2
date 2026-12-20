@@ -272,6 +272,8 @@ async function installWorkspace(page: Page) {
       const channel = defined(channels.get(projectId(index)));
       return channel.following('tickets', 'store:git') && channel.following('host', 'permissions');
     },
+    /** A project's open tickets-channel sockets following its store topic (HS2-9BP195). */
+    ticketSockets: (index: number) => defined(channels.get(projectId(index))).followers('tickets', 'store:git'),
     /** Publish a change on a project's channels without waiting for a follower (HS2-SEZK6F). */
     publish: (index: number, change: ChangeEvent) => {
       defined(channels.get(projectId(index))).publish({ ...change });
@@ -527,8 +529,11 @@ test('replays a background ticket event emitted while its channel reconnects (HS
   const before = workspace.requestsFor(1, '/tickets');
   workspace.rows.p1 = [row('P1A'), row('P1LIVE')];
   // The background project's tickets channel drops, and the event lands before it reconnects: its
-  // resume replays it (docs/40 §40.5, HS2-SEZK6F), as the legacy catch-up poll did.
-  await workspace.dropChannels(1);
+  // resume replays it (docs/40 §40.5, HS2-SEZK6F), as the legacy catch-up poll did. Only a channel
+  // that was welcomed resumes; one still connecting when the event lands starts fresh, and these
+  // mocked reads name no change cursor for the handshake-gap reread to find it (HS2-9BP195).
+  await expect.poll(() => workspace.ticketSockets(1)).toBeGreaterThan(0);
+  expect(await workspace.dropChannels(1)).toBeGreaterThan(0);
   workspace.publish(1, ticketChangeEvent('created', row('P1LIVE')));
   await expect.poll(() => workspace.requestsFor(1, '/tickets')).toBeGreaterThan(before);
   await expect(workspace.tab(1).locator('..').locator('.project-tab__work')).toHaveAttribute(

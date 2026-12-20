@@ -118,9 +118,10 @@ async function installProjects(page: Page) {
       return route.fulfill({ json: [] });
     return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
   });
-  // Each project's channels carry its change events (HS2-SEZK6F).
+  // Each project's channels carry its change events (HS2-SEZK6F). The legacy socket stays open and
+  // quiet: refused by the dev bridge, its retries re-render the open menu's rows under a capture (HS2-9BP195).
   const channels = new Map<string, Awaited<ReturnType<typeof mockProjectChannels>>>();
-  for (const { id } of projects) channels.set(id, await mockProjectChannels(page, { project: id }));
+  for (const { id } of projects) channels.set(id, await mockProjectChannels(page, { project: id, legacySocket: true }));
   /** A live claim event on a background project's tickets channel, as a worker claiming there sends. */
   return async (projectId: string) => {
     const channel = channels.get(projectId)!;
