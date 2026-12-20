@@ -1,10 +1,12 @@
 import { signal } from 'kerfjs';
 
 import { canManageRemoteDevices } from '../client-origin';
+import { copyText } from '../copy-text';
 import { errorText } from '../json-value';
 import { bridgeErrorMessage } from '../local-bridge-client';
 import { remoteAuthAccessDenied } from '../remote-auth-client';
 import {
+  parseP12Export,
   parseRemoteDeviceList,
   type RemoteDeviceChange,
   type RemoteDeviceList,
@@ -23,11 +25,31 @@ export type RemoteDevicesState = 'idle' | 'loading' | 'ready' | 'forbidden';
 /** Failure backoff for the device-list long poll: 1 s doubling to 30 s, reset by any answer. */
 export const REMOTE_DEVICES_BACKOFF = { initialMs: 1_000, maxMs: 30_000 } as const;
 
-/** HS2-6GZ1XX: the attachment name the host gave a renewal download, when it is a plain file name;
- * otherwise the name `hotsheet-cli cert export` users know. */
-export function renewalFileName(disposition: string | null, name: string): string {
+/** HS2-6GZ1XX: the attachment name the host gave a renewal download, when it is a plain file name with
+ * the expected extension (`.p12` for HS2-KQ8NEP); otherwise the name `hotsheet-cli cert export` users know. */
+export function renewalFileName(disposition: string | null, name: string, extension = '.json'): string {
   const given = disposition ? /filename="([A-Za-z0-9._-]{1,128})"/.exec(disposition)?.[1] : undefined;
-  return given && !given.startsWith('.') ? given : `${name}-renewal.json`;
+  return given && !given.startsWith('.') && given.endsWith(extension) ? given : `${name}-renewal${extension}`;
+}
+
+/** HS2-KQ8NEP: the two files Download Renewal… offers: the pairing bundle Hot Sheet imports, or a
+ * password-protected `.p12` a phone, Keychain Access or a browser imports. */
+export type RenewalDownloadFormat = 'bundle' | 'p12';
+
+/** HS2-KQ8NEP: the open Download Renewal… dialog. After a `.p12` download it carries the host's
+ * generated passphrase, shown this once; closing the dialog drops it. */
+export interface RenewalDownloadDialog {
+  name: string;
+  format: RenewalDownloadFormat;
+  /** The downloaded `.p12` file's name and its passphrase, once the host answered. */
+  downloaded?: { fileName: string; passphrase: string };
+}
+
+/** Decode standard base64 into bytes; refuses anything else (HS2-KQ8NEP). */
+export function base64Bytes(text: string): Uint8Array<ArrayBuffer> {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0)
+    throw new Error('The host sent a damaged package.');
+  return Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 }
 
 /** Hand `blob` to the browser as a download named `fileName`, then drop the object URL so the key
@@ -80,18 +102,22 @@ export function createRemoteDevices(
     wait?: (ms: number, signal: AbortSignal) => Promise<void>;
     /** Saves a downloaded file; the browser's download by default (HS2-6GZ1XX). */
     save?: (blob: Blob, fileName: string) => void;
+    /** Copies the `.p12` passphrase; called synchronously from the click (HS2-KQ8NEP). */
+    copy?: (text: string) => Promise<void>;
   } = {},
 ) {
   const request = dependencies.request ?? ((input, init) => fetch(input, init)),
     canManage = dependencies.canManage ?? (() => canManageRemoteDevices()),
     wait = dependencies.wait ?? pause,
     save = dependencies.save ?? saveDownload,
+    copy = dependencies.copy ?? copyText,
     onForbidden = dependencies.onForbidden;
   const list = signal<RemoteDeviceList | undefined>(undefined),
     state = signal<RemoteDevicesState>('idle'),
     readError = signal(''),
     writeError = signal(''),
-    busy = signal<readonly string[]>([]);
+    busy = signal<readonly string[]>([]),
+    renewalDownload = signal<RenewalDownloadDialog | undefined>(undefined);
   let running: AbortController | undefined;
   // A plain mirror of `list`: `start` runs inside the runtime's category effect, which must not
   // subscribe to every list update.
@@ -165,6 +191,8 @@ export function createRemoteDevices(
   function stop() {
     running?.abort();
     running = undefined;
+    // HS2-KQ8NEP: leaving the category closes Download Renewal… and forgets any passphrase.
+    renewalDownload.value = undefined;
     // Written, never read: this runs inside the runtime's category effect.
     state.value = current ? 'ready' : 'idle';
   }
@@ -205,6 +233,68 @@ export function createRemoteDevices(
         `Downloaded ${fileName}. Copy it privately to ${name}, import it there, then delete it.`,
       );
     });
+  }
+
+  /** HS2-KQ8NEP: Download Renewal… opens the format choice; the pairing bundle is the default. */
+  function openRenewalDownload(name: string) {
+    writeError.value = '';
+    renewalDownload.value = { name, format: 'bundle' };
+  }
+
+  /** Choose the file format, until the download happened. */
+  function chooseRenewalDownloadFormat(format: RenewalDownloadFormat) {
+    const dialog = renewalDownload.value;
+    if (dialog && !dialog.downloaded) renewalDownload.value = { ...dialog, format };
+  }
+
+  /** Close the dialog; a shown passphrase is dropped with it and never kept. */
+  function closeRenewalDownload() {
+    renewalDownload.value = undefined;
+  }
+
+  /** Download in the chosen format. The bundle closes the dialog; a `.p12` keeps it open to show its
+   * passphrase once. A refusal keeps the dialog and shows the host's reason. */
+  async function confirmRenewalDownload() {
+    const dialog = renewalDownload.value;
+    if (!dialog || dialog.downloaded) return false;
+    if (dialog.format === 'bundle') {
+      const done = await downloadCertificateRenewal(dialog.name);
+      if (done && renewalDownload.value === dialog) renewalDownload.value = undefined;
+      return done;
+    }
+    return run(`certificate:${dialog.name}`, 'Could not download the renewal.', async () => {
+      const response = await send(`${REMOTE_DEVICES_PATH}/certificates/${encodeURIComponent(dialog.name)}/export-p12`, {
+          method: 'POST',
+          cache: 'no-store',
+        }),
+        answer = parseP12Export(await response.json().catch(() => undefined)),
+        // A non-empty, well-formed base64 field always holds at least one byte.
+        bytes = base64Bytes(answer.p12_base64);
+      const fileName = renewalFileName(`attachment; filename="${answer.file_name}"`, dialog.name, '.p12');
+      save(new Blob([bytes], { type: answer.media_type }), fileName);
+      // Shown only while this dialog stays open; a dialog closed meanwhile never shows it.
+      if (renewalDownload.value === dialog)
+        renewalDownload.value = { ...dialog, downloaded: { fileName, passphrase: answer.passphrase } };
+      dependencies.showToast?.(
+        `Downloaded ${fileName}. Copy it privately to ${dialog.name}, import it there with the passphrase, then delete it.`,
+      );
+    });
+  }
+
+  /** Copy the shown passphrase. Call it from the click, before any await, so Safari allows it. */
+  function copyRenewalPassphrase() {
+    const passphrase = renewalDownload.value?.downloaded?.passphrase;
+    if (!passphrase) return Promise.resolve(false);
+    return copy(passphrase).then(
+      () => {
+        dependencies.showToast?.('Copied the passphrase.');
+        return true;
+      },
+      (reason: unknown) => {
+        dependencies.showToast?.(`Could not copy the passphrase. ${errorText(reason)}`.trim());
+        return false;
+      },
+    );
   }
 
   /** Run one row command with its busy mark; a failure shows in the region and as a toast. */
@@ -260,6 +350,13 @@ export function createRemoteDevices(
         `${REMOTE_DEVICES_PATH}/certificates/${encodeURIComponent(name)}/renew`,
       ),
     downloadCertificateRenewal,
+    /** HS2-KQ8NEP: the Download Renewal… dialog: its state and commands. */
+    renewalDownload,
+    openRenewalDownload,
+    chooseRenewalDownloadFormat,
+    confirmRenewalDownload,
+    closeRenewalDownload,
+    copyRenewalPassphrase,
     /** HS2-MSXYJN: change a certificate's role; the host keeps the others' access. */
     setCertificateRole: (name: string, role: RemoteDeviceRole) =>
       change(

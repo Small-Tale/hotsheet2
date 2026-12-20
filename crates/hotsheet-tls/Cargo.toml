@@ -12,6 +12,9 @@ rust-version.workspace = true
 # One canonical path spelling, never Windows verbatim (HS2-ECJ188).
 hotsheet-sync.workspace = true
 rcgen = { workspace = true, features = ["pem", "x509-parser"] }
+# HS2-KQ8NEP: `.p12` device packages and their generated passphrases.
+p12-keystore.workspace = true
+getrandom.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 hotsheet-plugins.workspace = true

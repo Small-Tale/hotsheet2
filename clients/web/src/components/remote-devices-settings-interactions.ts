@@ -1,10 +1,13 @@
 import { isPopupMenuOpen, openPopupMenu } from '@kerfjs/ui/popup-menu';
-import { delegate } from 'kerfjs';
+import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { openContextPopupMenu } from '../context-menu-position';
 import type { RemoteDevices } from '../features/remote-devices';
-import { NOTIFICATIONS_AND_LINKS_ACTIONS as ACTIONS } from '../interaction-attrs/notifications-and-links';
+import {
+  NOTIFICATIONS_AND_LINKS_ACTIONS as ACTIONS,
+  NOTIFICATIONS_AND_LINKS_TARGETS as TARGETS,
+} from '../interaction-attrs/notifications-and-links';
 import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import type { RemoteDeviceRole } from '../remote-devices-model';
 
@@ -106,11 +109,39 @@ export function wireRemoteDevicesSettings(root: HTMLElement, devices: RemoteDevi
       if (name) void devices.renewCertificate(name);
     }),
   );
-  // HS2-6GZ1XX: Download Renewal on an Export Needed row.
+  // HS2-6GZ1XX: Download Renewal… on an Export Needed row; HS2-KQ8NEP: it opens the format choice.
   lifetime.add(
     delegate(root, 'click', ACTIONS.downloadClientCertificateRenewal.selector, (_event, target) => {
       const name = certificateOf(target);
-      if (name) void devices.downloadCertificateRenewal(name);
+      if (name) devices.openRenewalDownload(name);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'change', ACTIONS.chooseRenewalDownloadFormat.selector, (_event, target) => {
+      const value = target instanceof HTMLInputElement ? target.value : undefined;
+      if (value === 'bundle' || value === 'p12') devices.chooseRenewalDownloadFormat(value);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.confirmRenewalDownload.selector, () => {
+      void devices.confirmRenewalDownload();
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.closeRenewalDownload.selector, () => {
+      devices.closeRenewalDownload();
+    }),
+  );
+  // Copy runs inside the click, before any await, so Safari allows it (HS2-1A2BQR).
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.copyRenewalPassphrase.selector, () => {
+      void devices.copyRenewalPassphrase();
+    }),
+  );
+  // The close button and Escape clear the state in the same turn, or the next render reopens it.
+  lifetime.add(
+    delegateCapture(root, 'kui-request-close', TARGETS.renewalDownloadDialog.selector, () => {
+      devices.closeRenewalDownload();
     }),
   );
   lifetime.add(

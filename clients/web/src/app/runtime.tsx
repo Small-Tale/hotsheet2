@@ -7710,6 +7710,7 @@ export async function startHotSheetWebClient(
       readError: remoteDevices.readError.value,
       writeError: remoteDevices.writeError.value,
       busy: remoteDevices.busy.value,
+      renewalDownload: remoteDevices.renewalDownload.value,
     }),
     registeredProjects: () => ({
       state: registeredProjects.state.value,

@@ -6,8 +6,9 @@
 //! Trust model (v1, option b): one **per-project CA** signs the server's leaf and every
 //! device's client cert. Enrollment is manual — `issue_device` returns the device cert, its
 //! key, and the CA cert for the operator to copy to the device by hand; a `revoked`
-//! fingerprint list the verifier consults kills a lost device. (`.p12` packaging and QR
-//! enrollment are deferred to the client work.) This crate is **rcgen-only** (no rustls) so
+//! fingerprint list the verifier consults kills a lost device. [`pkcs12`] packages the same
+//! material as one password-protected `.p12` file (HS2-KQ8NEP); QR enrollment stays deferred
+//! pending HS2-KQ8NEP's design decision. This crate is **rcgen-only** (no rustls) so
 //! the CLI can issue certs without linking the server; the server layers the rustls verifier
 //! on top of what's here.
 //!
@@ -27,7 +28,12 @@ use rcgen::{
 };
 use sha2::{Digest, Sha256};
 
+pub mod pkcs12;
 pub mod renewal;
+pub use pkcs12::{
+    MIN_PASSWORD_CHARS, P12_ALGORITHM, P12_MEDIA_TYPE, Pkcs12Error, check_password,
+    generate_passphrase, p12_file_name, package_device,
+};
 pub use renewal::{
     CertificateInfo, CertificateState, DeviceRenewalStatus, HostCertificateInfo,
     REMINDER_DAYS_LEFT, approve_renewal, certificate_status, export_renewal, fetch_renewal,

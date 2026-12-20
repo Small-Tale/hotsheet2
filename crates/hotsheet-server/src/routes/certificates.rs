@@ -9,7 +9,9 @@
 //! `/remote-auth/owner/certificates/{name}` (renew, role, revoke) and
 //! `/remote-auth/owner/host-certificate/renew`. The device list carries the rows.
 //! `/remote-auth/owner/certificates/{name}/export` (HS2-6GZ1XX) hands an approved renewal
-//! over once, to the trusted host or a local-grant admin session only.
+//! over once, to the trusted host or a local-grant admin session only;
+//! `/remote-auth/owner/certificates/{name}/export-p12` (HS2-KQ8NEP) hands the same one-time
+//! export over as a password-protected `.p12` with a generated passphrase.
 
 use axum::Extension;
 use axum::Json;
@@ -347,6 +349,83 @@ pub(crate) async fn owner_export(
         HeaderValue::from_static("application/json"),
     );
     headers.insert(header::CONTENT_DISPOSITION, disposition);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    Ok(response)
+}
+
+/// Download Renewal as `.p12` (HS2-KQ8NEP): the answer of [`owner_export_p12`].
+#[derive(Serialize)]
+pub(crate) struct P12Export {
+    /// The suggested file name, `<name>-renewal.p12`.
+    file_name: String,
+    /// `application/x-pkcs12`.
+    media_type: &'static str,
+    /// The PKCS#12 archive, standard base64.
+    p12_base64: hotsheet_sync::secret::SecretString,
+    /// The generated passphrase, answered this once and stored nowhere.
+    passphrase: hotsheet_sync::secret::SecretString,
+    /// The key's friendly name, the device name.
+    friendly_name: String,
+    fingerprint: String,
+    algorithm: &'static str,
+}
+
+/// Download Renewal as a password-protected PKCS#12 package (HS2-KQ8NEP), for a device that
+/// imports a client identity through its system or browser. The same one-time export as
+/// [`owner_export`] under the same check: one export per approval in either format, so a second
+/// request in either format is refused with 409 `already_exported`. The host generates the
+/// passphrase and answers it once beside the archive, as JSON, never cached; neither is logged
+/// or kept.
+pub(crate) async fn owner_export_p12(
+    State(state): State<AppState>,
+    peer: Peer,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Result<Response, ApiError> {
+    crate::routes::remote_auth::require_local_manager(&state, &headers, peer.as_ref())?;
+    let name = named(&name)?;
+    let now = crate::routes::remote_auth::now(&state);
+    let paths = state.tls_paths();
+    let failed = || {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "certificate storage failed",
+        )
+    };
+    let export = blocking(move || {
+        if !paths.is_initialized() {
+            return Err(storage(TlsError::NotInitialized));
+        }
+        // Generated before the export is recorded, so a failing random source consumes nothing.
+        let passphrase = hotsheet_tls::generate_passphrase().map_err(|error| {
+            tracing::warn!("could not generate a .p12 passphrase: {error}");
+            failed()
+        })?;
+        let device = hotsheet_tls::export_renewal(&paths, &name, now).map_err(storage)?;
+        let p12 = hotsheet_tls::package_device(&device, passphrase.expose()).map_err(|error| {
+            tracing::warn!("could not package a renewal as .p12: {error}");
+            failed()
+        })?;
+        use base64::Engine as _;
+        Ok(P12Export {
+            file_name: hotsheet_tls::p12_file_name(&device.name, true),
+            media_type: hotsheet_tls::P12_MEDIA_TYPE,
+            p12_base64: base64::engine::general_purpose::STANDARD.encode(p12).into(),
+            passphrase,
+            friendly_name: device.name.clone(),
+            fingerprint: device.fingerprint,
+            algorithm: hotsheet_tls::P12_ALGORITHM,
+        })
+    })
+    .await?;
+    announce(&state);
+    let mut response = Json(export).into_response();
+    let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
     headers.insert(

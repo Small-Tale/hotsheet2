@@ -98,8 +98,14 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   renewRemoteDevice: action('renew-remote-device'),
   /** mTLS certificate rows (HS2-MSXYJN). */
   renewClientCertificate: action('renew-client-certificate'),
-  /** HS2-6GZ1XX: hand an Export Needed renewal over once as a pairing bundle download. */
+  /** HS2-6GZ1XX: hand an Export Needed renewal over once; since HS2-KQ8NEP it opens Download Renewal…,
+   * which offers the pairing bundle or a `.p12`. */
   downloadClientCertificateRenewal: action('download-client-certificate-renewal'),
+  /** HS2-KQ8NEP: the Download Renewal… dialog's format choice, download, close and passphrase copy. */
+  chooseRenewalDownloadFormat: action('choose-renewal-download-format'),
+  confirmRenewalDownload: action('confirm-renewal-download'),
+  closeRenewalDownload: action('close-renewal-download'),
+  copyRenewalPassphrase: action('copy-renewal-passphrase'),
   setClientCertificateRole: action('set-client-certificate-role'),
   revokeClientCertificate: action('revoke-client-certificate'),
   renewHostCertificate: action('renew-host-certificate'),
@@ -121,4 +127,6 @@ export const NOTIFICATIONS_AND_LINKS_TARGETS = {
   permissionRulesSearch: attr('name', 'permission-rule-search'),
   notificationChannelDialog: attr('data-dialog-component', 'notification-channel-dialog'),
   notificationRuleDialog: attr('data-dialog-component', 'notification-rule-dialog'),
+  /** HS2-KQ8NEP: App Settings → Devices → Download Renewal…. */
+  renewalDownloadDialog: attr('data-dialog-component', 'renewal-download-dialog'),
 } as const;

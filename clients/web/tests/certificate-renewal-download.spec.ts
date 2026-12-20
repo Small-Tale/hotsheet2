@@ -66,12 +66,24 @@ async function openDevices(page: Page, server: Awaited<ReturnType<typeof serveEx
 
 const row = (page: Page) => page.locator(`[data-client-certificate="${NAME}"]`);
 
-async function chooseDownload(page: Page) {
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Download Renewal' });
+
+/** Download Renewal… opens the format choice (HS2-KQ8NEP). */
+async function openDownload(page: Page) {
   await page.getByRole('button', { name: `Actions for ${NAME}` }).click();
   await page
     .getByRole('menu', { name: `Actions for ${NAME}` })
-    .getByRole('menuitem', { name: 'Download Renewal' })
+    .getByRole('menuitem', { name: 'Download Renewal…' })
     .click();
+  await expect(dialog(page)).toBeVisible();
+}
+
+/** Download the pairing bundle, the dialog's default format; the dialog closes. */
+async function chooseDownload(page: Page) {
+  await openDownload(page);
+  await expect(dialog(page).getByRole('radio', { name: 'Pairing Bundle (.json)' })).toBeChecked();
+  await dialog(page).getByRole('button', { name: 'Download' }).click();
+  await expect(dialog(page)).toBeHidden();
 }
 
 async function settled(page: Page) {
@@ -116,7 +128,7 @@ test('HS2-6GZ1XX downloads an Export Needed renewal once from App Settings → D
     await page.getByRole('button', { name: `Actions for ${NAME}` }).click();
     const menu = page.getByRole('menu', { name: `Actions for ${NAME}` });
     await expect(menu.getByRole('menuitem', { name: 'Renew Certificate' })).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: 'Download Renewal' })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Download Renewal…' })).toHaveCount(0);
     await page.keyboard.press('Escape');
 
     // The headless path agrees, and refuses a second export without key material.
@@ -172,7 +184,7 @@ test('HS2-6GZ1XX Export Needed and downloaded rows read at every width and in bo
         await capture(`export-needed-${scheme}-${String(width)}${index === 3 ? '-back' : ''}`);
       }
       await page.getByRole('button', { name: `Actions for ${NAME}` }).click();
-      await expect(page.getByRole('menuitem', { name: 'Download Renewal' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'Download Renewal…' })).toBeVisible();
       await settled(page);
       await capture(`menu-${scheme}`);
       await page.keyboard.press('Escape');
@@ -191,6 +203,158 @@ test('HS2-6GZ1XX Export Needed and downloaded rows read at every width and in bo
         await settled(page);
         await row(page).scrollIntoViewIfNeeded();
         await capture(`downloaded-${scheme}-${String(width)}`);
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+const PASSPHRASE = /^[0-9a-hjkmnp-tv-z]{4}(?:-[0-9a-hjkmnp-tv-z]{4}){5}$/;
+
+/** Read a downloaded `.p12` with OpenSSL when it is installed: its MAC verifies with `passphrase` and it
+ * holds the device certificate and the CA. Without OpenSSL the Rust suites' in-process reader covers it. */
+async function opensslReads(file: string, passphrase: string, directory: string) {
+  const available = await execute('openssl', ['version']).then(
+    () => true,
+    () => false,
+  );
+  if (!available) return;
+  const password = join(directory, 'p12-passphrase');
+  await writeFile(password, passphrase, { mode: 0o600 });
+  const { stdout } = await execute('openssl', ['pkcs12', '-in', file, '-passin', `file:${password}`, '-nokeys']);
+  expect(stdout.match(/BEGIN CERTIFICATE/g)).toHaveLength(2);
+  expect(stdout).toContain(NAME);
+}
+
+// HS2-KQ8NEP: Download Renewal… offers a password-protected .p12 beside the pairing bundle. The host
+// generates the passphrase; the dialog shows it once, copies it, and forgets it on Done. The export stays
+// one-time in either format: a dialog left open while the renewal is exported elsewhere shows the refusal.
+test('HS2-KQ8NEP downloads an Export Needed renewal once as a .p12 and shows its passphrase once', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000);
+  const server = await serveExportNeeded();
+  try {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDevices(page, server);
+    await expect(row(page)).toContainText('Export Needed');
+
+    // Cancel leaves the renewal untouched.
+    await openDownload(page);
+    await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(row(page)).toContainText('Export Needed');
+
+    await openDownload(page);
+    await dialog(page).getByText('Certificate Package (.p12)').click();
+    await expect(dialog(page).getByRole('radio', { name: 'Certificate Package (.p12)' })).toBeChecked();
+    const downloading = page.waitForEvent('download');
+    await dialog(page).getByRole('button', { name: 'Download' }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toBe(`${NAME}-renewal.p12`);
+    const saved = await download.path();
+    const bytes = await readFile(saved);
+    expect(bytes[0]).toBe(0x30); // a DER SEQUENCE: the PFX
+
+    const field = dialog(page).getByRole('textbox', { name: 'Passphrase' });
+    await expect(field).toHaveAttribute('readonly', '');
+    const passphrase = await field.inputValue();
+    expect(passphrase).toMatch(PASSPHRASE);
+    await expect(dialog(page)).toContainText(`Downloaded ${NAME}-renewal.p12`);
+    await expect(dialog(page).getByRole('radio')).toHaveCount(0);
+    await opensslReads(saved, passphrase, server.root);
+
+    await dialog(page).getByRole('button', { name: 'Copy Passphrase' }).click();
+    await expect(page.getByText('Copied the passphrase.').first()).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(passphrase);
+
+    // Done forgets it: the page no longer holds the passphrase anywhere.
+    await dialog(page).getByRole('button', { name: 'Done' }).click();
+    await expect(dialog(page)).toBeHidden();
+    expect(await page.content()).not.toContain(passphrase);
+    await expect(row(page)).toContainText('Waiting for Device');
+
+    // The headless path agrees: the .p12 consumed the export for the bundle too.
+    const again = await execute(server.cli, ['-C', server.store, 'cert', 'export', NAME, '--bundle', '-'], {
+      cwd: server.root,
+      env: server.env,
+    }).then(
+      () => undefined,
+      (error: unknown) => error as { stdout: string; stderr: string },
+    );
+    expect(again?.stderr).toContain('already exported');
+
+    // A fresh renewal; the dialog opens, then the export happens elsewhere before Download is pressed.
+    await page.getByRole('button', { name: `Actions for ${NAME}` }).click();
+    await page
+      .getByRole('menu', { name: `Actions for ${NAME}` })
+      .getByRole('menuitem', { name: 'Renew Certificate' })
+      .click();
+    await expect(row(page)).toContainText('Export Needed');
+    await openDownload(page);
+    await dialog(page).getByText('Certificate Package (.p12)').click();
+    const elsewhere = join(server.root, 'exported-elsewhere.p12');
+    await execute(server.cli, ['-C', server.store, 'cert', 'export', NAME, '--p12', elsewhere], {
+      cwd: server.root,
+      env: server.env,
+    });
+    await dialog(page).getByRole('button', { name: 'Download' }).click();
+    await expect(dialog(page).getByRole('alert')).toContainText('already downloaded');
+    await expect(dialog(page).getByRole('textbox', { name: 'Passphrase' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toBeHidden();
+    await expect(row(page)).toContainText('Waiting for Device');
+  } finally {
+    await server.stop(page);
+  }
+});
+
+// HS2-KQ8NEP Visual QA on the real app: the Download Renewal… dialog choosing .p12, then showing the
+// passphrase, at 1440, 960 and 390 and back to 1440, in both color schemes.
+test('HS2-KQ8NEP the Download Renewal dialog reads at every width and in both color schemes', async ({ page }) => {
+  test.setTimeout(120_000);
+  const server = await serveExportNeeded();
+  const capture = (name: string) => page.screenshot({ path: `target/visual-captures/hs2-kq8nep-${name}.png` });
+  const widths = [1440, 960, 390, 1440] as const;
+  const fits = async () => {
+    const box = await dialog(page).boundingBox(),
+      viewport = page.viewportSize();
+    if (!box || !viewport) throw new Error('The dialog has no box in the viewport.');
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    const overflow = await dialog(page).evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  };
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openDevices(page, server);
+    await openDownload(page);
+    await dialog(page).getByText('Certificate Package (.p12)').click();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [index, width] of widths.entries()) {
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        await fits();
+        await capture(`choose-${scheme}-${String(width)}${index === 3 ? '-back' : ''}`);
+      }
+    }
+    const downloading = page.waitForEvent('download');
+    await dialog(page).getByRole('button', { name: 'Download' }).click();
+    await downloading;
+    await expect(dialog(page).getByRole('textbox', { name: 'Passphrase' })).toBeVisible();
+    // The confirmation toast would cover the dialog on a phone; dismiss it before the captures.
+    await page.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [index, width] of widths.entries()) {
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        await fits();
+        await capture(`passphrase-${scheme}-${String(width)}${index === 3 ? '-back' : ''}`);
       }
     }
   } finally {

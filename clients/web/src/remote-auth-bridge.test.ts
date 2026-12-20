@@ -512,6 +512,8 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
       '/remote-auth/owner/certificates/synthetic-tablet',
       '/remote-auth/owner/certificates/synthetic-tablet/renew',
       '/remote-auth/owner/certificates/synthetic-tablet/export',
+      // HS2-KQ8NEP: the same one-time export as a .p12 package.
+      '/remote-auth/owner/certificates/synthetic-tablet/export-p12',
       '/remote-auth/owner/host-certificate/renew',
     ])
       expect(forwardsRemoteAuthPath(path), path).toBe(true);
@@ -519,6 +521,8 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
       '/remote-auth/owner/certificates/../export',
       '/remote-auth/owner/certificates/.hidden/export',
       '/remote-auth/owner/certificates/synthetic-tablet/export/again',
+      '/remote-auth/owner/certificates/synthetic-tablet/export-p12/again',
+      '/remote-auth/owner/certificates/synthetic-tablet/export-pem',
       '/remote-auth/owner/host-certificate/export',
     ])
       expect(forwardsRemoteAuthPath(path), path).toBe(false);

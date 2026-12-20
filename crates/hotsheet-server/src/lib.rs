@@ -3631,6 +3631,11 @@ pub fn app(state: AppState) -> Router {
             "/remote-auth/owner/certificates/{name}/export",
             post(routes::certificates::owner_export),
         )
+        // HS2-KQ8NEP: the same one-time export as a password-protected .p12 package.
+        .route(
+            "/remote-auth/owner/certificates/{name}/export-p12",
+            post(routes::certificates::owner_export_p12),
+        )
         .route(
             "/remote-auth/owner/host-certificate/renew",
             post(routes::certificates::owner_renew_host),

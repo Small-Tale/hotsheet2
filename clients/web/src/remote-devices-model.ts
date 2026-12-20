@@ -317,3 +317,35 @@ export function deviceTime(seconds: number, nowMs: number = Date.now()): string 
     minute: '2-digit',
   });
 }
+
+/** HS2-KQ8NEP: Download Renewal as `.p12` (docs/contracts/v1/openapi.yaml
+ * `export_device_certificate_renewal_p12`): the archive, its file name and the generated passphrase. */
+export interface P12Export {
+  file_name: string;
+  media_type: string;
+  p12_base64: string;
+  passphrase: string;
+  friendly_name: string;
+  fingerprint: string;
+}
+
+/** Parse the host's `.p12` answer; a missing or mistyped field fails here, naming the field. */
+export function parseP12Export(value: unknown): P12Export {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new Error('The host returned an invalid .p12 package (body).');
+  const body = value as Record<string, unknown>,
+    field = (key: keyof P12Export) => {
+      const entry = body[key];
+      if (typeof entry !== 'string' || entry === '')
+        throw new Error(`The host returned an invalid .p12 package (${key}).`);
+      return entry;
+    };
+  return {
+    file_name: field('file_name'),
+    media_type: field('media_type'),
+    p12_base64: field('p12_base64'),
+    passphrase: field('passphrase'),
+    friendly_name: field('friendly_name'),
+    fingerprint: field('fingerprint'),
+  };
+}

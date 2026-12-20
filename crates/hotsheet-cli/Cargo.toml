@@ -71,6 +71,8 @@ windows-sys.workspace = true
 hotsheet-aitools = { workspace = true, features = ["test-permission-vault"] }
 assert_cmd.workspace = true
 predicates.workspace = true
+# HS2-KQ8NEP: read back the `.p12` packages `cert --p12` writes.
+p12-keystore.workspace = true
 
 [build-dependencies]
 sha2.workspace = true

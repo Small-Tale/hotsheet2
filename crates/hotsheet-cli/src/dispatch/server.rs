@@ -153,7 +153,24 @@ pub(crate) fn cmd_cert(store_path: &Path, cmd: &CertCmd) -> Result<()> {
             bundle: Some(bundle),
             origin,
             role,
+            ..
         } => issue_pairing_bundle(&paths, name, bundle, origin.as_deref(), role.as_deref())?,
+        // HS2-KQ8NEP: every input is checked before the certificate is issued.
+        CertCmd::Issue {
+            name,
+            bundle: None,
+            role,
+            p12: p12 @ super::cert_p12::P12Args { p12: Some(_), .. },
+            ..
+        } => {
+            let role = role.as_deref().map(device_role).transpose()?;
+            let target = p12.prepare()?.context("--p12 names the package file")?;
+            let device = hotsheet_tls::issue_device(&paths, name)?;
+            if let Some(role) = role {
+                hotsheet_tls::set_device_role(&paths, name, role)?;
+            }
+            super::cert_p12::write_package(&device, target, false, role)?;
+        }
         CertCmd::Issue {
             name,
             bundle: None,
@@ -182,16 +199,24 @@ pub(crate) fn cmd_cert(store_path: &Path, cmd: &CertCmd) -> Result<()> {
             name,
             bundle,
             origin,
+            p12,
         } => {
+            // HS2-KQ8NEP: the .p12 file and passphrase are checked before the approval.
+            let target = p12.prepare()?;
             let renewed = hotsheet_tls::approve_renewal(&paths, name, unix_now())?;
-            match bundle {
-                Some(bundle) => write_renewal_bundle(&paths, name, bundle, origin.as_deref())?,
-                None => println!(
+            match (bundle, target) {
+                (_, Some(target)) => {
+                    super::cert_p12::export_renewal(&paths, name, target, unix_now())?;
+                }
+                (Some(bundle), None) => {
+                    write_renewal_bundle(&paths, name, bundle, origin.as_deref())?;
+                }
+                (None, None) => println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "renewed": renewed,
                         "next": format!(
-                            "the device collects its new certificate on its next connection (`hotsheet-cli remote session <binding>` or opening its remote tab). If its certificate already expired, run `hotsheet-cli cert export {name} --bundle <file>` and copy the file privately"
+                            "the device collects its new certificate on its next connection (`hotsheet-cli remote session <binding>` or opening its remote tab). If its certificate already expired, run `hotsheet-cli cert export {name} --bundle <file>` (or `--p12 <file>` for a phone, Keychain Access or a browser) and copy the file privately"
                         ),
                     }))?
                 ),
@@ -201,7 +226,12 @@ pub(crate) fn cmd_cert(store_path: &Path, cmd: &CertCmd) -> Result<()> {
             name,
             bundle,
             origin,
-        } => write_renewal_bundle(&paths, name, bundle, origin.as_deref())?,
+            p12,
+        } => match (bundle, p12.prepare()?) {
+            (_, Some(target)) => super::cert_p12::export_renewal(&paths, name, target, unix_now())?,
+            (Some(bundle), None) => write_renewal_bundle(&paths, name, bundle, origin.as_deref())?,
+            (None, None) => bail!("choose --bundle <file> or --p12 <file>"),
+        },
         CertCmd::RenewHost => {
             let renewed = hotsheet_tls::renew_host(&paths, unix_now())?;
             println!(
@@ -403,7 +433,7 @@ fn issue_pairing_bundle(
 }
 
 /// Create `path` (never replacing a file) readable by its owner only.
-fn write_private_new(path: &Path, contents: &[u8]) -> Result<()> {
+pub(super) fn write_private_new(path: &Path, contents: &[u8]) -> Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -586,7 +616,9 @@ pub(crate) enum CertCmd {
     /// Issue a client (device) cert signed by the project CA, printing the cert + key + CA
     /// PEMs to copy to the device. `name` identifies it for later revocation. With
     /// `--bundle`, write instead the pairing bundle that `remote register
-    /// --credentials-file` imports on the other machine (HS2-FZXXTG).
+    /// --credentials-file` imports on the other machine (HS2-FZXXTG); with `--p12`, a
+    /// password-protected PKCS#12 package for a phone, Keychain Access or a browser
+    /// (HS2-KQ8NEP).
     Issue {
         name: String,
         /// Write a private pairing bundle (JSON: this machine's server id, the CA, the
@@ -600,6 +632,8 @@ pub(crate) enum CertCmd {
         /// Also set the device's ACL role (read-only, read-write or deny), like `cert role`.
         #[arg(long)]
         role: Option<String>,
+        #[command(flatten)]
+        p12: super::cert_p12::P12Args,
     },
     /// List device certificates and the host certificate with their expiry and status
     /// (renew-soon, renewal-requested, awaiting-device, export-needed, expired, revoked).
@@ -610,8 +644,8 @@ pub(crate) enum CertCmd {
     /// Approve a renewal of a device certificate, as App Settings → Devices → Renew
     /// Certificate does (HS2-MSXYJN): a fresh 90-day certificate with the same name and role.
     /// The device collects it over its still-valid certificate on its next connection, which
-    /// then retires the old one. With `--bundle`, also export it now for a device whose
-    /// certificate already expired.
+    /// then retires the old one. With `--bundle` or `--p12`, also export it now for a device
+    /// whose certificate already expired.
     Renew {
         name: String,
         /// Also write the renewed certificate as a private pairing bundle to this new file,
@@ -620,17 +654,23 @@ pub(crate) enum CertCmd {
         bundle: Option<PathBuf>,
         #[arg(long, requires = "bundle")]
         origin: Option<String>,
+        #[command(flatten)]
+        p12: super::cert_p12::P12Args,
     },
-    /// Export an approved renewal as a private pairing bundle, for a device that cannot
-    /// collect it itself because its certificate already expired. One export per approval,
-    /// as App Settings → Devices → Download Renewal (HS2-6GZ1XX); `cert renew` issues a
-    /// fresh one and revokes the exported, unused certificate.
+    /// Export an approved renewal as a private pairing bundle (`--bundle`) or a
+    /// password-protected PKCS#12 package (`--p12`, HS2-KQ8NEP), for a device that cannot
+    /// collect it itself because its certificate already expired. One export per approval in
+    /// either format, as App Settings → Devices → Download Renewal (HS2-6GZ1XX); `cert renew`
+    /// issues a fresh one and revokes the exported, unused certificate.
+    #[command(group(clap::ArgGroup::new("export_output").required(true).args(["bundle", "p12"])))]
     Export {
         name: String,
         #[arg(long, value_name = "FILE")]
-        bundle: PathBuf,
-        #[arg(long)]
+        bundle: Option<PathBuf>,
+        #[arg(long, requires = "bundle")]
         origin: Option<String>,
+        #[command(flatten)]
+        p12: super::cert_p12::P12Args,
     },
     /// Re-sign the host (server) certificate with the same CA and names for another 397 days.
     /// Devices keep working; a running mTLS server uses it from its next connection.

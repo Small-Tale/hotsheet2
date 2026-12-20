@@ -1,15 +1,23 @@
 import { Badge } from '@kerfjs/ui/badge';
-import { rem } from '@kerfjs/ui/css-values';
+import { Button } from '@kerfjs/ui/button';
+import { rem, remify } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { List } from '@kerfjs/ui/list';
 import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListHeader } from '@kerfjs/ui/list-header';
+import { ListInsetText } from '@kerfjs/ui/list-inset-text';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
+import { RadioGroup } from '@kerfjs/ui/radio-group';
+import { Row } from '@kerfjs/ui/row';
+import { Spacer } from '@kerfjs/ui/spacer';
+import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
+import { TextField } from '@kerfjs/ui/text-field';
 import {
   Ban,
   Check,
   Clock,
+  Copy,
   Download,
   Eye,
   House,
@@ -23,8 +31,16 @@ import {
   X,
 } from 'lucide';
 
-import { HOST_CERTIFICATE_ID, type RemoteDevicesState } from '../features/remote-devices';
-import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
+import {
+  HOST_CERTIFICATE_ID,
+  type RemoteDevicesState,
+  type RenewalDownloadDialog,
+  type RenewalDownloadFormat,
+} from '../features/remote-devices';
+import {
+  NOTIFICATIONS_AND_LINKS_ACTIONS,
+  NOTIFICATIONS_AND_LINKS_TARGETS,
+} from '../interaction-attrs/notifications-and-links';
 import {
   type CertificateState,
   certificateSummary,
@@ -51,6 +67,8 @@ export interface RemoteDevicesSettingsProps {
   busy?: readonly string[];
   /** Formats a Unix time in seconds; the catalog passes a fixed clock. */
   formatTime?: (seconds: number) => string;
+  /** HS2-KQ8NEP: the open Download Renewal… dialog, with a `.p12` passphrase once downloaded. */
+  renewalDownload?: RenewalDownloadDialog;
 }
 
 const ACTIONS = NOTIFICATIONS_AND_LINKS_ACTIONS;
@@ -166,7 +184,7 @@ function clientCertificateRow(
     certificate.state === 'export_needed'
       ? [
           {
-            label: 'Download Renewal',
+            label: 'Download Renewal…',
             action: ACTIONS.downloadClientCertificateRenewal.value,
             icon: <LucideIcon icon={Download} name="download" />,
             attributes,
@@ -218,6 +236,132 @@ function clientCertificateRow(
   );
 }
 
+/** HS2-KQ8NEP: the two Download Renewal… formats. */
+const RENEWAL_FORMATS: readonly { value: RenewalDownloadFormat; label: string; hint: string }[] = [
+  {
+    value: 'bundle',
+    label: 'Pairing Bundle (.json)',
+    hint: 'For Hot Sheet on the other computer: Import Pairing Bundle, or hotsheet-cli remote review.',
+  },
+  {
+    value: 'p12',
+    label: 'Certificate Package (.p12)',
+    hint: 'For an iPhone or iPad, Keychain Access, or a browser. A passphrase protects it; it shows once after the download.',
+  },
+];
+
+const RENEWAL_DESCRIPTION_ID = 'renewal-download-description';
+
+/**
+ * Download Renewal… (HS2-6GZ1XX, HS2-KQ8NEP): choose the file, download it once, and for a `.p12` read
+ * its generated passphrase, shown only in this dialog and dropped when it closes. Cancel leads and the
+ * download trails, per Kerf's "Actions, feedback, and dialogs"; after a `.p12` download, Copy
+ * Passphrase leads and Done trails. A refusal (already downloaded) shows here, where the person looks.
+ */
+function renewalDownloadDialog(dialog: RenewalDownloadDialog, busy: readonly string[], writeError: string) {
+  const downloading = busy.includes(`certificate:${dialog.name}`),
+    done = dialog.downloaded;
+  return (
+    <DialogSurface
+      label="Download Renewal"
+      describedBy={RENEWAL_DESCRIPTION_ID}
+      // The body owns no inset: prose sits on the title's 17px text edge through ListInsetText, and each
+      // control's own text column lands there through an 8px control inset, as in ConfirmationDialog.
+      bodyInset="none"
+      viewportGutter={remify(16)}
+      rootAttributes={{
+        ...NOTIFICATIONS_AND_LINKS_TARGETS.renewalDownloadDialog.attrs,
+        'data-key': `renewal-download-${dialog.name}`,
+        'data-certificate-name': dialog.name,
+        'data-renewal-download-state': done ? 'downloaded' : 'choosing',
+        'data-controlled-open': 'true',
+      }}
+      footer={
+        done ? (
+          <Row vAlign="middle" gap="xs" flex>
+            <Button
+              type="button"
+              emphasis="secondary"
+              icon={<LucideIcon icon={Copy} name="copy" />}
+              action={ACTIONS.copyRenewalPassphrase.value}
+            >
+              Copy Passphrase
+            </Button>
+            <Spacer flex />
+            <Button type="button" tone="brand" action={ACTIONS.closeRenewalDownload.value}>
+              Done
+            </Button>
+          </Row>
+        ) : (
+          <Row vAlign="middle" gap="xs" flex>
+            <Button type="button" emphasis="secondary" action={ACTIONS.closeRenewalDownload.value}>
+              Cancel
+            </Button>
+            <Spacer flex />
+            <Button
+              type="button"
+              tone="brand"
+              icon={<LucideIcon icon={Download} name="download" />}
+              action={ACTIONS.confirmRenewalDownload.value}
+              loading={downloading}
+              disabled={downloading}
+            >
+              Download
+            </Button>
+          </Row>
+        )
+      }
+    >
+      {done ? (
+        <List gap="m">
+          <ListInsetText>
+            <Text flush id={RENEWAL_DESCRIPTION_ID}>
+              {`Downloaded ${done.fileName}. Import it on ${dialog.name} with this passphrase. It shows only now and is not saved, so copy it before you close this dialog.`}
+            </Text>
+          </ListInsetText>
+          <List controlInsets="rbl">
+            <TextField
+              label="Passphrase"
+              value={done.passphrase}
+              readOnly
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck={false}
+              rootAttributes={{ 'data-renewal-passphrase': '' }}
+            />
+          </List>
+        </List>
+      ) : (
+        <List gap="m">
+          <ListInsetText>
+            <Text flush tone="quiet" id={RENEWAL_DESCRIPTION_ID}>
+              {`The renewed certificate for ${dialog.name} downloads once, in one format. Copy it privately to the device, import it there, then delete it.`}
+            </Text>
+          </ListInsetText>
+          <List controlInsets={writeError ? 'rl' : 'rbl'}>
+            <RadioGroup
+              label="Format"
+              name="renewal-download-format"
+              value={dialog.format}
+              choices={RENEWAL_FORMATS}
+              action={ACTIONS.chooseRenewalDownloadFormat.value}
+              disabled={downloading}
+            />
+          </List>
+          {writeError ? (
+            <ListInsetText sides="rbl">
+              <Text flush tone="danger" role="alert">
+                {writeError}
+              </Text>
+            </ListInsetText>
+          ) : null}
+        </List>
+      )}
+    </DialogSurface>
+  );
+}
+
 /**
  * App Settings → Devices (HS2-DXM0YN, docs/08 §8.2.2): pairing requests and paired browsers for the
  * trusted host and admin sessions. Every row action sits in its "…" menu, which the row itself and a
@@ -225,7 +369,8 @@ function clientCertificateRow(
  * session without the admin grant sees the category with the reason instead of the list. Every
  * administrator may change Host Access, including its own (HS2-KTHQE5). On a host serving mTLS, a
  * Certificates section lists the host's own certificate and every device certificate with its expiry
- * and renewal state (HS2-MSXYJN).
+ * and renewal state (HS2-MSXYJN); an Export Needed row's Download Renewal… opens the format choice
+ * (HS2-KQ8NEP).
  */
 export function RemoteDevicesSettings({
   state = 'idle',
@@ -234,6 +379,7 @@ export function RemoteDevicesSettings({
   writeError = '',
   busy = [],
   formatTime = deviceTime,
+  renewalDownload,
 }: RemoteDevicesSettingsProps) {
   const loading = !list && state !== 'forbidden',
     pending = list?.pending ?? [],
@@ -419,6 +565,7 @@ export function RemoteDevicesSettings({
           </>
         )}
       </List>
+      {renewalDownload ? renewalDownloadDialog(renewalDownload, busy, writeError) : null}
     </div>
   );
 }

@@ -5,6 +5,7 @@
 //! new subcommand fails to compile until it is routed; each group module then matches
 //! only its own variants.
 
+mod cert_p12;
 mod checkout_remove;
 mod checkout_repository;
 mod claim_process;

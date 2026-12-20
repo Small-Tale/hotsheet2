@@ -190,6 +190,29 @@ function createDemoHost() {
           const next = change(entry);
           return next ? [next] : [];
         });
+      // HS2-KQ8NEP: the .p12 choice answers once with placeholder bytes (no key material) and a
+      // synthetic passphrase; either format consumes the one export, as the host does.
+      if (url.pathname.endsWith('/export-p12')) {
+        if (list.certificates?.find((entry) => entry.name === name)?.state !== 'export_needed')
+          return json(
+            { error: 'this renewal was already downloaded; choose Renew Certificate', code: 'already_exported' },
+            409,
+          );
+        list = {
+          ...list,
+          certificates: edit((entry) => ({ ...entry, state: 'awaiting_device', renewal_exported_at: NOW })),
+        };
+        changed();
+        return json({
+          file_name: `${name}-renewal.p12`,
+          media_type: 'application/x-pkcs12',
+          p12_base64: btoa('synthetic demo package'),
+          passphrase: 'demo-only-not-a-real-passphrase',
+          friendly_name: name,
+          fingerprint: '0'.repeat(64),
+          algorithm: 'pbeWithSHAAnd3-KeyTripleDES-CBC, HMAC-SHA1 MAC',
+        });
+      }
       // HS2-6GZ1XX: Download Renewal answers once with a synthetic bundle (no key material) and
       // then waits for the device, as the host does.
       if (url.pathname.endsWith('/export')) {
@@ -325,6 +348,7 @@ export function RemoteDevicesSettingsDemo() {
           writeError={host.devices.writeError.value}
           busy={host.devices.busy.value}
           formatTime={time}
+          renewalDownload={host.devices.renewalDownload.value}
         />
       </CatalogExample>
       <CatalogExample label="Seen From an Administrator Device">
@@ -364,6 +388,7 @@ export const demoModule: DemoModule = {
       Demo: RemoteDevicesSettingsDemo,
       reset: () => {
         host.reset();
+        host.devices.closeRenewalDownload();
       },
     },
   },

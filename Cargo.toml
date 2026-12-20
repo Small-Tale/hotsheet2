@@ -108,6 +108,11 @@ rustls-pemfile = "2"
 # Public roots for peers reached through a publicly trusted HTTPS proxy (HS2-H4REBS).
 webpki-roots = "1"
 rcgen = "0.13"
+# HS2-KQ8NEP: password-protected PKCS#12 device packages. 0.2 builds on the stable RustCrypto
+# releases whose sha1, sha2 and rand the workspace already locks; 0.3+ depends on
+# release-candidate crates (cms, pkcs12) and a second digest stack. Hot Sheet only writes
+# archives (tests read back their own), so 0.3's import hardening does not apply.
+p12-keystore = { version = "0.2", default-features = false, features = ["pbes1"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["server", "server-graceful", "service", "tokio"] }
 

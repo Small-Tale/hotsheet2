@@ -2337,3 +2337,181 @@ async fn hs2_6gz1xx_download_renewal_is_one_time_and_needs_host_access() {
         StatusCode::OK
     );
 }
+
+/// HS2-KQ8NEP: Download Renewal as `.p12`: the same one-time export as the pairing bundle,
+/// under the same host-access check, answered as JSON with the archive and a generated
+/// passphrase, never cached. Either format consumes the export for both.
+#[tokio::test]
+async fn hs2_kq8nep_download_renewal_as_p12_is_one_time_in_either_format() {
+    const DAY: i64 = 24 * 60 * 60;
+    let dir = tempfile::tempdir().unwrap();
+    let tls = hotsheet_tls::Paths::at(dir.path().join("tls"));
+    hotsheet_tls::init_ca(&tls, &[]).unwrap();
+    let old = hotsheet_tls::issue_device(&tls, "synthetic-tablet").unwrap();
+    let clock = hotsheet_server::remote_auth::ManualClock::new(
+        time::OffsetDateTime::now_utc().unix_timestamp() + 100 * DAY,
+    );
+    let store = FsStore::init_git(dir.path().join("store"), &StoreMetadata::new("SYN")).unwrap();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_machine_home(dir.path().join("home"))
+        .with_remote_auth(dir.path().join("home/remote-auth.json"))
+        .unwrap()
+        .with_remote_auth_clock(clock.clock())
+        .with_tls_dir(&tls.dir);
+    let router = app(state);
+    let renew = "/remote-auth/owner/certificates/synthetic-tablet/renew";
+    let p12 = "/remote-auth/owner/certificates/synthetic-tablet/export-p12";
+    let bundle = "/remote-auth/owner/certificates/synthetic-tablet/export";
+    // Nothing approved yet: refused without consuming anything.
+    let early = router
+        .clone()
+        .oneshot(request("POST", p12, None, None, None, true))
+        .await
+        .unwrap();
+    assert_eq!(early.status(), StatusCode::CONFLICT);
+    assert_eq!(json_body(early).await["code"], "no_renewal");
+    assert_eq!(
+        status(&router, request("POST", renew, None, None, None, true)).await,
+        StatusCode::OK
+    );
+
+    // The same host-access check as the bundle: an admin over the network is refused.
+    let (admin, admin_csrf, _) = paired(
+        &router,
+        "Synthetic tablet browser",
+        json!({"role": "read_write", "admin": true}),
+    )
+    .await;
+    let (host, host_csrf, _) = paired(
+        &router,
+        "Synthetic Mac",
+        json!({"role": "read_write", "admin": true, "local": true}),
+    )
+    .await;
+    let remote_admin = router
+        .clone()
+        .oneshot(request(
+            "POST",
+            p12,
+            None,
+            Some(&admin),
+            Some(&admin_csrf),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(remote_admin.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        json_body(remote_admin).await["code"],
+        "host_access_required"
+    );
+    assert_eq!(
+        status(
+            &router,
+            request("GET", p12, None, Some(&host), Some(&host_csrf), false)
+        )
+        .await,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+
+    let downloaded = router
+        .clone()
+        .oneshot(request(
+            "POST",
+            p12,
+            None,
+            Some(&host),
+            Some(&host_csrf),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(downloaded.status(), StatusCode::OK);
+    let headers = downloaded.headers().clone();
+    assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(headers[header::PRAGMA], "no-cache");
+    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    let answer = json_body(downloaded).await;
+    assert_eq!(answer["file_name"], "synthetic-tablet-renewal.p12");
+    assert_eq!(answer["media_type"], "application/x-pkcs12");
+    assert_eq!(answer["friendly_name"], "synthetic-tablet");
+    assert!(
+        answer["algorithm"]
+            .as_str()
+            .unwrap()
+            .contains("3-KeyTripleDES")
+    );
+    let passphrase = answer["passphrase"].as_str().unwrap();
+    assert_eq!(passphrase.len(), 29);
+    use base64::Engine as _;
+    let archive = base64::engine::general_purpose::STANDARD
+        .decode(answer["p12_base64"].as_str().unwrap())
+        .unwrap();
+    let keystore = p12_keystore::KeyStore::from_pkcs12(&archive, passphrase).unwrap();
+    let (alias, chain) = keystore.private_key_chain().unwrap();
+    assert_eq!(alias, "synthetic-tablet");
+    assert_eq!(chain.chain().len(), 2);
+    assert_eq!(
+        hotsheet_tls::fingerprint_of_der(chain.chain()[0].as_der()),
+        answer["fingerprint"].as_str().unwrap()
+    );
+    assert_ne!(
+        answer["fingerprint"].as_str().unwrap(),
+        old.fingerprint,
+        "the renewed certificate, not the expired one"
+    );
+    // The passphrase is nowhere in the host's files.
+    for path in [dir.path().join("tls"), dir.path().join("home")] {
+        for entry in walk(&path) {
+            let bytes = std::fs::read(&entry).unwrap_or_default();
+            assert!(
+                !String::from_utf8_lossy(&bytes).contains(passphrase),
+                "{}",
+                entry.display()
+            );
+        }
+    }
+
+    // One export per approval, in either format.
+    for path in [p12, bundle] {
+        let again = router
+            .clone()
+            .oneshot(request("POST", path, None, None, None, true))
+            .await
+            .unwrap();
+        assert_eq!(again.status(), StatusCode::CONFLICT, "{path}");
+        let again = again.into_body().collect().await.unwrap().to_bytes();
+        let again = String::from_utf8_lossy(&again);
+        assert!(again.contains("already_exported"), "{again}");
+        assert!(!again.contains("passphrase"), "{again}");
+    }
+
+    // A fresh renewal downloaded as a bundle consumes the .p12 too.
+    assert_eq!(
+        status(&router, request("POST", renew, None, None, None, true)).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        status(&router, request("POST", bundle, None, None, None, true)).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        status(&router, request("POST", p12, None, None, None, true)).await,
+        StatusCode::CONFLICT
+    );
+}
+
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}

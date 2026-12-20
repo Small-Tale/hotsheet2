@@ -235,6 +235,81 @@ describe('HS2-MSXYJN certificates in App Settings → Devices', () => {
     expect(downloadEntry(withState('export_needed', true))).toBeDefined();
   });
 
+  it('HS2-KQ8NEP Download Renewal… opens the format choice, then shows a .p12 passphrase once', () => {
+    const list = {
+      ...fixture({ local: true }),
+      certificates: [certificate('synthetic-tablet', 'export_needed', null)],
+    };
+    const dialog = (markup: string) => /<dialog[^>]*renewal-download-dialog[\s\S]*<\/dialog>/.exec(markup)?.[0];
+
+    // The row's entry is a command that opens a dialog, so it ends with an ellipsis.
+    const closed = render({ state: 'ready', list, formatTime: at });
+    expect(closed).toContain('Download Renewal…');
+    expect(dialog(closed)).toBeUndefined();
+
+    const choosing = defined(
+      dialog(render({ state: 'ready', list, renewalDownload: { name: 'synthetic-tablet', format: 'bundle' } })),
+    );
+    expect(choosing).toContain('data-controlled-open="true"');
+    expect(choosing).toContain('data-certificate-name="synthetic-tablet"');
+    expect(choosing).toContain('data-renewal-download-state="choosing"');
+    expect(choosing).toContain('Pairing Bundle (.json)');
+    expect(choosing).toContain('Certificate Package (.p12)');
+    expect(choosing).toMatch(/value="bundle"[^>]*checked|checked[^>]*value="bundle"/);
+    expect(choosing).not.toMatch(/value="p12"[^>]*checked|checked[^>]*value="p12"/);
+    expect(choosing).toContain('data-action="choose-renewal-download-format"');
+    // Cancel leads, Download trails.
+    expect(choosing.indexOf('data-action="close-renewal-download"')).toBeLessThan(
+      choosing.indexOf('data-action="confirm-renewal-download"'),
+    );
+    expect(choosing).not.toContain('data-renewal-passphrase');
+    expect(choosing).not.toContain('role="alert"');
+
+    const p12 = defined(
+      dialog(
+        render({
+          state: 'ready',
+          list,
+          busy: ['certificate:synthetic-tablet'],
+          writeError: 'this renewal was already downloaded; choose Renew Certificate',
+          renewalDownload: { name: 'synthetic-tablet', format: 'p12' },
+        }),
+      ),
+    );
+    expect(p12).toMatch(/value="p12"[^>]*checked|checked[^>]*value="p12"/);
+    // Busy: the download cannot be pressed again; a refusal shows inside the dialog.
+    expect(/<button[^>]*data-action="confirm-renewal-download"[^>]*>/.exec(p12)?.[0]).toMatch(/\sdisabled/);
+    expect(p12).toContain('role="alert"');
+    expect(p12).toContain('this renewal was already downloaded; choose Renew Certificate');
+
+    const downloaded = defined(
+      dialog(
+        render({
+          state: 'ready',
+          list,
+          renewalDownload: {
+            name: 'synthetic-tablet',
+            format: 'p12',
+            downloaded: { fileName: 'synthetic-tablet-renewal.p12', passphrase: 'aaaa-bbbb-cccc-dddd-eeee-ffff' },
+          },
+        }),
+      ),
+    );
+    expect(downloaded).toContain('data-renewal-download-state="downloaded"');
+    expect(downloaded).toContain('Downloaded synthetic-tablet-renewal.p12');
+    expect(downloaded).toContain('is not saved');
+    expect(downloaded).toMatch(
+      /<input[^>]*value="aaaa-bbbb-cccc-dddd-eeee-ffff"[^>]*readonly|readonly[^>]*value="aaaa-bbbb/,
+    );
+    expect(downloaded).not.toContain('data-action="choose-renewal-download-format"');
+    expect(downloaded).not.toContain('data-action="confirm-renewal-download"');
+    // Copy Passphrase leads, Done trails.
+    expect(downloaded.indexOf('data-action="copy-renewal-passphrase"')).toBeLessThan(
+      downloaded.indexOf('data-action="close-renewal-download"'),
+    );
+    expect(downloaded).toContain('data-lucide="copy"');
+  });
+
   it('leaves the section out on a host without mTLS', () => {
     const markup = render({ state: 'ready', list: fixture({ local: true }), formatTime: at });
     expect(markup).not.toContain('Certificates');

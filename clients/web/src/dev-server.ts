@@ -110,7 +110,7 @@ export function mayUseRemoteProjects(request: Request): boolean {
 /** The server's `/remote-auth/*` routes the bridge forwards; anything else 404s here. Certificate rows
  * renew, change role, revoke and (HS2-6GZ1XX) export by their checked device name. */
 export function forwardsRemoteAuthPath(path: string): boolean {
-  return /^\/remote-auth\/(?:pair|redeem|me|rotate|logout|renewal|owner(?:\/approve|\/reject|\/changes|\/revoke-all|\/devices\/[A-Za-z0-9]+(?:\/renew)?|\/certificates\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/renew|\/export)?|\/host-certificate\/renew)?)$/.test(
+  return /^\/remote-auth\/(?:pair|redeem|me|rotate|logout|renewal|owner(?:\/approve|\/reject|\/changes|\/revoke-all|\/devices\/[A-Za-z0-9]+(?:\/renew)?|\/certificates\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/renew|\/export|\/export-p12)?|\/host-certificate\/renew)?)$/.test(
     path,
   );
 }

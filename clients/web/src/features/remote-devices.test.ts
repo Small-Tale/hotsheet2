@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { parseP12Export } from '../remote-devices-model';
 import { defined } from '../test-defined';
-import { createRemoteDevices, REMOTE_DEVICES_BACKOFF, REMOTE_DEVICES_PATH, renewalFileName } from './remote-devices';
+import {
+  base64Bytes,
+  createRemoteDevices,
+  REMOTE_DEVICES_BACKOFF,
+  REMOTE_DEVICES_PATH,
+  renewalFileName,
+} from './remote-devices';
 
 const list = (revision: number, extra: Record<string, unknown> = {}) => ({
   server_id: 'synthetic-server',
@@ -439,5 +446,191 @@ describe('HS2-DXM0YN remote devices controller', () => {
       'attachment; filename="a b.json"',
     ])
       expect(renewalFileName(disposition, 'synthetic')).toBe('synthetic-renewal.json');
+  });
+});
+
+describe('HS2-KQ8NEP Download Renewal… with a .p12 choice', () => {
+  /** A synthetic answer: placeholder bytes, never key material. */
+  const p12Answer = (extra: Record<string, unknown> = {}) => ({
+    file_name: 'synthetic-tablet-renewal.p12',
+    media_type: 'application/x-pkcs12',
+    p12_base64: btoa('synthetic-package'),
+    passphrase: 'aaaa-bbbb-cccc-dddd-eeee-ffff',
+    friendly_name: 'synthetic-tablet',
+    fingerprint: 'f'.repeat(64),
+    algorithm: 'pbeWithSHAAnd3-KeyTripleDES-CBC, HMAC-SHA1 MAC',
+    ...extra,
+  });
+  const setup = () => {
+    const host = scriptedHost(),
+      save = vi.fn<(blob: Blob, fileName: string) => void>(),
+      showToast = vi.fn<(message: string) => void>(),
+      copy = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve()),
+      devices = createRemoteDevices({ request: host.request, canManage: () => true, save, showToast, copy });
+    return { host, save, showToast, copy, devices };
+  };
+
+  it('downloads the .p12 once, shows its passphrase only while the dialog stays open, and copies it', async () => {
+    const { host, save, showToast, copy, devices } = setup();
+    devices.writeError.value = 'an older refusal';
+    devices.openRenewalDownload('synthetic-tablet');
+    expect(devices.renewalDownload.value).toEqual({ name: 'synthetic-tablet', format: 'bundle' });
+    expect(devices.writeError.value).toBe('');
+    devices.chooseRenewalDownloadFormat('p12');
+    expect(devices.renewalDownload.value?.format).toBe('p12');
+
+    const downloading = devices.confirmRenewalDownload();
+    expect(devices.busy.value).toEqual(['certificate:synthetic-tablet']);
+    // A second press while it downloads sends nothing.
+    expect(await devices.confirmRenewalDownload()).toBe(false);
+    const call = defined(await host.next());
+    expect([call.method, call.path]).toEqual([
+      'POST',
+      `${REMOTE_DEVICES_PATH}/certificates/synthetic-tablet/export-p12`,
+    ]);
+    expect(defined(host.request.mock.calls[0])[1]).toMatchObject({ credentials: 'same-origin', cache: 'no-store' });
+    call.answer(Response.json(p12Answer()));
+    expect(await downloading).toBe(true);
+    expect(save).toHaveBeenCalledOnce();
+    const [blob, fileName] = defined(save.mock.calls[0]);
+    expect(fileName).toBe('synthetic-tablet-renewal.p12');
+    expect(blob.type).toBe('application/x-pkcs12');
+    expect(await blob.text()).toBe('synthetic-package');
+    expect(devices.renewalDownload.value).toEqual({
+      name: 'synthetic-tablet',
+      format: 'p12',
+      downloaded: { fileName: 'synthetic-tablet-renewal.p12', passphrase: 'aaaa-bbbb-cccc-dddd-eeee-ffff' },
+    });
+    expect(showToast).toHaveBeenLastCalledWith(
+      'Downloaded synthetic-tablet-renewal.p12. Copy it privately to synthetic-tablet, import it there with the passphrase, then delete it.',
+    );
+    // The passphrase never reaches a toast or the region's error.
+    expect(showToast.mock.calls.flat().join(' ')).not.toContain('aaaa-bbbb');
+
+    // After the download the format is fixed and Download sends nothing more.
+    devices.chooseRenewalDownloadFormat('bundle');
+    expect(devices.renewalDownload.value?.format).toBe('p12');
+    expect(await devices.confirmRenewalDownload()).toBe(false);
+    expect(host.calls).toHaveLength(1);
+
+    expect(await devices.copyRenewalPassphrase()).toBe(true);
+    expect(copy).toHaveBeenCalledExactlyOnceWith('aaaa-bbbb-cccc-dddd-eeee-ffff');
+    expect(showToast).toHaveBeenLastCalledWith('Copied the passphrase.');
+    copy.mockRejectedValueOnce(new Error('Copying is not available in this browser.'));
+    expect(await devices.copyRenewalPassphrase()).toBe(false);
+    expect(showToast).toHaveBeenLastCalledWith(
+      'Could not copy the passphrase. Copying is not available in this browser.',
+    );
+
+    // Closing drops it; there is nothing left to copy, and reopening starts from the choice.
+    devices.closeRenewalDownload();
+    expect(devices.renewalDownload.value).toBeUndefined();
+    expect(await devices.copyRenewalPassphrase()).toBe(false);
+    expect(copy).toHaveBeenCalledTimes(2);
+    devices.openRenewalDownload('synthetic-tablet');
+    expect(devices.renewalDownload.value).toEqual({ name: 'synthetic-tablet', format: 'bundle' });
+  });
+
+  it('keeps the dialog open with the host reason when the renewal was already downloaded', async () => {
+    const { host, save, showToast, devices } = setup();
+    devices.openRenewalDownload('synthetic-tablet');
+    devices.chooseRenewalDownloadFormat('p12');
+    const refused = devices.confirmRenewalDownload();
+    defined(await host.next()).answer(
+      Response.json(
+        { error: 'this renewal was already downloaded; choose Renew Certificate', code: 'already_exported' },
+        { status: 409 },
+      ),
+    );
+    expect(await refused).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    expect(devices.renewalDownload.value).toEqual({ name: 'synthetic-tablet', format: 'p12' });
+    expect(devices.writeError.value).toBe('this renewal was already downloaded; choose Renew Certificate');
+    expect(showToast).toHaveBeenLastCalledWith(
+      'Could not download the renewal. this renewal was already downloaded; choose Renew Certificate',
+    );
+  });
+
+  it('downloads the pairing bundle from the same dialog and closes it', async () => {
+    const { host, save, devices } = setup();
+    devices.openRenewalDownload('synthetic-tablet');
+    const downloading = devices.confirmRenewalDownload();
+    const call = defined(await host.next());
+    expect(call.path).toBe(`${REMOTE_DEVICES_PATH}/certificates/synthetic-tablet/export`);
+    call.answer(
+      new Response('{"format":"hotsheet-pairing-bundle/v1"}', {
+        headers: { 'content-disposition': 'attachment; filename="synthetic-tablet-renewal.json"' },
+      }),
+    );
+    expect(await downloading).toBe(true);
+    expect(defined(save.mock.calls[0])[1]).toBe('synthetic-tablet-renewal.json');
+    expect(devices.renewalDownload.value).toBeUndefined();
+
+    // A refused bundle keeps the dialog, as the .p12 does.
+    devices.openRenewalDownload('synthetic-tablet');
+    const refused = devices.confirmRenewalDownload();
+    defined(await host.next()).answer(Response.json({ error: 'already downloaded' }, { status: 409 }));
+    expect(await refused).toBe(false);
+    expect(devices.renewalDownload.value).toEqual({ name: 'synthetic-tablet', format: 'bundle' });
+  });
+
+  it('never shows a passphrase in a dialog closed while it downloaded, and stop closes the dialog', async () => {
+    const { host, save, devices } = setup();
+    devices.openRenewalDownload('synthetic-tablet');
+    devices.chooseRenewalDownloadFormat('p12');
+    const downloading = devices.confirmRenewalDownload();
+    const call = defined(await host.next());
+    devices.closeRenewalDownload();
+    call.answer(Response.json(p12Answer()));
+    expect(await downloading).toBe(true);
+    // The file was handed over (the host already recorded the export); its passphrase is gone.
+    expect(save).toHaveBeenCalledOnce();
+    expect(devices.renewalDownload.value).toBeUndefined();
+
+    devices.openRenewalDownload('synthetic-desk');
+    devices.stop();
+    expect(devices.renewalDownload.value).toBeUndefined();
+    // Nothing to choose or confirm without a dialog.
+    devices.chooseRenewalDownloadFormat('p12');
+    expect(devices.renewalDownload.value).toBeUndefined();
+    expect(await devices.confirmRenewalDownload()).toBe(false);
+  });
+
+  it('refuses a damaged or empty package without saving it', async () => {
+    const { host, save, devices } = setup();
+    for (const [answer, message] of [
+      [p12Answer({ passphrase: undefined }), 'The host returned an invalid .p12 package (passphrase).'],
+      [p12Answer({ p12_base64: 'not base64!' }), 'The host sent a damaged package.'],
+      [p12Answer({ p12_base64: '' }), 'The host returned an invalid .p12 package (p12_base64).'],
+      [p12Answer({ p12_base64: '====' }), 'The host sent a damaged package.'],
+    ] as const) {
+      devices.openRenewalDownload('synthetic-tablet');
+      devices.chooseRenewalDownloadFormat('p12');
+      const downloading = devices.confirmRenewalDownload();
+      defined(await host.next()).answer(Response.json(answer));
+      expect(await downloading).toBe(false);
+      expect(devices.writeError.value).toBe(message);
+      expect(devices.renewalDownload.value?.downloaded).toBeUndefined();
+    }
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('decodes only standard base64 and parses only a complete answer', () => {
+    expect(Array.from(base64Bytes(btoa('\u0000\u00ff')))).toEqual([0, 255]);
+    for (const bad of ['abc', 'ab-c', 'YQ==YQ==', 'Y Q==']) expect(() => base64Bytes(bad), bad).toThrow();
+    expect(() => parseP12Export(null)).toThrow('(body)');
+    expect(() => parseP12Export([])).toThrow('(body)');
+    expect(() => parseP12Export(p12Answer({ file_name: 7 }))).toThrow('(file_name)');
+    expect(parseP12Export(p12Answer()).friendly_name).toBe('synthetic-tablet');
+  });
+
+  it('names a .p12 from the host only with the .p12 extension', () => {
+    expect(renewalFileName('attachment; filename="synthetic-renewal.p12"', 'synthetic', '.p12')).toBe(
+      'synthetic-renewal.p12',
+    );
+    expect(renewalFileName('attachment; filename="synthetic-renewal.json"', 'synthetic', '.p12')).toBe(
+      'synthetic-renewal.p12',
+    );
+    expect(renewalFileName('attachment; filename="synthetic-renewal.p12"', 'synthetic')).toBe('synthetic-renewal.json');
   });
 });

@@ -2617,7 +2617,7 @@ operations.
   > `cert list` shows each leaf's expiry and status. `cert renew` approves a renewal that the
   > device collects over its still-valid leaf (HS2-MSXYJN, docs/08 §8.2.2): the old leaf works
   > until the new one completes its first handshake, which retires it, and the ACL role carries
-  > forward. `cert export` writes an approved renewal as a pairing bundle for a device whose leaf
+  > forward. `cert export` writes an approved renewal as a pairing bundle or a `.p12` for a device whose leaf
   > already expired, and `cert renew-host` re-signs the server leaf, which a running mTLS
   > listener serves from its next handshake. ACLs are opt-in: without `acl.json`, CA membership retains read-write
   > access; once a role is assigned, unknown fingerprints are denied and each device may be
@@ -2625,7 +2625,22 @@ operations.
   > read for every request and re-parsed only when a file changed, so Make Read-Only, `deny` or a
   > revoke applies to the next request on an open keep-alive connection too (HS2-5EWGT1). Full live mTLS E2E proves
   > valid-in / no-cert-out / revoked-out-live plus read-only/write/unknown authorization.
-  > **Deferred:** `.p12` bundling + QR enrollment (client work) and intermediate-CA UX.
+  > **`.p12` packages (HS2-KQ8NEP):** `cert issue <name> --p12 <file>`, `cert renew <name> --p12 <file>` and
+  > `cert export <name> --p12 <file>` write the device certificate, its private key and the project CA as one
+  > password-protected PKCS#12 file (mode 0600, never replacing a file, the device name as the key's friendly
+  > name), for a device that imports a client identity itself: an iPhone or iPad (Settings profile install),
+  > Keychain Access, Firefox, or Chrome through the system store. `--p12` excludes `--bundle`. The passphrase
+  > comes from `--password-file <file>` or `--password-stdin` (one trailing newline ignored; at least 12
+  > characters, no control characters) and never from the command line. Without either, the CLI generates one
+  > from the operating system's random source (six groups of four lowercase base32 characters, 120 bits) and
+  > prints it once, as the `passphrase` field of its JSON answer; it is stored nowhere. A chosen passphrase is
+  > never echoed. Keys and certificates use `pbeWithSHAAnd3-KeyTripleDES-CBC` and the archive an HMAC-SHA1
+  > MAC (10,000 iterations each), the set every targeted importer accepts, including iOS and macOS releases
+  > before 17 and 14 that refuse OpenSSL 3's default PBES2/AES-256 archives; the passphrase carries the
+  > protection. Export and renewal share the one-time export with `--bundle` and Download Renewal: one export
+  > per approval in either format. Every input is checked before a certificate is issued or an export is
+  > recorded.
+  > **Deferred:** QR enrollment (pending the HS2-KQ8NEP design decision) and intermediate-CA UX.
 
   > **Direct listener modes (HS2-W4JJJE):** `hotsheet-cli -C <store> serve --bind 0.0.0.0:8787 --remote-transport http` deliberately serves plaintext with
   > paired-device session authorization. `https` uses the `cert init` server leaf

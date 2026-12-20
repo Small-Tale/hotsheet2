@@ -515,21 +515,40 @@ again.
   Export Needed after approval. The host hands the renewal over as the private pairing bundle
   (`hotsheet-pairing-bundle/v1`, the device certificate, its key and the CA) and copies it to the
   device. The device imports it with `remote review ... --credentials-file <file>` or the
-  desktop's Import Pairing Bundle, and its first connection retires the old certificate. HS2-9RNVS5
-  (after HS2-KQ8NEP) owns a browser device's one-time `.p12`.
+  desktop's Import Pairing Bundle, and its first connection retires the old certificate. A device
+  that imports a client identity itself (a phone, Keychain Access, a browser) takes the same export
+  as a password-protected `.p12` instead (HS2-KQ8NEP, below). HS2-9RNVS5 follows HS2-KQ8NEP for a
+  browser device's renewal.
 - **Download Renewal (HS2-6GZ1XX)** is the same export from App Settings → Devices, in a browser
   or the desktop app, and `hotsheet-cli cert export <name> --bundle <file>` (or `cert renew <name>
 --bundle <file>`) is its headless path. Both run one workflow:
+  - **Format (HS2-KQ8NEP).** Download Renewal… opens a dialog with a Format choice: Pairing Bundle
+    (.json), the default, for Hot Sheet on the other computer, or Certificate Package (.p12) for an
+    iPhone or iPad, Keychain Access or a browser. Cancel leads and Download trails. The bundle
+    downloads and the dialog closes. The `.p12` comes from `POST
+/remote-auth/owner/certificates/{name}/export-p12`, which answers JSON with the archive in
+    base64, its file name (`<name>-renewal.p12`) and a passphrase the host generates for this
+    answer alone; the page saves the archive and the dialog then shows the passphrase in a
+    read-only field with Copy Passphrase and Done. It is shown only there: it never reaches a
+    toast, the page drops it when the dialog closes or Devices is left, and neither the page, the
+    bridge nor the server stores or logs it. The headless path is `cert export <name> --p12 <file>`
+    (docs/04 §4.6) with a generated or supplied passphrase. A refusal (already downloaded) shows in
+    the dialog.
+  - **Packaging.** The `.p12` holds the renewed certificate, its key and the project CA, with the
+    device name as the key's friendly name, encrypted with `pbeWithSHAAnd3-KeyTripleDES-CBC` and
+    authenticated with an HMAC-SHA1 MAC for the widest import support (docs/04 §4.6).
   - **One-time.** The export is recorded with the approval (`exported_at` in `renewals.json`, a
     time only) under the TLS lock, so two requests can never both receive the key. A second export,
-    from either path, is refused (`already_exported`; the CLI says to renew again). Renew
+    from either path and in either format, is refused (`already_exported`; the CLI says to renew
+    again). Renew
     Certificate issues a fresh certificate, revokes the exported, unused one, and allows one more
     export. A download whose answer is lost is recovered the same way.
   - **Afterwards** the row reads Waiting for Device, "Renewal downloaded <time> · import it on the
     device", and the menu no longer offers Download Renewal. `cert list --json` and
     `/remote-auth/owner` carry `renewal_exported_at`. The device's first handshake with the new
     certificate retires the old one and clears the record, as for a collected renewal.
-  - **Who may download.** `POST /remote-auth/owner/certificates/{name}/export` answers only the
+  - **Who may download.** `POST /remote-auth/owner/certificates/{name}/export` (and `/export-p12`)
+    answers only the
     trusted host (the machine secret from loopback, which the local bridge and the desktop app
     send) or an administrator session that also holds the local (Host Access) grant, with its
     paired Origin and CSRF proof. Any other administrator gets 403 `host_access_required`: on its
@@ -537,7 +556,8 @@ again.
     there. Rows in other states never offer it, because the device collects those itself.
   - **The answer** is `application/json` with `Content-Disposition: attachment;
 filename="<name>-renewal.json"`, `Cache-Control: no-store` and `X-Content-Type-Options:
-nosniff`. The page saves it through a one-off object URL it revokes at once, and neither the
+nosniff`; the `.p12` answer carries the same `Cache-Control`, `Pragma: no-cache` and `nosniff`
+    headers. The page saves it through a one-off object URL it revokes at once, and neither the
     page, the bridge nor the server logs, caches or stores it. The desktop app saves the app's own
     downloads into Downloads (its webview otherwise cancels every download).
 - **Roles from App Settings.** Make Read-Only and Allow Changes set the role by fingerprint. If
@@ -746,7 +766,12 @@ The ticket asks how mobile devices connect to one or more servers. Directions:
   HTTPS with paired-device sessions. The powerful local bearer is refused for
   every accepted off-box peer, even when a forwarded header claims loopback.
   HTTP exposes session cookies to observers of that transport; HTTPS and mTLS
-  protect them in transit. Optional `.p12`/QR enrollment remains client work.
+  protect them in transit. A device certificate may travel as a password-protected `.p12`
+  (HS2-KQ8NEP): the host generates a 120-bit passphrase or requires a chosen one of at least 12
+  characters, answers or prints a generated one once and stores it nowhere, and the file is written
+  owner-only and never over another file. The legacy PKCS#12 algorithms it uses for import
+  compatibility make the passphrase, not the cipher, the protection, so the file and its passphrase
+  travel separately. QR enrollment remains pending the HS2-KQ8NEP design decision.
 
 ## 8.5 Git-native distributed claim/lease (no central coordinator)
 
