@@ -293,9 +293,14 @@ screen is replaced (HS2-EVNG66). In remote browser mode the route answers withou
 session check, because that check asks the machine server and would itself wait for the
 whole start; it returns only the revision and phase (HS2-EVNG66). Concurrent bridge
 requests share one supervision per store, so a start launches at most one server and
-reports one phase sequence (HS2-EVNG66). The Vite development host routes it to the bridge
-too. Reload and the failure detail stay hidden through every phase until the boot guard's
-failure phase shows them, whatever button rules the bundle's stylesheets bring (HS2-EVNG66).
+reports one phase sequence (HS2-EVNG66). Before supervision, concurrent first requests
+for the same machine bootstrap anchor share its initialization through the CLI child’s
+exit, even when the metadata marker appears early. A failed initialization is reported
+to every waiting request, and the next request can initiate a fresh check. An existing
+metadata-only anchor remains valid (HS2-2XFAK9). The Vite development host routes server
+start phases to the bridge too. Reload and the failure detail stay hidden through every
+phase until the boot guard's failure phase shows them, whatever button rules the bundle's
+stylesheets bring (HS2-EVNG66).
 A host without the route falls back to "Starting the Hot Sheet server…". A transient
 transport failure retries the same revision with bounded backoff while preserving the
 last shown phase (HS2-ZE8NHK). If the retries run out, the generic phase appears.

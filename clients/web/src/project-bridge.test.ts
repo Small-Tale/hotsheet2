@@ -24,6 +24,7 @@ import { backupGit } from './hs1-backup';
 import { migrationJobsDirectory } from './migration-job-bridge';
 import {
   authenticatedTerminalWebSocketUrl,
+  bootstrapStore,
   chooseLocalFolder,
   chooseLocalPairingBundle,
   connectGitTicketStoreRemote,
@@ -135,6 +136,93 @@ describe('projectSessionRegistry', () => {
     await expect(ssrGraph.projectChannelWebSocketUrl('module-graph-checkout')).resolves.toBe(
       'ws://127.0.0.1:1/rt/tickets/ws?secret=private&checkout=module-graph-checkout',
     );
+  });
+});
+
+describe('bootstrap store initialization (HS2-2XFAK9)', () => {
+  function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((complete) => {
+      resolve = complete;
+    });
+    return { promise, resolve };
+  }
+
+  it('joins initial requests across Vite graphs even after the marker becomes visible', async () => {
+    const home = await realpath(await mkdtemp(resolve(tmpdir(), 'hotsheet-bootstrap-')));
+    const markerWritten = deferred();
+    const finish = deferred();
+    const callers: Promise<string>[] = [];
+    const initialize = vi.fn(async (store: string) => {
+      await mkdir(store);
+      await writeFile(resolve(store, 'hotsheet-store.json'), '{}');
+      markerWritten.resolve();
+      await finish.promise;
+    });
+    try {
+      const moduleUrl = new URL('./project-bridge.ts', import.meta.url).href;
+      const graph = await import(`${moduleUrl}?graph=bootstrap-ssr`);
+      expect(graph.bootstrapStore).not.toBe(bootstrapStore);
+      const first = bootstrapStore(home, initialize);
+      const joined = graph.bootstrapStore(home, initialize);
+      callers.push(first, joined);
+      expect(joined).toBe(first);
+      await markerWritten.promise;
+      // A marker alone must not release a concurrent request while the CLI is still working.
+      const late = graph.bootstrapStore(home, initialize);
+      callers.push(late);
+      expect(late).toBe(first);
+      expect(initialize).toHaveBeenCalledTimes(1);
+      finish.resolve();
+      await expect(first).resolves.toBe(resolve(home, 'server-bootstrap.hs2'));
+      // An existing metadata-only MachineAnchor remains valid and needs no reinitialization.
+      await expect(bootstrapStore(home, initialize)).resolves.toBe(resolve(home, 'server-bootstrap.hs2'));
+      expect(initialize).toHaveBeenCalledTimes(1);
+    } finally {
+      finish.resolve();
+      await Promise.allSettled(callers);
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('shares a failed initialization, lets another home proceed, and permits a fresh attempt', async () => {
+    const root = await realpath(await mkdtemp(resolve(tmpdir(), 'hotsheet-bootstrap-')));
+    const firstHome = resolve(root, 'first');
+    const secondHome = resolve(root, 'second');
+    const failure = new Error('Synthetic initialization failure');
+    const started = deferred();
+    const finish = deferred();
+    const callers: Promise<string>[] = [];
+    const initialize = vi.fn(async (store: string) => {
+      if (store === resolve(firstHome, 'server-bootstrap.hs2') && initialize.mock.calls.length === 1) {
+        started.resolve();
+        await finish.promise;
+        throw failure;
+      }
+      await mkdir(store, { recursive: true });
+      await writeFile(resolve(store, 'hotsheet-store.json'), '{}');
+    });
+    try {
+      const first = bootstrapStore(firstHome, initialize);
+      const joined = bootstrapStore(firstHome, initialize);
+      callers.push(first, joined);
+      expect(joined).toBe(first);
+      const rejected = expect(first).rejects.toBe(failure);
+      await started.promise;
+      await expect(bootstrapStore(secondHome, initialize)).resolves.toBe(resolve(secondHome, 'server-bootstrap.hs2'));
+      finish.resolve();
+      await rejected;
+      await expect(bootstrapStore(firstHome, initialize)).resolves.toBe(resolve(firstHome, 'server-bootstrap.hs2'));
+      expect(initialize.mock.calls.map(([store]) => store)).toEqual([
+        resolve(firstHome, 'server-bootstrap.hs2'),
+        resolve(secondHome, 'server-bootstrap.hs2'),
+        resolve(firstHome, 'server-bootstrap.hs2'),
+      ]);
+    } finally {
+      finish.resolve();
+      await Promise.allSettled(callers);
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

@@ -165,6 +165,7 @@ type ProjectBridgeProcess = typeof process & {
   __hotsheetRemoteSessionListeners?: Set<(projectId: string) => void>;
   __hotsheetRemoteSessionWaiters?: Map<string, Set<() => void>>;
   __hotsheetPendingHookNotices?: Map<string, ProjectSetupRefreshResult>;
+  __hotsheetBootstrapInitializations?: Map<string, Promise<string>>;
 };
 
 /** Vite evaluates config plugins and its SSR dev entry in separate module graphs. Keep the
@@ -1043,10 +1044,21 @@ async function initializeStore(path: string, standaloneRoot?: string): Promise<v
   });
 }
 
-async function bootstrapStore(): Promise<string> {
-  const path = resolve(hotsheetHome(), 'server-bootstrap.hs2');
-  if (!(await exists(resolve(path, 'hotsheet-store.json')))) await initializeStore(path);
-  return realpath(path);
+// HS2-2XFAK9: two initial bridge requests can both see an absent marker and start
+// competing CLI initializations. Join before checking the marker, and keep the run
+// held until the child finishes, even if it writes the marker before then. Vite's
+// config and SSR graphs share the same process, just as their project sessions do.
+const bootstrapping = ((process as ProjectBridgeProcess).__hotsheetBootstrapInitializations ??= new Map<
+  string,
+  Promise<string>
+>());
+
+export function bootstrapStore(home = hotsheetHome(), initialize = initializeStore): Promise<string> {
+  const path = resolve(home, 'server-bootstrap.hs2');
+  return joinSupervision(bootstrapping, path, async () => {
+    if (!(await exists(resolve(path, 'hotsheet-store.json')))) await initialize(path);
+    return realpath(path);
+  });
 }
 
 async function localGitStorePaths(rootInput: string, locationInput?: string) {
