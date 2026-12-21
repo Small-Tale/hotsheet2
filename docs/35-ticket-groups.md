@@ -388,8 +388,17 @@ again, and the notice is gone once no legacy group is listed. A failure is toast
 kept as an alert line below the notice until the next attempt; because the migration is
 idempotent, a rerun finishes what an interrupted one left. There is no app-wide banner.
 The server rewrites each source's members in one write and reports no progress while it
-runs, so the ring is indeterminate; a durable job with counted progress and per-source
-retry is a follow-up.
+runs, so the ring is indeterminate.
+
+**Measured decision (HS2-RVF1FK, December 19, 2026).** On a Mac, using synthetic groups of
+500 members, the real `hotsheet-cli group` path in an isolated home took 0.95 s for the
+first merge, 0.50 s for the repeat, and 1.1 s for delete. These wall times include CLI
+process startup. Given those timings, the maintainer chose to retain the indeterminate
+banner and existing batch behavior. A batch processes one selected source group at a time,
+stops at the first failure, and reports how many groups finished in the toast. Rerunning
+remaining groups is safe because members already moved are no longer in the source group.
+The maintainer chose to close the proposed durable job with counted progress and per-source
+retry as not worth building.
 
 ## 35.6 Search (HS2-44W3TP)
 
