@@ -540,9 +540,12 @@ For a designated ticket-store root inside a code repository, the enclosing
 repository owns the branch and its `origin` (HS2-GEYY7H). The import commit
 contains only ticket-store paths, and backup verification requires that commit
 to be reachable from the enclosing branch published by the repository owner.
-Unrelated staged code remains staged throughout the import and verification.
+Unrelated staged code remains staged throughout the import and verification. Explicit
+`--prepare-backup` and `--verify-backup` remain available for owner-managed publication.
+The GUI and headless automated backup reject a designated or unowned nested store
+before configuring its origin or pushing (HS2-ZMAGPB).
 
-The headless path also does the whole backup step: `hotsheet-migrate -C <ticket-store>
+For a standalone ticket repository the headless path also does the whole backup step: `hotsheet-migrate -C <ticket-store>
 --backup-remote <url>` saves the URL as `origin` under the same rules as the app, commits
 Hot Sheet's ignore rules, checks readiness, pushes with `-u origin HEAD`, and records the
 verified backup proof (HS2-8SEWHJ). Given with the `.hotsheet` directory, it runs after

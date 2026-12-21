@@ -1,6 +1,8 @@
 # Back up a Hot Sheet ticket repository
 
-Hot Sheet ticket repositories are Git repositories. Connecting one to a private remote keeps ticket history recoverable and lets your other devices synchronize it.
+Hot Sheet ticket repositories are Git repositories. Connecting a standalone ticket repository to a private remote keeps ticket history recoverable and lets your other devices synchronize it.
+
+A ticket store tracked inside an enclosing code repository is a designated root. The enclosing repository owns its branch and remotes. Review its entire outgoing history and publish through its normal branch workflow. Hot Sheet refuses to configure a backup origin or push from a designated or unowned nested store, and rechecks ownership after readiness before publication (HS2-ZMAGPB). For independently published ticket history, use a standalone ticket repository.
 
 1. Create an empty private repository on [GitHub](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-new-repository), [GitLab](https://docs.gitlab.com/user/project/), or another Git host. Do not initialize it with a README or license.
 2. Copy its clone URL. SSH URLs such as `git@github.com:you/project-tickets.git` are convenient when your SSH key is already configured; HTTPS clone URLs also work.
@@ -26,7 +28,7 @@ with the saved URL if this check stops the backup (HS2-8EWSPQ).
 
 ## Without the app
 
-Run `hotsheet-cli -C <ticket-store> backup-remote <url>` for any Git ticket store
+Run `hotsheet-cli -C <ticket-store> backup-remote <url>` for a standalone Git ticket store
 (HS2-FRDG6E). It saves the URL as `origin` under the rules above, commits Hot Sheet's
 store ignore rules, checks that the store is fully committed, and pushes with
 `-u origin HEAD`. Rerunning with the same URL is safe.

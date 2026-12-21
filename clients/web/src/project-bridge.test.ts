@@ -1,6 +1,18 @@
 import { createHash } from 'node:crypto';
 import { closeSync, writeSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
@@ -8,6 +20,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { cargoExecutableName } from '../scripts/cargo-debug-binary.mjs';
 import { createDevApp } from './dev-server';
+import { backupGit } from './hs1-backup';
 import { migrationJobsDirectory } from './migration-job-bridge';
 import {
   authenticatedTerminalWebSocketUrl,
@@ -1467,6 +1480,107 @@ describe('Git ticket-store remote setup', () => {
       runGitCommand(process.execPath, ['-e', 'process.stderr.write("fatal: preserved details\\n");process.exit(1)']),
     ).rejects.toThrow('fatal: preserved details');
   });
+  it('HS2-ZMAGPB refuses publication from designated and unowned roots before any enclosing Git change', async () => {
+    const parent = await realpath(await mkdtemp(resolve(tmpdir(), 'hotsheet-owned-backup-'))),
+      repo = resolve(parent, 'code'),
+      designated = resolve(repo, 'tickets'),
+      unowned = resolve(repo, 'unowned'),
+      remote = resolve(parent, 'backup.git');
+    try {
+      await mkdir(designated, { recursive: true });
+      await mkdir(unowned);
+      await backupGit(repo, ['init', '-q', '-b', 'main']);
+      await backupGit(repo, ['config', 'user.name', 'Hot Sheet test']);
+      await backupGit(repo, ['config', 'user.email', 'test@example.invalid']);
+      await writeFile(resolve(repo, 'code.txt'), 'unpublished synthetic code\n');
+      await backupGit(repo, ['add', 'code.txt']);
+      await backupGit(repo, ['commit', '-qm', 'unpublished code']);
+      await writeFile(resolve(designated, 'hotsheet-store.json'), '{}');
+      await backupGit(repo, ['add', 'tickets/hotsheet-store.json']);
+      await backupGit(repo, ['commit', '-qm', 'track designated store']);
+      await writeFile(resolve(unowned, 'hotsheet-store.json'), '{}');
+      await writeFile(resolve(repo, 'staged.txt'), 'staged synthetic change\n');
+      await backupGit(repo, ['add', 'staged.txt']);
+      await writeFile(resolve(repo, 'code.txt'), 'unstaged synthetic change\n');
+      await backupGit(parent, ['init', '--bare', remote]);
+      const snapshot = async () => ({
+        head: await backupGit(repo, ['rev-parse', 'HEAD']),
+        refs: await backupGit(repo, ['for-each-ref']),
+        config: await readFile(resolve(repo, '.git/config'), 'utf8'),
+        status: await backupGit(repo, ['status', '--porcelain']),
+        index: await backupGit(repo, ['diff', '--cached']),
+        worktree: await backupGit(repo, ['diff']),
+        remoteRefs: await backupGit(remote, ['for-each-ref']),
+      });
+      const before = await snapshot();
+      for (const store of [designated, unowned]) {
+        await expect(connectGitTicketStoreRemote(store, remote)).rejects.toThrow(/enclosing repository/i);
+        expect(await snapshot()).toEqual(before);
+      }
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+  it('HS2-ZMAGPB accepts the root of a standalone linked worktree', async () => {
+    const parent = await realpath(await mkdtemp(resolve(tmpdir(), 'hotsheet-linked-backup-'))),
+      repo = resolve(parent, 'tickets'),
+      linked = resolve(parent, 'linked'),
+      remote = resolve(parent, 'backup.git');
+    try {
+      await mkdir(repo);
+      await backupGit(repo, ['init', '-q', '-b', 'main']);
+      await backupGit(repo, ['config', 'user.name', 'Hot Sheet test']);
+      await backupGit(repo, ['config', 'user.email', 'test@example.invalid']);
+      await writeFile(resolve(repo, 'hotsheet-store.json'), '{}');
+      await backupGit(repo, ['add', 'hotsheet-store.json']);
+      await backupGit(repo, ['commit', '-qm', 'standalone ticket baseline']);
+      await backupGit(repo, ['worktree', 'add', '-b', 'backup-branch', linked]);
+      await backupGit(parent, ['init', '--bare', remote]);
+      const head = await backupGit(linked, ['rev-parse', 'HEAD']);
+      await connectGitTicketStoreRemote(linked, remote);
+      expect(await backupGit(remote, ['rev-parse', 'refs/heads/backup-branch'])).toBe(head);
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+  it('HS2-ZMAGPB rechecks the owner after preparation if the original repository moved', async () => {
+    const parent = await realpath(await mkdtemp(resolve(tmpdir(), 'hotsheet-backup-owner-change-'))),
+      enclosing = resolve(parent, 'code'),
+      store = resolve(enclosing, 'tickets'),
+      savedGit = resolve(parent, 'original-store-git'),
+      remote = resolve(parent, 'backup.git');
+    try {
+      await mkdir(store, { recursive: true });
+      await backupGit(enclosing, ['init', '-q', '-b', 'main']);
+      await backupGit(enclosing, ['config', 'user.name', 'Hot Sheet test']);
+      await backupGit(enclosing, ['config', 'user.email', 'test@example.invalid']);
+      await writeFile(resolve(enclosing, 'code.txt'), 'synthetic enclosing content\n');
+      await backupGit(enclosing, ['add', 'code.txt']);
+      await backupGit(enclosing, ['commit', '-qm', 'enclosing code']);
+      await backupGit(store, ['init', '-q', '-b', 'main']);
+      await backupGit(store, ['config', 'user.name', 'Hot Sheet test']);
+      await backupGit(store, ['config', 'user.email', 'test@example.invalid']);
+      await writeFile(resolve(store, 'hotsheet-store.json'), '{}');
+      await backupGit(store, ['add', 'hotsheet-store.json']);
+      await backupGit(store, ['commit', '-qm', 'standalone ticket baseline']);
+      await backupGit(parent, ['init', '--bare', remote]);
+      const outerConfig = await readFile(resolve(enclosing, '.git/config'), 'utf8'),
+        outerRefs = await backupGit(enclosing, ['for-each-ref']);
+      await expect(
+        connectGitTicketStoreRemote(store, remote, undefined, undefined, undefined, async (path) => {
+          // The original owner moved after its origin was saved; the remaining store directory
+          // is now inside the enclosing work tree. No actual user repository is involved.
+          await rename(resolve(path, '.git'), savedGit);
+        }),
+      ).rejects.toThrow(/enclosing repository/i);
+      expect(await readFile(resolve(enclosing, '.git/config'), 'utf8')).toBe(outerConfig);
+      expect(await backupGit(enclosing, ['for-each-ref'])).toBe(outerRefs);
+      expect(await backupGit(remote, ['for-each-ref'])).toBe('');
+      expect(await readFile(resolve(savedGit, 'config'), 'utf8')).toContain('backupOrigin');
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
   it('adds origin and performs the first push with argument arrays', async () => {
     const store = await realpath(await mkdtemp(resolve(tmpdir(), 'hotsheet-remote-'))),
       calls: Array<[string, string[]]> = [],
@@ -1475,7 +1589,8 @@ describe('Git ticket-store remote setup', () => {
       };
     try {
       await writeFile(resolve(store, 'hotsheet-store.json'), '{}');
-      await connectGitTicketStoreRemote(store, 'git@example.com:team/tickets.git', runner, async () => {
+      await connectGitTicketStoreRemote(store, 'git@example.com:team/tickets.git', runner, async (_store, args) => {
+        if (args.join(' ') === 'rev-parse --is-inside-work-tree --show-prefix') return 'true';
         throw new Error('No origin');
       });
       expect(calls).toEqual([
@@ -1498,6 +1613,7 @@ describe('Git ticket-store remote setup', () => {
         if (args[2] === 'config') saved = args[4];
       },
       git = async (_store: string, args: string[]) => {
+        if (args.join(' ') === 'rev-parse --is-inside-work-tree --show-prefix') return 'true';
         if (args[0] === 'remote') {
           if (!origin) throw new Error('No origin');
           return origin;
@@ -1547,7 +1663,8 @@ describe('Git ticket-store remote setup', () => {
     try {
       await writeFile(resolve(store, 'hotsheet-store.json'), '{}');
       await expect(
-        connectGitTicketStoreRemote(store, 'git@example.com:team/tickets.git', runner, async () => {
+        connectGitTicketStoreRemote(store, 'git@example.com:team/tickets.git', runner, async (_store, args) => {
+          if (args.join(' ') === 'rev-parse --is-inside-work-tree --show-prefix') return 'true';
           if (!origin) throw new Error('No origin');
           return origin;
         }),

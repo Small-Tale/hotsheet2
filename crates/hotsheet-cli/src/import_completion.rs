@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use hotsheet_ticketing::FsStore;
+use hotsheet_ticketing::{FsStore, store_git::StoreGitOwner};
 
 const COMPLETION: &str = "hotsheet-hs1-import-completed.json";
 const BACKUP: &str = "hotsheet-hs1-backup.json";
@@ -159,11 +159,6 @@ pub fn back_up(store: &Path, url: &str) -> Result<String> {
 /// completion proof is present.
 pub fn back_up_store(store: &Path, url: &str) -> Result<Option<String>> {
     let store = hotsheet_sync::paths::canonicalize(store)?;
-    let ticket_store = FsStore::open_without_maintenance(&store)?;
-    if !ticket_store.git_owner().is_supported() {
-        bail!("backup requires a Git-backed Hot Sheet ticket store");
-    }
-
     push_backup(&store, url)?;
     let completion = proof_path(&store, COMPLETION)?;
     match std::fs::symlink_metadata(completion) {
@@ -173,9 +168,26 @@ pub fn back_up_store(store: &Path, url: &str) -> Result<Option<String>> {
     }
 }
 
+/// HS2-ZMAGPB: a backup publishes the entire branch. Only a store that owns its
+/// Git working tree may configure or publish that repository through Hot Sheet.
+fn require_owned_backup_store(store: &Path) -> Result<()> {
+    let ticket_store = FsStore::open_without_maintenance(store)?;
+    match ticket_store.git_owner() {
+        StoreGitOwner::Owned { .. } => Ok(()),
+        StoreGitOwner::Designated { toplevel, .. } | StoreGitOwner::Unowned { toplevel } => bail!(
+            "this ticket store is inside the enclosing repository {}. Review its entire outgoing history and publish through that repository's normal branch workflow. Use a standalone ticket repository for independent backup",
+            toplevel.display()
+        ),
+        _ => bail!("backup requires a standalone Git-backed Hot Sheet ticket store"),
+    }
+}
+
 fn push_backup(store: &Path, url: &str) -> Result<()> {
+    require_owned_backup_store(store)?;
     save_backup_origin(store, url)?;
     prepare_backup(store)?;
+    // Preparation may take time; recheck before touching a backup proof or pushing.
+    require_owned_backup_store(store)?;
     let path = proof_path(store, BACKUP)?;
     match std::fs::remove_file(&path) {
         Ok(()) => {}

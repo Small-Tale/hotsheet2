@@ -1164,6 +1164,17 @@ export function connectStandaloneGitTicketStoreRemote(store: string, remote: str
   });
 }
 
+// HS2-ZMAGPB: match the native StoreGitOwner::Owned prerequisite. Git reports an empty
+// prefix only at its working-tree root, including linked worktrees. A backup would publish
+// the enclosing repository's entire branch if the store no longer owns the working tree.
+async function requireStandaloneBackupWorkingTree(store: string, git: BackupGit): Promise<void> {
+  const position = await git(store, ['rev-parse', '--is-inside-work-tree', '--show-prefix']).catch(() => undefined);
+  if (position !== 'true')
+    throw new Error(
+      'Backup requires a standalone Git ticket repository. For a store inside an enclosing repository, review its entire outgoing history and publish through that repository’s normal branch workflow.',
+    );
+}
+
 export async function connectGitTicketStoreRemote(
   storeInput: string,
   remoteInput: string,
@@ -1178,6 +1189,7 @@ export async function connectGitTicketStoreRemote(
   const store = await realpath(storeInput.trim());
   if (!(await exists(resolve(store, 'hotsheet-store.json'))))
     throw new Error('The ticket repository is no longer available.');
+  await requireStandaloneBackupWorkingTree(store, git);
   // HS2-8SEWHJ: save the entered URL first, so a later readiness or push failure cannot
   // discard it. Hot Sheet records the origin it saved; only that origin may be replaced
   // by a corrected URL, and a user's own different origin is refused.
@@ -1196,6 +1208,8 @@ export async function connectGitTicketStoreRemote(
   let completion: Awaited<ReturnType<typeof readImportCompletion>>;
   try {
     await prepare?.(store);
+    // Readiness can outlast the original working tree. Revalidate before proof or push.
+    await requireStandaloneBackupWorkingTree(store, git);
     completion = await readImportCompletion(store, git);
   } catch (error) {
     throw savedOriginError(remote, error);

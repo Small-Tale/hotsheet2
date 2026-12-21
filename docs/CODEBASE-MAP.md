@@ -1585,10 +1585,11 @@ MCP Job tool definitions, routing and serverless parity live in
   backup job runs it before its readiness check (HS2-HSHT2G). `--backup-remote <url>`
   (`import_completion::back_up`) backs up and verifies an HS1 import.
   `hotsheet-cli -C <store> backup-remote <url>` uses `import_completion::back_up_store`
-  to back up any Git ticket store, verifying HS1 proof when present (HS2-FRDG6E).
-  Both commands share preparation and push. Like `connectGitTicketStoreRemote`, they
-  save the entered URL first and record it as `hotsheet.backupOrigin`, the only origin
-  they may replace (HS2-8SEWHJ).
+  to back up a standalone Git ticket store, verifying HS1 proof when present (HS2-FRDG6E).
+  Both commands share preparation and push. `require_owned_backup_store` and the web
+  bridge's Git working-tree/prefix check reject nested roots before origin mutation
+  (HS2-ZMAGPB). For an owned store, they save the entered URL first and record it as
+  `hotsheet.backupOrigin`, the only origin they may replace (HS2-8SEWHJ).
 
 ## Build / test
 

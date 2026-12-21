@@ -397,6 +397,125 @@ fn hs2_v6jebr_bootstrap_refuses_to_add_a_remote_to_an_enclosing_repository() {
 }
 
 #[test]
+fn hs2_zmagpb_backup_entry_points_never_publish_an_enclosing_repository() {
+    let fixture = designated(true);
+    hs(&fixture.home, &fixture.store)
+        .arg("init")
+        .assert()
+        .success();
+    git(
+        &fixture.repo,
+        &["add", "--", "tickets/.gitattributes", "tickets/.gitignore"],
+    );
+    git(
+        &fixture.repo,
+        &[
+            "commit",
+            "-qm",
+            "commit store setup",
+            "--only",
+            "--",
+            "tickets/.gitattributes",
+            "tickets/.gitignore",
+        ],
+    );
+    assert_eq!(
+        git(&fixture.store, &["status", "--porcelain", "--", "."]),
+        ""
+    );
+    std::fs::write(fixture.repo.join("code.txt"), "unpublished code edit\n").unwrap();
+    let remote = fixture._dir.path().join("backup.git");
+    git(&fixture.repo, &["init", "--bare", remote.to_str().unwrap()]);
+    let before_head = head(&fixture.repo);
+    let before_config = std::fs::read(fixture.repo.join(".git/config")).unwrap();
+    let before_refs = git(&fixture.repo, &["for-each-ref"]);
+    let before_status = git(&fixture.repo, &["status", "--porcelain"]);
+    let before_index = git(&fixture.repo, &["diff", "--cached"]);
+    let before_worktree = git(&fixture.repo, &["diff"]);
+
+    let migrate = || {
+        let mut command = Command::new(workspace_bin::path("hotsheet-migrate"));
+        command
+            .env("HOTSHEET_HOME", &fixture.home)
+            .arg("-C")
+            .arg(&fixture.store);
+        command
+    };
+    hs(&fixture.home, &fixture.store)
+        .arg("backup-remote")
+        .arg(&remote)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("enclosing repository"));
+    migrate()
+        .arg("--backup-remote")
+        .arg(&remote)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("enclosing repository"));
+    // Explicit preparation for the repository owner's manual publication remains supported.
+    // This clean store needs no new commit or configuration change.
+    migrate().arg("--prepare-backup").assert().success();
+
+    assert_eq!(head(&fixture.repo), before_head);
+    assert_eq!(
+        std::fs::read(fixture.repo.join(".git/config")).unwrap(),
+        before_config
+    );
+    assert_eq!(git(&fixture.repo, &["for-each-ref"]), before_refs);
+    assert_eq!(
+        git(&fixture.repo, &["status", "--porcelain"]),
+        before_status
+    );
+    assert_eq!(git(&fixture.repo, &["diff", "--cached"]), before_index);
+    assert_eq!(git(&fixture.repo, &["diff"]), before_worktree);
+    assert_eq!(git(&fixture.repo, &["remote"]), "");
+    assert_eq!(git(&remote, &["for-each-ref"]), "");
+    assert!(!fixture.repo.join(".git/hotsheet-hs1-backup.json").exists());
+    assert_user_paths_untouched(&fixture.repo);
+}
+
+#[test]
+fn hs2_zmagpb_untracked_nested_store_cannot_configure_or_publish_its_parent() {
+    let fixture = designated(true);
+    let unowned = fixture.repo.join("unowned-tickets");
+    FsStore::init(&unowned, &StoreMetadata::new("HS")).unwrap();
+    assert!(matches!(owner(&unowned), StoreGitOwner::Unowned { .. }));
+    let remote = fixture._dir.path().join("backup.git");
+    git(&fixture.repo, &["init", "--bare", remote.to_str().unwrap()]);
+    let before_config = std::fs::read(fixture.repo.join(".git/config")).unwrap();
+    let before_head = head(&fixture.repo);
+    let before_status = git(&fixture.repo, &["status", "--porcelain"]);
+    let before_index = git(&fixture.repo, &["diff", "--cached"]);
+    hs(&fixture.home, &unowned)
+        .arg("backup-remote")
+        .arg(&remote)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("enclosing repository"));
+    Command::new(workspace_bin::path("hotsheet-migrate"))
+        .env("HOTSHEET_HOME", &fixture.home)
+        .arg("-C")
+        .arg(&unowned)
+        .arg("--backup-remote")
+        .arg(&remote)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("enclosing repository"));
+    assert_eq!(
+        std::fs::read(fixture.repo.join(".git/config")).unwrap(),
+        before_config
+    );
+    assert_eq!(head(&fixture.repo), before_head);
+    assert_eq!(
+        git(&fixture.repo, &["status", "--porcelain"]),
+        before_status
+    );
+    assert_eq!(git(&fixture.repo, &["diff", "--cached"]), before_index);
+    assert_eq!(git(&remote, &["for-each-ref"]), "");
+}
+
+#[test]
 fn hs2_v6jebr_bootstrap_repairs_an_existing_store_without_a_repository() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");

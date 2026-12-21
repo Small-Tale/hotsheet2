@@ -2236,8 +2236,11 @@ repository's first commit when it is unborn). When it cannot commit (for example
 `HOTSHEET_NO_AUTOCOMMIT`), it prints the exact scoped `git -C <toplevel> add`/`commit`
 commands instead of failing. It refuses `--remote` there, because the enclosing
 repository owns its remotes, and sync reports no remote for a designated root rather than
-rebasing or pushing the code repository. Bootstrap of an existing store that no
-repository owns repairs it with `git init` and the initial commit.
+rebasing or pushing the code repository. `backup-remote` and the migrator's automated
+backup require an owned standalone Git working-tree root, and refuse a designated or
+unowned nested store before changing its origin or pushing (HS2-ZMAGPB).
+Bootstrap of an existing store that no repository owns repairs it with `git init` and
+the initial commit.
 
 **Ticket-store admission (HS2-726EXJ):** every entry point that selects a Git ticket
 store as a source uses the shared role and ownership checks in
