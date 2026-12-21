@@ -7,6 +7,7 @@ use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use hotsheet_aitools::codex::{CodexAccountReadings, CodexAppServer};
+use hotsheet_jobs::watch::{Delivery, PathWatcher, RecursiveMode};
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::provider_auth_profiles::{NativeAuthProvider, ResolvedNativeAuthProfile};
@@ -15,7 +16,6 @@ use hotsheet_ticketing::provider_usage::session::SessionUsageObservation;
 use hotsheet_ticketing::provider_usage::{
     ProviderAccountUsage, SubscriptionAllowance, UsageAvailability, UsageScope,
 };
-use notify::{RecursiveMode, Watcher};
 
 use super::{emit, reconnect_codex, watch_codex_readings};
 use crate::AppState;
@@ -234,20 +234,22 @@ impl NamedProfiles {
 pub(super) fn monitor(state: &AppState, codex: Option<CodexProbe>) {
     let (wake, events) = mpsc::sync_channel(1);
     let notify_wake = wake.clone();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        if event.as_ref().map_or(true, |event| {
-            event.paths.iter().any(|path| {
-                path.file_name()
-                    .is_some_and(|name| name == "native-auth-profiles.json")
-            })
-        }) {
-            let _ = notify_wake.try_send(()); // A pending wake already requests reconciliation.
-        }
-    })
-    .ok();
-    if let Some(watcher) = &mut watcher {
-        let _ = watcher.watch(state.machine_home(), RecursiveMode::NonRecursive); // Local revalidation continues without events.
-    }
+    // HS2-N1QDZW: start the platform stream through the shared watcher, keeping its
+    // guard alive for the monitor's lifetime. Access-only events never wake this reader.
+    let _watcher = PathWatcher::start(
+        &[(state.machine_home(), RecursiveMode::NonRecursive)],
+        move |event: Delivery| {
+            if event.as_ref().map_or(true, |event| {
+                event.paths.iter().any(|path| {
+                    path.file_name()
+                        .is_some_and(|name| name == "native-auth-profiles.json")
+                })
+            }) {
+                let _ = notify_wake.try_send(()); // A pending wake already requests reconciliation.
+            }
+        },
+    )
+    .ok(); // Local revalidation continues without events.
     let mut next = Instant::now();
     while !state.is_stopping() {
         if Instant::now() >= next {
