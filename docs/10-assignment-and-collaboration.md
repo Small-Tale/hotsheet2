@@ -175,7 +175,9 @@ distributed/team case:
   `ls --assignee me`; an unresolvable `me` or both filters at once is refused (CLI
   error, HTTP 400). Matching is exact. The scope applies inside the claim transaction
   and to every source of a checkout queue, so a ticket reassigned away is never
-  claimed. Without a filter claim-next keeps taking every eligible ticket. **My team**
+  claimed. Without an assignment filter claim-next takes every otherwise eligible ticket.
+  The project's shared milestone focus also applies to work admission (HS2-P3JFZW,
+  [38](38-milestones.md)). **My team**
   is not built: the roster has no team concept yet (HS2-N9A7BH).
 - **A human assignment is not a lease.** It does not block a machine worker or
   expire; it's a durable "this person owns the outcome." The write-conflict guard

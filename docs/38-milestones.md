@@ -462,6 +462,24 @@ In the web client (HS2-SV5CM3) each is a chip:
   milestone's date. The deadline is the end of that day in the listing's `time_zone`. Without
   the listing a title matches nothing and the zone is UTC, as on the server.
 
+### Milestone focus for AI work (HS2-P3JFZW)
+
+Projects can focus AI work on zero or more open milestone registry IDs. The shared
+setting `coordination.focused_milestones` defaults to `[]`, which allows the ordinary
+queue. With one or more IDs selected, new AI work can start only on tickets whose
+milestone is one of the selected IDs. An unassigned ticket, unknown membership, and
+providers without registry membership are excluded. A selected milestone that is no
+longer open prevents new focused claims until the selection is updated.
+
+The CLI `claim`, `claim-next`, and `claim-run`, and the equivalent server and MCP
+claim routes use the project's focus. Assignment filters and dependencies still apply.
+A store linked to projects with different focus requires a project context for new AI
+work. Ticket membership is checked inside the native claim transaction. Existing
+leases can be renewed and released, preparatory leases retain their status, and
+human edits, milestone reassignment, and final CI verification remain available.
+The user chooses any change to milestone focus or ticket membership as ordinary
+project workflow. Dispatcher and orchestration admission are tracked in HS2-T5E0XX.
+
 ### Branch association (HS2-6E0H3X)
 
 Set a milestone's optional integration branch with `milestone create|edit --integration-branch <name>`,

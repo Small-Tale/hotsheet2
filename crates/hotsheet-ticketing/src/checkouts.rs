@@ -424,6 +424,13 @@ pub struct CheckoutRegistry {
     path: PathBuf,
 }
 
+fn focus_error(message: String) -> crate::SettingsError {
+    crate::SettingsError::Refused {
+        code: "milestone_focus_unavailable",
+        message,
+    }
+}
+
 /// How a project open should reconcile newly found sources with durable checkout links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenSourceMode {
@@ -1179,6 +1186,65 @@ impl CheckoutRegistry {
         let mut entries = self.read()?.checkouts;
         entries.sort_by(|a, b| a.alias.cmp(&b.alias).then(a.id.cmp(&b.id)));
         Ok(entries)
+    }
+
+    /// Resolve the project policy for a store-addressed claim. With several linked
+    /// projects, a project reference is required if their focus differs (HS2-P3JFZW).
+    pub fn milestone_focus_for_store(
+        &self,
+        store: &Path,
+        project: Option<&Path>,
+    ) -> Result<crate::settings::MilestoneFocus, crate::SettingsError> {
+        let store = hotsheet_sync::paths::canonicalize(store)?;
+        let linked = self
+            .list()
+            .map_err(|error| focus_error(error.to_string()))?
+            .into_iter()
+            .filter(|checkout| {
+                checkout
+                    .sources
+                    .iter()
+                    .filter(|source| source.is_native_store())
+                    .map(|source| source.locator.as_str())
+                    .chain(checkout.stores.iter().map(String::as_str))
+                    .any(|path| {
+                        hotsheet_sync::paths::canonicalize(path).is_ok_and(|path| path == store)
+                    })
+            })
+            .collect::<Vec<_>>();
+        let project = project.and_then(|path| hotsheet_sync::paths::canonicalize(path).ok());
+        if let Some(project) = &project
+            && let Some(checkout) = linked
+                .iter()
+                .filter(|checkout| project.starts_with(Path::new(&checkout.root)))
+                .max_by_key(|checkout| Path::new(&checkout.root).components().count())
+        {
+            return checkout.settings().milestone_focus();
+        }
+        if linked.is_empty()
+            && let Some(project) = &project
+            && let Some(root) = project.ancestors().find(|root| {
+                discover_ticket_stores(root).is_ok_and(|stores| stores.contains(&store))
+            })
+        {
+            return crate::Settings::with_legacy_stores(root, [&store]).milestone_focus();
+        }
+        let mut policies = linked
+            .iter()
+            .map(|checkout| checkout.settings().milestone_focus());
+        let Some(first) = policies.next() else {
+            return Ok(crate::settings::MilestoneFocus::default());
+        };
+        let first = first?;
+        for policy in policies {
+            if policy? != first {
+                return Err(focus_error(
+                    "store links projects with different milestone focus; specify a checkout"
+                        .into(),
+                ));
+            }
+        }
+        Ok(first)
     }
 
     fn acquire_lock(&self) -> Result<FileLock, CheckoutError> {

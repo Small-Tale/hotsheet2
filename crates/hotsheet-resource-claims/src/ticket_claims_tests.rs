@@ -107,6 +107,53 @@ fn hs2_3sj8jx_an_unbound_connection_is_explicitly_unsupported() {
 }
 
 #[test]
+fn hs2_p3jfzw_provider_focus_refuses_new_claims_but_allows_renew_and_release() {
+    use hotsheet_ticketing::milestones::MilestoneRegistry;
+    use hotsheet_ticketing::settings::{FOCUSED_MILESTONES_SETTING, Scope, Settings};
+    let local = local();
+    let project = local.dir.path().join("project");
+    let home = local.dir.path().join("session");
+    std::fs::create_dir(&project).unwrap();
+    let beta = MilestoneRegistry::for_checkout(&project)
+        .create("Beta", None, None)
+        .unwrap();
+    let settings = Settings::for_project(&project);
+    let mut claims = local.session("session");
+    claims.focus_context = Some((home, Some(project)));
+    let (connection, native) = TICKETS[0];
+    claims
+        .claim(connection, native, "worker", None, LEASE)
+        .unwrap();
+    settings
+        .set(
+            FOCUSED_MILESTONES_SETTING,
+            serde_json::json!([beta.id]),
+            Scope::Shared,
+        )
+        .unwrap();
+    assert_eq!(
+        claims
+            .claim(connection, "another", "worker", None, LEASE)
+            .unwrap_err()
+            .code(),
+        "milestone_focus_unavailable"
+    );
+    assert!(claims.require_focus_support(connection).is_err());
+    claims.renew(connection, native, "worker", LEASE).unwrap();
+    assert!(claims.release(connection, native, "worker").unwrap());
+    settings
+        .set(
+            FOCUSED_MILESTONES_SETTING,
+            serde_json::json!([]),
+            Scope::Shared,
+        )
+        .unwrap();
+    claims
+        .claim(connection, "another", "worker", None, LEASE)
+        .unwrap();
+}
+
+#[test]
 fn hs2_3sj8jx_the_open_resolver_reads_the_source_binding() {
     use hotsheet_ticketing::claim_backends::{BackendConfiguration, Scope};
     let dir = tempfile::tempdir().unwrap();

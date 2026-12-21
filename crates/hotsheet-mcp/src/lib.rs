@@ -2153,6 +2153,18 @@ mod core_backend {
     }
 
     impl CoreBackend {
+        fn milestone_focus(
+            &self,
+        ) -> Result<hotsheet_ticketing::settings::MilestoneFocus, BackendError> {
+            let focus = if let Some(checkout) = &self.checkout {
+                checkout.settings().milestone_focus()
+            } else {
+                self.checkout_registry
+                    .milestone_focus_for_store(self.store.root(), None)
+            };
+            focus.map_err(focus_error)
+        }
+
         /// Open the store at `path` with real wall-clock time + random ULIDs.
         ///
         /// HS2-726EXJ: the store is admitted for its role. A ticket store must be an
@@ -2505,7 +2517,8 @@ mod core_backend {
                 .into_iter()
                 .map(|source| open_source(Path::new(&source.locator)))
                 .collect::<Result<Vec<_>, _>>()?;
-            let scope = claim_next_scope(body, Path::new(&checkout.root))?;
+            let scope = claim_next_scope(body, Path::new(&checkout.root))?
+                .with_focus(checkout.settings().milestone_focus().map_err(focus_error)?);
             let now = (self.now)();
             let lease = now.plus_minutes(lease_minutes(body)?);
             let worker = claim_worker(body)?;
@@ -5134,7 +5147,8 @@ mod core_backend {
                             message: "start: false is only for an exact claim; claim-next always starts the ticket it selects".into(),
                         });
                     }
-                    let scope = claim_next_scope(body, self.store.root())?;
+                    let scope = claim_next_scope(body, self.store.root())?
+                        .with_focus(self.milestone_focus()?);
                     let now = (self.now)();
                     let lease = now.plus_minutes(lease_minutes(body)?);
                     let worker = claim_worker(body)?;
@@ -5168,7 +5182,12 @@ mod core_backend {
                     let start =
                         ops::ClaimStart::from_flag(body.get("start").and_then(Value::as_bool));
                     let actor = claim_note_actor(body)?;
-                    let claimed = ops::claim_with_options(
+                    let focus = if start.requires_focus(actor.as_ref()) {
+                        self.milestone_focus()?
+                    } else {
+                        Default::default()
+                    };
+                    let claimed = ops::claim_with_options_in_focus(
                         &self.store,
                         &t.id,
                         &now,
@@ -5178,6 +5197,7 @@ mod core_backend {
                         eta,
                         start,
                         actor.as_ref(),
+                        &focus,
                     )
                     .map_err(op_err)?;
                     Ok(self.with_provisional(self.api(&claimed)?, &claimed))
@@ -5861,6 +5881,13 @@ mod core_backend {
     /// The optional `eta` of a claim or renew body, parsed and validated (HS2-DQQ0AX).
     /// HS2-NHEJ10: the claim-next human-assignment scope, `me` resolved against
     /// `identity_root` exactly as `POST /claim-next` does.
+    fn focus_error(error: hotsheet_ticketing::SettingsError) -> BackendError {
+        BackendError {
+            status: Some(409),
+            message: error.to_string(),
+        }
+    }
+
     fn claim_next_scope(
         body: &Value,
         identity_root: &Path,
@@ -12274,6 +12301,86 @@ mod tests {
                 .all(|note| note["actor"] == json!({"role":"ai","id":"agent"})),
             "{held}"
         );
+    }
+
+    #[test]
+    fn hs2_p3jfzw_corebackend_claims_respect_project_milestone_focus() {
+        use hotsheet_ticketing::milestones::MilestoneRegistry;
+        use hotsheet_ticketing::settings::{FOCUSED_MILESTONES_SETTING, Scope, Settings};
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        let store_path = root.path().join("tickets.hs2");
+        std::fs::create_dir(&project).unwrap();
+        let store = FsStore::init_git(&store_path, &StoreMetadata::new("HS")).unwrap();
+        let registry = hotsheet_ticketing::checkouts::CheckoutRegistry::new(
+            root.path().join("home/checkouts.json"),
+        );
+        let checkout = registry
+            .register(&project, Some("focus"), None, vec![store_path])
+            .unwrap();
+        let beta = MilestoneRegistry::for_checkout(&project)
+            .create("Beta", None, None)
+            .unwrap();
+        let create = |title: &str, milestone: Option<&str>| {
+            hotsheet_ticketing::ops::create(
+                &store,
+                hotsheet_model::Ulid::new(),
+                "HS",
+                hotsheet_model::Timestamp::new("2026-12-01T00:00:00Z"),
+                hotsheet_ticketing::NewTicket {
+                    title: title.into(),
+                    up_next: true,
+                    milestone: milestone.map(str::to_owned),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .slug
+        };
+        let outside = create("Outside focus", None);
+        let inside = create("Inside focus", Some(&beta.id));
+        let settings = Settings::for_project(&project);
+        settings
+            .set(FOCUSED_MILESTONES_SETTING, json!([beta.id]), Scope::Shared)
+            .unwrap();
+        let backend = CoreBackend::new(store).with_checkout_registry(registry);
+        let invoke = |name: &str, args: Value, checkout: Option<&str>| {
+            let message = req("tools/call", json!({"name":name,"arguments":args}));
+            handle_message_for_checkout(&message, &backend, checkout).unwrap()
+        };
+        for target in [None, Some(checkout.id.as_str())] {
+            let refused = invoke(
+                "hotsheet_claim",
+                json!({"id":outside,"worker":"agent"}),
+                target,
+            );
+            assert_eq!(refused["result"]["isError"], true, "{refused}");
+            assert!(
+                refused["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("outside focused milestones")
+            );
+        }
+        let result = invoke(
+            "hotsheet_claim_next",
+            json!({"worker":"agent"}),
+            Some(checkout.id.as_str()),
+        );
+        let claimed: Value =
+            serde_json::from_str(result["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(claimed["slug"], inside);
+        let result = invoke("hotsheet_claim_next", json!({"worker":"agent"}), None);
+        assert_eq!(result["result"]["content"][0]["text"], "null");
+        settings
+            .set(FOCUSED_MILESTONES_SETTING, json!([]), Scope::Shared)
+            .unwrap();
+        let result = invoke(
+            "hotsheet_claim",
+            json!({"id":outside,"worker":"agent"}),
+            None,
+        );
+        assert_ne!(result["result"]["isError"], true, "{result}");
     }
 
     /// HS2-NHEJ10: serverless `hotsheet_claim_next` takes the same `assignee` (`me`

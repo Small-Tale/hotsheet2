@@ -3513,9 +3513,25 @@ pub enum ClaimNextAssignee {
     Person(String),
     /// Only tickets with no assignee.
     Unassigned,
+    /// The assignment selection also respects the project's milestone focus.
+    Focused {
+        assignee: Box<Self>,
+        focus: crate::settings::MilestoneFocus,
+    },
 }
 
 impl ClaimNextAssignee {
+    pub fn with_focus(self, focus: crate::settings::MilestoneFocus) -> Self {
+        if focus.restricted() {
+            Self::Focused {
+                assignee: Box::new(self),
+                focus,
+            }
+        } else {
+            self
+        }
+    }
+
     /// Build the filter from a surface's `assignee` / `unassigned` inputs. `me` (any case)
     /// is the `user.email` configured for `identity_root`, as for `ls --assignee me`; an
     /// unresolvable `me`, an empty assignee, or both inputs at once is refused rather than
@@ -3550,6 +3566,9 @@ impl ClaimNextAssignee {
             Self::Any => true,
             Self::Person(person) => t.assignees.iter().any(|assignee| assignee == person),
             Self::Unassigned => t.assignees.is_empty(),
+            Self::Focused { assignee, focus } => {
+                assignee.admits(t) && focus.admits(t.milestone.as_deref())
+            }
         }
     }
 }
@@ -4005,6 +4024,12 @@ impl ClaimStart {
             Self::Start
         }
     }
+
+    /// Preparatory leases and explicit human work remain available during AI focus.
+    pub fn requires_focus(self, actor: Option<&hotsheet_model::NoteActor>) -> bool {
+        self == Self::Start
+            && !actor.is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Human)
+    }
 }
 
 /// [`claim_with_eta`] with an explicit [`ClaimStart`] (HS2-QZVKDV) and the caller's actor,
@@ -4021,8 +4046,46 @@ pub fn claim_with_options(
     start: ClaimStart,
     actor: Option<&hotsheet_model::NoteActor>,
 ) -> Result<Ticket, OpError> {
+    claim_with_options_in_focus(
+        store,
+        id,
+        now,
+        lease_expires,
+        worker,
+        label,
+        eta,
+        start,
+        actor,
+        &crate::settings::MilestoneFocus::default(),
+    )
+}
+
+/// Check milestone membership within the same transaction that starts a new claim.
+#[allow(clippy::too_many_arguments)] // reason: exact claim options and checkout focus (HS2-P3JFZW)
+pub fn claim_with_options_in_focus(
+    store: &FsStore,
+    id: &Ulid,
+    now: &Timestamp,
+    lease_expires: Timestamp,
+    worker: &str,
+    label: Option<String>,
+    eta: Option<Timestamp>,
+    start: ClaimStart,
+    actor: Option<&hotsheet_model::NoteActor>,
+    focus: &crate::settings::MilestoneFocus,
+) -> Result<Ticket, OpError> {
     store.with_ticket_transaction(|| {
         let (mut t, fresh) = prepare_claim(store, id, now, lease_expires, worker, label, eta)?;
+        if (fresh || t.status != Status::Started)
+            && start.requires_focus(actor)
+            && t.started_phase != Some(StartedPhase::FinalTesting)
+            && !focus.admits(t.milestone.as_deref())
+        {
+            return Err(OpError::ClaimUnavailable {
+                slug: t.slug.clone(),
+                reason: "outside focused milestones",
+            });
+        }
         // HS2-WJF0D8: a store bound to a claim backend takes the claim there first.
         if let Some(gate) = claim_gate::ticket_gate(store)? {
             let outcome = if fresh {

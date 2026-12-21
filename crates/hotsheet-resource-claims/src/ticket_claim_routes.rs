@@ -112,6 +112,7 @@ pub fn route(path: &str) -> Option<TicketClaimRoute<'_>> {
 pub fn http_status(error: &TicketClaimError) -> u16 {
     match error {
         TicketClaimError::Unsupported { .. } => 501,
+        TicketClaimError::MilestoneFocus { .. } => 409,
         TicketClaimError::Held { .. }
         | TicketClaimError::Conflict { .. }
         | TicketClaimError::NotHeld { .. } => 409,

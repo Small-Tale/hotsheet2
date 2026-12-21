@@ -45,6 +45,51 @@ pub const DEFAULT_INHERIT_GLOBAL_SHELL_HISTORY: bool = false;
 /// Shared project delay before an unmatched ready ticket becomes starving (HS2-JXQJKR).
 pub const STARVATION_DELAY_SETTING: &str = "coordination.starvation_delay_seconds";
 pub const DEFAULT_STARVATION_DELAY_SECONDS: u32 = 30 * 60;
+/// Shared restriction on new AI work. An empty selection retains the ordinary queue (HS2-P3JFZW).
+pub const FOCUSED_MILESTONES_SETTING: &str = "coordination.focused_milestones";
+
+/// Stable registry IDs, validated independently of a particular checkout's current registry.
+fn parse_focused_milestones(value: Value) -> Result<Vec<String>, SettingsError> {
+    let mut ids =
+        serde_json::from_value::<Vec<String>>(value).map_err(|source| SettingsError::Invalid {
+            key: FOCUSED_MILESTONES_SETTING.into(),
+            source,
+        })?;
+    let mut seen = std::collections::HashSet::new();
+    if ids
+        .iter()
+        .any(|id| !crate::milestones::is_milestone_id(id) || !seen.insert(id))
+    {
+        return Err(invalid_value(
+            FOCUSED_MILESTONES_SETTING,
+            "expected distinct milestone registry ids",
+        ));
+    }
+    ids.sort();
+    Ok(ids)
+}
+
+/// A checkout's milestone admission policy. It is separate from personal milestone display pins.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MilestoneFocus {
+    ids: Vec<String>,
+}
+
+impl MilestoneFocus {
+    pub fn ids(&self) -> &[String] {
+        &self.ids
+    }
+
+    pub fn restricted(&self) -> bool {
+        !self.ids.is_empty()
+    }
+
+    /// Unknown membership never qualifies while focus is restricted.
+    pub fn admits(&self, milestone: Option<&str>) -> bool {
+        !self.restricted()
+            || milestone.is_some_and(|id| self.ids.iter().any(|selected| selected == id))
+    }
+}
 
 fn parse_starvation_delay(value: Value) -> Result<u32, SettingsError> {
     value
@@ -464,7 +509,7 @@ impl Settings {
     /// Set a key in a scope (read-modify-write). Writing a local key also ensures the
     /// local file is gitignored.
     pub fn set(&self, key: &str, mut value: Value, scope: Scope) -> Result<(), SettingsError> {
-        Self::validate_set_value(key, &value, scope)?;
+        self.validate_set_value(key, &value, scope)?;
         Self::normalize_written_value(key, &mut value, scope)?;
         let _lock = self.lock_scope(scope)?;
         self.stamp_written_value(key, &mut value)?;
@@ -487,7 +532,7 @@ impl Settings {
         let _lock = self.lock_scope(scope)?;
         let mut map = self.map(scope)?;
         let (mut value, result) = update(&map)?;
-        Self::validate_set_value(key, &value, scope)?;
+        self.validate_set_value(key, &value, scope)?;
         Self::normalize_written_value(key, &mut value, scope)?;
         self.stamp_written_value(key, &mut value)?;
         map.insert(key.to_owned(), value);
@@ -505,7 +550,7 @@ impl Settings {
         scope: Scope,
         matches: impl FnOnce(Option<&Value>) -> bool,
     ) -> Result<bool, SettingsError> {
-        Self::validate_set_value(key, &value, scope)?;
+        self.validate_set_value(key, &value, scope)?;
         Self::normalize_written_value(key, &mut value, scope)?;
         let _global_lock = self.lock_scope(Scope::Global)?;
         let _shared_lock = self.lock_scope(Scope::Shared)?;
@@ -568,7 +613,12 @@ impl Settings {
         Ok(())
     }
 
-    fn validate_set_value(key: &str, value: &Value, scope: Scope) -> Result<(), SettingsError> {
+    fn validate_set_value(
+        &self,
+        key: &str,
+        value: &Value,
+        scope: Scope,
+    ) -> Result<(), SettingsError> {
         if key == crate::permission_automation::SETTING {
             if scope != Scope::Local {
                 return Err(invalid_value(
@@ -589,6 +639,11 @@ impl Settings {
             let spec = crate::settings_registry::require(key)?;
             crate::settings_registry::require_scope(spec, scope)?;
             parse_starvation_delay(value.clone())?;
+        }
+        if key == FOCUSED_MILESTONES_SETTING {
+            let spec = crate::settings_registry::require(key)?;
+            crate::settings_registry::require_scope(spec, scope)?;
+            self.validate_focused_milestones(&parse_focused_milestones(value.clone())?)?;
         }
         if key == crate::milestone_rollup::THRESHOLDS_SETTING {
             let spec = crate::settings_registry::require(key)?;
@@ -679,6 +734,43 @@ impl Settings {
             .map(parse_starvation_delay)
             .transpose()
             .map(|value| value.unwrap_or(DEFAULT_STARVATION_DELAY_SECONDS))
+    }
+
+    /// Resolve the shared focus against this checkout's registry. Missing, closed or conflicted
+    /// milestones cannot widen the queue (HS2-P3JFZW).
+    pub fn milestone_focus(&self) -> Result<MilestoneFocus, SettingsError> {
+        let ids = self
+            .get(FOCUSED_MILESTONES_SETTING, Scope::Shared)?
+            .map(parse_focused_milestones)
+            .transpose()?
+            .unwrap_or_default();
+        self.validate_focused_milestones(&ids)?;
+        Ok(MilestoneFocus { ids })
+    }
+
+    fn validate_focused_milestones(&self, ids: &[String]) -> Result<(), SettingsError> {
+        if !ids.is_empty() {
+            let milestones =
+                crate::milestones::MilestoneRegistry::for_checkout(self.project_root())
+                    .list()
+                    .map_err(|error| {
+                        invalid_value(FOCUSED_MILESTONES_SETTING, &error.to_string())
+                    })?;
+            for id in ids {
+                if !milestones.iter().any(|milestone| {
+                    milestone.id == *id
+                        && milestone.state == crate::milestones::MilestoneState::Open
+                }) {
+                    return Err(invalid_value(
+                        FOCUSED_MILESTONES_SETTING,
+                        &format!(
+                            "milestone {id} is not open in this checkout; update milestone focus"
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Effective Trash retention, defaulting to 30 days when the project has no value.
@@ -852,6 +944,106 @@ mod tests {
 
     fn root() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn hs2_p3jfzw_milestone_focus_validates_shared_registry_and_fails_closed() {
+        use crate::milestones::{CloseReason, MilestoneRegistry};
+        let root = root();
+        let settings = Settings::for_project(root.path());
+        let registry = MilestoneRegistry::for_checkout(root.path());
+        let beta = registry.create("Beta", None, None).unwrap();
+        let later = registry.create("Later", None, None).unwrap();
+        let key = FOCUSED_MILESTONES_SETTING;
+        assert!(settings.milestone_focus().unwrap().admits(None));
+        for scope in [Scope::Global, Scope::Local] {
+            assert!(settings.set(key, json!([beta.id]), scope).is_err());
+        }
+        for invalid in [
+            json!("Beta"),
+            json!(["Beta"]),
+            json!([beta.id, beta.id]),
+            json!(["0000000000"]),
+        ] {
+            assert!(settings.set(key, invalid, Scope::Shared).is_err());
+        }
+        settings.set(key, json!([beta.id]), Scope::Shared).unwrap();
+        let focus = settings.milestone_focus().unwrap();
+        assert!(focus.admits(Some(&beta.id)));
+        assert!(!focus.admits(Some(&later.id)));
+        assert!(!focus.admits(None));
+        settings
+            .set(key, json!([later.id, beta.id]), Scope::Shared)
+            .unwrap();
+        let focus = settings.milestone_focus().unwrap();
+        assert!(focus.admits(Some(&beta.id)) && focus.admits(Some(&later.id)));
+        registry.close(&beta.id, CloseReason::Completed).unwrap();
+        assert!(settings.milestone_focus().is_err());
+        assert!(settings.set(key, json!([beta.id]), Scope::Shared).is_err());
+        settings.set(key, json!([]), Scope::Shared).unwrap();
+        assert!(settings.milestone_focus().unwrap().admits(None));
+    }
+
+    #[test]
+    fn hs2_p3jfzw_store_addressed_focus_requires_unambiguous_project() {
+        use crate::checkouts::CheckoutRegistry;
+        use crate::milestones::MilestoneRegistry;
+        let root = root();
+        let store = root.path().join("store.hs2");
+        crate::FsStore::init_git(&store, &crate::StoreMetadata::new("HS")).unwrap();
+        let first = root.path().join("first");
+        let second = root.path().join("second");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&second).unwrap();
+        let registry = CheckoutRegistry::new(root.path().join("checkouts.json"));
+        let beta = MilestoneRegistry::for_checkout(&first)
+            .create("Beta", None, None)
+            .unwrap();
+        Settings::for_project(&first)
+            .set(FOCUSED_MILESTONES_SETTING, json!([beta.id]), Scope::Shared)
+            .unwrap();
+        std::fs::write(
+            first.join(".hotsheet2/store"),
+            store.to_string_lossy().as_bytes(),
+        )
+        .unwrap();
+        assert!(
+            registry
+                .milestone_focus_for_store(&store, Some(&first))
+                .unwrap()
+                .restricted()
+        );
+        assert!(
+            !registry
+                .milestone_focus_for_store(&store, None)
+                .unwrap()
+                .restricted()
+        );
+        registry
+            .register(&first, None, None, vec![store.clone()])
+            .unwrap();
+        assert!(
+            registry
+                .milestone_focus_for_store(&store, None)
+                .unwrap()
+                .restricted()
+        );
+        registry
+            .register(&second, None, None, vec![store.clone()])
+            .unwrap();
+        assert!(registry.milestone_focus_for_store(&store, None).is_err());
+        assert!(
+            registry
+                .milestone_focus_for_store(&store, Some(&first))
+                .unwrap()
+                .restricted()
+        );
+        assert!(
+            !registry
+                .milestone_focus_for_store(&store, Some(&second))
+                .unwrap()
+                .restricted()
+        );
     }
 
     #[test]

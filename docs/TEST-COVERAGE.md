@@ -2010,6 +2010,15 @@ through `claim-next --checkout` by path, alias and id: a high-priority ticket in
 second source before the default source's ticket, then the drained queue, the
 provider-only unsupported error and an unknown reference.
 
+HS2-P3JFZW covers focus settings and claim admission. The ticketing tests exercise
+shared-only validation, zero/one/multiple IDs, closed membership, ambiguous store
+context, assignment scope composition, and a ticket moved out of focus between
+selection and claim. The real CLI exercises the headless setting, project and
+store claim-next, exact claims, preparatory leases and clearing focus. Server and
+serverless MCP regressions exercise the checkout and default-store routes. Provider
+process-claim tests cover refusal of unsupported membership and continued renewal and
+release of existing claims.
+
 HS2-KBK83M: `hotsheet-cli` `tests/coordination_findings_return.rs`
 `hs2_kbk83m_open_blocked_findings_route_through_review_return` walks a blocked findings
 handoff to review-return from Handoff and from Verifying, with `done` refused (naming

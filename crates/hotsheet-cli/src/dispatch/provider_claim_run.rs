@@ -82,6 +82,7 @@ pub(crate) fn run(
         .renew()
         .map_err(failure)
         .context("claim guard preflight renewal failed")?;
+    guarded.claims.require_focus_support(&guarded.connection)?;
     let mut deadline = began + guarded.lease;
     let mut child = GuardedChild::spawn(command)?;
     let mut pending: Option<(Instant, Renewal)> = None;

@@ -84,6 +84,127 @@ fn next_across(stores: &[&FsStore], worker: &str, scope: &ClaimNextAssignee) -> 
 }
 
 #[test]
+fn hs2_p3jfzw_focus_composes_with_assignment_and_exact_claim_rechecks() {
+    use crate::milestones::MilestoneRegistry;
+    use crate::settings::{FOCUSED_MILESTONES_SETTING, Scope, Settings};
+    use serde_json::json;
+
+    let project = tempfile::tempdir().unwrap();
+    let registry = MilestoneRegistry::for_checkout(project.path());
+    let beta = registry.create("Beta", None, None).unwrap();
+    let future = registry.create("Future", None, None).unwrap();
+    let settings = Settings::for_project(project.path());
+    settings
+        .set(FOCUSED_MILESTONES_SETTING, json!([beta.id]), Scope::Shared)
+        .unwrap();
+    let focus = settings.milestone_focus().unwrap();
+    let (_a, a) = store("AA");
+    let (_b, b) = store("BB");
+    let make = |store: &FsStore, id, title: &str, milestone: Option<&str>, email: &str| {
+        let mut ticket = add(store, id, title, true, &[email]);
+        ticket.milestone = milestone.map(str::to_owned);
+        store.write_ticket(&ticket).unwrap();
+        ticket
+    };
+    make(&a, 1, "future", Some(&future.id), ME_EMAIL);
+    make(&a, 2, "unassigned milestone", None, ME_EMAIL);
+    make(&a, 3, "other beta", Some(&beta.id), OTHER);
+    let moving = make(&b, 4, "moving beta", Some(&beta.id), ME_EMAIL);
+    make(&b, 5, "my beta", Some(&beta.id), ME_EMAIL);
+    let scope = person(ME_EMAIL).with_focus(focus.clone());
+    let now = ts("2026-11-01T01:00:00Z");
+    assert_eq!(
+        peek_claim_next_for(&b, &now, &scope).unwrap().unwrap().id,
+        moving.id
+    );
+    let mut moved = moving;
+    moved.milestone = Some(future.id.clone());
+    b.write_ticket(&moved).unwrap();
+    assert!(
+        claim_next_candidate(
+            &b,
+            NextCandidate {
+                id: &moved.id,
+                assignee: &scope
+            },
+            &now,
+            now.plus_minutes(30),
+            "w",
+            None,
+            None,
+            None
+        )
+        .unwrap()
+        .is_none()
+    );
+    assert!(matches!(
+        claim_with_options_in_focus(
+            &b,
+            &moved.id,
+            &now,
+            now.plus_minutes(30),
+            "w",
+            None,
+            None,
+            ClaimStart::Start,
+            None,
+            &focus
+        ),
+        Err(OpError::ClaimUnavailable { .. })
+    ));
+    // A preparation lease does not authorize starting work outside the focus.
+    claim_with_options_in_focus(
+        &b,
+        &moved.id,
+        &now,
+        now.plus_minutes(30),
+        "w",
+        None,
+        None,
+        ClaimStart::Keep,
+        None,
+        &focus,
+    )
+    .unwrap();
+    assert!(matches!(
+        claim_with_options_in_focus(
+            &b,
+            &moved.id,
+            &now,
+            now.plus_minutes(30),
+            "w",
+            None,
+            None,
+            ClaimStart::Start,
+            None,
+            &focus
+        ),
+        Err(OpError::ClaimUnavailable { .. })
+    ));
+    assert_eq!(
+        next_across(&[&a, &b], "w2", &scope).as_deref(),
+        Some("my beta")
+    );
+    assert_eq!(next_across(&[&a, &b], "w2", &scope), None);
+    assert_eq!(
+        next_across(&[&a, &b], "w2", &ClaimNextAssignee::Any.with_focus(focus)).as_deref(),
+        Some("other beta")
+    );
+    settings
+        .set(FOCUSED_MILESTONES_SETTING, json!([]), Scope::Shared)
+        .unwrap();
+    assert_eq!(
+        next_across(
+            &[&a, &b],
+            "w2",
+            &person(ME_EMAIL).with_focus(settings.milestone_focus().unwrap())
+        )
+        .as_deref(),
+        Some("future")
+    );
+}
+
+#[test]
 fn hs2_nhej10_each_scope_selects_only_its_assignment_in_queue_order() {
     // Every scope against every assignment shape: mine, someone else's, shared, none.
     let cases: [(ClaimNextAssignee, &[&str]); 3] = [

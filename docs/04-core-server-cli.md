@@ -2373,6 +2373,15 @@ unmatched set through `coordination next`, and `next --after` wakes at the next 
 threshold. `coordination status` and `coordination workers` read current starvation
 without recording episodes ([05](05-ai-tool-plugins.md), Worker preferences).
 
+Milestone focus is a Shared-only JSON array of open milestone registry IDs
+(HS2-P3JFZW, [38](38-milestones.md)). From the linked checkout, obtain IDs with
+`hotsheet-cli milestones --json` and run
+`hotsheet-cli settings set coordination.focused_milestones '["<milestone-id>"]' --scope shared`.
+Specify multiple IDs in the array to focus on multiple milestones. Set the array to
+`[]` or reset the shared setting for the unrestricted queue. `claim-next` combines
+this selection with the supplied human assignment scope. A focused exact work start
+outside the selected milestones is refused.
+
 Terminal history isolation is the default. The explicit opt-out is local-only:
 `hotsheet-cli settings set terminal.inherit_global_shell_history true --scope local`.
 The browser's Project Settings → Terminals control writes the same key.

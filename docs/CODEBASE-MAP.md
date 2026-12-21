@@ -2231,6 +2231,13 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   Columns View columns, under the strip in both layouts; `components/milestone-focus-strip.tsx` and
   `interactions/milestone-focus.ts` render and wire the strip; `app/runtime.tsx` loads pins and the
   registry for those views.
+- AI work focus (HS2-P3JFZW): `hotsheet-ticketing/src/settings.rs` owns the Shared-only
+  `coordination.focused_milestones` array and open-registry validation. `checkouts.rs`
+  resolves store-addressed claims to a project policy. `ops.rs` composes focus with
+  claim-next assignment selection and checks exact work starts in the ticket transaction.
+  CLI `dispatch/claims.rs`, server `routes/claims.rs` and the serverless MCP backend
+  resolve that policy before admission. `hotsheet-resource-claims/src/ticket_claims.rs`
+  refuses external connections whose milestone membership cannot be established.
 - `crates/hotsheet-ticketing/src/milestones.rs` is the project milestone registry, one
   committed file per milestone under `<checkout>/.hotsheet2/milestones/<id>.json`: the fixed
   key order with unknown keys kept, `milestones.lock`, title normalization and uniqueness

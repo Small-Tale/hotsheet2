@@ -93,6 +93,8 @@ type Resolver = dyn Fn(&str) -> Result<Option<BoundSource>, ClaimError> + Send +
 /// Why a ticket claim operation did not succeed.
 #[derive(Debug, thiserror::Error)]
 pub enum TicketClaimError {
+    #[error("milestone focus excludes connection '{connection}': {reason}")]
+    MilestoneFocus { connection: String, reason: String },
     /// The connection is bound to no claim backend.
     #[error(
         "process claims are unsupported for connection '{connection}': it is bound to no claim backend; run `hotsheet-cli resource source bind {connection} --backend <configuration>` first"
@@ -123,6 +125,7 @@ pub enum TicketClaimError {
 impl TicketClaimError {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::MilestoneFocus { .. } => "milestone_focus_unavailable",
             Self::Unsupported { .. } => "unsupported",
             Self::Held { .. } => "held_by",
             Self::Conflict { .. } => "conflict",
@@ -271,6 +274,7 @@ fn digest_hex(text: &str, len: usize) -> String {
 pub struct TicketClaims {
     tokens: PathBuf,
     resolve: Arc<Resolver>,
+    focus_context: Option<(PathBuf, Option<PathBuf>)>,
 }
 
 impl std::fmt::Debug for TicketClaims {
@@ -287,12 +291,15 @@ impl TicketClaims {
     pub fn open(home: &Path, project: Option<&Path>) -> Self {
         let registry_home = home.to_path_buf();
         let project = project.map(Path::to_path_buf);
-        Self::with_resolver(
+        let resolver_project = project.clone();
+        let mut claims = Self::with_resolver(
             home,
             Arc::new(move |connection: &str| {
-                bound_source(&registry_home, project.as_deref(), connection)
+                bound_source(&registry_home, resolver_project.as_deref(), connection)
             }),
-        )
+        );
+        claims.focus_context = Some((home.to_path_buf(), project));
+        claims
     }
 
     /// A workflow over an injected resolver (tests and embedders).
@@ -300,7 +307,60 @@ impl TicketClaims {
         Self {
             tokens: home.join(LOCAL_ROOT_DIR).join(TOKENS_DIR),
             resolve,
+            focus_context: None,
         }
+    }
+
+    /// External providers cannot currently prove membership in the project's milestone
+    /// registry. Refuse work admission before provider reads or backend acquisition.
+    pub fn require_focus_support(&self, connection: &str) -> Result<(), TicketClaimError> {
+        let Some((home, project)) = &self.focus_context else {
+            return Ok(());
+        };
+        let refusal = |reason| TicketClaimError::MilestoneFocus {
+            connection: connection.to_owned(),
+            reason,
+        };
+        let registry =
+            hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"));
+        let checkouts = registry
+            .list()
+            .map_err(|error| refusal(error.to_string()))?;
+        let mut policies = checkouts
+            .iter()
+            .filter(|checkout| {
+                project.as_ref().map_or_else(
+                    || checkout.source(connection).is_some(),
+                    |project| Path::new(&checkout.root) == project,
+                )
+            })
+            .map(|checkout| checkout.settings().milestone_focus());
+        let fallback = project.as_ref().filter(|project| {
+            !checkouts
+                .iter()
+                .any(|checkout| Path::new(&checkout.root) == *project)
+        });
+        if let Some(project) = fallback {
+            let policy = hotsheet_ticketing::Settings::for_project(project)
+                .milestone_focus()
+                .map_err(|error| refusal(error.to_string()))?;
+            if policy.restricted() {
+                return Err(refusal(
+                    "provider milestone membership is unsupported".into(),
+                ));
+            }
+        }
+        if policies
+            .try_fold(false, |restricted, policy| {
+                policy.map(|policy| restricted || policy.restricted())
+            })
+            .map_err(|error| refusal(error.to_string()))?
+        {
+            return Err(refusal(
+                "provider milestone membership is unsupported".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// The connection's bound backend, or `None` when it is unbound.
@@ -339,6 +399,7 @@ impl TicketClaims {
                 other => return other,
             }
         }
+        self.require_focus_support(connection_id)?;
         let codecs = holder_codecs(&bound)?;
         let label = label.filter(|l| !l.trim().is_empty()).unwrap_or(worker);
         let metadata = holder_metadata(codecs.as_ref(), worker, label)?;

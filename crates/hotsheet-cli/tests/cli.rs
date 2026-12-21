@@ -10395,6 +10395,120 @@ fn hs2_7gg5py_claim_next_checkout_claims_across_linked_stores() {
 }
 
 #[test]
+fn hs2_p3jfzw_cli_claims_respect_registered_project_milestone_focus() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    use hotsheet_ticketing::milestones::MilestoneRegistry;
+    use hotsheet_ticketing::settings::FOCUSED_MILESTONES_SETTING;
+    use hotsheet_ticketing::{FsStore, NewTicket, StoreMetadata, ops};
+    let fixture = tempfile::tempdir().unwrap();
+    let project = fixture.path().join("project");
+    let store_path = fixture.path().join("tickets.hs2");
+    let home = fixture.path().join("home");
+    std::fs::create_dir(&project).unwrap();
+    let store = FsStore::init_git(&store_path, &StoreMetadata::new("HS")).unwrap();
+    let checkout = CheckoutRegistry::new(home.join("checkouts.json"))
+        .register(&project, Some("focus"), None, vec![store_path.clone()])
+        .unwrap();
+    let milestones = MilestoneRegistry::for_checkout(&project);
+    let beta = milestones.create("Beta", None, None).unwrap();
+    let future = milestones.create("Future", None, None).unwrap();
+    let create = |title: &str, milestone: Option<&str>| {
+        ops::create(
+            &store,
+            hotsheet_model::Ulid::new(),
+            "HS",
+            hotsheet_model::Timestamp::new("2026-12-01T00:00:00Z"),
+            NewTicket {
+                title: title.into(),
+                up_next: true,
+                milestone: milestone.map(str::to_owned),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .slug
+    };
+    let other = create("Future work", Some(&future.id));
+    let empty = create("No milestone", None);
+    let ready = create("Beta work", Some(&beta.id));
+    let configure = |value: &str| {
+        hs(&project)
+            .env("HOTSHEET_HOME", &home)
+            .current_dir(&project)
+            .args([
+                "settings",
+                "set",
+                FOCUSED_MILESTONES_SETTING,
+                value,
+                "--scope",
+                "shared",
+            ])
+            .assert()
+    };
+    configure(&serde_json::json!([beta.id]).to_string()).success();
+    let claim = |args: &[&str]| {
+        hs(&store_path)
+            .env("HOTSHEET_HOME", &home)
+            .args(args)
+            .assert()
+    };
+    claim(&["claim", &other, "--worker", "agent"])
+        .failure()
+        .stderr(predicate::str::contains("outside focused milestones"));
+    claim(&["claim", &empty, "--worker", "agent"])
+        .failure()
+        .stderr(predicate::str::contains("outside focused milestones"));
+    claim(&[
+        "claim-next",
+        "--checkout",
+        &checkout.id,
+        "--worker",
+        "agent",
+    ])
+    .success()
+    .stdout(predicate::str::contains(format!("Claimed {ready}")));
+    claim(&["claim-next", "--worker", "agent"])
+        .success()
+        .stdout(predicate::str::contains(
+            "No claimable tickets in focused milestones",
+        ));
+    claim(&["claim", &other, "--worker", "agent", "--no-start"]).success();
+    claim(&[
+        "claim-run",
+        &other,
+        "--worker",
+        "agent",
+        "--lease-seconds",
+        "60",
+        "--",
+        "focus-test-command-must-not-start",
+    ])
+    .failure()
+    .stderr(predicate::str::contains("outside focused milestones"));
+    claim(&["claim", &other, "--worker", "agent"])
+        .failure()
+        .stderr(predicate::str::contains("outside focused milestones"));
+    claim(&["release", &other, "--worker", "agent"]).success();
+    configure("[]").success();
+    claim(&["claim", &other, "--worker", "agent"]).success();
+    claim(&["edit", &other, "--started-phase", "final_testing"]).success();
+    claim(&["release", &other, "--worker", "agent"]).success();
+    configure(&serde_json::json!([beta.id]).to_string()).success();
+    claim(&["claim", &other, "--worker", "ci-agent"]).success();
+    claim(&[
+        "claim",
+        &empty,
+        "--worker",
+        "human",
+        "--actor-role",
+        "human",
+        "--actor-id",
+        "reviewer",
+    ])
+    .success();
+}
+
+#[test]
 fn final_testing_phase_keeps_remote_ci_wait_out_of_claim_next() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

@@ -22908,6 +22908,88 @@ async fn hs2_nhej10_claim_next_routes_scope_by_human_assignment() {
 }
 
 #[tokio::test]
+async fn hs2_p3jfzw_claim_routes_apply_project_milestone_focus() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    use hotsheet_ticketing::milestones::MilestoneRegistry;
+    use hotsheet_ticketing::settings::{FOCUSED_MILESTONES_SETTING, Scope, Settings};
+    let (primary, state) = state();
+    let project = tempfile::tempdir().unwrap();
+    let registry = CheckoutRegistry::new(project.path().join("registry.json"));
+    registry
+        .register(
+            project.path(),
+            Some("focus"),
+            None,
+            vec![primary.path().to_path_buf()],
+        )
+        .unwrap();
+    let milestones = MilestoneRegistry::for_checkout(project.path());
+    let beta = milestones.create("Beta", None, None).unwrap();
+    let store = FsStore::open(primary.path()).unwrap();
+    let create = |title: &str, milestone: Option<&str>| {
+        hotsheet_ticketing::ops::create(
+            &store,
+            hotsheet_model::Ulid::new(),
+            "HS",
+            hotsheet_model::Timestamp::new("2026-12-01T00:00:00Z"),
+            hotsheet_ticketing::NewTicket {
+                title: title.into(),
+                up_next: true,
+                milestone: milestone.map(str::to_owned),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .slug
+    };
+    let outside = create("Outside focus", None);
+    let inside = create("Inside focus", Some(&beta.id));
+    let settings = Settings::for_project(project.path());
+    settings
+        .set(
+            FOCUSED_MILESTONES_SETTING,
+            serde_json::json!([beta.id]),
+            Scope::Shared,
+        )
+        .unwrap();
+    let app = app(state.with_checkout_registry(registry.path().to_path_buf()));
+    let send = |path: String| {
+        let app = app.clone();
+        async move {
+            let response = app
+                .oneshot(authed("POST", &path, Some(r#"{"worker":"agent"}"#)))
+                .await
+                .unwrap();
+            let status = response.status();
+            (status, body_json(response).await)
+        }
+    };
+    for path in [
+        format!("/tickets/{outside}/claim"),
+        format!("/checkouts/focus/tickets/{outside}/claim"),
+    ] {
+        let (status, refused) = send(path).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    }
+    let (status, claimed) = send("/checkouts/focus/claim-next".into()).await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    assert_eq!(claimed["slug"], inside);
+    let (status, empty) = send("/claim-next".into()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(empty.is_null());
+    settings
+        .set(
+            FOCUSED_MILESTONES_SETTING,
+            serde_json::json!([]),
+            Scope::Shared,
+        )
+        .unwrap();
+    let (status, claimed) = send(format!("/tickets/{outside}/claim")).await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    assert_eq!(claimed["slug"], outside);
+}
+
+#[tokio::test]
 async fn hs2_em6ywp_checkout_claim_lifecycle_uses_sibling_store() {
     let (_primary, state) = state();
     let sibling = tempfile::tempdir().unwrap();

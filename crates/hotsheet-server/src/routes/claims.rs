@@ -35,6 +35,20 @@ fn store_context(state: &AppState, entry: &multistore::StoreEntry) -> Option<Pro
     ProvisionalContext::for_store(entry.store.root(), state.machine_home())
 }
 
+fn focus_error(error: hotsheet_ticketing::SettingsError) -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, error.to_string())
+}
+
+fn store_focus(
+    state: &AppState,
+    entry: &multistore::StoreEntry,
+) -> Result<hotsheet_ticketing::settings::MilestoneFocus, ApiError> {
+    state
+        .checkout_registry
+        .milestone_focus_for_store(entry.store.root(), None)
+        .map_err(focus_error)
+}
+
 fn checkout_context(state: &AppState, reference: &str) -> Option<ProvisionalContext> {
     state
         .checkout_registry
@@ -77,7 +91,8 @@ pub(crate) async fn claim_next_ticket(
     req.require_start()?;
     let entry = state.default_entry();
     let scope =
-        ops::ClaimNextAssignee::from_request(assignee.as_deref(), unassigned, entry.store.root())?;
+        ops::ClaimNextAssignee::from_request(assignee.as_deref(), unassigned, entry.store.root())?
+            .with_focus(store_focus(&state, &entry)?);
     let now = now();
     let lease = now.plus_minutes(ops::claim_lease_minutes(req.lease_minutes)?);
     let worker = ops::claim_worker(req.worker.as_deref())?;
@@ -138,7 +153,8 @@ pub(crate) async fn claim_checkout_next_ticket(
         assignee.as_deref(),
         unassigned,
         std::path::Path::new(&checkout.root),
-    )?;
+    )?
+    .with_focus(checkout.settings().milestone_focus().map_err(focus_error)?);
     let local = checkout
         .claim_next_sources()
         .map_err(|message| ApiError::new(StatusCode::CONFLICT, message))?;
@@ -212,7 +228,13 @@ pub(crate) async fn claim_ticket(
         .map(|raw| ops::parse_claim_eta(&now, raw))
         .transpose()?;
     let actor = req.note_actor()?;
-    let claimed = ops::claim_with_options(
+    let start = ops::ClaimStart::from_flag(req.start);
+    let focus = if start.requires_focus(actor.as_ref()) {
+        store_focus(&state, &entry)?
+    } else {
+        Default::default()
+    };
+    let claimed = ops::claim_with_options_in_focus(
         &entry.store,
         &ticket.id,
         &now,
@@ -220,8 +242,9 @@ pub(crate) async fn claim_ticket(
         &worker,
         req.label,
         eta,
-        ops::ClaimStart::from_flag(req.start),
+        start,
         actor.as_ref(),
+        &focus,
     )?;
     state.changed_in(&entry, "claimed", &claimed);
     Ok(Json(answer(
@@ -338,7 +361,17 @@ pub(crate) async fn claim_checkout_ticket(
         .map(|raw| ops::parse_claim_eta(&now, raw))
         .transpose()?;
     let actor = req.note_actor()?;
-    let claimed = ops::claim_with_options(
+    let checkout = state
+        .checkout_registry
+        .resolve(&reference)
+        .map_err(crate::routes::checkouts::checkout_lookup_error)?;
+    let start = ops::ClaimStart::from_flag(req.start);
+    let focus = if start.requires_focus(actor.as_ref()) {
+        checkout.settings().milestone_focus().map_err(focus_error)?
+    } else {
+        Default::default()
+    };
+    let claimed = ops::claim_with_options_in_focus(
         &entry.store,
         &ticket.id,
         &now,
@@ -346,8 +379,9 @@ pub(crate) async fn claim_checkout_ticket(
         &worker,
         req.label,
         eta,
-        ops::ClaimStart::from_flag(req.start),
+        start,
         actor.as_ref(),
+        &focus,
     )?;
     state.changed_in(&entry, "claimed", &claimed);
     let Json(resolved) = resolved_claim_ticket(&entry, &claimed)?;

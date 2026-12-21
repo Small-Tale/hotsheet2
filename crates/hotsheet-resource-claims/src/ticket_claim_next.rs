@@ -148,6 +148,7 @@ impl TicketClaims {
             .into());
         }
         require_up_next(&descriptor)?;
+        self.require_focus_support(&descriptor.connection_id)?;
         let candidates = up_next_candidates(provider.query(&up_next_query())?);
         Ok(self.claim_first(&descriptor.connection_id, candidates, worker, label, lease)?)
     }

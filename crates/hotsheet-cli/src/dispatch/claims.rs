@@ -215,7 +215,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             lease_seconds,
             command,
             ..
-        } => cmd_claim_run(path, &id, &worker, lease_seconds, &command),
+        } => cmd_claim_run(path, &ctx.cwd, &id, &worker, lease_seconds, &command),
         #[cfg(windows)]
         Cmd::ClaimRunChild { command } => super::claim_process::run_child(&command),
         _ => misrouted("claims"),
@@ -225,6 +225,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
 /// Guard one owned process tree with the exact live claim attempt (HS2-MFYYJ9).
 fn cmd_claim_run(
     path: &PathBuf,
+    cwd: &Path,
     id: &str,
     worker: &str,
     lease_seconds: u64,
@@ -244,6 +245,11 @@ fn cmd_claim_run(
     // Preflight can wait for the lock: no requested command has started yet.
     let mut held = renew_attempt(&store, &ticket.id, worker, &attempt, lease_seconds)
         .context("claim guard preflight renewal failed")?;
+    ensure!(
+        held.started_phase == Some(hotsheet_model::StartedPhase::FinalTesting)
+            || milestone_focus(&store, cwd)?.admits(held.milestone.as_deref()),
+        "ticket is outside focused milestones"
+    );
     let mut child = GuardedChild::spawn(command)?;
     // HS2-MFYYJ9 native Windows fixture: let the helper open its event only
     // after this call has returned, reproducing the event lifetime race.
@@ -474,7 +480,8 @@ pub(crate) fn cmd_claim_next(
     let now = Timestamp::from_datetime(now_dt);
     let lease = lease_until(now_dt, lease_minutes);
     let eta = eta.map(|raw| ops::parse_claim_eta(&now, raw)).transpose()?;
-    match ops::claim_next_for(&store, &now, lease, worker, label, eta, assignee, actor)? {
+    let assignee = assignee.clone().with_focus(milestone_focus(&store, cwd)?);
+    match ops::claim_next_for(&store, &now, lease, worker, label, eta, &assignee, actor)? {
         Some(ticket) => {
             println!(
                 "Claimed {} for {worker} (lease {lease_minutes}m{})",
@@ -484,7 +491,7 @@ pub(crate) fn cmd_claim_next(
             println!("{}", phase_hint(&ticket));
             print_provisional(&store, cwd, &ticket);
         }
-        None => no_claimable(assignee),
+        None => no_claimable(&assignee),
     }
     Ok(())
 }
@@ -496,6 +503,12 @@ fn no_claimable(assignee: &ops::ClaimNextAssignee) {
             println!("No claimable tickets assigned to {person}.")
         }
         ops::ClaimNextAssignee::Unassigned => println!("No claimable unassigned tickets."),
+        ops::ClaimNextAssignee::Focused { focus, .. } => {
+            println!(
+                "No claimable tickets in focused milestones: {}.",
+                focus.ids().join(", ")
+            );
+        }
     }
 }
 
@@ -545,7 +558,8 @@ pub(crate) fn cmd_claim_next_in_checkout(
     let eta = eta.map(|raw| ops::parse_claim_eta(&now, raw)).transpose()?;
     // HS2-NHEJ10: `me` resolves against the checkout root, as the checkout route does.
     let scope =
-        ops::ClaimNextAssignee::from_request(assignee, unassigned, Path::new(&checkout.root))?;
+        ops::ClaimNextAssignee::from_request(assignee, unassigned, Path::new(&checkout.root))?
+            .with_focus(checkout.settings().milestone_focus()?);
     let claimed = ops::claim_next_across_for(
         &stores.iter().collect::<Vec<_>>(),
         &now,
@@ -605,8 +619,13 @@ pub(crate) fn cmd_claim(
     let now = Timestamp::from_datetime(now_dt);
     let lease = lease_until(now_dt, lease_minutes);
     let eta = eta.map(|raw| ops::parse_claim_eta(&now, raw)).transpose()?;
-    let claimed = ops::claim_with_options(
-        &store, &ticket.id, &now, lease, worker, label, eta, start, actor,
+    let focus = if start.requires_focus(actor) {
+        milestone_focus(&store, cwd)?
+    } else {
+        Default::default()
+    };
+    let claimed = ops::claim_with_options_in_focus(
+        &store, &ticket.id, &now, lease, worker, label, eta, start, actor, &focus,
     )?;
     println!(
         "Claimed {} for {worker} (lease {lease_minutes}m{})",
@@ -634,6 +653,25 @@ pub(crate) fn cmd_claim(
         );
     }
     Ok(())
+}
+
+fn milestone_focus(
+    store: &FsStore,
+    cwd: &Path,
+) -> Result<hotsheet_ticketing::settings::MilestoneFocus> {
+    let home = hotsheet_plugins::hotsheet_home();
+    let project = ProvisionalContext::for_dir(cwd, &home);
+    Ok(
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
+            .milestone_focus_for_store(
+                store.root(),
+                Some(
+                    project
+                        .as_ref()
+                        .map_or(cwd, |context| context.project.as_path()),
+                ),
+            )?,
+    )
 }
 
 /// HS2-XYF4YT: under an enabled speculation policy, name each prerequisite awaiting CI
