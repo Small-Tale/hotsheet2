@@ -14791,9 +14791,19 @@ test('enlarges reader description and note text 1.5× with a remembered global t
   await feedback.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'target/visual-captures/hs2-p85gec-reader-large-feedback-wide.png', fullPage: true });
   await page.setViewportSize({ width: 760, height: 900 });
+  // HS2-1KBB8M: capture the settled compact reader, after the outgoing dialog is removed.
+  await expectPhoneLayoutSettled(page);
+  await expect(page.locator('dialog[data-reader-dialog]')).toHaveCount(0);
+  await expect(feedback).toBeVisible();
+  await expect(reader.locator('[data-reader-part="content"]')).toHaveAttribute('data-large-text', 'true');
+  await waitForSettledMotion(page);
   await feedback.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'target/visual-captures/hs2-p85gec-reader-large-feedback-narrow.png', fullPage: true });
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(phoneReaderViews(page)).toHaveCount(0);
+  await expect(page.locator('dialog[data-reader-dialog]:modal')).toHaveCount(1);
+  await expect(reader.getByRole('button', { name: 'Close Ticket Reader' })).toBeVisible();
+  await waitForSettledMotion(page);
   await reader.getByRole('button', { name: 'Close Ticket Reader' }).click();
   await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
   await expect(reader).toHaveAttribute('data-large-text', 'true');
