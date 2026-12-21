@@ -1061,6 +1061,10 @@ fn setup_assets_fingerprint(plugins: &[Plugin]) -> String {
             include_str!("../../../plugins/shared/legacy-ticket-driven-work-v8.md"),
         ),
         (
+            "legacy-ticket-driven-work-v9.md",
+            include_str!("../../../plugins/shared/legacy-ticket-driven-work-v9.md"),
+        ),
+        (
             "legacy-ticket-driven-work.md",
             include_str!("../../../plugins/shared/legacy-ticket-driven-work.md"),
         ),
@@ -1083,6 +1087,10 @@ fn setup_assets_fingerprint(plugins: &[Plugin]) -> String {
         (
             "legacy-workflow-v68.md",
             include_str!("../../../plugins/shared/legacy-workflow-v68.md"),
+        ),
+        (
+            "legacy-workflow-v69.md",
+            include_str!("../../../plugins/shared/legacy-workflow-v69.md"),
         ),
         (
             "requirements-documentation.md",

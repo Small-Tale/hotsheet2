@@ -2851,6 +2851,7 @@ const GUIDANCE_SECTIONS: &[GuidanceSection] = &[
             include_str!("../../../plugins/shared/legacy-ticket-driven-work-v6.md"),
             include_str!("../../../plugins/shared/legacy-ticket-driven-work-v7.md"),
             include_str!("../../../plugins/shared/legacy-ticket-driven-work-v8.md"),
+            include_str!("../../../plugins/shared/legacy-ticket-driven-work-v9.md"),
         ],
     },
     GuidanceSection {
@@ -3622,7 +3623,7 @@ fn managed_workflow_body(contents: &str) -> Option<String> {
 }
 
 /// Exact managed workflow bodies a project may hold from earlier writers: the v64 body
-/// (HS2-SZA1KH), the ai-playbook v65, v67 and v68 bodies, and the current body, each
+/// (HS2-SZA1KH), the ai-playbook v65, v67, v68 and v69 bodies, and the current body, each
 /// unrendered or rendered with a push policy (HS2-8HCBA1). Upgrade only those; any
 /// other text at a migratable version is a project customization and is preserved.
 fn known_previous_workflow(installed: &str, bundled: &str) -> bool {
@@ -3634,6 +3635,7 @@ fn known_previous_workflow(installed: &str, bundled: &str) -> bool {
         include_str!("../../../plugins/shared/legacy-workflow-v65.md"),
         include_str!("../../../plugins/shared/legacy-workflow-v67.md"),
         include_str!("../../../plugins/shared/legacy-workflow-v68.md"),
+        include_str!("../../../plugins/shared/legacy-workflow-v69.md"),
         bundled,
     ]
     .into_iter()
@@ -6128,6 +6130,29 @@ args = ["--path", "{{store}}"]
                 LEGACY_POLICY,
                 &format!("{POLICY_BEGIN}\n{}\n{POLICY_END}", policy.wording()),
             );
+        assert_refreshes_workflow_and_preserves_customization(&previous);
+    }
+
+    #[test]
+    fn hs2_5tjnth_refreshes_exact_v69_and_rendered_v70_workflow_bodies() {
+        let policy = PushPolicy::PerTicket;
+        let previous = include_str!("../../../plugins/shared/legacy-workflow-v69.md");
+        let rendered = previous
+            .replace(
+                "<!-- hotsheet-instructions-version: 69 -->",
+                "<!-- hotsheet-instructions-version: 70 -->",
+            )
+            .replace(
+                LEGACY_POLICY,
+                &format!("{POLICY_BEGIN}\n{}\n{POLICY_END}", policy.wording()),
+            );
+        for body in [previous, &rendered] {
+            assert_refreshes_workflow_and_preserves_customization(body);
+        }
+    }
+
+    fn assert_refreshes_workflow_and_preserves_customization(previous: &str) {
+        let policy = PushPolicy::PerTicket;
         let installed = crate::builtin_plugins()
             .into_iter()
             .find(|plugin| plugin.id() == "codex")
@@ -6135,9 +6160,10 @@ args = ["--path", "{{store}}"]
             .with_push_policy(&policy.skill_wording(), policy.wording());
         let current = installed.instructions_body().trim_end();
         assert!(current.contains("Provisional dependents (opt-in)"));
+        assert!(current.contains("Local testing when CI is unavailable"));
         assert_eq!(
             marked_version(current, INSTRUCTIONS_VERSION_PREFIX),
-            Some(70)
+            Some(71)
         );
 
         let store = tempfile::tempdir().unwrap();
@@ -6218,6 +6244,21 @@ args = ["--path", "{{store}}"]
 
     #[test]
     fn hs2_fbhj95_refresh_upgrades_only_the_exact_v7_ticket_workflow() {
+        assert_refresh_upgrades_ticket_workflow(
+            include_str!("../../../plugins/shared/legacy-ticket-driven-work-v7.md"),
+            7,
+        );
+    }
+
+    #[test]
+    fn hs2_cxn6nn_refresh_upgrades_the_exact_v9_ticket_workflow() {
+        assert_refresh_upgrades_ticket_workflow(
+            include_str!("../../../plugins/shared/legacy-ticket-driven-work-v9.md"),
+            9,
+        );
+    }
+
+    fn assert_refresh_upgrades_ticket_workflow(legacy: &str, version: u64) {
         let store = tempfile::tempdir().unwrap();
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
@@ -6225,11 +6266,13 @@ args = ["--path", "{{store}}"]
         let path = root.join("AGENTS.md");
         let fresh = std::fs::read_to_string(&path).unwrap();
         let current = include_str!("../../../plugins/shared/ticket-driven-work.md").trim();
-        let legacy = include_str!("../../../plugins/shared/legacy-ticket-driven-work-v7.md").trim();
+        let legacy = legacy.trim();
         assert!(fresh.contains(current));
-        let specifics = "<!-- hotsheet:begin specifics=ticket-driven-work v=7 -->\nLocal policy.\n<!-- hotsheet:end specifics=ticket-driven-work -->";
+        let specifics = format!(
+            "<!-- hotsheet:begin specifics=ticket-driven-work v={version} -->\nLocal policy.\n<!-- hotsheet:end specifics=ticket-driven-work -->"
+        );
         let with_specifics =
-            |body| guidance_with_specifics(body, "ticket-driven-work", Some(specifics));
+            |body| guidance_with_specifics(body, "ticket-driven-work", Some(&specifics));
         let stock = with_specifics(legacy);
         let customized_body =
             legacy.replace("## Ticket-Driven Work", "## Local Ticket-Driven Work");
@@ -6237,7 +6280,7 @@ args = ["--path", "{{store}}"]
         assert_ne!(customized, stock);
         let enabled = HashSet::from(["codex".to_owned()]);
 
-        // HS2-762WT3: the customized v7 heading merges into the current version.
+        // HS2-762WT3: the customized older heading merges into the current version.
         let local_current = current.replace("## Ticket-Driven Work", "## Local Ticket-Driven Work");
         let merged = with_specifics(&local_current);
         assert_ne!(merged, with_specifics(current));
@@ -6253,7 +6296,7 @@ args = ["--path", "{{store}}"]
                 let refreshed = std::fs::read_to_string(&path).unwrap();
                 assert!(
                     refreshed == expected,
-                    "{kind} v7 refresh changed the wrong guidance"
+                    "{kind} v{version} refresh changed the wrong guidance"
                 );
             }
         }

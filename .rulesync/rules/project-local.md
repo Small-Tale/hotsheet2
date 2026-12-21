@@ -81,17 +81,11 @@ checks and the green covering main CI run in the completion note. A Platforms
 run is never a ticket's CI gate. See the workflow skill and
 `docs/29-affected-local-verification.md`.
 
-**CI outage fallback (HS2-8C276F).** When the maintainer or provider reports
-that CI is unavailable, or required runs cannot be started or checked because
-CI is unavailable, automatically verify on the current machine only. Run
-`scripts/check.sh --host-only` for all affected checks that fit the host OS and
-architecture. The CI First time limit does not apply. Skip remote CI and checks
-for non-local platforms, including cross-target checks. Record the outage,
-exact tree, local results and omitted platforms. Host results are the
-verification evidence during the outage.
-Keep publication safeguards and any technical gate that requires an actual CI
-run. A failed or pending run follows the normal strategy. Resume the configured
-strategy when CI is available again. See `docs/34-development-strategies.md`.
+**CI outage fallback (HS2-8C276F).** Follow the shared outage workflow. Run
+`scripts/check.sh --host-only`, omit cross-target checks, and waive the CI First
+time limit. Record the exact tree. Keep publication safeguards and technical
+gates requiring actual CI. Resume the configured strategy when CI returns. See
+`docs/34-development-strategies.md`.
 
 Tests use isolated homes, data directories, servers, and browser fixtures;
 build artifacts once per suite and wait for events or state rather than fixed

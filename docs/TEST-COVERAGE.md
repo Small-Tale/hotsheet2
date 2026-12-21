@@ -1950,6 +1950,17 @@ bodies upgrade while a customized v65 body is preserved
 HS2-5BNWVN verifies that setup installs provisional-dependent guidance, refresh upgrades
 the exact v1.10.0 rendered body and is idempotent, and restoring a customized body preserves it
 (`crates/hotsheet-plugins/src/setup.rs # hs2_5bnwvn_refreshes_exact_v69_and_preserves_a_customized_workflow`).
+HS2-5TJNTH, HS2-CXN6NN and HS2-AETN0N pin ai-playbook v1.12.0 and cover the exact
+v69 and rendered v70 workflow upgrades, v9 ticket-work migration, nested project
+specifics, local customization and repeated setup refresh
+(`crates/hotsheet-plugins/src/setup.rs # hs2_5tjnth_refreshes_exact_v69_and_rendered_v70_workflow_bodies,
+hs2_cxn6nn_refresh_upgrades_the_exact_v9_ticket_workflow`).
+`scripts/instruction-policy.test.mjs` pins the installed Kerf grammar pointer,
+self-contained feedback requests, the two selected v2 review-skill mirrors and
+the combined upstream outage workflow and project-specific local gate policy.
+`scripts/sync-ai-playbook.test.mjs` checks the example lock and embedded snapshots
+at the same reviewed source revision. The live AI-for-human intake remains a
+manual witness in `docs/manual-test-plan.md` (HS2-BZQ5V6).
 HS2-2KNVV0 pins the launched MCP child's machine home and actor identity in
 Codex's isolated config and Claude's temporary config. The real-process CLI
 regression `hs2_2knvv0_mcp_child_cli_registers_only_in_its_pinned_home` runs with

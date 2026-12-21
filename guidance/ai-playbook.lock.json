@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "repository": "https://github.com/Small-Tale/ai-playbook.git",
-  "commit": "093e812b0ebde7b3e094d7d0b1287db225c274b8",
-  "release": "v1.11.0",
+  "commit": "8545fa115135847627382c8ad61196bdd3fe10e6",
+  "release": "v1.12.0",
   "rules": [
     {
       "name": "hotsheet-ticket-driven-work",
       "path": "rules/hotsheet-ticket-driven-work.md",
-      "version": 9,
-      "sha256": "3b5ad2e55f7d23a436e238d38d93761bc65c901a885dcbb1d9ce651fe4ff399c"
+      "version": 10,
+      "sha256": "cf4eb4cfc0c43c2bdffe93785a9d4a6160c394c910a22424452024f673797d85"
     },
     {
       "name": "hotsheet-testing-philosophy",
@@ -31,8 +31,8 @@
     {
       "name": "hotsheet-workflow",
       "path": "rules/hotsheet-workflow.md",
-      "version": 69,
-      "sha256": "8ef0742f50867d35c067243264bf5444a15131b3afb4ca98667af48d53bb8621"
+      "version": 70,
+      "sha256": "de50adc0e19e09b396b4d57b509aeaefe4d9a7162dbeb5ce1cd51cd273d5a779"
     }
   ]
 }

@@ -79,17 +79,11 @@ checks and the green covering main CI run in the completion note. A Platforms
 run is never a ticket's CI gate. See the workflow skill and
 `docs/29-affected-local-verification.md`.
 
-**CI outage fallback (HS2-8C276F).** When the maintainer or provider reports
-that CI is unavailable, or required runs cannot be started or checked because
-CI is unavailable, automatically verify on the current machine only. Run
-`scripts/check.sh --host-only` for all affected checks that fit the host OS and
-architecture. The CI First time limit does not apply. Skip remote CI and checks
-for non-local platforms, including cross-target checks. Record the outage,
-exact tree, local results and omitted platforms. Host results are the
-verification evidence during the outage.
-Keep publication safeguards and any technical gate that requires an actual CI
-run. A failed or pending run follows the normal strategy. Resume the configured
-strategy when CI is available again. See `docs/34-development-strategies.md`.
+**CI outage fallback (HS2-8C276F).** Follow the shared outage workflow. Run
+`scripts/check.sh --host-only`, omit cross-target checks, and waive the CI First
+time limit. Record the exact tree. Keep publication safeguards and technical
+gates requiring actual CI. Resume the configured strategy when CI returns. See
+`docs/34-development-strategies.md`.
 
 Tests use isolated homes, data directories, servers, and browser fixtures;
 build artifacts once per suite and wait for events or state rather than fixed
@@ -288,19 +282,19 @@ Any project with a rendered interface keeps a UI conventions document. It points
 
 <!-- hotsheet:end section=testing-philosophy -->
 
-<!-- hotsheet:begin section=ticket-driven-work v=9 -->
+<!-- hotsheet:begin section=ticket-driven-work v=10 -->
 
 ## Ticket-Driven Work
 
-The Hot Sheet workflow owns lifecycle, claims, phases/ETAs, follow-ups, feedback and completion (HS2-B39GQ9). This rule adds:
+Hot Sheet workflow owns lifecycle, claims, phases/ETAs, follow-ups, feedback and completion (HS2-B39GQ9).
 
-- Only a live claim signals activity; `claim_count` counts past attempts.
-- Before feedback, check open tickets and code. Status reports, release waits and sandbox blockers are regular notes. Close tickets you created yourself; show visual tradeoffs with captures and `CHOICE` options.
-- Re-read the whole ticket and new notes before every action; quote the note acted on in your result.
+- Only live claims signal activity. `claim_count` counts past attempts.
+- Check open tickets and code before feedback. Use `feedback_needed` for maintainer `CHOICE`. Restate every `CHOICE N: <question>` with all options listed. Never cite note IDs/ULIDs. Status, release waits and sandbox blockers use regular notes. Close tickets you created. Use captures and `CHOICE` options for visual tradeoffs.
+- Re-read the whole ticket and new notes before each action. Quote the acted-on note in your result.
 - Preserve scope and neighboring behavior/appearance; ticket collateral changes separately. Open named attachments, reference art, prior implementations and other projects before designing.
 - Measure before performance/architecture restructuring; record the justification and close as not worth it when the number is small.
-- Record `activity` at meaningful subtask start/finish, including repeated/reversed transitions. Keep conclusions/decisions/recommendations in regular Markdown notes, optionally linked from activity.
-- AI activity writes include a plain one-line outcome `note_summary`, preferably under 80 characters; details belong in the body.
+- Record `activity` at meaningful subtask starts/finishes, including repeats/reversals. Keep conclusions/decisions/recommendations in regular Markdown notes, optionally linked from activity.
+- AI activity writes need a plain one-line outcome `note_summary` (preferably under 80 characters). Put details in the body.
 - Multiline CLI notes use `--note-file <path>` or `--note-file -` with real newlines; `--allow-literal-backslash-n` is only for intentional literal escapes.
 
 <!-- hotsheet:end section=ticket-driven-work -->
@@ -315,7 +309,7 @@ If the ticket has a problem or design image, capture the corresponding after sta
 
 <!-- hotsheet:end section=visual-qa -->
 
-<!-- hotsheet-instructions-version: 69 -->
+<!-- hotsheet-instructions-version: 70 -->
 
 ## Hot Sheet — ticket workflow
 
@@ -338,17 +332,18 @@ Hot Sheet tickets are plain files. The CLI and `hotsheet_*` MCP tools work headl
 - Integrate side-branch, worktree and delegated work on the shipping branch, required PR or `merge-pending/` branch before completion. The owner verifies integration, `git branch --contains <sha>`, push and required gates on the integrated result. Record integrated commits before removing the worktree. On failure leave Started and note branch, worktree and commit. Stage only your own named paths in shared checkouts. Inspect the staged diff.
 - **Commit refreshed agent guidance separately (HS2-49PC8Z).** After setup, refresh or guidance changes and at ticket boundaries, check staged, unstaged and new agent files (instructions, skills, MCP, Rulesync and plugin files). Review the full additions before staging. Refuse the guidance commit if you find secrets, machine-local paths, or local-only files such as `settings.local.json`. Report the path and reason without quoting sensitive values. Stage only reviewed paths by name, check the staged diff again, and make a dedicated guidance commit with a clear subject. Leave unrelated staged work intact and push per project policy.
 - **Completed work is always on the remote.** A ticket whose commit is not yet on the shipping branch completes only when the commit is reachable from remote branch `merge-pending/<SLUG>[-<label>]`, `<SLUG>` being the ticket whose completion retires it (a batch uses its integration ticket); the note names branch, commit and integration ticket. Review those commits for secrets, customer data and machine-local paths before pushing. Integrate `merge-pending/` by merge or cherry-pick, never rebase or force-push; the integration ticket deletes it once its commits are on the shipping branch. Shipping-branch work follows the push policy.
-- **Final remote CI exception:** after local gates pass and the integrated commit is pushed, leave Started in `final_testing`, record commit/run, release and take ready work (`claim-next` skips the ticket). Reclaim it when CI resolves and complete only after green covering CI. Fix related failures. File prioritized bugs for independent ones. Local gates, integration and push remain mandatory.
+- **Final remote CI exception:** when CI is available, after local gates pass and the integrated commit is pushed, leave Started in `final_testing`, record commit/run, release and take ready work (`claim-next` skips the ticket). Reclaim it when CI resolves and complete only after green covering CI. Fix related failures. File prioritized bugs for independent ones.
 - **Provisional dependents (opt-in) (HS2-5BNWVN).** With a committed speculation policy, a dependent may start while its `final_testing` prerequisite has a recorded `CI gate commit` reachable from the shipping branch and a pending covering gate. Record both. Run its own ticket and integration gates. Complete only after base confirmation. On red, mark it at risk and repair the prerequisite first. Reverify after rebasing onto the fix or in the next covering run, or explicitly reopen it. Keep the record. Use gate events without polling.
-- **Use the full-suite CI run as the shared batch gate.** Record `CI gate commit: <full 40-character SHA>` in each waiting ticket. Require a green shipping-branch push run containing that commit. Attribute red from changes since last green and failing checks, then repair or file an independent bug. Keep affected local gates. Avoid local last-green markers and full-suite repeats per ticket.
+- **Use the full-suite CI run as the shared batch gate.** When CI is available, record `CI gate commit: <full 40-character SHA>` in each waiting ticket. Require a green shipping-branch push run containing that commit. Attribute red from changes since last green and failing checks, then repair or file an independent bug. Keep affected local gates. Avoid local last-green markers and full-suite repeats per ticket.
+- **Local testing when CI is unavailable (AIP-PHFRK2).** If CI is unconfigured, disabled, or inaccessible, automatically run affected checks only on the current machine's OS and architecture. Skip CI and non-local platforms. Record the reason, tested platform, results and skipped coverage. Complete after passing local gates and verifying integration and the required push. Pending or failed CI follows normal CI rules.
 **Pushing is up to this repository.** Follow whatever push/PR/review conventions this project
 already uses; this default guidance does not require or forbid pushing on its own.
 
-<!-- hotsheet:begin section=kerf-ui-interaction-defaults v=2 -->
+<!-- hotsheet:begin section=kerf-ui-interaction-defaults v=3 -->
 
 ## Kerf UI Interaction Defaults
 
-Kerf owns the binding consumer house grammar at `node_modules/@kerfjs/ui/docs/interaction-conventions.md` (from `@kerfjs/ui@5.0.0-beta.118`, relative to the installing package). Unrecorded departures are defects, whoever requested them.
+Kerf owns the binding consumer house grammar at `node_modules/@kerfjs/ui/docs/interaction-conventions.md` in the installing package. Unrecorded departures are defects, whoever requested them.
 
 - After `kerf-ui-usage` retrieval, read the installed grammar before planning screens/toolbars/lists/dialogs/editors. It governs chrome/hierarchy, actions/feedback/dialogs, selection, editing/autosave/continuity, latency, responsive/platform/roles and composition review. Name applicable sections in preliminary thoughts; carry their nouns into region plans/tests.
 - UI conventions docs link the installed path and keep only local decisions/deviations. Retire copied grammar, philosophy sections, rejection lists and lesson tables in favor of the pointer.

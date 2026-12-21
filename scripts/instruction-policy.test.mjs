@@ -196,6 +196,46 @@ test('HS2-DKSN1H installs the selected playbook skills in both tool mirrors', RO
   }
 });
 
+test('HS2-AETN0N installs the v2 human-request attribution rule in both review skills', ROOT_TEST_OPTIONS, () => {
+  for (const dir of ['.claude', '.agents']) {
+    const skill = read(`${dir}/skills/ui-ux-review/SKILL.md`).replace(/\s+/g, ' ');
+    assert.match(skill, /<!-- ai-playbook:skill name=ui-ux-review v=2 -->/);
+    assert.match(
+      skill,
+      /When a person requested the review \(including intake of their review ticket\), create each finding's ticket with `on_behalf_of: human` \(CLI `--on-behalf-of human`\)/,
+    );
+    assert.match(skill, /a review nobody requested files plain AI tickets/);
+  }
+});
+
+test(
+  'HS2-5TJNTH points Kerf guidance at the installing package without a fixed grammar version',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const agents = read('AGENTS.md');
+    const section = agents
+      .split('<!-- hotsheet:begin section=kerf-ui-interaction-defaults v=3 -->')[1]
+      ?.split('<!-- hotsheet:end section=kerf-ui-interaction-defaults -->')[0];
+    assert.ok(section);
+    assert.match(section, /`node_modules\/@kerfjs\/ui\/docs\/interaction-conventions\.md` in the installing package/);
+    assert.doesNotMatch(section, /@kerfjs\/ui@/);
+  },
+);
+
+test(
+  'HS2-CXN6NN keeps self-contained feedback requests in the pinned and generated guidance',
+  ROOT_TEST_OPTIONS,
+  () => {
+    for (const file of ['plugins/shared/ticket-driven-work.md', 'AGENTS.md']) {
+      const body = read(file);
+      assert.match(body, /<!-- hotsheet:begin section=ticket-driven-work v=10 -->/);
+      assert.match(body, /Use `feedback_needed` for maintainer `CHOICE`/);
+      assert.match(body, /Restate every `CHOICE N: <question>` with all options listed/);
+      assert.match(body, /Never cite note IDs\/ULIDs/);
+    }
+  },
+);
+
 test('HS2-XJRJ9Z keeps the reviewed local guidance once in generated instructions', ROOT_TEST_OPTIONS, () => {
   const agents = read('AGENTS.md');
   const local = read('.rulesync/rules/project-local.md')
@@ -279,12 +319,13 @@ test('HS2-ZGS7JP the CI First deviation keeps the push protections and attribute
   }
 });
 
-test('HS2-8C276F switches to host-only verification during a CI outage and restores the configured strategy', ROOT_TEST_OPTIONS, () => {
-  for (const file of ['.rulesync/rules/project-local.md', 'AGENTS.md', 'docs/34-development-strategies.md']) {
-    const source = read(file);
-    const [, section] = source.split('CI outage fallback (HS2-8C276F)');
-    assert.ok(section, `missing outage policy in ${file}`);
-    const outage = section.split(/\n\n(?:Tests use|HS2-ZACTSP)/)[0].replace(/\s+/g, ' ');
+test(
+  'HS2-8C276F switches to host-only verification during a CI outage and restores the configured strategy',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const docs = read('docs/34-development-strategies.md').split('CI outage fallback (HS2-8C276F)')[1];
+    assert.ok(docs);
+    const outage = docs.split(/\n\nHS2-ZACTSP/)[0].replace(/\s+/g, ' ');
     assert.match(outage, /CI is unavailable/);
     assert.match(outage, /automatically/);
     assert.match(outage, /(?:host|machine's) OS and architecture/);
@@ -294,8 +335,38 @@ test('HS2-8C276F switches to host-only verification during a CI outage and resto
     assert.match(outage, /failed or pending run follows/);
     assert.match(outage, /requires an actual CI\s+run/);
     assert.match(outage, /Resume the configured\s+strategy when CI is available again/);
-  }
-});
+
+    // HS2-5TJNTH: the shared workflow now owns generic outage behavior. Each writer retains it,
+    // while the project's local rule specifies the actual repository command and gate constraints.
+    for (const file of [
+      'AGENTS.md',
+      ...['claude', 'codex', 'antigravity', 'opencode'].map((tool) => `plugins/${tool}/instructions.md`),
+    ]) {
+      const shared = read(file).split('Local testing when CI is unavailable (AIP-PHFRK2)')[1];
+      assert.ok(shared, `missing shared outage workflow in ${file}`);
+      const body = shared.split('\n')[0];
+      assert.match(
+        body,
+        /If CI is unconfigured, disabled, or inaccessible, automatically run affected checks only on the current machine's OS and architecture/,
+      );
+      assert.match(body, /Skip CI and non-local platforms/);
+      assert.match(body, /Record the reason, tested platform, results and skipped coverage/);
+      assert.match(body, /Complete after passing local gates and verifying integration and the required push/);
+      assert.match(body, /Pending or failed CI follows normal CI rules/);
+    }
+    for (const file of ['.rulesync/rules/project-local.md', 'AGENTS.md']) {
+      const local = read(file).split('CI outage fallback (HS2-8C276F)')[1];
+      assert.ok(local, `missing local outage guidance in ${file}`);
+      const body = local.split('\n\nTests use')[0].replace(/\s+/g, ' ');
+      assert.match(body, /Follow the shared outage workflow/);
+      assert.match(body, /Run `scripts\/check\.sh --host-only`, omit cross-target checks/);
+      assert.match(body, /waive the CI First time limit/);
+      assert.match(body, /Record the exact tree/);
+      assert.match(body, /Keep publication safeguards and technical gates requiring actual CI/);
+      assert.match(body, /Resume the configured strategy when CI returns/);
+    }
+  },
+);
 
 test('HS2-8XMVEM scopes the normal CI budget and completion evidence to available CI', ROOT_TEST_OPTIONS, () => {
   for (const file of ['.rulesync/rules/project-local.md', 'AGENTS.md']) {
@@ -310,7 +381,7 @@ test('HS2-8XMVEM scopes the normal CI budget and completion evidence to availabl
     );
     assert.match(
       source,
-      /automatically verify on the current machine only\. Run `scripts\/check\.sh --host-only` for all affected checks/,
+      /Follow the shared outage workflow\. Run `scripts\/check\.sh --host-only`, omit cross-target checks/,
     );
   }
 });

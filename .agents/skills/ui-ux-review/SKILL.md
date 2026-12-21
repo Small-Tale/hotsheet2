@@ -4,7 +4,7 @@ description: Ruthless Principal-Designer UI/UX review of one named screen, flow,
 allowed-tools: Read, Grep, Glob, Bash, Agent
 ---
 
-<!-- ai-playbook:skill name=ui-ux-review v=1 -->
+<!-- ai-playbook:skill name=ui-ux-review v=2 -->
 
 Use this when the maintainer asks to review the UI or UX of a surface, after changing a
 user-facing surface, or as the design half of any UX-affecting change. It applies one fixed
@@ -90,7 +90,10 @@ flow that works in the browser but would break in the shell.
    human's exact component, placement, state, and viewport nouns. Reference the review and the
    date. Group tightly related fixes into one ticket; keep separable ones apart so they can be
    prioritized. A fix that is a taste, brand, or judgment call gets a `FEEDBACK NEEDED` note
-   asking the maintainer before anyone implements it.
+   asking the maintainer before anyone implements it. When a person requested the review
+   (including intake of their review ticket), create each finding's ticket with
+   `on_behalf_of: human` (CLI `--on-behalf-of human`); a review nobody requested files plain
+   AI tickets.
 6. **Do not implement in this pass** unless the maintainer said to. When later asked to apply a
    recommendation, do it under its ticket and re-review the result.
 

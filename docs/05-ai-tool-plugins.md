@@ -260,10 +260,15 @@ are recorded in `guidance/ai-playbook.lock.json`; CI compares them with that exa
 upstream revision. See [snapshot maintenance](../guidance/README.md) for the
 reproducible update and legacy migration process (HS2-46J829, HS2-R5V3AZ).
 
-Default setup and refresh deliver the guidance commit policy and opt-in
-provisional-dependent rules from ai-playbook v1.11.0 (HS2-1GAXK6, HS2-5BNWVN).
-Clean, portable agent guidance changes go into a dedicated commit. Refresh upgrades
-the exact previous workflow and preserves edited managed workflow bodies.
+Default setup and refresh deliver the guidance commit policy, opt-in
+provisional-dependent rules, local testing during CI outages, and self-contained
+maintainer feedback requests from ai-playbook v1.12.0. Clean, portable agent
+guidance changes go into a dedicated commit. Refresh upgrades the exact previous
+workflow and ticket-work sections while preserving project customizations. The
+Hot Sheet 2 Rulesync selection also follows the installed Kerf interaction grammar
+and updates its selected `ui-ux-review` skill to v2, which requires human attribution
+for requested review findings (HS2-1GAXK6, HS2-5BNWVN, HS2-5TJNTH, HS2-CXN6NN,
+HS2-AETN0N).
 
 **Headless guidance commit (HS2-Z752E8).** After setup, refresh, or an explicit
 guidance apply, the CLI prints the review command. Run these commands from the

@@ -3,8 +3,8 @@
   "sources": {
     "small-tale/ai-playbook": {
       "requestedRef": "main",
-      "resolvedRef": "093e812b0ebde7b3e094d7d0b1287db225c274b8",
-      "resolvedAt": "2026-12-03T09:17:42.195Z",
+      "resolvedRef": "8545fa115135847627382c8ad61196bdd3fe10e6",
+      "resolvedAt": "2026-12-21T01:03:32.392Z",
       "skills": {},
       "rules": {
         "conventions-as-code": {
@@ -29,19 +29,19 @@
           "integrity": "sha256-189842a495b663ffd217f740210646b0d445d7cf59b2bde2f0cad9f68785a8cf"
         },
         "hotsheet-ticket-driven-work": {
-          "integrity": "sha256-803fd59706dd4650bf7d800658afd8bde1c59f1f72f3700a994a6707639ff712"
+          "integrity": "sha256-4601b5ba93013f517dc90480b6e6e79928fa86a9bbf9004d162aa460a6a4c5ed"
         },
         "hotsheet-visual-qa": {
           "integrity": "sha256-b0be3c53b0b519eff3894bfb34c33ba3fc3fd4226acf59db72efe9e8248b0963"
         },
         "hotsheet-workflow": {
-          "integrity": "sha256-77488966583b3c93f3eb9130c10137d757206881761f6ec45d800a783b773496"
+          "integrity": "sha256-1b1106c80d03377bdedac46712d39312b09eb13c0bb0dad4752565817164dc92"
         },
         "kerf-ui-catalog-demos": {
           "integrity": "sha256-38347047855e63f300e5e65bb6f28b3165f3b594231edfb5a0f0ffbb6b1dba09"
         },
         "kerf-ui-interaction-defaults": {
-          "integrity": "sha256-2aa11a0dc80ae8802b6e6a4a3448781fc8e506a1dc8e5c8afc2191a23f6c6aa3"
+          "integrity": "sha256-153b04fc9fa8be3d3cb909d41df9cea06ffd7cf5420e1ce85da2174167ec2800"
         },
         "kerf-ui-upgrades": {
           "integrity": "sha256-20a29e8a03c16e62f362541eb3ae12421b3ffc53e411d110a8b42287c8796339"
