@@ -192,7 +192,7 @@ async function sampleRowsFromNextKey(page: Page) {
             rows: document.querySelectorAll('[data-component="ticket-list"] [data-action="select-ticket-row"]').length,
             passes: probe.__hotsheetRenderMetrics?.snapshot().passes ?? -1,
           });
-          if (at < 1_000) requestAnimationFrame(sample);
+          if (at < 150) requestAnimationFrame(sample);
         };
         sample();
       },
@@ -203,26 +203,35 @@ async function sampleRowsFromNextKey(page: Page) {
 const rowSamples = (page: Page) => page.evaluate(() => (window as SamplingWindow).__rowSamples ?? []);
 
 test('the first keystroke paints the field and leaves the list until the typing pause', async ({ page }) => {
+  await page.clock.install();
   const { searched, search } = await mockProject(page);
+  // HS2-FH88FS: advance the actual field and list through the virtual pre-pause frames,
+  // independently of how many animation frames the host can render in 150 ms of wall time.
+  await page.clock.pauseAt(Date.now() + 60_000);
   // HS2-47Q9PX: project startup can still be applying saved views after the first rows paint.
   // Arm the global render counter once the startup requests have settled.
   await expect(page.locator('[data-component="server-busy-bars"]')).toHaveAttribute('data-visible', 'false');
   await sampleRowsFromNextKey(page);
   await page.keyboard.type('b');
-  // The field paints the typed character at once.
+  // The field paints the typed character while the clock is still paused.
   await expect(search).toHaveText('b');
-  // The pause publishes it and searches; the matching rows (three badges and the sidebar one) replace the list.
-  await expect(ticketRows(page)).toHaveCount(4);
-  await expect(page.locator('[data-ticket-slug="HS2-OTHER1"]')).toHaveCount(0);
-  await expect.poll(() => rowSamples(page).then((samples) => samples.at(-1)?.at ?? 0)).toBeGreaterThan(1_000);
-  const samples = await rowSamples(page);
-  // Inside the 150 ms typing pause the list was never replaced by the searching state.
-  const beforePause = samples.filter((sample) => sample.at < 120);
-  expect(beforePause.length).toBeGreaterThan(2);
+  await page.clock.runFor(149);
+  // The pre-pause samples must include a frame after the keydown capture. No frame may lose rows
+  // to the searching state, and the query must not have been issued yet.
+  const beforePause = await rowSamples(page);
+  expect(beforePause.some((sample) => sample.at > 0)).toBe(true);
   expect(beforePause.every((sample) => sample.rows === rows.length)).toBe(true);
+  await expect(ticketRows(page)).toHaveCount(rows.length);
+  expect(searched).toEqual([]);
   // HS2-HDX7PW: nor did the app render. Kerf beta.158's SearchField binds its empty/non-empty chrome in
   // place (KF-AYTQ2P), so the first character no longer re-renders the whole app.
   expect(beforePause.map((sample) => sample.passes)).toEqual(beforePause.map(() => 0));
+  // Cross the 150 ms typing pause and its immediate search timer, then allow the response to paint.
+  await page.clock.runFor(2);
+  await expect.poll(() => searched).toEqual(['b']);
+  await page.clock.resume();
+  await expect(ticketRows(page)).toHaveCount(4);
+  await expect(page.locator('[data-ticket-slug="HS2-OTHER1"]')).toHaveCount(0);
   expect(searched).toEqual(['b']);
 });
 

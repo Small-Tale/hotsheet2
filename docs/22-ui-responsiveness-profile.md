@@ -527,7 +527,8 @@ Same profile, same machine, load average about 5.5, 2026-12-10, back to back:
 
 The first key now fits well within a frame. `tests/search-typing-coalescing.spec.ts` pins it by
 structure: no app render pass inside the typing pause after the first key. That assertion fails on
-beta.157.
+beta.157. The case uses a paused browser clock to sample the real field and list through the
+150 ms debounce boundary, independently of the host's animation frame cadence (HS2-FH88FS).
 
 ## Typing latency in the AI conversation composer (HS2-Q46GS8)
 
