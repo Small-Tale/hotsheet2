@@ -2308,8 +2308,29 @@ held the reuse `CHOICE`, the dropped step had no step, and nothing was dispatche
 Web create waited on its permission request; nobody answered it, so the Web step was
 never defined. Step 4 failed: the answer was not pushed because the goal stays Not Started
 (HS2-A1M4KN). A second Propose Plan press then created the API ticket under
-`tpl-<operation id>-api` and moved the step. The Codex half is still open: it needs a
-person to answer Codex's permission prompts.
+`tpl-<operation id>-api` and moved the step.
+
+On 2026-12-20, signed-in Codex 0.179.0 passed the remaining Codex trial on macOS using
+the isolated native launcher, the server at `72cb8e2f58e6f157b2adb48b81e7c54b3a7fe0e2`,
+and the web client at `e16e578cd3c55e476d8fa0a42dd407f9c1107ab7`. Three synthetic
+projects used separate stores. CLI validation of the broken copy reported
+`step_after_unknown` and `target_unknown`. The actual Chromium dialog disabled Apply
+until the required text was filled, showed remembered Alpha writes and prompted
+Beta writes, and omitted the false boolean contract step. Applying opened
+ORC-C9P11V with the immutable brief. The real planner found and linked ALP-42EHHA
+as observed, defined its step, and recorded one reuse question and a Proposed
+plan note. The permission card granted the exact Beta write once. The Not Started
+goal's answer returned `feedback_delivery: sent` to the same planner, which read the
+answer and created ALP-VPYAS9 and BET-PP24C5 under the template operation's
+`-build` and `-docs` suffixes. The old Alpha step was removed, its observation
+retained, and the Beta step required the new Alpha ticket with `gates: ci`. Two
+steps remained, with no dropped step, run or placed session. CLI replay returned
+`existing` with the same goal and terminal. Editing the template to version 2 kept
+the original goal brief byte-identical. The synthetic person's other MCP
+permissions were granted once for the reviewed operations. All owned planner,
+server and browser processes stopped, and the isolated authentication copy was
+removed. The current Claude live permission and pushed-answer cases remain open
+because its weekly quota was exhausted.
 
 ### Milestone prerequisites in templates (HS2-QPY06D)
 
