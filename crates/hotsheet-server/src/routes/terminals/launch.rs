@@ -364,17 +364,25 @@ fn terminal_launch(
             format!("plugin '{tool}' does not declare an interactive launch"),
         )
     })?;
-    let program = hotsheet_aitools::launch_safety::resolve_program(&launch.program)
-        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let native_env = match &req.native_auth_profile {
-        Some(alias) => native_profile_env(
-            state,
-            &plugin,
-            alias,
-            &program,
-            hotsheet_aitools::claude_status_line::verify_native_profile,
-        )?,
-        None => Vec::new(),
+    let resolve_program = || {
+        hotsheet_aitools::launch_safety::resolve_program(&launch.program)
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))
+    };
+    // HS2-H5VMV9: only a named profile needs the verified executable before setup.
+    // Ordinary launches validate the requested model/effort before resolving the program.
+    let (native_program, native_env) = match &req.native_auth_profile {
+        Some(alias) => {
+            let program = resolve_program()?;
+            let env = native_profile_env(
+                state,
+                &plugin,
+                alias,
+                &program,
+                hotsheet_aitools::claude_status_line::verify_native_profile,
+            )?;
+            (Some(program), env)
+        }
+        None => (None, Vec::new()),
     };
     let native_dir = native_env
         .iter()
@@ -455,6 +463,10 @@ fn terminal_launch(
         )
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
     }
+    let program = match native_program {
+        Some(program) => program,
+        None => resolve_program()?,
+    };
     let opencode_v2 = plugin
         .manifest
         .session_push
