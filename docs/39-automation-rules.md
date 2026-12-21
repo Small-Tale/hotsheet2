@@ -19,7 +19,7 @@ of at most 20 rules. Each rule has:
 | `enabled` | On by default.                                                                                                                                       |
 | `when`    | A ticket search in the saved-view query language, such as `tag:ux-review` or `type:bug AND NOT has:group`. Empty matches every new ticket.           |
 | `action`  | `{"kind":"instructions","instructions":…,"mode":…}` or `{"kind":"session","command_id":…,"mode":…}`; `mode` is `background` (default) or `terminal`. |
-| `ai_tool` | Optional. Without it, the project's ordered AI tools and their backups are used.                                                                     |
+| `ai_tool` | Optional. If set, only that installed AI tool is used. Without it, the project's ordered AI tools and their backups are used.                        |
 
 Instructions are at most 4,000 characters. `triage`, the kind's name before HS2-V34WMB, is still
 accepted and is stored and returned as `instructions` with a background session, through every
@@ -92,8 +92,13 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
 - **Start.** For each new ticket a rule's search matches, the server starts an AI session through
   the same path as running an AI command on a ticket. A `session` rule uses its saved AI command.
   An `instructions` rule uses an AI command named for the rule; that command is not added to the
-  project's commands, so its session joins no command's run history. Both use the project's ordered tools with their backups (only the rule's AI tool when one is
-  set), and the same claim fence. The session receives the rule's
+  project's commands, so its session joins no command's run history. Both use the project's
+  ordered tools with their backups and the same claim fence. When a rule names an AI tool, it
+  tries that installed tool alone, even if it is outside the configured default and backup order
+  (HS2-FX8FZW). A missing or failed named tool does not fall back. If a saved command's preferred
+  tool differs from the rule's tool, the named tool uses its own saved or manifest model and
+  effort settings. The command's model and effort apply when its preferred tool is the named tool.
+  The session receives the rule's
   instructions or the command's prompt, followed by a line naming the rule and the ticket
   (`$hotsheet` and that line when the command has no prompt). Nothing is created; the matched ticket is the one worked.
 - **No work claim in the background (HS2-0AK8SE).** A background rule session never blocks a

@@ -1808,16 +1808,27 @@ args = ["--synthetic"]
         harness: &Harness,
         request: SessionRequest,
     ) -> (tokio::task::JoinHandle<bool>, String) {
+        let (_, native_id) = request.ticket_id.split_once(':').unwrap();
+        let ticket_id: Ulid = native_id.parse().unwrap();
         let mut events = harness.state.subscribe();
         let state = harness.state.clone();
-        let session = tokio::spawn(async move { start_session(&state, request).await });
+        let mut session = tokio::spawn(async move { start_session(&state, request).await });
         let id = tokio::time::timeout(Duration::from_secs(10), async {
-            loop {
-                match events.recv().await {
-                    Ok(event) if event.kind == "terminal_ai_connection" => return event.id,
-                    Ok(_) | Err(RecvError::Lagged(_)) => {}
-                    Err(RecvError::Closed) => panic!("the change bus closed"),
-                }
+            tokio::select! {
+                result = &mut session => {
+                    let ticket = harness.entry.store.read_ticket(&ticket_id).unwrap();
+                    let notes: Vec<_> = ticket.notes.iter().map(|note| &note.text).collect();
+                    panic!("the rule ended before opening its terminal ({result:?}): {notes:?}");
+                },
+                id = async {
+                    loop {
+                        match events.recv().await {
+                            Ok(event) if event.kind == "terminal_ai_connection" => return event.id,
+                            Ok(_) | Err(RecvError::Lagged(_)) => {}
+                            Err(RecvError::Closed) => panic!("the change bus closed"),
+                        }
+                    }
+                } => id,
             }
         })
         .await
@@ -1925,6 +1936,96 @@ args = ["--synthetic"]
             "a rule's instructions join no command's run history"
         );
         close_rule_terminal(&harness, session, &id).await;
+    }
+
+    /// HS2-FX8FZW: a named installed tool outside the saved order must open the terminal,
+    /// for both instructions and saved-command rules. A missing named tool opens nothing.
+    #[cfg(unix)] // synthetic executable plugins use a POSIX shell (HS2-6EW369)
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_fx8fzw_terminal_rule_honors_an_installed_tool_outside_the_order() {
+        const DEFAULT: &str = "hs2-fx8fzw-default";
+        const EXPLICIT: &str = "hs2-fx8fzw-explicit";
+        let harness = harness_with(|dir, state| {
+            let plugins = fake_terminal_tool(dir, DEFAULT, true);
+            fake_terminal_tool(dir, EXPLICIT, true);
+            state
+                .with_plugin_dirs(vec![plugins])
+                .with_ai_tool_discovery(Duration::from_secs(3600), |_, _, _| {
+                    [DEFAULT, EXPLICIT]
+                        .into_iter()
+                        .map(|tool| hotsheet_plugins::AiToolDescriptor {
+                            id: tool.into(),
+                            display_name: tool.into(),
+                            ..Default::default()
+                        })
+                        .collect()
+                })
+        });
+        Settings::for_project(&harness.code)
+            .set(
+                "ai.defaults",
+                serde_json::json!({"tool": [DEFAULT]}),
+                hotsheet_ticketing::Scope::Local,
+            )
+            .unwrap();
+        set_commands(&harness);
+        for saved_command in [false, true] {
+            let ticket = create(&harness, "Synthetic intake in a terminal", &["ux-review"]);
+            let mut request = terminal_request(&harness, &ticket);
+            if !saved_command {
+                request.command = SessionCommand::Instructions;
+            }
+            request.tool = Some(EXPLICIT.into());
+            let (session, id) = open_rule_terminal(&harness, request).await;
+            assert_eq!(
+                recorded(&harness, &id).await,
+                ["--synthetic", "--prompt", "Split it into tickets."]
+            );
+            assert!(
+                wait_for(|| notes_with(
+                    &harness,
+                    &ticket.id,
+                    &format!("started an AI session ({EXPLICIT}) in a new terminal")
+                ) == 1)
+                .await
+            );
+            assert_eq!(
+                notes_with(
+                    &harness,
+                    &ticket.id,
+                    &format!("started an AI session ({DEFAULT})")
+                ),
+                0
+            );
+            let after = harness.entry.store.read_ticket(&ticket.id).unwrap();
+            assert_eq!((after.status, after.claimed_by), (Status::NotStarted, None));
+            close_rule_terminal(&harness, session, &id).await;
+        }
+        let ticket = create(
+            &harness,
+            "Synthetic intake with missing tool",
+            &["ux-review"],
+        );
+        let request = SessionRequest {
+            tool: Some("hs2-fx8fzw-missing".into()),
+            ..terminal_request(&harness, &ticket)
+        };
+        start_session(&harness.state, request).await;
+        assert_eq!(
+            notes_with(&harness, &ticket.id, "`ai_provider_unavailable`"),
+            1
+        );
+        let axum::Json(terminals) = crate::list_terminals(State(harness.state.clone())).await;
+        assert!(terminals.is_empty());
+        assert!(
+            harness
+                .entry
+                .store
+                .read_ticket(&ticket.id)
+                .unwrap()
+                .claimed_by
+                .is_none()
+        );
     }
 
     /// A push adapter standing in for a tool's session, recording each prompt.

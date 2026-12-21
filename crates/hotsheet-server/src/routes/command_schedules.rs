@@ -501,12 +501,9 @@ pub(crate) async fn ticket_command(
         CommandSource::Inline(command) if command.kind == CommandKind::Ai => *command,
         CommandSource::Inline(_) => return Err("command_unavailable"),
     };
-    let candidates = command_providers(state, &settings, &command)
+    let candidates = command_providers(state, &settings, &command, tool)
         .await
-        .map_err(|_| "ai_provider_unavailable")?
-        .into_iter()
-        .filter(|candidate| tool.is_none_or(|tool| candidate.tool.eq_ignore_ascii_case(tool)))
-        .collect();
+        .map_err(|_| "ai_provider_unavailable")?;
     Ok(TicketCommand {
         checkout,
         settings,
@@ -1297,7 +1294,7 @@ pub(crate) fn rule_session_may_start(status: hotsheet_model::Status) -> bool {
 }
 
 async fn deliver_one(state: &AppState, target: DeliveryTarget<'_>) -> DeliveryAttempt {
-    let candidates = match command_providers(state, target.settings, target.command).await {
+    let candidates = match command_providers(state, target.settings, target.command, None).await {
         Ok(candidates) => candidates,
         Err(error) => return DeliveryFailure::from_api("ai_provider_unavailable", error),
     };
@@ -4789,6 +4786,154 @@ mod tests {
         .unwrap();
         let qualified = format!("{}:{}", multistore::store_url_id(store), ticket.id);
         (ticket, qualified)
+    }
+
+    #[tokio::test]
+    async fn hs2_fx8fzw_background_rule_honors_an_installed_tool_outside_the_order() {
+        use hotsheet_model::Status;
+        for saved_command in [false, true] {
+            let (root, state, checkout, settings, store) = fixture();
+            let state = state
+                .with_machine_home(root.path().join("machine"))
+                .with_checkout_registry(root.path().join("checkouts.json"));
+            if saved_command {
+                settings
+                    .set(
+                        "ai.defaults",
+                        json!({
+                            "tool": ["codex"],
+                            "providers": {
+                                "claude": {"model": "backup-model", "effort": "medium", "permission_mode": "ask"}
+                            }
+                        }),
+                        Scope::Local,
+                    )
+                    .unwrap();
+                settings
+                    .set(
+                        "commands",
+                        json!([{"id": "daily-summary", "title": "Daily summary", "kind": "ai",
+                                "tool": "codex", "model": "codex-model", "effort": "high"}]),
+                        Scope::Local,
+                    )
+                    .unwrap();
+            }
+            // With no saved default, discovery chooses Codex first. The named Claude is
+            // installed but outside both that inferred order and the explicit order above.
+            let backend = ScheduledFakeDrive::default();
+            let state = with_scheduled_backend(state, backend.clone());
+            let (ticket, qualified) = ticket_in_status(&store, Status::Backlog);
+            let source = if saved_command {
+                CommandSource::Saved("daily-summary")
+            } else {
+                CommandSource::Inline(Box::new(crate::automation::rule_command(
+                    "intake", "Intake",
+                )))
+            };
+            let (start, turn) = start_ai_session_for_ticket(
+                &state,
+                &checkout,
+                source,
+                &qualified,
+                &ticket.slug,
+                Some("claude"),
+                "Process the synthetic intake.",
+            )
+            .await;
+            assert_eq!(
+                start,
+                TicketSessionStart::Started {
+                    tool: "claude".into()
+                }
+            );
+            tokio::time::timeout(std::time::Duration::from_secs(5), turn.unwrap())
+                .await
+                .expect("the rule turn ends")
+                .unwrap();
+            assert_eq!(
+                backend.turns.lock().unwrap().as_slice(),
+                ["Process the synthetic intake."]
+            );
+            let preparations = backend.preparations.lock().unwrap();
+            assert_eq!(preparations.len(), 1);
+            let (tool, model, effort, claim, permission) = &preparations[0];
+            assert_eq!(tool, "claude");
+            assert_eq!(model.as_deref(), saved_command.then_some("backup-model"));
+            assert_eq!(effort.as_deref(), saved_command.then_some("medium"));
+            assert_eq!(permission.as_deref(), saved_command.then_some("ask"));
+            assert_eq!(*claim, None);
+            let after = store.read_ticket(&ticket.id).unwrap();
+            assert_eq!((after.status, after.claimed_by), (Status::Backlog, None));
+        }
+    }
+
+    #[tokio::test]
+    async fn hs2_fx8fzw_background_rule_falls_back_only_without_an_explicit_tool() {
+        use hotsheet_model::Status;
+        for (tool, expected, prepared) in [
+            (
+                Some("missing"),
+                TicketSessionStart::Failed {
+                    reason: "ai_provider_unavailable",
+                },
+                vec![],
+            ),
+            (
+                Some("codex"),
+                TicketSessionStart::Failed {
+                    reason: "ai_handoff_failed",
+                },
+                vec!["codex"],
+            ),
+            (
+                None,
+                TicketSessionStart::Started {
+                    tool: "claude".into(),
+                },
+                vec!["codex", "claude"],
+            ),
+        ] {
+            let (_root, state, checkout, settings, store) = fixture();
+            configure_backup(&settings, "codex");
+            let backend = ScheduledFakeDrive {
+                fail_provider: Some("codex"),
+                ..Default::default()
+            };
+            let state = with_scheduled_backend(state, backend.clone());
+            let (ticket, qualified) = ticket_in_status(&store, Status::NotStarted);
+            let (start, turn) = start_ai_session_for_ticket(
+                &state,
+                &checkout,
+                CommandSource::Inline(Box::new(crate::automation::rule_command(
+                    "intake", "Intake",
+                ))),
+                &qualified,
+                &ticket.slug,
+                tool,
+                "Process the synthetic intake.",
+            )
+            .await;
+            assert_eq!(start, expected);
+            if let Some(turn) = turn {
+                tokio::time::timeout(std::time::Duration::from_secs(5), turn)
+                    .await
+                    .expect("the rule turn ends")
+                    .unwrap();
+                assert_eq!(backend.turns.lock().unwrap().len(), 1);
+            } else {
+                assert!(backend.turns.lock().unwrap().is_empty());
+            }
+            let preparations = backend.preparations.lock().unwrap();
+            assert_eq!(
+                preparations
+                    .iter()
+                    .map(|record| record.0.as_str())
+                    .collect::<Vec<_>>(),
+                prepared
+            );
+            let after = store.read_ticket(&ticket.id).unwrap();
+            assert_eq!((after.status, after.claimed_by), (Status::NotStarted, None));
+        }
     }
 
     /// HS2-7P7ZXK: an automation rule's background session starts on a new Backlog ticket
