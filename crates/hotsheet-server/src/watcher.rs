@@ -1636,46 +1636,84 @@ pub(crate) fn spawn_repository_watcher(
     )
 }
 
-/// Folder checkouts have milestone settings too (HS2-ZAF8AV). Watch the project root for
-/// creation/replacement of the settings directory and the directory for atomic file writes.
-/// The repository and registry monitors belong to Git checkouts.
+/// Folder checkouts have milestone settings too (HS2-ZAF8AV). Observe creation/replacement
+/// of the settings directory and atomic settings file writes. The repository and registry
+/// monitors belong to Git checkouts.
 fn run_folder_milestone_settings_monitor(
     root: std::path::PathBuf,
     _checkout_id: String,
     signals: RepositoryMonitorSignals,
     stop: std::sync::mpsc::Receiver<()>,
 ) {
-    use hotsheet_jobs::watch::{BackgroundWatcher, RecursiveMode::NonRecursive};
+    run_folder_milestone_settings_monitor_with(
+        root,
+        signals,
+        stop,
+        cfg!(windows),
+        Box::new(hotsheet_jobs::watch::PathWatcher::start),
+    );
+}
+
+fn run_folder_milestone_settings_monitor_with(
+    root: std::path::PathBuf,
+    signals: RepositoryMonitorSignals,
+    stop: std::sync::mpsc::Receiver<()>,
+    recursive_root: bool,
+    start_stream: hotsheet_jobs::watch::StartStream,
+) {
+    use hotsheet_jobs::watch::{
+        BackgroundWatcher,
+        RecursiveMode::{NonRecursive, Recursive},
+        WatchStatus,
+    };
     use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
 
     let Some(settings) = signals.milestone_settings else {
         return;
     };
     let directory = root.join(".hotsheet2");
+    // HS2-X7GSRS: Windows denies a checkout rename while a descendant directory handle is
+    // open, even with delete sharing. A recursive native root watch uses one root handle
+    // and observes settings creation/replacement and writes without opening the descendant.
+    // Other platforms keep the nonrecursive root and rearm the settings-directory watch.
     let identity = || {
-        directory
-            .is_dir()
+        (!recursive_root && directory.is_dir())
             .then(|| watched_directory_identity(&directory))
             .flatten()
     };
     let mut watched = identity();
-    let mut paths = vec![(root.as_path(), NonRecursive)];
+    let mut paths = vec![(
+        root.as_path(),
+        if recursive_root {
+            Recursive
+        } else {
+            NonRecursive
+        },
+    )];
     if watched.is_some() {
         paths.push((directory.as_path(), NonRecursive));
     }
     let (wake, events) = mpsc::channel();
     let status = wake.clone();
     let incoming = Arc::clone(&settings);
-    let watcher = BackgroundWatcher::start(
+    let probe = signals.probe;
+    let delivery_probe = Arc::clone(&probe);
+    let status_probe = Arc::clone(&probe);
+    let watcher = BackgroundWatcher::start_with(
         &paths,
         move |delivery| {
+            delivery_probe.delivered.fetch_add(1, Ordering::Relaxed);
             if incoming.touches(&delivery) {
                 let _ = wake.send(()); // the receiver may be gone; nothing to tell
             }
         },
-        move |_| {
+        move |watch_status| {
+            if watch_status == WatchStatus::Live {
+                status_probe.streams.fetch_add(1, Ordering::SeqCst);
+            }
             let _ = status.send(()); // the receiver may be gone; nothing to tell
         },
+        start_stream,
     );
     // While the platform watcher is starting or recovering, recheck local settings at the
     // same bounded cadence used by other filesystem observers. A live idle stream does no reads.
@@ -1694,6 +1732,11 @@ fn run_folder_milestone_settings_monitor(
             watched = next;
         }
         settings.refresh();
+        if watcher.is_live() {
+            probe.reads.fetch_add(1, Ordering::SeqCst);
+        } else {
+            probe.bridge_reads.fetch_add(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -1984,7 +2027,8 @@ pub(crate) struct RepositoryMonitorProbe {
     ignored: Mutex<Vec<std::path::PathBuf>>,
     /// Streams started (the first one and each replacement).
     streams: AtomicU64,
-    /// HS2-3YY505: Git-status reads by the start-up bridge, and by the live monitor.
+    /// HS2-3YY505: observations by the start-up bridge and by the live monitor (Git status
+    /// or folder settings).
     bridge_reads: AtomicU64,
     reads: AtomicU64,
     /// The directories the live stream leaves out.
@@ -3290,6 +3334,365 @@ mod watcher_tests {
         assert_eq!(second.cursor, first.cursor.map(|cursor| cursor + 1));
         replace(json!({"time_zone": "Europe/Berlin"}));
         assert!(receiver.try_recv().is_err());
+    }
+
+    /// HS2-X7GSRS: exercise both folder registration strategies, with an initially
+    /// unavailable Windows stream, exact re-registration paths, and live idle behavior.
+    #[tokio::test]
+    async fn hs2_x7gsrs_folder_settings_transitions_and_idle_reads() {
+        for recursive_root in [false, true] {
+            folder_settings_transitions(
+                recursive_root,
+                Some(hotsheet_jobs::watch::InProcessStream::default()),
+            )
+            .await;
+        }
+    }
+
+    /// The actual Windows folder monitor must observe settings through one root handle
+    /// and still permit the checkout directory to move while the monitor is live.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn hs2_x7gsrs_native_folder_settings_watch_permits_relocation() {
+        folder_settings_transitions(true, None).await;
+    }
+
+    struct FolderSettingsObservations {
+        receiver: tokio::sync::broadcast::Receiver<super::ChangeEvent>,
+        settings: Arc<super::CheckoutMilestoneSettingsWatch>,
+        probe: Arc<super::RepositoryMonitorProbe>,
+    }
+
+    impl FolderSettingsObservations {
+        fn reads(&self) -> u64 {
+            self.probe.reads() + self.probe.bridge_reads()
+        }
+
+        async fn expect_threshold(&mut self, expected: u32, before: u64) {
+            let deadline = tokio::time::Instant::now() + SLOW_START_BOUND;
+            loop {
+                let event = tokio::time::timeout_at(deadline, self.receiver.recv())
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!("folder settings did not announce stale_hours {expected}")
+                    })
+                    .unwrap();
+                assert_eq!(event.kind, super::MILESTONES_CHANGE_KIND);
+                assert_eq!(event.id, self.settings.checkout_id);
+                assert_eq!(event.store, self.settings.checkout_id);
+                let seen = self.settings.seen.lock().unwrap();
+                if seen.thresholds.stale_hours == expected
+                    && event.cursor == Some(self.settings.event_log.lock().unwrap().seq)
+                {
+                    drop(seen);
+                    wait_for_monitor("the folder settings observation to finish", || {
+                        self.reads() > before
+                    });
+                    return;
+                }
+            }
+        }
+
+        // Native events can trail a completed write. Require a whole pending-recheck
+        // period with neither observations nor notices before measuring idle or moving.
+        async fn idle(&mut self) -> u64 {
+            let deadline = tokio::time::Instant::now() + SLOW_START_BOUND;
+            loop {
+                let before = self.reads();
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(1_250), self.receiver.recv())
+                        .await
+                        .is_err(),
+                    "identical settings must not announce another change"
+                );
+                if self.reads() == before {
+                    return before;
+                }
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "folder monitor did not become idle"
+                );
+            }
+        }
+    }
+
+    async fn folder_settings_transitions(
+        recursive_root: bool,
+        stream: Option<hotsheet_jobs::watch::InProcessStream>,
+    ) {
+        use hotsheet_jobs::watch::{Event as WatchEvent, EventKind as WatchEventKind, event};
+        use std::{fs, path::Path};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir(&root).unwrap();
+        let checkout =
+            hotsheet_ticketing::checkouts::CheckoutRegistry::new(dir.path().join("checkouts.json"))
+                .register(&root, None, None, Vec::new())
+                .unwrap();
+        let root = std::path::PathBuf::from(&checkout.root);
+        let settings_dir = root.join(".hotsheet2");
+        let settings_file = settings_dir.join("settings.json");
+        let unrelated = root.join("other/.hotsheet2/settings.json");
+        fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
+        assert!(!settings_dir.exists());
+
+        let (events, receiver) = tokio::sync::broadcast::channel(16);
+        let event_log = Arc::new(Mutex::new(EventLog::default()));
+        let settings = Arc::new(super::CheckoutMilestoneSettingsWatch::new(
+            &checkout,
+            events.clone(),
+            event_log.clone(),
+        ));
+        let probe = Arc::new(super::RepositoryMonitorProbe::default());
+        let mut observations = FolderSettingsObservations {
+            receiver,
+            settings: settings.clone(),
+            probe: probe.clone(),
+        };
+        let catch_up = super::RepositoryCatchUp::default();
+        let signals = RepositoryMonitorSignals {
+            events,
+            event_log,
+            milestone_settings: Some(settings),
+            registries: Default::default(),
+            catch_up: catch_up.clone(),
+            probe: probe.clone(),
+        };
+        let start = stream.as_ref().map(|stream| stream.start_stream());
+        let held_start = stream
+            .as_ref()
+            .filter(|_| recursive_root)
+            .map(|stream| stream.hold_starts());
+        let (stop, stop_rx) = std::sync::mpsc::channel();
+        let monitor_root = root.clone();
+        let worker = std::thread::spawn(move || match start {
+            Some(start) => super::run_folder_milestone_settings_monitor_with(
+                monitor_root,
+                signals,
+                stop_rx,
+                recursive_root,
+                start,
+            ),
+            None => super::run_folder_milestone_settings_monitor(
+                monitor_root,
+                checkout.id,
+                signals,
+                stop_rx,
+            ),
+        });
+        let monitor = InProcessRepositoryMonitor {
+            stop,
+            worker: Some(worker),
+            catch_up,
+            probe: probe.clone(),
+        };
+
+        let report = |kind, paths: &[&Path]| {
+            if let Some(stream) = &stream {
+                let mut event = WatchEvent::new(kind);
+                for path in paths {
+                    event = event.add_path(path.to_path_buf());
+                }
+                stream.report(event);
+            }
+        };
+        let write = |path: &Path, stale_hours: u32| {
+            fs::write(
+                path,
+                serde_json::to_vec(&serde_json::json!({
+                    "milestone_rollup_thresholds": { "stale_hours": stale_hours }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        };
+        let rename_event = WatchEventKind::Modify(event::ModifyKind::Name(event::RenameMode::Both));
+        let created_folder = WatchEventKind::Create(event::CreateKind::Folder);
+        let staged = settings_dir.join("settings.tmp");
+        let replace_threshold = |value| {
+            write(&staged, value);
+            hotsheet_sync::files::replace(&staged, &settings_file).unwrap();
+            report(rename_event, &[&staged, &settings_file]);
+        };
+        let wait_live = || {
+            wait_for_monitor("the folder settings stream's initial observation", || {
+                probe.streams() >= 1 && probe.reads() >= 1
+            });
+        };
+        let expect_registration = |settings_present| {
+            if let Some(stream) = &stream {
+                use hotsheet_jobs::watch::RecursiveMode::{NonRecursive, Recursive};
+                let expected = if recursive_root {
+                    vec![(root.clone(), Recursive)]
+                } else if settings_present {
+                    vec![
+                        (root.clone(), NonRecursive),
+                        (settings_dir.clone(), NonRecursive),
+                    ]
+                } else {
+                    vec![(root.clone(), NonRecursive)]
+                };
+                assert_eq!(stream.watched(), expected);
+            }
+        };
+        let mut registrations = 1;
+        let mut rearm = |settings_present| {
+            if !recursive_root {
+                registrations += 1;
+                wait_for_monitor("the changed settings-directory registration", || {
+                    probe.streams() >= registrations
+                });
+            }
+            expect_registration(settings_present);
+        };
+
+        if let Some(gate) = &held_start {
+            assert!(gate.wait_for_waiting(1, SLOW_START_BOUND));
+        } else {
+            wait_live();
+            expect_registration(false);
+        }
+        let before = observations.reads();
+        fs::create_dir(&settings_dir).unwrap();
+        write(&settings_file, 12);
+        report(created_folder, &[&settings_dir]);
+        observations.expect_threshold(12, before).await;
+        if let Some(gate) = held_start {
+            assert_eq!(probe.streams(), 0);
+            assert!(probe.bridge_reads() > 0);
+            gate.open();
+            wait_live();
+            assert!(
+                observations.receiver.try_recv().is_err(),
+                "stream startup must deduplicate the bridge"
+            );
+        }
+        rearm(true);
+
+        // Atomic replacement and equivalent repeated publication.
+        let before = observations.reads();
+        replace_threshold(13);
+        observations.expect_threshold(13, before).await;
+        let before = observations.reads();
+        replace_threshold(13);
+        wait_for_monitor("the equivalent settings replacement observation", || {
+            observations.reads() > before
+        });
+        assert!(
+            observations.receiver.try_recv().is_err(),
+            "equivalent settings must stay quiet"
+        );
+
+        // Directory replacement, removal, and recreation. Nonrecursive watches
+        // follow its new identity; the recursive plan keeps the original root handle.
+        if stream.is_none() {
+            observations.idle().await;
+        }
+        let before = observations.reads();
+        let away = root.join("old-settings");
+        fs::rename(&settings_dir, &away).unwrap();
+        fs::create_dir(&settings_dir).unwrap();
+        write(&settings_file, 14);
+        report(rename_event, &[&settings_dir, &away]);
+        observations.expect_threshold(14, before).await;
+        rearm(true);
+
+        if stream.is_none() {
+            observations.idle().await;
+        }
+        let before = observations.reads();
+        fs::remove_dir_all(&settings_dir).unwrap();
+        report(
+            WatchEventKind::Remove(event::RemoveKind::Folder),
+            &[&settings_dir],
+        );
+        observations.expect_threshold(48, before).await;
+        rearm(false);
+
+        let before = observations.reads();
+        fs::create_dir(&settings_dir).unwrap();
+        write(&settings_file, 15);
+        report(created_folder, &[&settings_dir]);
+        observations.expect_threshold(15, before).await;
+        rearm(true);
+
+        let before = observations.reads();
+        fs::remove_file(&settings_file).unwrap();
+        report(
+            WatchEventKind::Remove(event::RemoveKind::File),
+            &[&settings_file],
+        );
+        observations.expect_threshold(48, before).await;
+        let before = observations.reads();
+        write(&settings_file, 16);
+        report(
+            WatchEventKind::Create(event::CreateKind::File),
+            &[&settings_file],
+        );
+        observations.expect_threshold(16, before).await;
+
+        // Automation settings share this observation and preserve their own event.
+        let next_auto_group = !observations
+            .settings
+            .automation
+            .lock()
+            .unwrap()
+            .auto_group
+            .as_ref()
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let before = observations.reads();
+        fs::write(
+            &staged,
+            serde_json::to_vec(&serde_json::json!({
+                "milestone_rollup_thresholds": { "stale_hours": 16 },
+                "auto_group_new_tickets": next_auto_group
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        hotsheet_sync::files::replace(&staged, &settings_file).unwrap();
+        report(rename_event, &[&staged, &settings_file]);
+        let event = tokio::time::timeout(SLOW_START_BOUND, observations.receiver.recv())
+            .await
+            .expect("folder automation settings announcement")
+            .unwrap();
+        assert_eq!(event.kind, super::AUTOMATION_CHANGE_KIND);
+        assert_eq!(event.id, observations.settings.checkout_id);
+        assert_eq!(event.store, observations.settings.checkout_id);
+        wait_for_monitor("the automation settings observation", || {
+            observations.reads() > before
+        });
+
+        // Recursive delivery of a nested lookalike path must not wake the settings
+        // reader, including while idle across the one-second pending recheck period.
+        let before = observations.idle().await;
+        let deliveries = probe.delivered.load(std::sync::atomic::Ordering::Relaxed);
+        write(&unrelated, 99);
+        report(
+            WatchEventKind::Modify(event::ModifyKind::Any),
+            &[&unrelated],
+        );
+        if recursive_root {
+            wait_for_monitor("delivery of an unrelated recursive path", || {
+                probe.delivered.load(std::sync::atomic::Ordering::Relaxed) > deliveries
+            });
+        }
+        assert_eq!(
+            observations.idle().await,
+            before,
+            "live idle must not read unrelated settings"
+        );
+        if stream.is_some() {
+            assert_eq!(probe.streams(), registrations);
+        }
+
+        if stream.is_none() {
+            // Single live native rename, with no retry or watch removal.
+            fs::rename(&root, dir.path().join("moved-project")).unwrap();
+        }
+        drop(monitor);
     }
 
     #[cfg(windows)]

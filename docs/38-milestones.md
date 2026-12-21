@@ -317,6 +317,16 @@ Local folder checkouts also observe the shared settings file. Reopening a folder
 Git initialization enables repository and registry notifications without replaying
 settings changes the server has already observed.
 
+On Windows, the folder settings monitor uses one recursive root watch so an active
+watch of the `.hotsheet2` descendant cannot prevent the checkout directory from moving
+(HS2-X7GSRS). Other platforms register a nonrecursive root watch and a nonrecursive
+settings-directory watch when that directory exists, rearming the latter when its
+directory is created, replaced, or removed. Folder
+monitors observe settings file creation, replacement, removal, and recreation, filter
+deliveries to the shared settings file or its directory (and platform rescan notices),
+and perform no idle reads while the watcher is live. While registration starts or
+recovers, the local settings comparison bridges unreported changes.
+
 A milestone is not a ticket, so it has no notes or FEEDBACK NEEDED of its own; questions
 about a milestone go on one of its tickets.
 
