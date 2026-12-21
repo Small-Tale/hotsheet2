@@ -1,7 +1,7 @@
 //! `GET /rt/{channel}/ws` and `GET /rt/{channel}/poll` (HS2-78H260): one WebSocket, and one
 //! genuine long poll with the same semantics for clients whose WebSocket cannot connect.
 //!
-//! Both authenticate like `/ws/sync`: the machine secret (query `secret` or the
+//! Both authenticate the same way: the machine secret (query `secret` or the
 //! `X-Hotsheet-Secret` header) from an allowed local peer, a device certificate, or a remote
 //! browser session, which is rechecked while a socket stays open.
 
@@ -100,7 +100,7 @@ enum ScopeEnd {
 
 /// HS2-BR4TFX: withhold the store events a checkout-scoped connection may not receive. Membership
 /// is reread before any store event is delivered or replayed, so a relink applies at once. A
-/// remote caller also loses the kinds `/ws/sync` withholds from it.
+/// remote caller also loses the gated kinds (see [`remote_kind_visible`]).
 async fn scope_checkout_delta(
     state: &AppState,
     scope: Option<&CheckoutScope>,
@@ -131,9 +131,8 @@ async fn scope_checkout_delta(
     Ok(delta)
 }
 
-/// HS2-C47C43: whether a remote caller may receive a mirrored change carrying `data`, by the rule
-/// `/ws/sync` applies to its kind (pairing requests only for a device manager, code-plugin status
-/// only for a local device). A local caller, and data that names no kind, pass.
+/// HS2-C47C43: whether a remote caller may receive a mirrored change carrying `data`, by its kind
+/// (pairing requests only for a device manager, code-plugin status only for a local device). A local caller, and data that names no kind, pass.
 fn remote_kind_visible(
     state: &AppState,
     remote: Option<&HeaderMap>,
@@ -150,7 +149,7 @@ fn remote_kind_visible(
     crate::routes::remote_auth::kind_visible(state, headers, false, websocket, kind)
 }
 
-/// HS2-C47C43: withhold from a remote caller the kinds `/ws/sync` withholds from it, on every
+/// HS2-C47C43: withhold from a remote caller the gated kinds, on every
 /// connection, scoped or not, for must-deliver events and latest values alike. The cursor still
 /// passes a withheld event. Returns the topics and versions of the latest values it withheld, which
 /// a socket records as seen so they are not offered again.
@@ -380,8 +379,8 @@ impl<'a> Connection<'a> {
         if self.capacity_scope.is_some() || self.workers_scope.is_some() {
             self.recheck_remote()?;
         }
-        // HS2-BR4TFX: an accepted scoped hello holds the checkout's presence lease, under the
-        // same key as `/ws/sync`, until the socket closes. Opening (or reopening) the socket is
+        // HS2-BR4TFX: an accepted scoped hello holds the checkout's presence lease, under its
+        // checkout and client key, until the socket closes. Opening (or reopening) the socket is
         // the one point that asks a stale watcher to verify its stream.
         if let Some(scope) = &self.checkout_scope {
             self.recheck_scoped_access()?;
@@ -1092,7 +1091,7 @@ pub(crate) async fn channel_poll(
         return denial;
     }
     // HS2-BR4TFX: a validated scoped poll holds the checkout's presence lease for its wait, under
-    // the same key as `/ws/poll`; the reconnect gap then covers the pause until the next poll. A
+    // the same key as a scoped socket; the reconnect gap then covers the pause until the next poll. A
     // poll never asks a watcher to verify its stream.
     let _presence = checkout_scope.as_ref().map(|scope| {
         crate::routes::store_scoped::begin_presence(
@@ -1189,6 +1188,7 @@ pub(crate) async fn channel_poll(
     withhold_remote_kinds(&state, remote, false, &mut delta);
     let waited = cursor.is_some() && delta.is_empty() && !request.wait.is_zero();
     if waited {
+        tracing::trace!("caught-up channel poll is waiting");
         let until = tokio::time::sleep(request.wait);
         tokio::pin!(until);
         loop {

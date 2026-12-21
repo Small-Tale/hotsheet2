@@ -1,10 +1,10 @@
 #![cfg(unix)] // A `cat` PTY fixture.
 
 //! HS2-KY2BV7: a device certificate's long-lived streams over the real mTLS listener end
-//! promptly once the certificate is revoked, as a browser session's do. The change socket
-//! (`/ws/sync`), a real-time channel socket (`/rt/{channel}/ws`) and a terminal attach each
+//! promptly once the certificate is revoked, as a browser session's do. A real-time channel
+//! socket (`/rt/{channel}/ws`, the change transport since HS2-WFNQKA) and a terminal attach each
 //! close within the one-second recheck; a terminal attach also ends when the certificate is
-//! made read-only, while a read-only change socket keeps running. Synthetic data only.
+//! made read-only, while a read-only channel socket keeps running. Synthetic data only.
 
 use std::io::BufReader;
 use std::sync::Arc;
@@ -298,16 +298,11 @@ async fn hs2_ky2bv7_revoking_a_certificate_ends_its_open_streams() {
     let bystander = issue_device(&host.paths, "phone").unwrap();
     set_device_role(&host.paths, "phone", DeviceRole::ReadWrite).unwrap();
 
-    let mut sync = open_socket(&host, &device, "/ws/sync").await;
     let mut realtime = realtime_socket(&host, &device).await;
     let mut terminal = attached_terminal(&host, &device, "revoked-cat").await;
-    let mut other = open_socket(&host, &bystander, "/ws/sync").await;
+    let mut other = realtime_socket(&host, &bystander).await;
 
     revoke_device(&host.paths, "desktop").unwrap();
-    assert!(
-        ends_within(&mut sync, WINDOW).await,
-        "the sync socket stays open"
-    );
     assert!(
         ends_within(&mut realtime, WINDOW).await,
         "the real-time socket stays open"
@@ -336,7 +331,8 @@ async fn hs2_ky2bv7_a_read_only_certificate_loses_its_terminal_but_keeps_reading
     let host = boot().await;
     let device = issue_device(&host.paths, "laptop").unwrap();
     set_device_role(&host.paths, "laptop", DeviceRole::ReadWrite).unwrap();
-    let mut sync = open_socket(&host, &device, "/ws/sync").await;
+    // HS2-WFNQKA: the change stream is the tickets channel socket.
+    let mut sync = realtime_socket(&host, &device).await;
     let mut terminal = attached_terminal(&host, &device, "downgraded-cat").await;
 
     set_device_role(&host.paths, "laptop", DeviceRole::ReadOnly).unwrap();

@@ -1,6 +1,6 @@
 # 40 — Real-time channels
 
-Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX), and each open project takes its ticket change kinds from that checkout-scoped subscription, applying each change once (§40.16, HS2-44YMZ1). The host latest-value kinds and terminal renames reach each open project the same way, from its `host` channel and Terminal control's `terminal` channel (§40.17, HS2-C47C43). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each project's checkout-scoped `tickets` channel owns the stream lifecycle (resync re-reads, health, session recheck and reopen, wake, the reconnect signal and the served client build) (§40.18, HS2-00JF6R). That includes handshake-gap replay: a scoped `welcome` names the change-ring position it was served at, and the channel replays a ticket read's gap itself (§40.19, HS2-X5ARXN). Channel sockets can share one browser socket per web host, across tabs through the change-stream SharedWorker, and channel long polls share the origin's four direct-poll slots (§40.20, HS2-BR87BQ). Retiring the legacy stream is staged (§40.21, HS2-AD0BXV): browser specs take their change events from mocked or piped channels, and the web client runs on the channels alone (HS2-S17XGB); the server routes go last (HS2-WFNQKA). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
+Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX), and each open project takes its ticket change kinds from that checkout-scoped subscription, applying each change once (§40.16, HS2-44YMZ1). The host latest-value kinds and terminal renames reach each open project the same way, from its `host` channel and Terminal control's `terminal` channel (§40.17, HS2-C47C43). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each project's checkout-scoped `tickets` channel owns the stream lifecycle (resync re-reads, health, session recheck and reopen, wake, the reconnect signal and the served client build) (§40.18, HS2-00JF6R). That includes handshake-gap replay: a scoped `welcome` names the change-ring position it was served at, and the channel replays a ticket read's gap itself (§40.19, HS2-X5ARXN). Channel sockets can share one browser socket per web host, across tabs through the change-stream SharedWorker, and channel long polls share the origin's four direct-poll slots (§40.20, HS2-BR87BQ). The legacy stream retirement followed the stages in §40.21 (HS2-AD0BXV): browser specs take their change events from mocked or piped channels, the web client runs on the channels alone (HS2-S17XGB), and the server no longer answers either legacy route (HS2-WFNQKA). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
 
 | Channel    | Carries                                    | Ticket     |
 | ---------- | ------------------------------------------ | ---------- |
@@ -13,8 +13,8 @@ connected server when it needs a rebuild for another protocol version (HS2-WY8QZ
 
 ## 40.1 Why
 
-Today the web client mixes one multiplexed change WebSocket (`/ws/sync`, with the `/ws/poll`
-fallback) with several bespoke long polls. Each long poll holds one of the browser's six
+The web client used to mix one multiplexed change WebSocket (`/ws/sync`, with the `/ws/poll`
+fallback) with several bespoke long polls; the channels have replaced all of them (§40.21). Each long poll holds one of the browser's six
 HTTP/1.1 connections per origin while it waits. The maintainer's goals are better I/O
 parallelism, lower latency, and fewer held resources. Three channels share one protocol, and a
 surface receives traffic only while it is visible.
@@ -26,7 +26,7 @@ replaces.
 
 ## 40.2 Transport
 
-- `GET /rt/{channel}/ws` is a WebSocket. It authenticates like `/ws/sync`: the machine secret
+- `GET /rt/{channel}/ws` is a WebSocket. It authenticates with the machine secret
   (query `secret` or the `X-Hotsheet-Secret` header) from an allowed local peer, a device
   certificate, or a remote browser session. A remote session is rechecked every second while
   the socket is open, and the socket closes when the session is revoked.
@@ -38,8 +38,7 @@ replaces.
 - An unknown channel is 404. Both routes run on the async workers like other streaming routes.
 - **Through the web host.** A page reaches a project's channel at
   `<apiPath>/rt/{channel}/ws` (`/__hotsheet/project-api/<project>/rt/{channel}/ws`). The web host's
-  bridge (`clients/web/src/terminal-ws-bridge.ts`) resolves the project's server the same way it
-  resolves `/ws/sync`, adds the server-only credential, and pipes the frames. The long poll rides
+  bridge (`clients/web/src/terminal-ws-bridge.ts`) resolves the project's server, adds the server-only credential, and pipes the frames. The long poll rides
   the ordinary project API proxy. A remote browser reaches `/rt/` through the peer gateway
   (HS2-MMEADV). HS2-5K3XFW added the bridge path.
 
@@ -207,8 +206,8 @@ order.
 - **Conversation.** The project follows `store:*` on the host channel. Each mirrored `turn_event`
   or `activity` is applied alone, in channel order, through the same handler the legacy stream used.
   A conversation still drops output that arrives after its turn's `done`.
-  - _Replay guard._ The mirrored payload also names the change ring's `epoch` (the one `/ws/sync`
-    and `/ws/poll` report). The turn replay guard therefore keys an event by the same server run,
+  - _Replay guard._ The mirrored payload also names the change ring's `epoch` (the one the
+    removed legacy stream reported). The turn replay guard therefore keys an event by the same server run,
     store and change cursor whichever transport or open project delivered it.
   - _Switch._ The host channel takes over from its first `welcome` or poll reply. From then on the
     legacy stream's copies of these kinds are ignored, so the two transports never interleave.
@@ -231,8 +230,8 @@ order.
     before delivery, and a certificate that may read. Unscoped, wildcard and unregistered followers
     get nothing.
   - _Dashboard._ Each ask still refreshes the terminal dashboard (HS2-XYSXVT).
-- **Kept for HS2-44YMZ1.** The server still sends these kinds on `/ws/sync` and `/ws/poll` until that
-  ticket removes them.
+- **Legacy stream removed.** HS2-WFNQKA removed `/ws/sync` and `/ws/poll`, so the channels are the
+  only transport for these kinds (§40.21).
 - **Tests.** `crates/hotsheet-server/tests/realtime.rs # hs2_5z8hy5_host_orders_conversation_and_machine_permissions_together`
   is the real-stream order witness. Turn output, a machine-scope ask, activity, the answer, `done` and
   late output arrive in native ring order. They are resent in that order after a reconnect and over
@@ -276,9 +275,9 @@ the existing legacy path. PTY output and input still use their own visible viewp
 
 ## 40.9 Mirroring the change ring (HS2-MA5VQA, stage 1)
 
-While the clients still read `/ws/sync` and `/ws/poll`, the server publishes every change event
-on its real-time channel too. A client can then move to a channel without the server running
-two event sources.
+The server publishes every change event the ring records on its real-time channel. This began
+while clients still read `/ws/sync` and `/ws/poll`, so each client moved without the server running
+two event sources; since HS2-WFNQKA the channels are the only change transport (§40.21).
 
 - **Where:** `EventLog::push` (`crates/hotsheet-server/src/events.rs`) publishes each recorded
   event inside the ring's lock (`crates/hotsheet-server/src/realtime/mirror.rs`). Every channel's
@@ -292,19 +291,18 @@ two event sources.
   - A latest-value event uses `<kind>:<store id>`, so each kind keeps one current value per store.
   - A kind the table does not name goes to the `tickets` channel as must-deliver, so a new kind is
     never coalesced by accident.
-- **Payload:** the event's JSON as `/ws/sync` sends it, including the ring's `cursor`, so a
-  consumer can be moved over unchanged. Every recorded event also names the ring's `epoch`, the
-  one `/ws/sync` and `/ws/poll` report (HS2-5Z8HY5 for the conversation kinds, HS2-44YMZ1 for every
+- **Payload:** the change event's JSON (`change-event.schema.json`), including the ring's `cursor`.
+  Every recorded event also names the ring's `epoch` (HS2-5Z8HY5 for the conversation kinds, HS2-44YMZ1 for every
   must-deliver kind, HS2-C47C43 for the latest-value kinds), so a client keys a change by server run
-  and cursor on either transport.
-- **Remote callers** lose the kinds `/ws/sync` withholds from them on every connection, scoped or
+  and cursor on the socket and the long poll alike.
+- **Remote callers** lose the gated kinds on every connection, scoped or
   not, as must-deliver events and latest values alike: pairing requests unless the session manages
   devices, and code-plugin status unless it is local (HS2-C47C43). The cursor still passes a withheld
   event; a socket records a withheld latest value as seen, and a long poll treats it as nothing new.
 
-The client switch (stage 2) and removing `/ws/sync`, `/ws/poll` and the replaced long polls
-(stage 3) follow. The orchestration timeline is the first long poll replaced (§40.12), and the run events follow (§40.13). `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
-because it still carries them.
+The client switch and the removal of `/ws/sync`, `/ws/poll` and the replaced long polls followed.
+The orchestration timeline was the first long poll replaced (§40.12), and the run events followed
+(§40.13); §40.21 records the legacy stream's retirement.
 
 HS2-5FSJYB's store verification hint already rides the checkout-scoped ticket channel's open and
 reconnect (§40.15, HS2-BR4TFX). It is requested only for the checkout's linked Git stores, with the
@@ -628,7 +626,7 @@ channel keeps its unscoped behavior.
   (`store:<checkout>`, for example jobs and advisory claims), of each linked Git store whose recorded
   identity verifies, and of the machine-wide `store:` topic. Every other store's events are withheld,
   including under `store:*` and on replay, and the cursor still moves past them. A remote caller also
-  loses the kinds `/ws/sync` withholds from it (pairing requests unless it manages devices, and
+  loses the gated kinds (pairing requests unless it manages devices, and
   code-plugin status unless it is local). Credentials and grants keep their meaning: the scope narrows
   what a caller already reads and grants nothing.
 - **Revalidation.** Before it delivers or replays any store event, the connection rereads the
@@ -636,8 +634,8 @@ channel keeps its unscoped behavior.
   remote session or device certificate. A checkout that is no longer registered closes the socket
   with the reason `checkout scope is stale`; a poll answers 404. A revoked session closes the socket
   and its poll is refused (401).
-- **Presence.** An accepted `hello`, or a validated poll, holds the same presence lease as `/ws/sync`
-  and `/ws/poll` (HS2-ARJ9J1) under the same checkout and client key, so it reuses the linked
+- **Presence.** An accepted `hello`, or a validated poll, holds the checkout's presence lease
+  (HS2-ARJ9J1) under its checkout and client key, so it reuses the linked
   store rehosting, the repository monitor and its catch-up. The socket holds its lease until it
   closes; a poll holds it for its request, and the reconnect gap covers the pause to the next one.
   Only opening or reopening the socket asks a stale watcher to verify its stream (HS2-5FSJYB); an
@@ -709,7 +707,7 @@ positions with the tickets channel (§40.16), so a repeated copy is dropped.
     read again, through the same coalescing and cursor watermarks. Every kind is a re-read nudge or
     a snapshot (`live_state` applies only a newer `epoch_ms` and revision), so a coalesced value or a
     copy the ledger has forgotten costs at most one more read.
-  - _Audience._ The host channel is not checkout-scoped: it carries every store's host kinds. The server withholds from a remote caller what `/ws/sync` withholds
+  - _Audience._ The host channel is not checkout-scoped: it carries every store's host kinds. The server withholds the gated kinds from a remote caller
     (§40.9), so a read-only session never sees `pairing_requests`.
   - _Recovery._ A subscribe and a reconnect send each topic's current value unless `seen` holds it.
     A `reset` re-reads the host resources (live state, host health, provider usage, standby and
@@ -936,6 +934,17 @@ that is gone:
      settings now gate only channel sharing (§40.20).
    - _Policy:_ `legacy-change-stream-policy.test.ts # HS2-S17XGB` fails when client source names a
      legacy route, the legacy mux endpoint or the switch.
-4. **Server.** HS2-WFNQKA removes the `/ws/sync` and `/ws/poll` routes, their tests and contracts.
+4. **Server (shipped, HS2-WFNQKA).** The server no longer answers `/ws/sync` or `/ws/poll`.
+   - _Removed:_ both routes and their handlers (`ws_sync`, `poll_events` in
+     `routes/store_scoped.rs`), the remote-visibility helpers only they used, the `/ws/poll` wait
+     limits in `change_contract.rs`, their `request_timing`/`blocking_offload` entries, their
+     OpenAPI paths and the poll envelope, and the Rust tests of the routes themselves.
+   - _Kept:_ the change ring (cursors, `epoch`, the ring replay the scoped tickets channel serves),
+     the presence lease a scoped tickets socket or poll holds, and the mirror onto the channels.
+   - _Tests:_ integration tests that read the ring through `/ws/poll` read the channels instead,
+     through `crates/hotsheet-server/tests/support/change_feed.rs`: it marks the `tickets`, `host`
+     and `terminal` channels' positions and returns the mirrored change events since the mark in
+     ring order.
+   - _Policy:_ `legacy-change-stream-policy.test.ts` fails when a browser test names a legacy route.
 
-There is no compatibility period (§40.1). Until stage 4 the server still answers the legacy routes.
+There is no compatibility period (§40.1).

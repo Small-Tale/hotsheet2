@@ -62,7 +62,6 @@ test('HS2-RYHPJB answers each project initialization read with its OpenAPI respo
     ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv, ['date', 'date-time', 'int64']);
   ajv.addSchema(JSON.parse(readFileSync(contractFile('change-event.schema.json'), 'utf8')) as object);
-  ajv.addSchema(JSON.parse(readFileSync(contractFile('poll-envelope.schema.json'), 'utf8')) as object);
   const answers = projectInitializationAnswers('skew', '/work/skew');
   for (const answer of answers) {
     const schema = openapi.paths[answer.contract]?.get?.responses['200']?.content?.['application/json']?.schema;

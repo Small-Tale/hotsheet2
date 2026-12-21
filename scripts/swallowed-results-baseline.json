@@ -79,7 +79,6 @@
     "crates/hotsheet-server/src/routes/orchestration.rs": 3,
     "crates/hotsheet-server/src/routes/permissions.rs": 1,
     "crates/hotsheet-server/src/routes/resource_claims.rs": 1,
-    "crates/hotsheet-server/src/routes/store_scoped.rs": 3,
     "crates/hotsheet-server/src/routes/terminals/attach.rs": 6,
     "crates/hotsheet-server/src/routes/terminals/codex_watch.rs": 1,
     "crates/hotsheet-server/src/routes/terminals/launch.rs": 3,

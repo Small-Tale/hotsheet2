@@ -13,6 +13,9 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+#[path = "support/change_feed.rs"]
+mod change_feed;
+
 const SECRET: &str = "test-secret";
 
 struct Harness {
@@ -132,8 +135,11 @@ async fn hs2_jttqmy_live_state_follows_claims_release_and_feedback_without_rules
     let _router_task =
         hotsheet_server::notification_router::spawn_notification_router(h.state.clone()).await;
     let mut events = h.state.subscribe();
-    let (_, start) = call(&router, "GET", "/ws/poll?timeout_ms=0", None).await;
-    let since = start["cursor"].as_u64().unwrap();
+    let since = change_feed::mark(|uri: String| {
+        let router = &router;
+        async move { call(router, "GET", &uri, None).await.1 }
+    })
+    .await;
 
     let (status, created) = call(
         &router,
@@ -221,6 +227,7 @@ async fn hs2_jttqmy_live_state_follows_claims_release_and_feedback_without_rules
     assert!(stopped["claims"].as_array().unwrap().is_empty());
     assert_eq!(stopped["workers"], json!({"live":0,"expected":0}));
     assert!(stopped["activity"]["stopped_at_ms"].is_i64());
+    let activity_stopped_revision = stopped["revision"].as_u64().unwrap();
     // Closing the ticket ends the wait: Stopped.
     call(
         &router,
@@ -231,37 +238,33 @@ async fn hs2_jttqmy_live_state_follows_claims_release_and_feedback_without_rules
     .await;
     let stopped = next_live(&mut events, &h.store_id, |live| live["state"] == "stopped").await;
     assert_eq!(stopped["waiting"]["count"], 0);
-
-    // Cursor replay: a client reconnecting from before the claim sees every pushed snapshot.
-    let (_, replay) = call(
-        &router,
-        "GET",
-        &format!("/ws/poll?since={since}&timeout_ms=0"),
-        None,
-    )
-    .await;
-    let states: Vec<&str> = replay["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|event| event["kind"] == "live_state")
-        .map(|event| event["live"]["state"].as_str().unwrap())
-        .collect();
-    assert!(
-        states.contains(&"active") && states.contains(&"waiting_on_you"),
-        "{states:?}"
-    );
-    assert_eq!(states.last(), Some(&"stopped"));
-    let revisions: Vec<u64> = replay["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|event| event["kind"] == "live_state")
-        .map(|event| event["live"]["revision"].as_u64().unwrap())
-        .collect();
+    let revisions = [
+        active["revision"].as_u64().unwrap(),
+        waiting["revision"].as_u64().unwrap(),
+        activity_stopped_revision,
+        stopped["revision"].as_u64().unwrap(),
+    ];
     assert!(
         revisions.windows(2).all(|pair| pair[0] < pair[1]),
         "{revisions:?}"
+    );
+
+    // Cursor replay (HS2-WFNQKA): `live_state` is a latest-value kind on the host channel, so a
+    // client reconnecting from before the claim gets the newest snapshot once, not each one.
+    let get = |uri: String| {
+        let router = &router;
+        async move { call(router, "GET", &uri, None).await.1 }
+    };
+    let (replay, _) = change_feed::since(get, &since).await;
+    let live: Vec<&Value> = replay
+        .iter()
+        .filter(|event| event["kind"] == "live_state")
+        .collect();
+    assert_eq!(live.len(), 1, "{replay:?}");
+    assert_eq!(live[0]["live"]["state"], "stopped", "{replay:?}");
+    assert!(
+        live[0]["live"]["revision"].as_u64().unwrap() >= revisions[3],
+        "{replay:?}"
     );
 }
 

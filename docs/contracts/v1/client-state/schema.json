@@ -5,8 +5,7 @@
   "oneOf": [
     { "$ref": "#/definitions/collections" },
     { "$ref": "#/definitions/history" },
-    { "$ref": "#/definitions/stale_search" },
-    { "$ref": "#/definitions/replay" }
+    { "$ref": "#/definitions/stale_search" }
   ],
   "definitions": {
     "row": {
@@ -194,61 +193,6 @@
                 },
                 "if": { "properties": { "action": { "const": "resolve" } } },
                 "then": { "required": ["rows"] },
-                "additionalProperties": false
-              }
-            }
-          }
-        }
-      ]
-    },
-    "replay": {
-      "allOf": [
-        { "$ref": "#/definitions/base" },
-        {
-          "type": "object",
-          "properties": {
-            "kind": { "const": "replay" },
-            "steps": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["expect"],
-                "oneOf": [{ "required": ["response"] }, { "required": ["error"] }],
-                "properties": {
-                  "response": {
-                    "type": "object",
-                    "required": ["cursor", "events", "overflow"],
-                    "properties": {
-                      "cursor": { "type": "integer", "minimum": 0 },
-                      "events": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "required": ["store", "kind", "id", "slug"],
-                          "properties": {
-                            "store": { "type": "string" },
-                            "kind": { "type": "string" },
-                            "id": { "type": "string" },
-                            "slug": { "type": "string" }
-                          }
-                        }
-                      },
-                      "overflow": { "type": "boolean" }
-                    }
-                  },
-                  "error": { "type": "string" },
-                  "expect": {
-                    "type": "object",
-                    "required": ["poll_since", "resync", "events", "refreshes"],
-                    "properties": {
-                      "poll_since": { "type": "array", "items": { "type": ["integer", "null"] } },
-                      "resync": { "type": "array", "items": { "enum": ["initial", "reconnect", "overflow"] } },
-                      "events": { "type": "array", "items": { "type": "string" } },
-                      "refreshes": { "type": "integer", "minimum": 0 }
-                    },
-                    "additionalProperties": false
-                  }
-                },
                 "additionalProperties": false
               }
             }

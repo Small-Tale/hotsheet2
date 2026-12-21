@@ -99,7 +99,6 @@ export const PEER_GATEWAY_PREFIXES = [
   'tts',
   'views',
   'webhooks',
-  'ws',
 ] as const;
 
 const PREFIXES = new Set<string>(PEER_GATEWAY_PREFIXES);

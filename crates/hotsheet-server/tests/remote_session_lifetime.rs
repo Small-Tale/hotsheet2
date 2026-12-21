@@ -168,8 +168,29 @@ async fn serve(state: AppState) -> std::net::SocketAddr {
     addr
 }
 
+/// The device's change stream: the tickets channel socket, past its `hello` (HS2-WFNQKA).
 async fn sync_socket(addr: std::net::SocketAddr, device: &Paired) -> SyncSocket {
-    remote_socket(addr, "/ws/sync", device).await
+    use tokio_tungstenite::tungstenite::Message;
+    let mut socket = remote_socket(addr, "/rt/tickets/ws", device).await;
+    socket
+        .send(Message::Text(
+            json!({"type": "hello", "protocol": 1, "topics": ["store:*"]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let welcome = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Message::Text(text) = socket.next().await.unwrap().unwrap() {
+                break serde_json::from_str::<Value>(&text).unwrap();
+            }
+        }
+    })
+    .await
+    .expect("the channel welcomes the device");
+    assert_eq!(welcome["type"], "welcome", "{welcome}");
+    socket
 }
 
 async fn remote_socket(addr: std::net::SocketAddr, path: &str, device: &Paired) -> SyncSocket {

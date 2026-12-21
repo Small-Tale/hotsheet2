@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Small-Tale/hotsheet2/main/docs/contracts/v1/change-event.schema.json",
   "title": "Hot Sheet live change event v1",
-  "description": "One JSON message from GET /ws/sync, or one element of a GET /ws/poll events array. Event kinds are extensible; clients must ignore unknown kinds and fields.",
+  "description": "One change event the server records in its change ring, as the `data` of a real-time channel event (GET /rt/{channel}/ws, GET /rt/{channel}/poll). Event kinds are extensible; clients must ignore unknown kinds and fields.",
   "type": "object",
   "required": ["store", "kind", "id", "slug"],
   "properties": {

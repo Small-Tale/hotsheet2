@@ -531,7 +531,8 @@ fn stop_cancels_a_held_permission_hook_with_503_and_exits_cleanly() {
     server.assert_registration_released();
 }
 
-const IDLE_POLL_MARKER: &str = "caught-up change poll is waiting";
+// HS2-WFNQKA: the channel long poll's trace marker (`realtime/routes.rs`).
+const IDLE_POLL_MARKER: &str = "caught-up channel poll is waiting";
 
 fn wait_for_idle_poll_marker(
     mut read_log: impl FnMut() -> String,
@@ -594,7 +595,7 @@ fn stop_cancels_an_idle_long_poll() {
         None,
         None,
         None,
-        Some("hotsheet_server::routes::store_scoped=trace"),
+        Some("hotsheet_server::realtime::routes=trace"),
     );
     let info = server.ready();
     // HS2-G0VRXP: publish the fixture's initial live-state snapshot before the cursor.
@@ -606,17 +607,21 @@ fn stop_cancels_an_idle_long_poll() {
         .into_body()
         .read_to_string()
         .unwrap();
-    let cursor = hotsheet_http::agent()
-        .get(&format!("{}/ws/poll", info.url))
+    // HS2-WFNQKA: the tickets channel's long poll is the change transport's long wait.
+    let handshake = hotsheet_http::agent()
+        .get(&format!(
+            "{}/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0",
+            info.url
+        ))
         .header("x-hotsheet-secret", info.secret.expose())
         .call()
         .unwrap()
         .into_body()
         .read_to_string()
         .map(|text| serde_json::from_str::<serde_json::Value>(&text).unwrap())
-        .unwrap()["cursor"]
-        .as_u64()
         .unwrap();
+    let epoch = handshake["epoch"].as_str().unwrap().to_owned();
+    let cursor = handshake["seq"].as_u64().unwrap();
     let (wake, updates) = mpsc::channel();
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         let _ = wake.send(event);
@@ -630,7 +635,7 @@ fn stop_cancels_an_idle_long_poll() {
         std::thread::spawn(move || {
             hotsheet_http::agent()
                 .get(&format!(
-                    "{}/ws/poll?since={cursor}&timeout_ms=55000",
+                    "{}/rt/tickets/poll?protocol=1&topic=store:*&epoch={epoch}&after={cursor}&wait_ms=55000",
                     info.url
                 ))
                 .header("x-hotsheet-secret", info.secret.expose())
@@ -661,7 +666,7 @@ fn stop_cancels_an_idle_long_poll() {
     server.sigterm();
     let reply: serde_json::Value = serde_json::from_str(&poll.join().unwrap().unwrap()).unwrap();
     assert_eq!(reply["events"], json!([]));
-    assert_eq!(reply["cursor"], cursor);
+    assert_eq!(reply["seq"], cursor);
     assert!(
         stopped.elapsed() < Duration::from_secs(5),
         "long poll held the stop for {:?}",

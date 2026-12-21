@@ -252,12 +252,10 @@ paths before regenerating the same bounded projection.
 **Hosting follows open projects (HS2-ARJ9J1).** Stores hosted because a project opened them
 stay hosted only while they are in use. The primary store, stores listed in `stores.json`,
 and stores added with `POST /stores` stay hosted for the life of the server. A client tags
-each change stream, `GET /ws/poll` or `/ws/sync`, with `checkout=<id>` and `client=<tab id>`.
-The web bridge adds `checkout`, since the browser only knows its project.
-`/ws/sync` also accepts repeated `checkout=` values, so one socket can hold presence for
-several checkouts in the same tab. Each value has its own lease and explicit close; a
-single-checkout URL remains valid for older bridges. A socket with no nonempty checkout
-still pins all hosted stores for version skew.
+each project's change stream, the checkout-scoped `tickets` channel (`/rt/tickets/ws` or
+`/rt/tickets/poll` with `scope=checkout`, docs/40 §40.15), with `checkout=<id>` and
+`client=<tab id>`. The web bridge adds `checkout`, since the browser only knows its project.
+The legacy `/ws/sync` and `/ws/poll` routes are gone (HS2-WFNQKA, docs/40 §40.21).
 
 - **Leases:** a lease stays live while a socket is open or a poll is in flight, and for 60 s
   after, which covers the gap between long-polls.
@@ -654,11 +652,11 @@ unknown reference. Provider and GitHub sign-in routes are listed in
 | `POST` | `/command-runs/{id}/cancel`, `/checkouts/{reference}/command-runs/{id}/cancel` | —                                                                                   | `200` the cancelled run, or the settled run unchanged when it already finished (idempotent, HS2-PAG7HG); `404` unknown or evicted run; `409` the process could not be signalled                      |
 | `POST` | `/commands/{id}/launches`, `/checkouts/{reference}/commands/{id}/launches`     | `{kind: shell\|ai, ticket_id?, ticket_slug?, tool?, terminal_id?, terminal_label?}` | `201` a completed run carrying `launch`; `400` for an unknown command, a program command, or a kind that does not match the command (HS2-PWNPM2)                                                     |
 | `GET`  | `/views`, `/checkouts/{reference}/views`                                       | —                                                                                   | `200` array of custom views from settings                                                                                                                                                            |
-| `PUT`  | `/views`, `/checkouts/{reference}/views`                                       | JSON array of custom views (replaces the whole list)                                | `200` the saved array; `400` on validation failure. Emits a `views_updated` event over `/ws/sync` and long-poll                                                                                      |
+| `PUT`  | `/views`, `/checkouts/{reference}/views`                                       | JSON array of custom views (replaces the whole list)                                | `200` the saved array; `400` on validation failure. Emits a `views_updated` event on the tickets channel                                                                                             |
 | `GET`  | `/lifecycle/quiescence`                                                        | —                                                                                   | `200` `{quiescing, report}`; `report.quiescent` says whether all server-owned work is idle                                                                                                           |
 | `POST` | `/lifecycle/restart`                                                           | —                                                                                   | `202` `{restarting: true}` and the server shuts down for its supervisor to restart; `409` `{error, quiescence}` when work is active (nothing is interrupted) or a restart is already being evaluated |
 | `GET`  | `/permissions/bridge-probe`                                                    | —                                                                                   | `200` `{bridge_reachable: true}`; `503` while stopping. Read-only: it never announces a session or changes a terminal's AI connection state                                                          |
-| `POST` | `/announce`                                                                    | `{message, store?}` (`store` = store URL id, default the primary store)             | `204`; `400` for an empty message. Broadcast to live `/ws/sync` subscribers only — not persisted or replayed                                                                                         |
+| `POST` | `/announce`                                                                    | `{message, store?}` (`store` = store URL id, default the primary store)             | `204`; `400` for an empty message. Broadcast to live channel subscribers only — not persisted or replayed                                                                                            |
 
 Command runs are started with `POST /commands/{id}/run` (or the checkout form) as
 described above; restart semantics are in §4.3.1. Every run carries a `started_at`
@@ -676,7 +674,7 @@ which the project's run history never lists.
 
 > **Status: v1 built (HS2-7).** `crates/hotsheet-server` — axum HTTP REST
 > (`/health`, `/tickets` list/create, `/tickets/{id}` get/patch,
-> `/tickets/{id}/close`) + `/ws/sync` live push, over the shared engine
+> `/tickets/{id}/close`) + real-time channel push (`/rt/{channel}/ws`), over the shared engine
 > `ops`, with **Tier 0** auth (`X-Hotsheet-Secret`) on loopback and **Tier 1 mTLS**
 > (per-project CA + per-device client certs, HS2-VT3JMF) on off-loopback binds — see
 > §4.6. It serves reads from the **SQLite/FTS index** (HS2-5)
@@ -716,55 +714,23 @@ embedded-in-client mode). One instance per machine serves all local projects.
 Responsibilities:
 
 - **HTTP REST** for CRUD + query (JSON, not HTML — the client/service split).
-- **WebSocket** (`/ws/sync`) for live push: index changes, claim/lease events,
-  terminal streams, permission prompts. `GET /ws/poll` is the cursor/replay
-  fallback for environments without WS; it accepts the loopback secret through
-  either the native query form or `X-Hotsheet-Secret`, allowing the web bridge to
-  authenticate without exposing credentials to browser JavaScript. The bridge uses
-  both forms on its loopback-only hop so a newer client can still long-poll a running
-  pre-header-auth server during an unsynchronized rollout. Watcher events enter the
-  same replay ring as API mutations. Replayable events carry their monotonic cursor on
-  both transports. A caught-up long poll blocks; after wake it snapshots the whole
-  available span and its exact cursor atomically, so a burst cannot be skipped and an
-  idle client cannot form a tight request loop. When a caught-up wait times out or
-  is interrupted without receiving an event, the empty page returns the cursor
-  from its initial ring read. The next poll can replay changes published after
-  that read (HS2-7N9VWN).
-  When a durable event is hidden from a remote WebSocket subscriber, that
-  subscriber receives a `withheld` frame with its cursor, empty store, ID and
-  slug, and no other fields (HS2-SY7XST). The web client advances its cursor
-  without dispatching an application event. Hidden cursorless events produce
-  no frame. Long poll omits the hidden events and advances the page cursor.
-  A genuine WebSocket cursor gap still triggers replay.
-  If a WebSocket subscriber falls behind its live buffer, the server sends the
-  literal text frame `overflow` before closing the socket (HS2-8H4ZTX). The frame
-  carries no cursor or event data. The client obtains a fresh cursor from
-  `/ws/poll`, rebuilds its projection, and then subscribes again.
-  An idle peer Close gets a reply before its subscription ends. An abrupt
-  disconnect also drops the subscription and starts the existing checkout
-  reconnect grace period (HS2-F285CP).
-  Repeated overflows double the recovery wait from 500 ms up to 30 seconds
-  before another rebuild. The backoff resets after a caught-up socket serves
-  for at least ten seconds or when an explicit stream wake interrupts the wait
-  (HS2-NY3V9A).
-  Each poll response carries the opaque `epoch` of the server's in-memory ring.
-  A restarted server uses a fresh epoch even when its cursor reuses the old
-  number. The web client reconciles current state when it encounters a new epoch
-  during replay (HS2-BMBWF9).
-  Every authenticated HTTP response carries `X-Hotsheet-Change-Cursor`, the replay
+- **Real-time channels** (`/rt/{channel}/ws`, with the genuine long poll
+  `/rt/{channel}/poll`) for live push: index changes, claim/lease events, terminal
+  streams, permission prompts ([40-realtime-channels.md](40-realtime-channels.md)).
+  They are the only change transport: the legacy `/ws/sync` socket and `/ws/poll`
+  replay were removed with no compatibility period (HS2-WFNQKA, docs/40 §40.21).
+  Watcher events enter the same change ring as API mutations, and the channels mirror
+  every ring event with its monotonic `cursor` and the ring's `epoch` (§40.9). A
+  restarted server uses a fresh epoch even when its cursor reuses the old number
+  (HS2-BMBWF9).
+  Every authenticated HTTP response carries `X-Hotsheet-Change-Cursor`, the change-ring
   cursor read before its handler ran (HS2-SQKJYG). A change after that cursor may be
   missing from the response, so a client whose read was stamped below its stream's
-  handshake cursor replays `since=<stamp>` for exactly that gap instead of reading again.
+  handshake replays exactly that gap from the checkout-scoped tickets channel
+  (`ring_epoch`/`ring_after`, HS2-X5ARXN) instead of reading again.
   The same responses list the header in `Access-Control-Expose-Headers` (HS2-M0EWHK).
   This names a header the browser can read after an independent origin grant.
   The [browser origin policy](#462-browser-origin-policy-hs2-2gre9m) defines the supported topology.
-  The browser's development bridge proxies a credential-free project-scoped
-  `/ws/sync` URL to this authenticated loopback endpoint, keeping the server secret
-  outside browser JavaScript. The web client handshakes and closes the WebSocket
-  subscription race through the replay endpoint, consumes cursor-bearing push frames
-  while connected, and replays from its last cursor before reconnecting with bounded
-  backoff. Unsupported upgrades or older non-replayable event formats therefore fall
-  back to long polling without losing external changes.
 - **MCP** endpoint(s): the `hotsheet_*` tool surface for AI tools
   ([05-ai-tool-plugins.md](05-ai-tool-plugins.md) §5.8).
 - **Owns the filesystem watcher** (→ incremental reindex) and the **terminal/PTY
@@ -876,7 +842,7 @@ and mTLS tiers, and long waits end at once:
 
 - a parked `POST /permissions/ask` answers `503`, so the permission hook falls back to the
   tool's native prompt, and its pending prompt is removed;
-- an idle `GET /ws/poll` returns its normal empty reply.
+- an idle `GET /rt/{channel}/poll` returns its normal empty reply.
 - the Jira write-behind dispatch loop, the notification router and the automatic grouper
   end (HS2-SDDD2A), as the unhost sweeper already did (HS2-CT4RBG).
 
@@ -2714,15 +2680,15 @@ request cannot tell them apart. A plain session keeps the remote route set. The
 grants persist in the catalog; a catalog written before them loads with both
 false. Changing a device's grants, revoking one device or all of them, and a
 session signing out push a `browser_grants` change event on the cursored change
-channel (`/ws/sync`, `/ws/poll`). It names no store, device, or grant value;
+ring, which the host channel mirrors. It names no store, device, or grant value;
 each open remote-mode page re-reads its own `GET /remote-auth/me` (HS2-A3TDNH).
 A new pairing request, and approving or rejecting one, push a `pairing_requests`
 change event on the same channel (HS2-BZHMEV). It names no request id, label,
 origin or challenge, and the server delivers it only to subscribers that may
 manage devices: the machine-secret or client-certificate host, or a browser
-session that holds the admin grant when the event is sent. `/ws/sync` checks
-that per event and `/ws/poll` per page, so a session without the grant never
-receives it (its cursor still advances past it). A device manager's page then
+session that holds the admin grant when the event is sent. The channels check
+that per event (HS2-C47C43), so a session without the grant never receives it
+(its cursor still advances past it). A device manager's page then
 re-reads `GET /remote-auth/owner`.
 
 **Host-only server routes (HS2-S8R3PD).** The bridge forwards any project API path,

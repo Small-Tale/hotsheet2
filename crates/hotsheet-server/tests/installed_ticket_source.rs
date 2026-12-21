@@ -23,6 +23,8 @@ mod attached_example;
 mod attachment_transfer;
 #[path = "installed_ticket_source/backlinks.rs"]
 mod backlinks;
+#[path = "support/change_feed.rs"]
+mod change_feed;
 #[path = "installed_ticket_source/close.rs"]
 mod close;
 #[path = "installed_ticket_source/collection.rs"]
@@ -271,6 +273,19 @@ trait AnswerStatus {
 impl<B> AnswerStatus for ureq::RequestBuilder<B> {
     fn answer_status(self) -> Self {
         self.config().http_status_as_error(false).build()
+    }
+}
+
+/// HS2-WFNQKA: run a change-feed read whose `get` answers synchronously (these tests use a
+/// blocking HTTP agent), so the future completes on its first poll.
+fn feed<T>(read: impl std::future::Future<Output = T>) -> T {
+    let mut read = std::pin::pin!(read);
+    match read
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+    {
+        std::task::Poll::Ready(value) => value,
+        std::task::Poll::Pending => panic!("a synchronous change-feed read never waits"),
     }
 }
 

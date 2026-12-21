@@ -275,7 +275,7 @@ impl AppState {
         })
     }
 
-    /// The change ring's epoch, which `/ws/poll`, `/ws/sync` and mirrored channel events name.
+    /// The change ring's epoch, which mirrored channel events and ring replays name.
     pub(crate) fn change_ring_epoch(&self) -> String {
         self.change_epoch.to_string()
     }
@@ -659,9 +659,9 @@ impl AppState {
         }
     }
 
-    /// Broadcast an **ephemeral announcement** to live `/ws/sync` subscribers (HS2-HHDNTH):
-    /// a store-level message that is **not** persisted — it rides the WS bus only, so it is
-    /// NOT recorded in the long-poll ring and never replayed. A client not connected when it
+    /// Broadcast an **ephemeral announcement** to live channel subscribers (HS2-HHDNTH):
+    /// a store-level message that is **not** persisted — it rides the live bus only, so it is
+    /// NOT recorded in the change ring and never replayed from it. A client not connected when it
     /// fires simply misses it. `store` is the target store's URL id (empty = the default).
     pub fn announce(&self, store: String, message: String) {
         // WS-only: intentionally skip the EventLog ring (ephemeral, unlike `emit`).
@@ -771,7 +771,7 @@ impl AppState {
     }
 }
 
-/// A live-change event pushed over `/ws/sync`.
+/// A live-change event, mirrored as the `data` of a real-time channel event (docs/40 §40.9).
 #[derive(Clone, Debug, Serialize)]
 pub struct ChangeEvent {
     /// Monotonic replay cursor. Present for durable/replayable events; absent for ephemeral
@@ -806,8 +806,10 @@ pub struct ChangeEvent {
     pub milestone: Option<MilestoneChange>,
 }
 
+#[cfg(test)]
 impl ChangeEvent {
-    /// Advance a WebSocket subscriber past a hidden durable event without exposing its data.
+    /// A bare event of the `withheld` kind the removed legacy socket sent; tests use it as a
+    /// template (HS2-WFNQKA).
     pub(crate) fn withheld(cursor: u64) -> Self {
         Self {
             cursor: Some(cursor),

@@ -30,7 +30,7 @@ function contractValidator(allErrors = false) {
   return ajv;
 }
 
-function waitForContractFrame(socket: WebSocket): Promise<unknown> {
+function waitForContractFrame(socket: WebSocket, accepts: (frame: unknown) => boolean = () => true): Promise<unknown> {
   if (socket.readyState === WebSocket.CLOSED) {
     return Promise.reject(new Error('Realtime ticket contract WebSocket is already closed'));
   }
@@ -51,20 +51,22 @@ function waitForContractFrame(socket: WebSocket): Promise<unknown> {
     }
 
     function receiveFrame(message: RawData): void {
-      removeFrameListeners();
       const text = Array.isArray(message)
         ? Buffer.concat(message).toString('utf8')
         : message instanceof ArrayBuffer
           ? Buffer.from(new Uint8Array(message)).toString('utf8')
           : message.toString('utf8');
       try {
-        resolve(JSON.parse(text) as unknown);
+        const frame: unknown = JSON.parse(text);
+        if (!accepts(frame)) return;
+        removeFrameListeners();
+        resolve(frame);
       } catch (error) {
-        reject(new Error('Invalid realtime ticket contract frame', { cause: error }));
+        failFrame(new Error('Invalid realtime ticket contract frame', { cause: error }));
       }
     }
 
-    socket.once('message', receiveFrame);
+    socket.on('message', receiveFrame);
     socket.once('error', failFrame);
     socket.once('close', closeBeforeFrame);
   });
@@ -164,7 +166,6 @@ test('client contracts accept real ticket and replay responses', async () => {
     'https://raw.githubusercontent.com/Small-Tale/hotsheet2/main/docs/contracts/v1/change-event.schema.json',
   );
   expect(change).toBeDefined();
-  const poll = ajv.compile(contract('poll-envelope.schema.json'));
   const schema = (name: string) => ({ ...openapi.components.schemas[name], components: openapi.components });
   const validateResponse = (path: string, value: unknown, status = '200') => {
     const operation = defined(
@@ -319,14 +320,19 @@ test('client contracts accept real ticket and replay responses', async () => {
     );
     expect(missingRule.status).toBe(409);
     expect(apiError(await missingRule.json()), JSON.stringify(apiError.errors)).toBe(true);
-    const handshake = await server.request<{ cursor: number }>(`/ws/poll?timeout_ms=0`);
-    expect(poll(handshake), JSON.stringify(poll.errors)).toBe(true);
-    socket = new WebSocket(`${server.url.replace(/^http/, 'ws')}/ws/sync?secret=${server.secret}`);
+    // HS2-WFNQKA: change events reach clients only as the `data` of the real-time channels' events.
+    const channelPoll = '/rt/tickets/poll?protocol=1&topic=store:*';
+    const handshake = await server.request<{ epoch: string; seq: number }>(`${channelPoll}&wait_ms=0`);
+    validateResponse('/rt/{channel}/poll', handshake);
+    socket = new WebSocket(`${server.url.replace(/^http/, 'ws')}/rt/tickets/ws?secret=${server.secret}`);
     await new Promise<void>((resolve, reject) => {
       socket?.once('open', resolve);
       socket?.once('error', reject);
     });
-    const frame = waitForContractFrame(socket);
+    const welcome = waitForContractFrame(socket);
+    socket.send(JSON.stringify({ type: 'hello', protocol: 1, topics: ['store:*'] }));
+    expect(await welcome).toMatchObject({ type: 'welcome' });
+    const frame = waitForContractFrame(socket, (value) => (value as { type?: string } | null)?.type === 'event');
     // Keep an early socket rejection handled while the HTTP assertions run below.
     void frame.catch(() => undefined);
 
@@ -359,7 +365,7 @@ test('client contracts accept real ticket and replay responses', async () => {
       expect(response.status, path).toBe(404);
       expect(apiError(await response.json()), `${path}: ${JSON.stringify(apiError.errors)}`).toBe(true);
     }
-    const pushed = await frame;
+    const pushed = ((await frame) as { data: unknown }).data;
     expect(change?.(pushed), JSON.stringify(change?.errors)).toBe(true);
     const fetched = await server.request(`/tickets/${created.id}`);
     expect(ticket(fetched), JSON.stringify(ticket.errors)).toBe(true);
@@ -367,9 +373,12 @@ test('client contracts accept real ticket and replay responses', async () => {
     expect(rows.length).toBe(1);
     expect(row(rows[0]), JSON.stringify(row.errors)).toBe(true);
 
-    const replay = await server.request<{ events: unknown[] }>(`/ws/poll?since=${handshake.cursor}&timeout_ms=0`);
-    expect(poll(replay), JSON.stringify(poll.errors)).toBe(true);
-    expect(replay.events.some((event) => (event as { kind?: string }).kind === 'created')).toBe(true);
+    const replay = await server.request<{ events: { data: unknown }[] }>(
+      `${channelPoll}&epoch=${handshake.epoch}&after=${String(handshake.seq)}&wait_ms=0`,
+    );
+    validateResponse('/rt/{channel}/poll', replay);
+    for (const event of replay.events) expect(change?.(event.data), JSON.stringify(change?.errors)).toBe(true);
+    expect(replay.events.some((event) => (event.data as { kind?: string }).kind === 'created')).toBe(true);
   } finally {
     socket?.close();
     await server.stop();

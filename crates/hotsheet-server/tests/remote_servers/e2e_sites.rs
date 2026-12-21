@@ -460,19 +460,11 @@ async fn site_run_completed(
                 true,
             )
             .await;
-            let (_, feed) = api(
-                fleet.side_router(side),
-                "GET",
-                "/ws/poll?since=0&wait_ms=0",
-                Value::Null,
-                true,
-            )
-            .await;
+            let router = fleet.side_router(side);
+            let feed = super::change_feed::all(|uri| super::change_feed_get(&router, uri)).await;
             let id = ticket.id.to_string();
-            let feed: Vec<_> = feed["events"]
-                .as_array()
-                .into_iter()
-                .flatten()
+            let feed: Vec<_> = feed
+                .iter()
                 .filter(|event| event["id"] == id.as_str() || event["id"] == "")
                 .map(|event| {
                     (

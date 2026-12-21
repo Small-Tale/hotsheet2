@@ -1,5 +1,7 @@
 //! HTTP E2E for the server, driven through the router in-process (no real socket).
 
+#[path = "support/change_feed.rs"]
+mod change_feed;
 #[path = "../../test-support/fixture_program.rs"]
 mod fixture_program;
 #[path = "../../test-support/signed_github_webhook.rs"]
@@ -832,6 +834,62 @@ fn command_replace(uri: &str, body: &str) -> Request<Body> {
 async fn body_json(resp: axum::response::Response) -> serde_json::Value {
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
     serde_json::from_slice(&bytes).unwrap()
+}
+
+/// HS2-WFNQKA: one channel poll through `router` with the machine secret, as its JSON body.
+async fn feed_poll(router: axum::Router, uri: String) -> serde_json::Value {
+    let response = router.oneshot(authed("GET", &uri, None)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "{uri}");
+    body_json(response).await
+}
+
+/// HS2-WFNQKA: mark the mirrored channels' positions, as a legacy `/ws/poll` handshake did.
+async fn feed_mark(router: &axum::Router) -> change_feed::Mark {
+    change_feed::mark(|uri| feed_poll(router.clone(), uri)).await
+}
+
+/// HS2-WFNQKA: the change events published since `mark`, and the new mark.
+async fn feed_since(
+    router: &axum::Router,
+    mark: &change_feed::Mark,
+) -> (Vec<serde_json::Value>, change_feed::Mark) {
+    change_feed::since(|uri| feed_poll(router.clone(), uri), mark).await
+}
+
+/// HS2-WFNQKA: the change events published since `mark`, as the `{"events": [...]}` body the
+/// legacy `/ws/poll` replay answered.
+async fn feed_replay(router: &axum::Router, mark: &change_feed::Mark) -> serde_json::Value {
+    serde_json::json!({ "events": feed_since(router, mark).await.0 })
+}
+
+/// HS2-WFNQKA: the change events the server publishes, read from the live bus the channels
+/// mirror. Permission events reach the host channel only on a verified checkout's private
+/// topics (pinned by `realtime.rs` `hs2_5z8hy5_*`) and latest-value kinds coalesce there, so a
+/// test that counts those emissions reads the bus.
+#[derive(Clone)]
+struct LiveBus(Arc<Mutex<tokio::sync::broadcast::Receiver<hotsheet_server::ChangeEvent>>>);
+
+impl LiveBus {
+    fn new(state: &AppState) -> Self {
+        Self(Arc::new(Mutex::new(state.subscribe())))
+    }
+
+    /// Every event published since the last drain, as JSON.
+    fn drain(&self) -> Vec<serde_json::Value> {
+        let mut live = self.0.lock().unwrap();
+        std::iter::from_fn(|| match live.try_recv() {
+            Ok(event) => Some(event),
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty) => None,
+            Err(error) => panic!("the live change bus did not retain the fixture events: {error}"),
+        })
+        .map(|event| serde_json::to_value(event).unwrap())
+        .collect()
+    }
+}
+
+/// HS2-WFNQKA: every change event the channels still hold.
+async fn feed_all(router: &axum::Router) -> Vec<serde_json::Value> {
+    change_feed::all(|uri| feed_poll(router.clone(), uri)).await
 }
 
 #[tokio::test]
@@ -2479,9 +2537,7 @@ async fn terminal_rename_persists_announces_and_is_forgotten_on_kill() {
     assert_eq!(opened.status(), StatusCode::OK);
     let listed = body_json(send("GET", "/terminals", None).await).await;
     assert!(listed[0].get("name").is_none(), "never renamed: {listed}");
-    let cursor = body_json(send("GET", "/ws/poll?timeout_ms=0", None).await).await["cursor"]
-        .as_u64()
-        .unwrap();
+    let cursor = feed_mark(&router).await;
 
     let too_long = format!(r#"{{"name":"{}"}}"#, "x".repeat(121));
     let rejected = router
@@ -2515,25 +2571,12 @@ async fn terminal_rename_persists_announces_and_is_forgotten_on_kill() {
         Some(serde_json::json!({"rename-me":"Build logs"})),
         "names are machine-local settings, so they survive a reload or restart"
     );
-    let events = body_json(
-        router
-            .clone()
-            .oneshot(authed(
-                "GET",
-                &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                None,
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let renames: Vec<_> = events["events"]
-        .as_array()
-        .unwrap()
+    let (events, _) = feed_since(&router, &cursor).await;
+    let renames: Vec<_> = events
         .iter()
         .filter(|event| event["kind"] == "terminal_renamed")
         .collect();
-    assert_eq!(renames.len(), 1, "{events}");
+    assert_eq!(renames.len(), 1, "{events:?}");
     assert_eq!(renames[0]["id"], "rename-me");
     assert_eq!(renames[0]["message"], "Build logs");
 
@@ -3019,26 +3062,13 @@ async fn terminal_halt_is_reported_listed_announced_cleared_and_forgotten_on_kil
             .get("halt")
             .is_none()
     );
-    let cursor = body_json(send("GET", "/ws/poll?timeout_ms=0", None).await).await["cursor"]
-        .as_u64()
-        .unwrap();
-    let poll = |cursor: u64| {
+    let cursor = feed_mark(&router).await;
+    let poll = |cursor: change_feed::Mark| {
         let router = router.clone();
         async move {
-            let events = body_json(
-                router
-                    .oneshot(authed(
-                        "GET",
-                        &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                        None,
-                    ))
-                    .await
-                    .unwrap(),
-            )
-            .await;
-            events["events"]
-                .as_array()
-                .unwrap()
+            feed_since(&router, &cursor)
+                .await
+                .0
                 .iter()
                 .filter(|event| event["kind"] == "terminal_halted")
                 .cloned()
@@ -3083,7 +3113,7 @@ async fn terminal_halt_is_reported_listed_announced_cleared_and_forgotten_on_kil
         body_json(send("GET", "/terminals/halt-me", None).await).await["halt"]["error_type"],
         "overloaded"
     );
-    let announced = poll(cursor).await;
+    let announced = poll(cursor.clone()).await;
     assert_eq!(announced.len(), 1, "{announced:?}");
     assert_eq!(announced[0]["id"], "halt-me");
     assert_eq!(
@@ -3128,9 +3158,7 @@ async fn terminal_halt_is_reported_listed_announced_cleared_and_forgotten_on_kil
     );
 
     // Clearing the selected episode announces the clear; clearing again is a silent no-op.
-    let resumed_at = body_json(send("GET", "/ws/poll?timeout_ms=0", None).await).await["cursor"]
-        .as_u64()
-        .unwrap();
+    let resumed_at = feed_mark(&router).await;
     let current_clear = format!(
         "/terminals/halt-me/halt?at={}",
         changed_halt["halt"]["at"].as_str().unwrap()
@@ -3185,9 +3213,7 @@ async fn terminal_halt_is_reported_listed_announced_cleared_and_forgotten_on_kil
         blank[0]["halt"]["message"],
         "The AI session stopped on an error."
     );
-    let before_kill = body_json(send("GET", "/ws/poll?timeout_ms=0", None).await).await["cursor"]
-        .as_u64()
-        .unwrap();
+    let before_kill = feed_mark(&router).await;
     assert_eq!(
         send("DELETE", "/terminals/halt-me", None).await.status(),
         StatusCode::NO_CONTENT
@@ -4743,34 +4769,19 @@ async fn terminal_ai_connection_is_reported_listed_announced_cleared_and_forgott
             .get("ai_connection")
             .is_none()
     );
-    let announced_since = |cursor: u64| {
+    let announced_since = |cursor: change_feed::Mark| {
         let router = router.clone();
         async move {
-            let events = body_json(
-                router
-                    .oneshot(authed(
-                        "GET",
-                        &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                        None,
-                    ))
-                    .await
-                    .unwrap(),
-            )
-            .await;
-            events["events"]
-                .as_array()
-                .unwrap()
+            feed_since(&router, &cursor)
+                .await
+                .0
                 .iter()
                 .filter(|event| event["kind"] == "terminal_ai_connection")
                 .cloned()
                 .collect::<Vec<_>>()
         }
     };
-    let cursor = || async {
-        body_json(send("GET", "/ws/poll?timeout_ms=0", None).await).await["cursor"]
-            .as_u64()
-            .unwrap()
-    };
+    let cursor = || feed_mark(&router);
 
     // A new session in a retained terminal drops an earlier session's stopped state.
     send(
@@ -5718,7 +5729,7 @@ async fn hs2_sgq183_slow_authoritative_read_keeps_tokio_requests_responsive() {
     .unwrap();
     let idle = router
         .clone()
-        .oneshot(authed("GET", "/ws/poll?since=0&timeout_ms=0", None))
+        .oneshot(authed("GET", &change_feed::handshake_uri("tickets"), None))
         .await
         .unwrap();
     assert_eq!(idle.status(), StatusCode::OK);
@@ -5910,16 +5921,10 @@ async fn hs2_sgq183_webhook_setup_and_delivery_are_authenticated_and_source_boun
         .unwrap();
     assert_eq!(accepted.status(), StatusCode::OK);
     assert_eq!(body_json(accepted).await["cursor"], 1);
-    let replay = router
-        .clone()
-        .oneshot(authed("GET", "/ws/poll?since=0&timeout_ms=0", None))
-        .await
-        .unwrap();
-    let replay = body_json(replay).await;
-    assert_eq!(replay["overflow"], false);
-    assert_eq!(replay["events"][0]["kind"], "changed");
-    assert_eq!(replay["events"][0]["store"], "github-hook-test");
-    assert_eq!(replay["events"][0]["id"], "7");
+    let replay = feed_all(&router).await;
+    assert_eq!(replay[0]["kind"], "changed", "{replay:?}");
+    assert_eq!(replay[0]["store"], "github-hook-test");
+    assert_eq!(replay[0]["id"], "7");
     let visible = router
         .clone()
         .oneshot(authed("GET", &queue_path, None))
@@ -6213,16 +6218,7 @@ async fn client_drive_starts_resumes_and_interrupts_through_real_routes() {
         None,
     )
     .unwrap();
-    let replay_cursor = body_json(
-        router
-            .clone()
-            .oneshot(authed("GET", "/ws/poll?timeout_ms=0", None))
-            .await
-            .unwrap(),
-    )
-    .await["cursor"]
-        .as_u64()
-        .unwrap();
+    let replay_cursor = feed_mark(&router).await;
 
     let started = router
         .clone()
@@ -6257,18 +6253,7 @@ async fn client_drive_starts_resumes_and_interrupts_through_real_routes() {
         listed[0].get("turn_id").is_none(),
         "an idle connection has no running turn"
     );
-    let replay = body_json(
-        router
-            .clone()
-            .oneshot(authed(
-                "GET",
-                &format!("/ws/poll?since={replay_cursor}&timeout_ms=0"),
-                None,
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
+    let replay = feed_replay(&router, &replay_cursor).await;
     let replayed = replay["events"].as_array().unwrap();
     let turn_types = replayed
         .iter()
@@ -6471,16 +6456,7 @@ async fn client_drive_delete_is_authenticated_scoped_idempotent_and_interrupts()
         .unwrap();
     assert_eq!(created.status(), StatusCode::CREATED);
 
-    let replay_cursor = body_json(
-        router
-            .clone()
-            .oneshot(authed("GET", "/ws/poll?timeout_ms=0", None))
-            .await
-            .unwrap(),
-    )
-    .await["cursor"]
-        .as_u64()
-        .unwrap();
+    let replay_cursor = feed_mark(&router).await;
     let started = router
         .clone()
         .oneshot(authed(
@@ -6578,18 +6554,7 @@ async fn client_drive_delete_is_authenticated_scoped_idempotent_and_interrupts()
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     loop {
-        let replay = body_json(
-            router
-                .clone()
-                .oneshot(authed(
-                    "GET",
-                    &format!("/ws/poll?since={replay_cursor}&timeout_ms=0"),
-                    None,
-                ))
-                .await
-                .unwrap(),
-        )
-        .await;
+        let replay = feed_replay(&router, &replay_cursor).await;
         if replay["events"].as_array().unwrap().iter().any(|event| {
             event["turn"]["connection_id"] == "client/close"
                 && event["turn"]["event"]["type"] == "done"
@@ -11795,20 +11760,9 @@ async fn an_open_checkout_announces_working_tree_changes_but_not_ignored_output(
         .or_else(|| opened["id"].as_str())
         .unwrap_or_else(|| panic!("no checkout id in {opened}"))
         .to_string();
-    let poll = |cursor: u64| {
+    let poll = |cursor: change_feed::Mark| {
         let app = app.clone();
-        async move {
-            body_json(
-                app.oneshot(authed(
-                    "GET",
-                    &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                    None,
-                ))
-                .await
-                .unwrap(),
-            )
-            .await
-        }
+        async move { feed_replay(&app, &cursor).await }
     };
     let announcements = |polled: &serde_json::Value| {
         polled["events"]
@@ -11831,7 +11785,7 @@ async fn an_open_checkout_announces_working_tree_changes_but_not_ignored_output(
     };
     // Let the monitor take its baseline, then start from the current cursor.
     tokio::time::sleep(std::time::Duration::from_millis(1_000)).await;
-    let start = poll(0).await["cursor"].as_u64().unwrap();
+    let start = feed_mark(&app).await;
 
     std::fs::create_dir_all(checkout.join("target/debug")).unwrap();
     std::fs::write(checkout.join("target/debug/artifact"), "build output").unwrap();
@@ -11839,7 +11793,7 @@ async fn an_open_checkout_announces_working_tree_changes_but_not_ignored_output(
     setup.release_and_finish().await;
     read_status().await;
     tokio::time::sleep(std::time::Duration::from_millis(2_000)).await;
-    let polled = poll(start).await;
+    let polled = poll(start.clone()).await;
     assert_eq!(
         announcements(&polled),
         0,
@@ -11852,7 +11806,7 @@ async fn an_open_checkout_announces_working_tree_changes_but_not_ignored_output(
     let mut announced = 0;
     for _ in 0..300 {
         read_status().await;
-        announced = announcements(&poll(start).await);
+        announced = announcements(&poll(start.clone()).await);
         if announced > 0 {
             break;
         }
@@ -11949,8 +11903,12 @@ async fn closing_the_last_open_project_unhosts_its_store_until_it_is_needed_agai
         }
         false
     };
-    let poll =
-        |client: &str| format!("/ws/poll?since=0&timeout_ms=0&checkout={id}&client={client}");
+    // HS2-WFNQKA: a checkout-scoped tickets channel poll holds the project's presence lease.
+    let poll = |client: &str| {
+        format!(
+            "/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0&scope=checkout&checkout={id}&client={client}"
+        )
+    };
     let close = |client: &str| format!("/checkouts/{id}/close?client={client}");
     assert!(hosted(app.clone()).await);
 
@@ -12104,7 +12062,9 @@ async fn a_terminal_without_osc7_keeps_its_checkout_store_hosted() {
         status(
             app.clone(),
             "GET",
-            format!("/ws/poll?since=0&timeout_ms=0&checkout={id}&client=tab"),
+            format!(
+                "/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0&scope=checkout&checkout={id}&client=tab"
+            ),
             None
         )
         .await,
@@ -12136,7 +12096,9 @@ async fn a_terminal_without_osc7_keeps_its_checkout_store_hosted() {
         status(
             app.clone(),
             "GET",
-            format!("/ws/poll?since=0&timeout_ms=0&checkout={id}&client=tab"),
+            format!(
+                "/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0&scope=checkout&checkout={id}&client=tab"
+            ),
             None
         )
         .await,
@@ -12161,59 +12123,6 @@ async fn a_terminal_without_osc7_keeps_its_checkout_store_hosted() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     assert!(unhosted, "the store stayed hosted after its terminal ended");
-}
-
-/// A subscription that names no checkout (an older client) pins every project store.
-#[tokio::test]
-async fn an_untagged_change_stream_keeps_every_project_store_hosted() {
-    let (_primary, st) = state();
-    let workspace = tempfile::tempdir().unwrap();
-    let checkout = workspace.path().join("app");
-    let store_path = workspace.path().join("app.hs2");
-    std::fs::create_dir(&checkout).unwrap();
-    FsStore::init_git(&store_path, &StoreMetadata::new("AP")).unwrap();
-    let registry = tempfile::tempdir().unwrap();
-    let app = app(st.with_checkout_registry(registry.path().join("checkouts.json")));
-    let opened = body_json(
-        app.clone()
-            .oneshot(authed(
-                "POST",
-                "/projects/open",
-                Some(&serde_json::json!({"root": checkout, "stores": [store_path]}).to_string()),
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let id = opened["checkout"]["id"].as_str().unwrap().to_string();
-    let status = app
-        .clone()
-        .oneshot(authed("GET", "/ws/poll?since=0&timeout_ms=0", None))
-        .await
-        .unwrap()
-        .status();
-    assert_eq!(status, StatusCode::OK);
-    let status = app
-        .clone()
-        .oneshot(authed(
-            "POST",
-            &format!("/checkouts/{id}/close?client=tab"),
-            None,
-        ))
-        .await
-        .unwrap()
-        .status();
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    let stores = body_json(app.oneshot(authed("GET", "/stores", None)).await.unwrap()).await;
-    assert!(
-        stores
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|store| store["prefix"] == "AP"),
-        "{stores}"
-    );
 }
 
 #[tokio::test]
@@ -19710,37 +19619,28 @@ async fn announce_broadcasts_live_but_is_not_persisted_in_the_poll_ring() {
     assert_eq!(ev.kind, "announce");
     assert_eq!(ev.message.as_deref(), Some("deploying now"));
 
-    // Ephemeral: it is NOT in the long-poll ring. Create a ticket (which IS logged), then a
-    // poll since=0 sees the ticket event but never the announcement.
+    // Ephemeral: it is NOT in the change ring. Create a ticket (which IS logged); the channels'
+    // replay carries the ticket event with its ring cursor, and any announcement without one
+    // (HS2-WFNQKA: the channels replace the legacy `/ws/poll` ring read).
     let resp = app
         .clone()
         .oneshot(authed("POST", "/tickets", Some(r#"{"title":"logged"}"#)))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::CREATED);
-    let resp = app
-        .clone()
-        .oneshot(authed(
-            "GET",
-            &format!("/ws/poll?secret={SECRET}&since=0&timeout_ms=0"),
-            None,
-        ))
-        .await
-        .unwrap();
-    let polled = body_json(resp).await;
-    let kinds: Vec<&str> = polled["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["kind"].as_str().unwrap())
-        .collect();
+    let polled = feed_all(&app).await;
     assert!(
-        kinds.contains(&"created"),
-        "the ticket change is in the ring"
+        polled
+            .iter()
+            .any(|e| e["kind"] == "created" && e["cursor"].is_u64()),
+        "the ticket change is in the ring: {polled:?}"
     );
     assert!(
-        !kinds.contains(&"announce"),
-        "the announcement must not be persisted in the poll ring: {kinds:?}"
+        polled
+            .iter()
+            .filter(|e| e["kind"] == "announce")
+            .all(|e| e.get("cursor").is_none_or(serde_json::Value::is_null)),
+        "the announcement must not be persisted in the change ring: {polled:?}"
     );
 }
 
@@ -19772,20 +19672,11 @@ async fn activity_ingest_then_timeline_filters_by_ticket_and_importance() {
         assert_eq!(pushed.activity.as_ref().unwrap().id, ev["id"]);
     }
 
-    // Activity also participates in the long-poll fallback rather than becoming a
-    // WebSocket-only parallel protocol.
-    let resp = app
-        .clone()
-        .oneshot(authed(
-            "GET",
-            &format!("/ws/poll?secret={SECRET}&since=0&timeout_ms=0"),
-            None,
-        ))
-        .await
-        .unwrap();
-    let poll = body_json(resp).await;
-    assert_eq!(poll["events"][0]["kind"], "activity");
-    assert!(poll["events"][0]["activity"]["summary"].is_string());
+    // Activity also participates in the channels' replay rather than becoming a
+    // WebSocket-only parallel protocol (HS2-WFNQKA: the host channel replaces `/ws/poll`).
+    let poll = feed_all(&app).await;
+    assert_eq!(poll[0]["kind"], "activity", "{poll:?}");
+    assert!(poll[0]["activity"]["summary"].is_string());
 
     // Timeline for T1 → the two T1 events, chronological.
     let resp = app
@@ -20293,16 +20184,9 @@ async fn watcher_reindexes_an_external_write() {
     let _watch = hotsheet_server::spawn_watcher(state.clone()).unwrap();
     let app = app(state);
 
-    // The same-origin project bridge injects the secret as a header. Long polling accepts
-    // that without exposing credentials to browser JavaScript.
-    let handshake = body_json(
-        app.clone()
-            .oneshot(authed("GET", "/ws/poll?timeout_ms=0", None))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let mut cursor = handshake["cursor"].as_u64().unwrap();
+    // The same-origin project bridge injects the secret as a header. The channels' long poll
+    // accepts that without exposing credentials to browser JavaScript (HS2-WFNQKA).
+    let mut cursor = feed_mark(&app).await;
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
     // Write a ticket to disk WITHOUT going through the server (a CLI/git-style edit).
@@ -20339,25 +20223,10 @@ async fn watcher_reindexes_an_external_write() {
             .unwrap();
         let rows = body_json(resp).await;
         let indexed = rows.as_array().unwrap().len() == 1 && rows[0]["id"] == ticket_id.as_str();
-        let polled = body_json(
-            app.clone()
-                .oneshot(authed(
-                    "GET",
-                    &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                    None,
-                ))
-                .await
-                .unwrap(),
-        )
-        .await;
-        if polled["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(&invalidates_ticket)
-        {
+        let (polled, next) = feed_since(&app, &cursor).await;
+        if polled.iter().any(&invalidates_ticket) {
             saw_create = true;
-            cursor = polled["cursor"].as_u64().unwrap();
+            cursor = next;
         }
         if indexed && saw_create {
             break;
@@ -20373,25 +20242,10 @@ async fn watcher_reindexes_an_external_write() {
     store.write_ticket(&edited).unwrap();
     let mut saw_edit = false;
     for _ in 0..80 {
-        let polled = body_json(
-            app.clone()
-                .oneshot(authed(
-                    "GET",
-                    &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                    None,
-                ))
-                .await
-                .unwrap(),
-        )
-        .await;
-        let changed = polled["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(&invalidates_ticket);
+        let (polled, next) = feed_since(&app, &cursor).await;
+        let changed = polled.iter().any(&invalidates_ticket);
         if changed {
-            assert!(polled["cursor"].as_u64().unwrap() > cursor);
-            cursor = polled["cursor"].as_u64().unwrap();
+            cursor = next;
             // HS2-25MKXG: a late invalidation from the create phase names the same ticket,
             // so the edit is indexed only once its own text is queryable.
             let rows = body_json(
@@ -20429,22 +20283,8 @@ async fn watcher_reindexes_an_external_write() {
     .unwrap();
     let mut saw_corrupt = false;
     for _ in 0..80 {
-        let polled = body_json(
-            app.clone()
-                .oneshot(authed(
-                    "GET",
-                    &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                    None,
-                ))
-                .await
-                .unwrap(),
-        )
-        .await;
-        let invalidated = polled["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(&invalidates_ticket);
+        let (polled, next) = feed_since(&app, &cursor).await;
+        let invalidated = polled.iter().any(&invalidates_ticket);
         if invalidated {
             let stale_rows = body_json(
                 app.clone()
@@ -20469,7 +20309,7 @@ async fn watcher_reindexes_an_external_write() {
             .await;
             assert_eq!(health["corrupt"][0]["id"], created.id.to_string());
             assert_eq!(health["corrupt"][0]["slug"], created.slug);
-            cursor = polled["cursor"].as_u64().unwrap();
+            cursor = next;
             saw_corrupt = true;
             break;
         }
@@ -20484,22 +20324,8 @@ async fn watcher_reindexes_an_external_write() {
     // corrupt hash must not leave that repair invisible to the watcher.
     store.write_ticket(&edited).unwrap();
     for _ in 0..80 {
-        let polled = body_json(
-            app.clone()
-                .oneshot(authed(
-                    "GET",
-                    &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                    None,
-                ))
-                .await
-                .unwrap(),
-        )
-        .await;
-        let repaired = polled["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(&invalidates_ticket);
+        let (polled, _) = feed_since(&app, &cursor).await;
+        let repaired = polled.iter().any(&invalidates_ticket);
         if repaired {
             let rows = body_json(
                 app.clone()
@@ -24570,6 +24396,7 @@ async fn connections_lists_what_the_driving_loop_is_running() {
 async fn permission_round_trip_lists_answers_and_unblocks_the_tool() {
     let (_d, st) = state();
     let bridge = st.permission_bridge();
+    let live = LiveBus::new(&st);
     let app = app(st);
 
     // A driven "tool" thread blocks on an unruled request (real blocking round-trip).
@@ -24593,15 +24420,7 @@ async fn permission_round_trip_lists_answers_and_unblocks_the_tool() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     };
-    let cursor = body_json(
-        app.clone()
-            .oneshot(authed("GET", "/ws/poll?timeout_ms=1", None))
-            .await
-            .unwrap(),
-    )
-    .await["cursor"]
-        .as_u64()
-        .unwrap();
+    live.drain();
 
     // Answer it — allow, once (no rule persisted).
     let resp = app
@@ -24619,20 +24438,13 @@ async fn permission_round_trip_lists_answers_and_unblocks_the_tool() {
     assert_eq!(ack["decision"], "allow");
     assert_eq!(ack["persisted"], false);
 
-    let resolution = body_json(
-        app.clone()
-            .oneshot(authed(
-                "GET",
-                &format!("/ws/poll?since={cursor}&timeout_ms=1"),
-                None,
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(resolution["events"][0]["kind"], "permission_resolved");
-    assert_eq!(resolution["events"][0]["id"], id.to_string());
-    assert_eq!(resolution["events"][0]["message"], "allow:once");
+    let resolution = live.drain();
+    assert_eq!(
+        resolution[0]["kind"], "permission_resolved",
+        "{resolution:?}"
+    );
+    assert_eq!(resolution[0]["id"], id.to_string());
+    assert_eq!(resolution[0]["message"], "allow:once");
 
     // The blocked tool received the human's answer.
     assert_eq!(format!("{:?}", waiter.join().unwrap()), "Allow");
@@ -26131,41 +25943,16 @@ async fn remembering_and_revoking_permission_rules_emit_a_replayable_change_even
         .unwrap()
         .with_test_permission_rules(dir.path().join("permissions.json"));
     let bridge = st.permission_bridge();
+    let live = LiveBus::new(&st);
     let app = app(st);
-    let cursor = || {
-        let app = app.clone();
-        async move {
-            body_json(
-                app.oneshot(authed("GET", "/ws/poll?timeout_ms=1", None))
-                    .await
-                    .unwrap(),
-            )
-            .await["cursor"]
-                .as_u64()
-                .unwrap()
-        }
-    };
-    let rule_events = |since: u64| {
-        let app = app.clone();
-        async move {
-            let events = body_json(
-                app.oneshot(authed(
-                    "GET",
-                    &format!("/ws/poll?since={since}&timeout_ms=1"),
-                    None,
-                ))
-                .await
-                .unwrap(),
-            )
-            .await["events"]
-                .as_array()
-                .unwrap()
-                .clone();
-            events
-                .into_iter()
-                .filter(|event| event["kind"] == "permission_rules_changed")
-                .collect::<Vec<_>>()
-        }
+    // HS2-WFNQKA: rule events reach the host channel only on a verified checkout's private
+    // topics, so these windows read the live bus the channels mirror.
+    let cursor = || live.drain();
+    let rule_events = || {
+        live.drain()
+            .into_iter()
+            .filter(|event| event["kind"] == "permission_rules_changed")
+            .collect::<Vec<_>>()
     };
     let answer = |scope: &'static str| {
         let app = app.clone();
@@ -26200,14 +25987,14 @@ async fn remembering_and_revoking_permission_rules_emit_a_replayable_change_even
     };
 
     // A one-time answer remembers nothing.
-    let since = cursor().await;
+    cursor();
     answer("once").await;
-    assert!(rule_events(since).await.is_empty());
+    assert!(rule_events().is_empty());
 
     // A session answer becomes a rule: one event for the project.
-    let since = cursor().await;
+    cursor();
     answer("session").await;
-    let events = rule_events(since).await;
+    let events = rule_events();
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0]["store"], project);
 
@@ -26223,14 +26010,14 @@ async fn remembering_and_revoking_permission_rules_emit_a_replayable_change_even
                 .status()
         }
     };
-    let since = cursor().await;
+    cursor();
     assert_eq!(revoke().await, StatusCode::NO_CONTENT);
-    let events = rule_events(since).await;
+    let events = rule_events();
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0]["store"], project);
-    let since = cursor().await;
+    cursor();
     assert_eq!(revoke().await, StatusCode::NOT_FOUND);
-    assert!(rule_events(since).await.is_empty());
+    assert!(rule_events().is_empty());
 }
 
 #[tokio::test]
@@ -27470,62 +27257,7 @@ async fn unknown_checkout_cannot_receive_a_durable_permission() {
     assert_eq!(body_json(waiting.await.unwrap()).await["decision"], "allow");
 }
 
-#[tokio::test]
-async fn long_poll_hands_back_a_cursor_then_replays_events_since_it() {
-    let (_d, st) = state();
-    let app = app(st);
-
-    // Handshake: no `since` → the current cursor (0) + no backlog.
-    let resp = app
-        .clone()
-        .oneshot(authed("GET", "/ws/poll?secret=test-secret", None))
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-    let hs = body_json(resp).await;
-    assert_eq!(hs["cursor"], 0);
-    assert_eq!(hs["events"].as_array().unwrap().len(), 0);
-    assert_eq!(hs["overflow"], false);
-
-    // Two writes emit two change events.
-    for t in [r#"{"title":"one"}"#, r#"{"title":"two"}"#] {
-        app.clone()
-            .oneshot(authed("POST", "/tickets", Some(t)))
-            .await
-            .unwrap();
-    }
-
-    // Poll since the handshake cursor → both events, cursor advanced to 2.
-    let resp = app
-        .clone()
-        .oneshot(authed("GET", "/ws/poll?secret=test-secret&since=0", None))
-        .await
-        .unwrap();
-    let got = body_json(resp).await;
-    assert_eq!(got["cursor"], 2);
-    let evs = got["events"].as_array().unwrap();
-    assert_eq!(evs.len(), 2);
-    assert_eq!(evs[0]["kind"], "created");
-    assert!(evs[0]["slug"].as_str().unwrap().starts_with("HS-"));
-
-    // Caught up: the request actually remains pending until its timeout; it must not
-    // return immediately and make a client spin.
-    let started = tokio::time::Instant::now();
-    let resp = app
-        .clone()
-        .oneshot(authed(
-            "GET",
-            "/ws/poll?secret=test-secret&since=2&timeout_ms=40",
-            None,
-        ))
-        .await
-        .unwrap();
-    assert!(started.elapsed() >= std::time::Duration::from_millis(25));
-    let caught_up = body_json(resp).await;
-    assert_eq!(caught_up["cursor"], 2);
-    assert_eq!(caught_up["events"].as_array().unwrap().len(), 0);
-}
-
+/// HS2-WFNQKA: the channels' long poll replaced `/ws/poll`; it takes the same credentials.
 #[tokio::test]
 async fn long_poll_accepts_query_or_header_secret_and_rejects_invalid_auth() {
     let (_d, st) = state();
@@ -27534,7 +27266,7 @@ async fn long_poll_accepts_query_or_header_secret_and_rejects_invalid_auth() {
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/ws/poll?secret=wrong&since=0")
+                .uri("/rt/tickets/poll?protocol=1&wait_ms=0&secret=wrong")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -27546,7 +27278,7 @@ async fn long_poll_accepts_query_or_header_secret_and_rejects_invalid_auth() {
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/ws/poll?secret=test-secret&timeout_ms=0")
+                .uri("/rt/tickets/poll?protocol=1&wait_ms=0&secret=test-secret")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -27555,43 +27287,10 @@ async fn long_poll_accepts_query_or_header_secret_and_rejects_invalid_auth() {
     assert_eq!(query.status(), StatusCode::OK);
 
     let header = app
-        .oneshot(authed("GET", "/ws/poll?timeout_ms=0", None))
+        .oneshot(authed("GET", &change_feed::handshake_uri("tickets"), None))
         .await
         .unwrap();
     assert_eq!(header.status(), StatusCode::OK);
-}
-
-#[tokio::test]
-async fn long_poll_blocks_then_wakes_on_the_next_event() {
-    let (_d, st) = state();
-    let app = app(st);
-
-    // Start a poll that's caught up (since=0, cursor=0) with a generous timeout — it blocks.
-    let poll_app = app.clone();
-    let poll = tokio::spawn(async move {
-        poll_app
-            .oneshot(authed(
-                "GET",
-                "/ws/poll?secret=test-secret&since=0&timeout_ms=5000",
-                None,
-            ))
-            .await
-            .unwrap()
-    });
-
-    // Give the poll a moment to subscribe, then write — which should wake it.
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    app.clone()
-        .oneshot(authed("POST", "/tickets", Some(r#"{"title":"live"}"#)))
-        .await
-        .unwrap();
-
-    let resp = poll.await.unwrap();
-    let got = body_json(resp).await;
-    assert_eq!(got["cursor"], 1, "the write advanced the cursor");
-    let evs = got["events"].as_array().unwrap();
-    assert_eq!(evs.len(), 1, "the blocked poll woke on the new event");
-    assert_eq!(evs[0]["kind"], "created");
 }
 
 #[tokio::test]
@@ -31922,6 +31621,7 @@ async fn closing_a_drive_connection_drops_its_chat_rules_and_emits_one_rules_eve
         .with_checkout_registry(store_dir.path().join("checkouts.json"))
         .with_client_drive_backend(backend);
     let bridge = base.permission_bridge();
+    let live = LiveBus::new(&base);
     let router = app(base);
     let opened = router
         .clone()
@@ -32010,41 +31710,14 @@ async fn closing_a_drive_connection_drops_its_chat_rules_and_emits_one_rules_eve
         [(serde_json::json!(project), serde_json::json!("with-rule"))]
     );
 
-    let cursor = || {
-        let router = router.clone();
-        async move {
-            body_json(
-                router
-                    .oneshot(authed("GET", "/ws/poll?timeout_ms=1", None))
-                    .await
-                    .unwrap(),
-            )
-            .await["cursor"]
-                .as_u64()
-                .unwrap()
-        }
-    };
-    let rule_events = |since: u64| {
-        let router = router.clone();
-        async move {
-            body_json(
-                router
-                    .oneshot(authed(
-                        "GET",
-                        &format!("/ws/poll?since={since}&timeout_ms=1"),
-                        None,
-                    ))
-                    .await
-                    .unwrap(),
-            )
-            .await["events"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|event| event["kind"] == "permission_rules_changed")
-                .cloned()
-                .collect::<Vec<_>>()
-        }
+    // HS2-WFNQKA: rule events reach the host channel only on a verified checkout's private
+    // topics, so these windows read the live bus the channels mirror.
+    let cursor = || live.drain();
+    let rule_events = || {
+        live.drain()
+            .into_iter()
+            .filter(|event| event["kind"] == "permission_rules_changed")
+            .collect::<Vec<_>>()
     };
     let close = |id: &str| {
         let router = router.clone();
@@ -32056,23 +31729,23 @@ async fn closing_a_drive_connection_drops_its_chat_rules_and_emits_one_rules_eve
     };
 
     // A connection that held no chat rule closes silently and leaves the other chat's rule.
-    let since = cursor().await;
+    cursor();
     assert_eq!(close("no-rule").await, StatusCode::NO_CONTENT);
-    assert!(rule_events(since).await.is_empty());
+    assert!(rule_events().is_empty());
     assert_eq!(chat_rules().await.len(), 1);
 
     // Closing the chat that remembered the answer drops its rule and publishes once.
-    let since = cursor().await;
+    cursor();
     assert_eq!(close("with-rule").await, StatusCode::NO_CONTENT);
     assert!(chat_rules().await.is_empty(), "the chat's rule is gone");
-    let events = rule_events(since).await;
+    let events = rule_events();
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0]["store"], project);
 
     // Closing it again finds nothing to drop: no further event.
-    let since = cursor().await;
+    cursor();
     assert_eq!(close("with-rule").await, StatusCode::NO_CONTENT);
-    assert!(rule_events(since).await.is_empty());
+    assert!(rule_events().is_empty());
 }
 
 fn authed_owned(method: &str, uri: String) -> Request<Body> {
@@ -34336,20 +34009,15 @@ async fn stopping_server_cancels_a_held_permission_ask_with_503() {
 #[tokio::test]
 async fn stopping_server_ends_an_idle_long_poll_with_an_empty_reply() {
     // HS2-W1KJR4: a caught-up long poll returns its normal empty reply when stopping.
+    // HS2-WFNQKA: the tickets channel's long poll replaced `/ws/poll`.
     let (_d, st) = state();
     let stopper = st.clone();
     let app = app(st);
-    let cursor = body_json(
-        app.clone()
-            .oneshot(authed("GET", "/ws/poll", None))
-            .await
-            .unwrap(),
-    )
-    .await["cursor"]
-        .as_u64()
-        .unwrap();
+    let handshake = feed_poll(app.clone(), change_feed::handshake_uri("tickets")).await;
+    let epoch = handshake["epoch"].as_str().unwrap().to_owned();
+    let cursor = handshake["seq"].as_u64().unwrap();
     let poll_app = app.clone();
-    let uri = format!("/ws/poll?since={cursor}&timeout_ms=55000");
+    let uri = change_feed::replay_uri("tickets", &epoch, cursor, 55_000);
     let poll_uri = uri.clone();
     let poll = tokio::spawn(async move {
         poll_app
@@ -34367,7 +34035,7 @@ async fn stopping_server_ends_an_idle_long_poll_with_an_empty_reply() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_json(resp).await;
     assert_eq!(body["events"], serde_json::json!([]));
-    assert_eq!(body["cursor"], cursor);
+    assert_eq!(body["seq"], cursor);
 
     // A poll issued after stopping began returns at once instead of waiting 55 s.
     let resp = tokio::time::timeout(
@@ -35851,16 +35519,7 @@ async fn client_drive_failure_diagnostics_survive_real_routes_and_clear_on_retry
         ("transport-fail", Some("Provider connection lost")),
         ("hold", None),
     ] {
-        let cursor = body_json(
-            router
-                .clone()
-                .oneshot(authed("GET", "/ws/poll?timeout_ms=0", None))
-                .await
-                .unwrap(),
-        )
-        .await["cursor"]
-            .as_u64()
-            .unwrap();
+        let cursor = feed_mark(&router).await;
         let started = router
             .clone()
             .oneshot(authed(
@@ -35909,18 +35568,7 @@ async fn client_drive_failure_diagnostics_survive_real_routes_and_clear_on_retry
         .await
         .unwrap();
         assert_eq!(listed[0]["last_error"].as_str(), message);
-        let replay = body_json(
-            router
-                .clone()
-                .oneshot(authed(
-                    "GET",
-                    &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                    None,
-                ))
-                .await
-                .unwrap(),
-        )
-        .await;
+        let replay = feed_replay(&router, &cursor).await;
         let done = replay["events"]
             .as_array()
             .unwrap()
@@ -35946,6 +35594,9 @@ async fn client_drive_failure_diagnostics_survive_real_routes_and_clear_on_retry
 async fn mcp_presence_lease_registers_renews_silently_lists_marks_terminal_and_unregisters() {
     // HS2-HNXE38: hotsheet-mcp's lease is announced only when a scope's connected state changes.
     let (_dir, state) = state();
+    // HS2-WFNQKA: `mcp_presence` is a latest-value kind on the host channel, so this counts
+    // its announcements on the live bus the channel mirrors.
+    let live = LiveBus::new(&state);
     let router = app(state);
     let send = |method: &'static str, path: String, body: Option<String>| {
         let router = router.clone();
@@ -35956,39 +35607,19 @@ async fn mcp_presence_lease_registers_renews_silently_lists_marks_terminal_and_u
                 .unwrap()
         }
     };
-    let cursor = || async {
-        body_json(send("GET", "/ws/poll?timeout_ms=0".into(), None).await).await["cursor"]
-            .as_u64()
-            .unwrap()
-    };
-    let announced_since = |cursor: u64| {
-        let router = router.clone();
-        async move {
-            let events = body_json(
-                router
-                    .oneshot(authed(
-                        "GET",
-                        &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                        None,
-                    ))
-                    .await
-                    .unwrap(),
-            )
-            .await;
-            events["events"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|event| event["kind"] == "mcp_presence")
-                .map(|event| {
-                    format!(
-                        "{}:{}",
-                        event["id"].as_str().unwrap(),
-                        event["message"].as_str().unwrap()
-                    )
-                })
-                .collect::<Vec<_>>()
-        }
+    let cursor = || live.drain();
+    let announced_since = || {
+        live.drain()
+            .iter()
+            .filter(|event| event["kind"] == "mcp_presence")
+            .map(|event| {
+                format!(
+                    "{}:{}",
+                    event["id"].as_str().unwrap(),
+                    event["message"].as_str().unwrap()
+                )
+            })
+            .collect::<Vec<_>>()
     };
     let opened = send(
         "POST",
@@ -36013,22 +35644,19 @@ async fn mcp_presence_lease_registers_renews_silently_lists_marks_terminal_and_u
             StatusCode::BAD_REQUEST
         );
     }
-    let before = cursor().await;
+    cursor();
     let registered = send("POST", "/mcp-presence".into(), Some(lease.clone())).await;
     assert_eq!(registered.status(), StatusCode::OK);
     let registered = body_json(registered).await;
     assert_eq!(registered["lease_id"], "lease-1");
     assert_eq!(registered["heartbeat_ms"], 15_000);
     assert_eq!(registered["ttl_ms"], 45_000);
-    assert_eq!(
-        announced_since(before).await,
-        vec![":connected", "mcp-term:connected"]
-    );
+    assert_eq!(announced_since(), vec![":connected", "mcp-term:connected"]);
 
     // A heartbeat is silent.
-    let before = cursor().await;
+    cursor();
     send("POST", "/mcp-presence".into(), Some(lease.clone())).await;
-    assert!(announced_since(before).await.is_empty());
+    assert!(announced_since().is_empty());
 
     let listed = body_json(send("GET", "/mcp-presence".into(), None).await).await;
     assert_eq!(listed["connected"], true);
@@ -36039,7 +35667,7 @@ async fn mcp_presence_lease_registers_renews_silently_lists_marks_terminal_and_u
     assert!(terminals[0].get("ai_connection").is_none());
 
     // Unregister announces both scopes once; repeating is a silent no-op.
-    let before = cursor().await;
+    cursor();
     for _ in 0..2 {
         assert_eq!(
             send("DELETE", "/mcp-presence/lease-1".into(), None)
@@ -36049,7 +35677,7 @@ async fn mcp_presence_lease_registers_renews_silently_lists_marks_terminal_and_u
         );
     }
     assert_eq!(
-        announced_since(before).await,
+        announced_since(),
         vec![":disconnected", "mcp-term:disconnected"]
     );
     let listed = body_json(send("GET", "/mcp-presence".into(), None).await).await;
@@ -37042,16 +36670,7 @@ async fn running_turn_reports_elapsed_last_activity_and_in_flight_tool() {
     for field in ["turn_started_at_ms", "last_event_at_ms", "in_flight_tool"] {
         assert!(idle.get(field).is_none(), "idle connection has no {field}");
     }
-    let cursor = body_json(
-        router
-            .clone()
-            .oneshot(authed("GET", "/ws/poll?timeout_ms=0", None))
-            .await
-            .unwrap(),
-    )
-    .await["cursor"]
-        .as_u64()
-        .unwrap();
+    let cursor = feed_mark(&router).await;
     let before = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -37096,23 +36715,17 @@ async fn running_turn_reports_elapsed_last_activity_and_in_flight_tool() {
         let mut since = cursor;
         let mut envelopes = Vec::new();
         while envelopes.len() < 2 {
-            let replay = body_json(
-                router
-                    .clone()
-                    .oneshot(authed(
-                        "GET",
-                        &format!("/ws/poll?since={since}&timeout_ms=100"),
-                        None,
-                    ))
-                    .await
-                    .unwrap(),
+            // HS2-WFNQKA: turn events arrive on the host channel.
+            let (replay, next) = change_feed::since_waiting(
+                |uri| feed_poll(router.clone(), uri),
+                &since,
+                Some("host"),
+                100,
             )
             .await;
-            since = replay["cursor"].as_u64().unwrap();
+            since = next;
             envelopes.extend(
-                replay["events"]
-                    .as_array()
-                    .unwrap()
+                replay
                     .iter()
                     .filter(|event| {
                         event["kind"] == "turn_event" && event["turn"]["turn_id"] == "timed-turn"
@@ -37918,7 +37531,10 @@ async fn hs2_x4rz73_removing_a_checkout_refuses_while_open_and_repeats_cleanly()
     };
 
     // A window has the project open: removal (and its dry run) is refused.
-    let poll = format!("/ws/poll?since=0&timeout_ms=0&checkout={id}&client=tab-1");
+    // HS2-WFNQKA: a checkout-scoped tickets channel poll holds the window's presence lease.
+    let poll = format!(
+        "/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0&scope=checkout&checkout={id}&client=tab-1"
+    );
     assert_eq!(send("GET", poll).await.0, StatusCode::OK);
     let before = std::fs::read(&registry_path).unwrap();
     for uri in [
@@ -38021,34 +37637,24 @@ async fn hs2_sqkjyg_responses_carry_the_change_cursor_they_were_served_at() {
         .await
         .unwrap();
     assert!(created.status().is_success());
-    let handshake = body_json(
-        router
-            .clone()
-            .oneshot(authed("GET", "/ws/poll?timeout_ms=0", None))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let handshake_cursor = handshake["cursor"].as_u64().unwrap();
+    // HS2-WFNQKA: the channels mirror each change with its ring cursor, which replaced the
+    // `/ws/poll` handshake cursor; the scoped ring replay itself is pinned in
+    // `realtime_checkout_scope.rs`.
+    let replay = feed_all(&router).await;
+    let handshake_cursor = replay
+        .iter()
+        .filter_map(|event| event["cursor"].as_u64())
+        .max()
+        .unwrap();
     assert!(handshake_cursor > loaded_at);
 
-    // Replaying from the read's stamp returns the gap's ticket change.
-    let replay = body_json(
-        router
-            .clone()
-            .oneshot(authed(
-                "GET",
-                &format!("/ws/poll?since={loaded_at}&timeout_ms=0"),
-                None,
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let events = replay["events"].as_array().unwrap();
+    // The changes after the read's stamp include the gap's ticket change.
     assert!(
-        events.iter().any(|event| event["kind"] == "created"),
-        "replay since the read's stamp carries the gap's change: {replay}"
+        replay.iter().any(|event| event["kind"] == "created"
+            && event["cursor"]
+                .as_u64()
+                .is_some_and(|cursor| cursor > loaded_at)),
+        "replay since the read's stamp carries the gap's change: {replay:?}"
     );
 
     // A later read is stamped at or after the handshake, so it has no gap.
@@ -39210,8 +38816,7 @@ async fn hs2_e0qb55_a_refused_first_turn_reports_its_limit_and_the_next_default_
     .await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(created["tool"], "claude");
-    let (_, cursor) = request("GET", "/ws/poll?timeout_ms=0".into(), None).await;
-    let cursor = cursor["cursor"].as_u64().unwrap();
+    let mut cursor = feed_mark(&router).await;
     let (status, _) = request(
         "POST",
         "/drive/connections/hotsheet-drawer-chat-e0qb55/turns".into(),
@@ -39219,20 +38824,23 @@ async fn hs2_e0qb55_a_refused_first_turn_reports_its_limit_and_the_next_default_
     )
     .await;
     assert_eq!(status, StatusCode::ACCEPTED);
-    let done =
-        loop {
-            let (_, replay) = request(
-                "GET",
-                format!("/ws/poll?since={cursor}&timeout_ms=1000"),
-                None,
-            )
-            .await;
-            if let Some(done) = replay["events"].as_array().unwrap().iter().find(|event| {
-                event["kind"] == "turn_event" && event["turn"]["event"]["type"] == "done"
-            }) {
-                break done.clone();
-            }
-        };
+    // HS2-WFNQKA: wait on the host channel, which carries turn events.
+    let done = loop {
+        let (replay, next) = change_feed::since_waiting(
+            |uri| feed_poll(router.clone(), uri),
+            &cursor,
+            Some("host"),
+            1000,
+        )
+        .await;
+        if let Some(done) = replay
+            .iter()
+            .find(|event| event["kind"] == "turn_event" && event["turn"]["event"]["type"] == "done")
+        {
+            break done.clone();
+        }
+        cursor = next;
+    };
     assert_eq!(done["turn"]["turn_id"], "first-turn");
     assert_eq!(
         done["turn"]["event"]["provider_limit"],
@@ -39896,16 +39504,7 @@ async fn hs2_sha5nm_signed_pull_request_deliveries_wake_the_linked_code_origin()
             "check_suite"
         ])
     );
-    let cursor = body_json(
-        router
-            .clone()
-            .oneshot(authed("GET", "/ws/poll?timeout_ms=0", None))
-            .await
-            .unwrap(),
-    )
-    .await["cursor"]
-        .as_u64()
-        .unwrap();
+    let cursor = feed_mark(&router).await;
     let deliver = |event: &str, delivery: &str, payload: &serde_json::Value, signed: bool| {
         let payload = payload.to_string();
         let signature = if signed {
@@ -39954,18 +39553,7 @@ async fn hs2_sha5nm_signed_pull_request_deliveries_wake_the_linked_code_origin()
     )
     .unwrap();
     assert!(!stored.contains("synthetic title") && !stored.contains("synthetic review"));
-    let events = body_json(
-        router
-            .clone()
-            .oneshot(authed(
-                "GET",
-                &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                None,
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
+    let events = feed_replay(&router, &cursor).await;
     let changed: Vec<&serde_json::Value> = events["events"]
         .as_array()
         .unwrap()

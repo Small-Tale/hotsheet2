@@ -5,6 +5,8 @@
 //! session's API (a loopback fake of OpenCode's server here). Tools without a mechanism, an
 //! unreachable session, and ended terminals fail explicitly.
 
+#[path = "support/change_feed.rs"]
+mod change_feed;
 #[path = "../../test-support/fixture_program.rs"]
 mod fixture_program;
 
@@ -1324,24 +1326,26 @@ async fn feedback_roles(router: &axum::Router) -> Vec<(String, bool, bool, bool)
 }
 
 /// Whether the change stream after `since` announced a feedback-primary change of `id`.
-async fn feedback_primary_announced(router: &axum::Router, since: u64, id: &str) -> bool {
-    let (_, poll) = send(
-        router,
-        "GET",
-        &format!("/ws/poll?since={since}&timeout_ms=0"),
-        None,
-    )
-    .await;
-    poll["events"]
-        .as_array()
-        .unwrap()
+async fn feedback_primary_announced(
+    router: &axum::Router,
+    since: &change_feed::Mark,
+    id: &str,
+) -> bool {
+    let (events, _) = change_feed::since(|uri| feed_get(router, uri), since).await;
+    events
         .iter()
         .any(|event| event["kind"] == "terminal_feedback_primary" && event["id"] == id)
 }
 
-async fn cursor(router: &axum::Router) -> u64 {
-    let (_, start) = send(router, "GET", "/ws/poll?timeout_ms=0", None).await;
-    start["cursor"].as_u64().unwrap()
+/// Reads a channel poll for [`change_feed`] (HS2-WFNQKA).
+async fn feed_get(router: &axum::Router, uri: String) -> serde_json::Value {
+    let (status, value) = send(router, "GET", &uri, None).await;
+    assert!(status.is_success(), "GET {uri}: {status} {value}");
+    value
+}
+
+async fn cursor(router: &axum::Router) -> change_feed::Mark {
+    change_feed::mark(|uri| feed_get(router, uri)).await
 }
 
 #[tokio::test]
@@ -1374,7 +1378,7 @@ async fn hs2_h3s7yq_a_chosen_terminal_holds_the_primary_until_it_closes_or_is_cl
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["id"], "fp-new");
     assert_eq!(body["feedback_primary"], true);
-    assert!(feedback_primary_announced(&router, since, "fp-new").await);
+    assert!(feedback_primary_announced(&router, &since, "fp-new").await);
     assert_eq!(primaries(&router).await, ["fp-new", "fp-other"]);
     assert!(
         feedback_roles(&router)
@@ -1385,7 +1389,7 @@ async fn hs2_h3s7yq_a_chosen_terminal_holds_the_primary_until_it_closes_or_is_cl
     let since = cursor(&router).await;
     let (status, _) = send(&router, "PUT", "/terminals/fp-new/feedback-primary", None).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(!feedback_primary_announced(&router, since, "fp-new").await);
+    assert!(!feedback_primary_announced(&router, &since, "fp-new").await);
 
     // A session that cannot receive pushed messages, or no terminal at all, is refused.
     let (status, body) = send(&router, "PUT", "/terminals/fp-plain/feedback-primary", None).await;
@@ -1405,7 +1409,7 @@ async fn hs2_h3s7yq_a_chosen_terminal_holds_the_primary_until_it_closes_or_is_cl
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert!(feedback_primary_announced(&router, since, "fp-new").await);
+    assert!(feedback_primary_announced(&router, &since, "fp-new").await);
     assert_eq!(primaries(&router).await, ["fp-old", "fp-other"]);
     let since = cursor(&router).await;
     let (status, _) = send(
@@ -1416,7 +1420,7 @@ async fn hs2_h3s7yq_a_chosen_terminal_holds_the_primary_until_it_closes_or_is_cl
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert!(!feedback_primary_announced(&router, since, "fp-new").await);
+    assert!(!feedback_primary_announced(&router, &since, "fp-new").await);
 
     // Choose again, then close the chosen terminal: the derived rule takes over, and a later
     // terminal reusing its id does not inherit the choice.
@@ -1424,7 +1428,7 @@ async fn hs2_h3s7yq_a_chosen_terminal_holds_the_primary_until_it_closes_or_is_cl
     let since = cursor(&router).await;
     let (status, _) = send(&router, "DELETE", "/terminals/fp-new", None).await;
     assert!(status.is_success());
-    assert!(feedback_primary_announced(&router, since, "fp-new").await);
+    assert!(feedback_primary_announced(&router, &since, "fp-new").await);
     assert_eq!(primaries(&router).await, ["fp-old", "fp-other"]);
     launch_in(&router, "fake-push", "fp-new", Some(project.path())).await;
     assert_eq!(primaries(&router).await, ["fp-old", "fp-other"]);
@@ -1566,27 +1570,28 @@ async fn hs2_db2fq2_an_exited_push_session_is_announced_so_clients_show_the_new_
     let manifest = plugins.path().join("fake-push/manifest.toml");
     let original = std::fs::read_to_string(&manifest).unwrap();
     std::fs::write(&manifest, original.replace("\"30000\"", "\"100\"")).unwrap();
-    let (_, start) = send(&router, "GET", "/ws/poll?timeout_ms=0", None).await;
-    let since = start["cursor"].as_u64().unwrap();
+    let mut since = cursor(&router).await;
     launch(&router, "fake-push", "exits").await;
-    let announced =
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            loop {
-                let (_, poll) = send(
-                    &router,
-                    "GET",
-                    &format!("/ws/poll?since={since}&timeout_ms=200"),
-                    None,
-                )
-                .await;
-                if poll["events"].as_array().unwrap().iter().any(|event| {
-                    event["kind"] == "terminal_ai_connection" && event["id"] == "exits"
-                }) {
-                    return;
-                }
+    let announced = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            // HS2-WFNQKA: the terminal channel's long poll waits for the next publish.
+            let (events, next) = change_feed::since_waiting(
+                |uri| feed_get(&router, uri),
+                &since,
+                Some("terminal"),
+                200,
+            )
+            .await;
+            since = next;
+            if events
+                .iter()
+                .any(|event| event["kind"] == "terminal_ai_connection" && event["id"] == "exits")
+            {
+                return;
             }
-        })
-        .await;
+        }
+    })
+    .await;
     assert!(announced.is_ok(), "the exited session was never announced");
     let _ = send(&router, "DELETE", "/terminals/exits", None).await;
 }

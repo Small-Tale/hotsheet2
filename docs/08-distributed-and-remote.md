@@ -403,7 +403,7 @@ without having to re-setup connected remotes". One paired session serves both a 
 and a desktop's remote server binding: the binding stores the session token as `session:<token>`.
 
 - **Idle limit: 30 days.** Any authenticated request, long poll or open stream counts as use.
-  `/ws/sync` and terminal attach recheck the session every second through `RemoteAuth::authorize`,
+  Real-time channel sockets and terminal attach recheck the session every second through `RemoteAuth::authorize`,
   so a device whose only activity is an open stream stays active. Use is persisted at most once a
   minute per session, which bounds catalog writes.
 - **Absolute limit: 90 days** from approval or the last renewal (`renewed_at`). Use never moves it.

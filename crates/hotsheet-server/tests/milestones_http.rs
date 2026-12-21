@@ -13,6 +13,9 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+#[path = "support/change_feed.rs"]
+mod change_feed;
+
 const SECRET: &str = "synthetic-secret";
 
 async fn send(
@@ -113,18 +116,26 @@ fn project() -> Project {
 }
 
 impl Project {
+    /// The change events the channels published after `cursor` (from now when `None`) and the
+    /// new mark (HS2-WFNQKA).
+    async fn feed_since(
+        &self,
+        cursor: Option<&change_feed::Mark>,
+    ) -> (Vec<Value>, change_feed::Mark) {
+        let get = |uri: String| async move { ok(&self.router, "GET", &uri, None).await };
+        match cursor {
+            Some(cursor) => change_feed::since(get, cursor).await,
+            None => (Vec::new(), change_feed::mark(get).await),
+        }
+    }
+
     /// The `milestones_changed` events after `cursor` (their checkout ids) and the new cursor.
-    async fn changed_events(&self, cursor: u64) -> (Vec<String>, u64) {
-        let polled = ok(
-            &self.router,
-            "GET",
-            &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-            None,
-        )
-        .await;
-        let events = polled["events"]
-            .as_array()
-            .unwrap()
+    async fn changed_events(
+        &self,
+        cursor: Option<&change_feed::Mark>,
+    ) -> (Vec<String>, change_feed::Mark) {
+        let (polled, cursor) = self.feed_since(cursor).await;
+        let events = polled
             .iter()
             .filter(|event| event["kind"] == "milestones_changed")
             .map(|event| {
@@ -132,7 +143,7 @@ impl Project {
                 event["id"].as_str().unwrap().to_owned()
             })
             .collect();
-        (events, polled["cursor"].as_u64().unwrap())
+        (events, cursor)
     }
 
     fn checkout_id(&self) -> String {
@@ -168,7 +179,7 @@ async fn hs2_9pyncn_checkout_milestone_routes_write_commit_and_announce() {
     let p = project();
     let router = &p.router;
     let base = &p.base;
-    let (_, cursor) = p.changed_events(0).await;
+    let (_, cursor) = p.changed_events(None).await;
     assert_eq!(
         ok(router, "GET", base, None).await,
         json!({ "registry": true, "time_zone": "UTC", "milestones": [] })
@@ -186,7 +197,7 @@ async fn hs2_9pyncn_checkout_milestone_routes_write_commit_and_announce() {
     assert_eq!(status, StatusCode::CREATED, "{created}");
     assert_eq!(created["changed"], true);
     let id = created["milestone"]["id"].as_str().unwrap().to_string();
-    let (events, cursor) = p.changed_events(cursor).await;
+    let (events, cursor) = p.changed_events(Some(&cursor)).await;
     assert_eq!(events, vec![p.checkout_id()]);
     assert_eq!(p.remote_subjects()[0], "Create milestone Toolchain 2.0");
 
@@ -205,7 +216,7 @@ async fn hs2_9pyncn_checkout_milestone_routes_write_commit_and_announce() {
     )
     .await;
     assert_eq!(edited["changed"], true);
-    let (events, cursor) = p.changed_events(cursor).await;
+    let (events, cursor) = p.changed_events(Some(&cursor)).await;
     assert_eq!(events.len(), 1);
     let repeat = ok(
         router,
@@ -215,7 +226,7 @@ async fn hs2_9pyncn_checkout_milestone_routes_write_commit_and_announce() {
     )
     .await;
     assert_eq!(repeat["changed"], false);
-    let (events, cursor) = p.changed_events(cursor).await;
+    let (events, cursor) = p.changed_events(Some(&cursor)).await;
     assert!(events.is_empty(), "{events:?}");
     let cleared = ok(
         router,
@@ -247,7 +258,7 @@ async fn hs2_9pyncn_checkout_milestone_routes_write_commit_and_announce() {
     )
     .await;
     assert_eq!(dropped["milestone"]["closed_reason"], "not_planned");
-    let (events, cursor) = p.changed_events(cursor).await;
+    let (events, cursor) = p.changed_events(Some(&cursor)).await;
     assert_eq!(events.len(), 4, "clear, close, reopen, close: {events:?}");
     assert_eq!(
         p.remote_subjects(),
@@ -334,7 +345,7 @@ async fn hs2_9pyncn_checkout_milestone_routes_write_commit_and_announce() {
         "milestone_registry_conflict",
     )
     .await;
-    let (events, _) = p.changed_events(cursor).await;
+    let (events, _) = p.changed_events(Some(&cursor)).await;
     assert!(events.is_empty(), "{events:?}");
 }
 
@@ -385,19 +396,14 @@ async fn hs2_bxkwb4_milestone_publication_changes_are_replayable() {
     std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     let observer = project.state.watch_milestone_registry_sync();
-    let (_, cursor) = project.changed_events(0).await;
+    let (_, cursor) = project.changed_events(None).await;
 
-    async fn publication_events(project: &Project, cursor: u64) -> (Vec<String>, u64) {
-        let polled = ok(
-            &project.router,
-            "GET",
-            &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-            None,
-        )
-        .await;
-        let events = polled["events"]
-            .as_array()
-            .unwrap()
+    async fn publication_events(
+        project: &Project,
+        cursor: &change_feed::Mark,
+    ) -> (Vec<String>, change_feed::Mark) {
+        let (polled, cursor) = project.feed_since(Some(cursor)).await;
+        let events = polled
             .iter()
             .filter(|event| event["kind"] == "milestone_registry_sync")
             .map(|event| {
@@ -407,7 +413,7 @@ async fn hs2_bxkwb4_milestone_publication_changes_are_replayable() {
                 event["slug"].as_str().unwrap().to_owned()
             })
             .collect();
-        (events, polled["cursor"].as_u64().unwrap())
+        (events, cursor)
     }
 
     ok(
@@ -417,17 +423,17 @@ async fn hs2_bxkwb4_milestone_publication_changes_are_replayable() {
         Some(json!({"title": "Public Beta"})),
     )
     .await;
-    let (events, cursor) = publication_events(&project, cursor).await;
+    let (events, cursor) = publication_events(&project, &cursor).await;
     assert_eq!(events, ["failed"]);
 
     hotsheet_server::sync_loop::sync_group_registries(&project.state);
-    let (events, cursor) = publication_events(&project, cursor).await;
+    let (events, cursor) = publication_events(&project, &cursor).await;
     assert!(events.is_empty(), "{events:?}");
 
     std::fs::remove_file(hook).unwrap();
     hotsheet_server::sync_loop::sync_group_registries(&project.state);
     hotsheet_server::sync_loop::sync_group_registries(&project.state);
-    let (events, _) = publication_events(&project, cursor).await;
+    let (events, _) = publication_events(&project, &cursor).await;
     assert_eq!(events, ["synced"]);
 
     let listed = ok(&project.router, "GET", &project.base, None).await;

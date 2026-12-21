@@ -6,7 +6,7 @@ project sidebar's Live section callouts shipped with HS2-F788GW; the grid sideba
 follow-up (HS2-E1AQE8). The approved
 design is HS2-CT5EWR.
 
-Related: [04 Core server and CLI](04-core-server-cli.md) (change bus, `/ws/sync`, `/ws/poll`),
+Related: [04 Core server and CLI](04-core-server-cli.md) (change bus),
 [06 Clients](06-clients.md), and the change-event contract
 [`contracts/v1/change-event.schema.json`](contracts/v1/change-event.schema.json).
 
@@ -245,8 +245,8 @@ and makes no network requests. Clients re-read snapshots in response to events a
 long polling for the fast CPU feed.
 
 - **Change events.** Each committed change into, out of, or between callout levels emits one
-  durable, cursored change event on the existing bus. `/ws/sync` streams it and
-  `/ws/poll?since=` replays it:
+  durable, cursored change event on the existing bus. The host channel streams it and
+  replays it from a cursor (docs/40 §40.9):
 
   ```json
   { "cursor": 812, "store": "", "kind": "host_health", "id": "disk", "slug": "warning", "message": "low_free_space" }
@@ -348,8 +348,8 @@ per-core CPU every 2 seconds:
     aligned to the `/proc/stat` CPU ids, so offline CPUs do not shift them.
   - The fields are omitted when no core's kind is known (a uniform machine, Windows, other
     platforms), and from any frame whose core count differs.
-- **No ring traffic.** Frames are not change events. They never enter the cursored ring or
-  `/ws/poll`, so the threshold-crossing replay is unchanged.
+- **No ring traffic.** Frames are not change events. They never enter the cursored change
+  ring, so the threshold-crossing replay is unchanged.
 - **Client.** Visible Stats, sidebar and Systems surfaces follow `host_cpu` through their project
   API paths (HS2-A6AYZ7). A paired machine without an open project, a Stats view with only its direct
   host API, and a protocol mismatch use `clients/web/src/host-cpu-feed.ts` to long-poll. Leaving the

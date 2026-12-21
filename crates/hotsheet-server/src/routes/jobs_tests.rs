@@ -500,8 +500,7 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
                         Some(Err(_)) => return Err("socket read failed"),
                         None => return Err("socket ended"),
                     };
-                    if let Ok(text) = message.to_text()
-                        && let Ok(event) = serde_json::from_str::<Value>(text)
+                    if let Some(event) = mirrored(&message)
                         && event["kind"] == "jobs_changed"
                     {
                         return Ok(event);
@@ -576,12 +575,7 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
         axum::serve(listener, router).await.unwrap();
     }));
     let base = format!("http://{address}");
-    let (mut socket, _) = tokio_tungstenite::connect_async(format!(
-        "ws://{address}/ws/sync?secret={SECRET}&checkout={}",
-        fx.checkout
-    ))
-    .await
-    .unwrap();
+    let (mut socket, _) = tickets_socket(address, &fx.checkout).await;
     let mut evidence = ReceiveEvidence {
         state: &fx.state,
         checkout: &fx.checkout,
@@ -739,6 +733,51 @@ async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_with
     );
 }
 
+/// HS2-WFNQKA: the checkout-scoped `tickets` channel socket, after its welcome (returned). Its
+/// hello holds the checkout's presence lease, as the removed `/ws/sync` socket did.
+async fn tickets_socket(
+    address: std::net::SocketAddr,
+    checkout: &str,
+) -> (
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    Value,
+) {
+    use futures_util::{SinkExt, StreamExt};
+    let (mut socket, _) = tokio_tungstenite::connect_async(format!(
+        "ws://{address}/rt/tickets/ws?secret={SECRET}&scope=checkout&checkout={checkout}&client=jobs-tab"
+    ))
+    .await
+    .unwrap();
+    socket
+        .send(tokio_tungstenite::tungstenite::Message::Text(
+            serde_json::json!({"type": "hello", "protocol": 1, "topics": ["store:*"]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let welcome = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let message = socket.next().await.unwrap().unwrap();
+            if let Ok(text) = message.to_text()
+                && let Ok(message) = serde_json::from_str::<Value>(text)
+                && message["type"] == "welcome"
+            {
+                break message;
+            }
+        }
+    })
+    .await
+    .expect("the tickets channel welcomes the socket");
+    (socket, welcome)
+}
+
+/// The change event a channel frame mirrors, if it is an event frame.
+fn mirrored(message: &tokio_tungstenite::tungstenite::Message) -> Option<Value> {
+    let frame: Value = serde_json::from_str(message.to_text().ok()?).ok()?;
+    (frame["type"] == "event").then(|| frame["data"].clone())
+}
+
 async fn http_get(url: String) -> Value {
     tokio::task::spawn_blocking(move || {
         let mut response = hotsheet_http::run(
@@ -778,22 +817,20 @@ async fn hs2_wpfws8_real_socket_native_push_reconnect_idle_and_restart() {
     }));
     let base = format!("http://{address}");
     let initial = http_get(format!("{base}{}", fx.route(""))).await;
-    let (mut socket, _) = tokio_tungstenite::connect_async(format!(
-        "ws://{address}/ws/sync?secret={SECRET}&checkout={}",
-        fx.checkout
-    ))
-    .await
-    .unwrap();
+    let (mut socket, welcome) = tickets_socket(address, &fx.checkout).await;
+    let epoch = welcome["epoch"].as_str().unwrap().to_owned();
     fx.create(false);
     fx.job_written(&fx.checkout);
-    let pushed: Value = tokio::time::timeout(Duration::from_secs(30), async {
+    let (pushed, pushed_seq): (Value, u64) = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let message = socket.next().await.unwrap().unwrap();
-            if let Ok(text) = message.to_text()
-                && let Ok(event) = serde_json::from_str::<Value>(text)
-                && event["kind"] == "jobs_changed"
-            {
-                break event;
+            let frame: Value = message
+                .to_text()
+                .ok()
+                .and_then(|text| serde_json::from_str(text).ok())
+                .unwrap_or_default();
+            if frame["type"] == "event" && frame["data"]["kind"] == "jobs_changed" {
+                break (frame["data"].clone(), frame["seq"].as_u64().unwrap());
             }
         }
     })
@@ -810,28 +847,35 @@ async fn hs2_wpfws8_real_socket_native_push_reconnect_idle_and_restart() {
         .unwrap();
     fx.create(false);
     fx.job_written(&fx.checkout);
-    let replay = http_get(format!(
-        "{base}/ws/poll?since={}&timeout_ms=30000&checkout={}",
-        pushed["cursor"], fx.checkout
-    ))
-    .await;
+    // HS2-WFNQKA: the scoped channel's long poll replays from the socket's last sequence.
+    let channel_poll = |after: u64, wait_ms: u64| {
+        format!(
+            "{base}/rt/tickets/poll?protocol=1&topic=store:*&scope=checkout&checkout={}&client=jobs-tab&epoch={epoch}&after={after}&wait_ms={wait_ms}",
+            fx.checkout
+        )
+    };
+    let replay = http_get(channel_poll(pushed_seq, 30_000)).await;
     assert!(
-        replay["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|event| event["kind"] == "jobs_changed" && event["store"] == fx.checkout)
+        replay["events"].as_array().unwrap().iter().any(|event| {
+            event["data"]["kind"] == "jobs_changed" && event["data"]["store"] == fx.checkout
+        }),
+        "{replay}"
     );
     let current = http_get(format!("{base}{}", fx.route(""))).await;
     assert_eq!(current["jobs"].as_array().unwrap().len(), 2);
+    // Wait until the replay has reached every change this write published.
+    let mut seq = replay["seq"].as_u64().unwrap();
+    loop {
+        let page = http_get(channel_poll(seq, 0)).await;
+        if page["events"].as_array().unwrap().is_empty() {
+            break;
+        }
+        seq = page["seq"].as_u64().unwrap();
+    }
     let before = requests.load(Ordering::SeqCst);
     let began = std::time::Instant::now();
-    let idle = http_get(format!(
-        "{base}/ws/poll?since={}&timeout_ms=200",
-        current["cursor"]
-    ))
-    .await;
-    assert!(idle["events"].as_array().unwrap().is_empty());
+    let idle = http_get(channel_poll(seq, 200)).await;
+    assert!(idle["events"].as_array().unwrap().is_empty(), "{idle}");
     assert!(began.elapsed() >= Duration::from_millis(150));
     assert_eq!(
         requests.load(Ordering::SeqCst),

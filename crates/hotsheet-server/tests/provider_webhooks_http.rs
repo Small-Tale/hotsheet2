@@ -20,6 +20,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
+#[path = "support/change_feed.rs"]
+mod change_feed;
+
 const SECRET: &str = "hs2-j3n1tr-local-bearer";
 
 fn reply(status: u16, body: Value) -> HttpResponse {
@@ -321,14 +324,24 @@ fn jira_delivery(signature: &str, delivery: Option<&str>, body: &str) -> Request
     builder.body(Body::from(body.to_owned())).unwrap()
 }
 
+/// HS2-WFNQKA: the change events the real-time channels hold after change-ring cursor
+/// `since` (a receipt's `cursor`), as `{events}`.
 async fn poll(router: &axum::Router, since: u64) -> Value {
-    let (status, body) = send(
-        router,
-        authed("GET", &format!("/ws/poll?since={since}&timeout_ms=0"), None),
-    )
+    let events = change_feed::all(|uri: String| async move {
+        let (status, body) = send(router, authed("GET", &uri, None)).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        body
+    })
     .await;
-    assert_eq!(status, StatusCode::OK);
-    body
+    let events: Vec<Value> = events
+        .into_iter()
+        .filter(|event| {
+            event["cursor"]
+                .as_u64()
+                .is_some_and(|cursor| cursor > since)
+        })
+        .collect();
+    json!({ "events": events })
 }
 
 /// HS2-SFQ7C0: the metadata-only proof set this server published for the coordinator.

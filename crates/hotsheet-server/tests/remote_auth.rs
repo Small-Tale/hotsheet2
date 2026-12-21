@@ -12,6 +12,9 @@ use std::{
 };
 use tower::ServiceExt;
 
+#[path = "support/change_feed.rs"]
+mod change_feed;
+
 const ORIGIN: &str = "http://localhost:4175";
 const SECRET: &str = "synthetic-local-secret";
 
@@ -1042,32 +1045,40 @@ async fn hs2_dxm0yn_device_list_long_poll_wakes_on_change_and_rechecks_access() 
     assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
 }
 
-/// The `browser_grants` events emitted after `since`, through the cursored long-poll channel
-/// every open page already follows.
-async fn grant_events_since(router: &axum::Router, since: u64) -> (u64, Vec<Value>) {
-    let page = json_body(
-        router
-            .clone()
-            .oneshot(request(
-                "GET",
-                &format!("/ws/poll?since={since}&timeout_ms=0"),
-                None,
-                None,
-                None,
-                true,
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let events = page["events"]
-        .as_array()
-        .unwrap()
-        .iter()
+/// A channel poll for [`change_feed`] as one browser session (`cookie`), or as the trusted host
+/// when `cookie` is absent (HS2-WFNQKA).
+fn feed_as<'a>(
+    router: &'a axum::Router,
+    cookie: Option<&'a str>,
+) -> impl FnMut(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Value> + 'a>> {
+    move |uri: String| {
+        Box::pin(async move {
+            let response = router
+                .clone()
+                .oneshot(request("GET", &uri, None, cookie, None, cookie.is_none()))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "GET {uri}");
+            json_body(response).await
+        })
+    }
+}
+
+/// The `browser_grants` events emitted after `since` (from now when `None`), through the
+/// channels every open page already follows, and the new mark.
+async fn grant_events_since(
+    router: &axum::Router,
+    since: Option<&change_feed::Mark>,
+) -> (change_feed::Mark, Vec<Value>) {
+    let Some(since) = since else {
+        return (change_feed::mark(feed_as(router, None)).await, Vec::new());
+    };
+    let (events, mark) = change_feed::since(feed_as(router, None), since).await;
+    let events = events
+        .into_iter()
         .filter(|event| event["kind"] == "browser_grants")
-        .cloned()
         .collect();
-    (page["cursor"].as_u64().unwrap(), events)
+    (mark, events)
 }
 
 #[tokio::test]
@@ -1082,11 +1093,12 @@ async fn hs2_a3tdnh_grant_changes_push_a_cursored_event_without_identities() {
         "/remote-auth/owner/devices/{}",
         tablet["id"].as_str().unwrap()
     );
-    let (mut cursor, _) = grant_events_since(&router, 0).await;
+    let (mut cursor, _) = grant_events_since(&router, None).await;
+    let mut last = 0;
 
     // A pairing request changes no open page's grants and pushes nothing.
     pending(&router, "Synthetic stranger").await;
-    let (next, events) = grant_events_since(&router, cursor).await;
+    let (next, events) = grant_events_since(&router, Some(&cursor)).await;
     assert!(events.is_empty(), "{events:?}");
     cursor = next;
 
@@ -1105,10 +1117,11 @@ async fn hs2_a3tdnh_grant_changes_push_a_cursored_event_without_identities() {
             .await,
             StatusCode::OK
         );
-        let (next, events) = grant_events_since(&router, cursor).await;
+        let (next, events) = grant_events_since(&router, Some(&cursor)).await;
         assert_eq!(events.len(), 1, "{events:?}");
         let event = &events[0];
-        assert!(event["cursor"].as_u64().unwrap() > cursor);
+        assert!(event["cursor"].as_u64().unwrap() > last, "{event}");
+        last = event["cursor"].as_u64().unwrap();
         // Machine-wide and anonymous: no store, device id, or grant values reach other sessions.
         assert_eq!(event["store"], "");
         assert_eq!(event["id"], "");
@@ -1133,7 +1146,7 @@ async fn hs2_a3tdnh_grant_changes_push_a_cursored_event_without_identities() {
         .await,
         StatusCode::NOT_FOUND
     );
-    let (next, events) = grant_events_since(&router, cursor).await;
+    let (next, events) = grant_events_since(&router, Some(&cursor)).await;
     assert!(events.is_empty(), "{events:?}");
     cursor = next;
 
@@ -1147,7 +1160,7 @@ async fn hs2_a3tdnh_grant_changes_push_a_cursored_event_without_identities() {
             .await,
             StatusCode::NO_CONTENT
         );
-        let (next, events) = grant_events_since(&router, cursor).await;
+        let (next, events) = grant_events_since(&router, Some(&cursor)).await;
         assert_eq!(events.len(), expected, "{events:?}");
         cursor = next;
     }
@@ -1168,13 +1181,13 @@ async fn hs2_a3tdnh_grant_changes_push_a_cursored_event_without_identities() {
         .await,
         StatusCode::NO_CONTENT
     );
-    let (next, events) = grant_events_since(&router, cursor).await;
+    let (next, events) = grant_events_since(&router, Some(&cursor)).await;
     assert_eq!(events.len(), 1, "{events:?}");
     cursor = next;
 
     // Revoke-all pushes only when it removed a session.
     paired(&router, "Synthetic laptop", json!({"role": "read_only"})).await;
-    let (next, _) = grant_events_since(&router, cursor).await;
+    let (next, _) = grant_events_since(&router, Some(&cursor)).await;
     cursor = next;
     for expected in [1, 0] {
         assert_eq!(
@@ -1192,34 +1205,27 @@ async fn hs2_a3tdnh_grant_changes_push_a_cursored_event_without_identities() {
             .await,
             StatusCode::NO_CONTENT
         );
-        let (next, events) = grant_events_since(&router, cursor).await;
+        let (next, events) = grant_events_since(&router, Some(&cursor)).await;
         assert_eq!(events.len(), expected, "{events:?}");
         cursor = next;
     }
 }
 
-/// Every event one subscriber's long poll returns after `since`, polled as the trusted host
-/// (`cookie` absent) or as one browser session, plus the page's new cursor (HS2-BZHMEV).
-async fn poll_as(router: &axum::Router, cookie: Option<&str>, since: u64) -> (u64, Vec<Value>) {
-    let page = json_body(
-        router
-            .clone()
-            .oneshot(request(
-                "GET",
-                &format!("/ws/poll?since={since}&timeout_ms=0"),
-                None,
-                cookie,
-                None,
-                cookie.is_none(),
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    (
-        page["cursor"].as_u64().unwrap(),
-        page["events"].as_array().unwrap().clone(),
-    )
+/// Every event one subscriber's channels return after `since` (from now when `None`), polled as
+/// the trusted host (`cookie` absent) or as one browser session, plus the new mark (HS2-BZHMEV,
+/// HS2-WFNQKA).
+async fn poll_as(
+    router: &axum::Router,
+    cookie: Option<&str>,
+    since: Option<&change_feed::Mark>,
+) -> (change_feed::Mark, Vec<Value>) {
+    match since {
+        Some(since) => {
+            let (events, mark) = change_feed::since(feed_as(router, cookie), since).await;
+            (mark, events)
+        }
+        None => (change_feed::mark(feed_as(router, cookie)).await, Vec::new()),
+    }
 }
 
 fn pairing_events(events: &[Value]) -> Vec<&Value> {
@@ -1241,15 +1247,17 @@ async fn hs2_bzhmev_pairing_request_events_reach_only_device_managers_over_poll(
     .await;
     let (reader, _reader_csrf, _reader_device) =
         paired(&router, "Synthetic phone", json!({"role": "read_write"})).await;
-    let (start, _) = poll_as(&router, None, 0).await;
+    let (start, _) = poll_as(&router, None, None).await;
+    let (admin_start, _) = poll_as(&router, Some(&admin), None).await;
+    let (reader_start, _) = poll_as(&router, Some(&reader), None).await;
 
     // A new request pushes one anonymous event to the host and the admin session.
     let (request_id, challenge) = pending(&router, "Synthetic stranger").await;
-    let (host_cursor, host_events) = poll_as(&router, None, start).await;
+    let (host_cursor, host_events) = poll_as(&router, None, Some(&start)).await;
     let host_pairing = pairing_events(&host_events);
     assert_eq!(host_pairing.len(), 1, "{host_events:?}");
     let event = host_pairing[0];
-    assert!(event["cursor"].as_u64().unwrap() > start);
+    assert!(event["cursor"].as_u64().is_some(), "{event}");
     assert_eq!(event["store"], "");
     assert_eq!(event["id"], "");
     assert_eq!(event["slug"], "");
@@ -1263,21 +1271,19 @@ async fn hs2_bzhmev_pairing_request_events_reach_only_device_managers_over_poll(
     ] {
         assert!(!wire.contains(secret), "event leaked {secret}: {wire}");
     }
-    let (admin_cursor, admin_events) = poll_as(&router, Some(&admin), start).await;
+    let (_, admin_events) = poll_as(&router, Some(&admin), Some(&admin_start)).await;
     assert_eq!(pairing_events(&admin_events).len(), 1, "{admin_events:?}");
-    assert_eq!(admin_cursor, host_cursor);
 
-    // A session without the admin grant never sees it, but its cursor still moves past it.
-    let (reader_cursor, reader_events) = poll_as(&router, Some(&reader), start).await;
+    // A session without the admin grant never sees it.
+    let (_, reader_events) = poll_as(&router, Some(&reader), Some(&reader_start)).await;
     assert!(
         pairing_events(&reader_events).is_empty(),
         "{reader_events:?}"
     );
-    assert_eq!(reader_cursor, host_cursor);
 
     // Approving and rejecting each push one event; a refused reject pushes none.
     let (second, _) = pending(&router, "Synthetic laptop").await;
-    let (mut cursor, _) = poll_as(&router, None, host_cursor).await;
+    let (mut cursor, _) = poll_as(&router, None, Some(&host_cursor)).await;
     for (path, body, expected) in [
         (
             "/remote-auth/owner/approve",
@@ -1299,7 +1305,7 @@ async fn hs2_bzhmev_pairing_request_events_reach_only_device_managers_over_poll(
             status(&router, request("POST", path, Some(body), None, None, true)).await,
             expected
         );
-        let (next, events) = poll_as(&router, None, cursor).await;
+        let (next, events) = poll_as(&router, None, Some(&cursor)).await;
         let want = usize::from(expected == StatusCode::NO_CONTENT);
         assert_eq!(pairing_events(&events).len(), want, "{path}: {events:?}");
         cursor = next;
@@ -1318,9 +1324,8 @@ async fn hs2_bzhmev_pairing_request_events_reach_only_device_managers_over_poll(
     )
     .await;
     assert_eq!(invalid, StatusCode::UNAUTHORIZED);
-    let (next, events) = poll_as(&router, None, cursor).await;
+    let (_, events) = poll_as(&router, None, Some(&cursor)).await;
     assert!(pairing_events(&events).is_empty(), "{events:?}");
-    cursor = next;
 
     // Removing the admin grant stops the events at once: the grant is checked per page.
     let admin_path = format!(
@@ -1343,7 +1348,7 @@ async fn hs2_bzhmev_pairing_request_events_reach_only_device_managers_over_poll(
         StatusCode::OK
     );
     pending(&router, "Synthetic watch").await;
-    let (_, demoted) = poll_as(&router, Some(&admin), cursor).await;
+    let (_, demoted) = poll_as(&router, Some(&admin), Some(&cursor)).await;
     assert!(pairing_events(&demoted).is_empty(), "{demoted:?}");
     assert!(
         demoted
@@ -1352,32 +1357,37 @@ async fn hs2_bzhmev_pairing_request_events_reach_only_device_managers_over_poll(
         "{demoted:?}"
     );
 
-    // A waiting poll woken by a gated event answers without it.
-    let (now, _) = poll_as(&router, None, 0).await;
-    let waiting = router.clone().oneshot(request(
-        "GET",
-        &format!("/ws/poll?since={now}&timeout_ms=5000"),
-        None,
-        Some(&reader),
-        None,
-        false,
-    ));
-    let (woken, _) = tokio::join!(waiting, pending(&router, "Synthetic speaker"));
-    let woken = json_body(woken.unwrap()).await;
+    // A waiting host-channel poll woken by a gated event answers without it.
+    let (now, _) = poll_as(&router, Some(&reader), None).await;
+    let uri = now.channel_replay_uri("host", 5000);
+    let mut waiting =
+        Box::pin(
+            router
+                .clone()
+                .oneshot(request("GET", &uri, None, Some(&reader), None, false)),
+        );
+    assert!(futures_util::poll!(waiting.as_mut()).is_pending());
+    pending(&router, "Synthetic speaker").await;
+    let response = tokio::time::timeout(std::time::Duration::from_secs(4), waiting)
+        .await
+        .expect("the gated publish wakes the caught-up host poll")
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let woken = json_body(response).await;
+    assert_eq!(woken["reset"], false, "{woken}");
     assert!(
-        pairing_events(woken["events"].as_array().unwrap()).is_empty(),
+        woken["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(woken["latest"].as_array().unwrap())
+            .all(|event| event["data"]["kind"] != "pairing_requests"),
         "{woken}"
     );
 }
 
 type SyncSocket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
-
-/// One remote session's `/ws/sync` socket, carrying the session and CSRF cookies the way a
-/// browser's upgrade does.
-async fn sync_socket(addr: std::net::SocketAddr, session: &str, csrf: &str) -> SyncSocket {
-    remote_socket(addr, "/ws/sync", session, csrf).await
-}
 
 /// One remote session's socket at `path`, carrying its cookies as a browser upgrade does.
 async fn remote_socket(
@@ -1414,71 +1424,6 @@ async fn next_event(socket: &mut SyncSocket) -> Value {
     }
 }
 
-#[tokio::test]
-async fn hs2_sy7xst_remote_websocket_keeps_a_contiguous_cursor_without_exposing_pairing_requests() {
-    let (_dir, state) = fixture();
-    let router = app(state.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let served = app(state);
-    tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
-    let (admin, admin_csrf, _admin_device) = paired(
-        &router,
-        "Synthetic tablet",
-        json!({"role": "read_only", "admin": true}),
-    )
-    .await;
-    let (reader, reader_csrf, reader_device) =
-        paired(&router, "Synthetic phone", json!({"role": "read_only"})).await;
-    let mut admin_socket = sync_socket(addr, &admin, &admin_csrf).await;
-    let mut reader_socket = sync_socket(addr, &reader, &reader_csrf).await;
-
-    // HS2-BZHMEV: only the manager can identify the pairing event.
-    let reader_path = format!(
-        "/remote-auth/owner/devices/{}",
-        reader_device["id"].as_str().unwrap()
-    );
-    let (start_cursor, _) = poll_as(&router, Some(&reader), 0).await;
-    let mut cursor = start_cursor;
-    for (name, role) in [
-        ("Synthetic stranger", "read_write"),
-        ("Synthetic guest", "read_only"),
-    ] {
-        pending(&router, name).await;
-        assert_eq!(
-            status(
-                &router,
-                request(
-                    "PATCH",
-                    &reader_path,
-                    Some(json!({"role": role})),
-                    None,
-                    None,
-                    true
-                )
-            )
-            .await,
-            StatusCode::OK
-        );
-        let pairing = next_event(&mut admin_socket).await;
-        assert_eq!(pairing["kind"], "pairing_requests");
-        assert_eq!(pairing["cursor"], cursor + 1);
-        assert_eq!(
-            next_event(&mut reader_socket).await,
-            json!({"cursor": cursor + 1, "kind": "withheld", "store": "", "id": "", "slug": ""})
-        );
-        let grants = next_event(&mut reader_socket).await;
-        assert_eq!(grants["kind"], "browser_grants");
-        assert_eq!(grants["cursor"], cursor + 2);
-        assert_eq!(next_event(&mut admin_socket).await, grants);
-        cursor += 2;
-    }
-    let (replayed_cursor, events) = poll_as(&router, Some(&reader), start_cursor).await;
-    assert_eq!(replayed_cursor, cursor);
-    assert_eq!(events.len(), 2, "{events:?}");
-    assert!(events.iter().all(|event| event["kind"] == "browser_grants"));
-}
-
 /// The host channel's latest values one remote session's poll returns for `topics`.
 async fn host_latest_as(router: &axum::Router, cookie: &str, topics: &[&str]) -> Vec<Value> {
     let query = topics
@@ -1504,8 +1449,9 @@ async fn host_latest_as(router: &axum::Router, cookie: &str, topics: &[&str]) ->
 }
 
 /// HS2-C47C43: the host channel's latest values name the change ring's epoch and cursor, and a
-/// remote session loses the kinds `/ws/sync` withholds from it: pairing requests reach only a
-/// device manager, over the socket and the long poll alike.
+/// remote session loses the kinds withheld from it: pairing requests reach only a device
+/// manager, over the socket and the long poll alike. (HS2-WFNQKA: this covers the remote
+/// withholding the removed legacy change socket test HS2-SY7XST covered.)
 #[tokio::test]
 async fn hs2_c47c43_host_latest_values_name_the_ring_and_withhold_pairing_requests() {
     use futures_util::SinkExt;
@@ -1538,22 +1484,22 @@ async fn hs2_c47c43_host_latest_values_name_the_ring_and_withhold_pairing_reques
         assert_eq!(next_event(&mut socket).await["type"], "welcome");
         sockets.push(socket);
     }
-    let legacy = json_body(
-        router
-            .clone()
-            .oneshot(request(
-                "GET",
-                "/ws/poll?since=0&timeout_ms=0",
-                None,
-                None,
-                None,
-                true,
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let (epoch, before) = (legacy["epoch"].clone(), legacy["cursor"].as_u64().unwrap());
+    // HS2-WFNQKA: the ring's epoch and position, from a synthetic ticket's mirrored event.
+    let created = request(
+        "POST",
+        "/tickets",
+        Some(json!({"title": "Synthetic ring probe"})),
+        None,
+        None,
+        true,
+    );
+    assert_eq!(status(&router, created).await, StatusCode::CREATED);
+    let probe = change_feed::all(feed_as(&router, None))
+        .await
+        .into_iter()
+        .rfind(|event| event["kind"] == "created")
+        .expect("the ticket write is mirrored");
+    let (epoch, before) = (probe["epoch"].clone(), probe["cursor"].as_u64().unwrap());
 
     pending(&router, "Synthetic stranger").await;
     let reader_path = format!(
@@ -2080,7 +2026,7 @@ program = "probe"
         json!({"role":"read_write","local":true}),
     )
     .await;
-    let (start, _) = poll_as(&router, None, 0).await;
+    let (start, _) = poll_as(&router, None, None).await;
 
     for (method, path, body) in [
         ("GET", "/plugins", None),
@@ -2117,14 +2063,13 @@ program = "probe"
         .await,
         StatusCode::NO_CONTENT
     );
-    let (host_cursor, host_events) = poll_as(&router, Some(&operator), start).await;
+    let (_, host_events) = poll_as(&router, Some(&operator), Some(&start)).await;
     assert!(
         host_events
             .iter()
             .any(|change| change["kind"] == "code_plugins_changed")
     );
-    let (reader_cursor, reader_events) = poll_as(&router, Some(&reader), start).await;
-    assert_eq!(reader_cursor, host_cursor);
+    let (_, reader_events) = poll_as(&router, Some(&reader), Some(&start)).await;
     assert!(
         reader_events
             .iter()

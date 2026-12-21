@@ -4,23 +4,17 @@
 use super::orchestration::{api, configured_owner, shared_runtime};
 use super::*;
 
-async fn changes_after(router: axum::Router, cursor: u64, owner: &str) -> (u64, usize) {
-    let (status, polled) = api(
-        router,
-        "GET",
-        &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-        Value::Null,
-        true,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{polled}");
-    let count = polled["events"]
-        .as_array()
-        .unwrap()
+async fn changes_after(
+    router: &axum::Router,
+    cursor: &super::change_feed::Mark,
+    owner: &str,
+) -> (super::change_feed::Mark, usize) {
+    let (events, next) = super::changes_since(router, cursor, 0).await;
+    let count = events
         .iter()
         .filter(|event| event["kind"] == "orchestration_changed" && event["id"] == owner)
         .count();
-    (polled["cursor"].as_u64().unwrap(), count)
+    (next, count)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -39,7 +33,7 @@ async fn hs2_w27n1d_cli_http_and_mcp_share_project_type_and_projects() {
     let router = app(host.clone());
     let base = format!("/checkouts/{}/orchestration", owner.id);
     let manifest = std::path::Path::new(&owner.root).join(".hotsheet2/orchestration.json");
-    let (mut cursor, _) = changes_after(router.clone(), 0, &owner.id).await;
+    let mut cursor = super::change_mark(&router).await;
 
     // HTTP, as the web client calls it: a read changes and announces nothing.
     let (status, shown) = api(
@@ -53,7 +47,7 @@ async fn hs2_w27n1d_cli_http_and_mcp_share_project_type_and_projects() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(shown["project_type"], "software");
     assert!(!manifest.exists());
-    let (next, announced) = changes_after(router.clone(), cursor, &owner.id).await;
+    let (next, announced) = changes_after(&router, &cursor, &owner.id).await;
     assert_eq!(announced, 0);
     cursor = next;
     let (status, set) = api(
@@ -70,7 +64,7 @@ async fn hs2_w27n1d_cli_http_and_mcp_share_project_type_and_projects() {
         (&json!(true), &json!(true))
     );
     assert!(manifest.exists());
-    let (next, announced) = changes_after(router.clone(), cursor, &owner.id).await;
+    let (next, announced) = changes_after(&router, &cursor, &owner.id).await;
     assert_eq!(
         announced, 1,
         "a client following the owner learns of the switch"
@@ -110,7 +104,7 @@ async fn hs2_w27n1d_cli_http_and_mcp_share_project_type_and_projects() {
         binding["destination"]["checkout_id"],
         api_project.id.as_str()
     );
-    let (next, announced) = changes_after(router.clone(), cursor, &owner.id).await;
+    let (next, announced) = changes_after(&router, &cursor, &owner.id).await;
     assert_eq!(announced, 1);
     cursor = next;
     // A refused request announces nothing.
@@ -123,7 +117,7 @@ async fn hs2_w27n1d_cli_http_and_mcp_share_project_type_and_projects() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (next, announced) = changes_after(router.clone(), cursor, &owner.id).await;
+    let (next, announced) = changes_after(&router, &cursor, &owner.id).await;
     assert_eq!(announced, 0);
     cursor = next;
     // The off-box reach of add and remove is refused like any binding write.
@@ -276,7 +270,7 @@ async fn hs2_w27n1d_cli_http_and_mcp_share_project_type_and_projects() {
         .await
         .unwrap()
         .unwrap();
-    let (next, announced) = changes_after(router.clone(), cursor, &owner.id).await;
+    let (next, announced) = changes_after(&router, &cursor, &owner.id).await;
     assert!(announced >= 1, "the MCP switch went through the server");
     cursor = next;
 
@@ -290,7 +284,7 @@ async fn hs2_w27n1d_cli_http_and_mcp_share_project_type_and_projects() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{removed}");
-    assert_eq!(changes_after(router.clone(), cursor, &owner.id).await.1, 1);
+    assert_eq!(changes_after(&router, &cursor, &owner.id).await.1, 1);
     let journal = cli_named(
         &home,
         &human,
@@ -319,30 +313,21 @@ async fn hs2_w27n1d_cli_http_and_mcp_share_project_type_and_projects() {
 /// poll, until one arrives or `wait_ms` passes; then count what arrived.
 async fn announced_within(
     router: axum::Router,
-    mut cursor: u64,
+    mut cursor: super::change_feed::Mark,
     owner: &str,
     wait_ms: u64,
-) -> (u64, usize) {
+) -> (super::change_feed::Mark, usize) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(wait_ms);
     let mut seen = 0;
     loop {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
-        let (status, polled) = api(
-            router.clone(),
-            "GET",
-            &format!("/ws/poll?since={cursor}&timeout_ms={}", left.as_millis()),
-            Value::Null,
-            true,
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{polled}");
-        seen += polled["events"]
-            .as_array()
-            .unwrap()
+        let (events, next) =
+            super::changes_since(&router, &cursor, u64::try_from(left.as_millis()).unwrap()).await;
+        seen += events
             .iter()
             .filter(|event| event["kind"] == "orchestration_changed" && event["id"] == owner)
             .count();
-        cursor = polled["cursor"].as_u64().unwrap();
+        cursor = next;
         if seen > 0 || left.is_zero() {
             return (cursor, seen);
         }
@@ -365,7 +350,7 @@ async fn hs2_shhgc6_a_cli_change_without_the_server_is_announced() {
     let host = host.with_orchestration_runtime(shared_runtime(&source, &home, &memory));
     let router = app(host.clone());
     let base = format!("/checkouts/{}/orchestration", owner.id);
-    let (cursor, _) = changes_after(router.clone(), 0, &owner.id).await;
+    let cursor = super::change_mark(&router).await;
     // A client shows the settings: the read starts the watcher and announces nothing.
     let (status, _) = api(
         router.clone(),

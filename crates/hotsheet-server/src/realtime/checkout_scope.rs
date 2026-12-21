@@ -10,11 +10,11 @@
 //! - receives the mirrored change events of the checkout's own store id (`store:<checkout>`), of
 //!   each linked Git store whose recorded identity verifies, and of the machine-wide `store:`
 //!   topic. Every other store's events are withheld, even under `store:*`, while the cursor still
-//!   advances past them. A remote caller also loses the kinds `/ws/sync` withholds from it.
+//!   advances past them. A remote caller also loses the gated kinds (pairing requests, code-plugin status).
 //! - rereads that membership before it delivers or replays any store event, so a relink takes
 //!   effect at once and a checkout that is no longer registered ends the connection.
-//! - holds the same presence lease as `/ws/sync` under the same checkout and client key, so its
-//!   stores stay hosted and its repository monitor runs while the project is open.
+//! - holds the checkout's presence lease under its checkout and client key, so its stores stay
+//!   hosted and its repository monitor runs while the project is open.
 
 use std::collections::HashSet;
 

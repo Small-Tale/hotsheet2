@@ -3495,7 +3495,8 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   `terminal` channel, over the WebSocket with the genuine long poll as fallback. HS2-S17XGB removed
   the legacy change stream (`/ws/sync`, `/ws/poll`), the bridge's change mux
   (`/__hotsheet/change-mux/{ws,poll}`, `changeMuxPath`) and the legacy change-stream worker
-  transport (docs/40 §40.21). The existing local-mutation barrier, acknowledgement suppression,
+  transport (docs/40 §40.21). HS2-WFNQKA removed both legacy server routes. The existing
+  local-mutation barrier, acknowledgement suppression,
   reset recovery and event consumers receive the same `PollResponse` batches from every channel,
   and a bounded ledger of change-ring positions applies each change once (HS2-44YMZ1).
   The bridge refuses a project WebSocket path it cannot resolve (no open session, unreachable

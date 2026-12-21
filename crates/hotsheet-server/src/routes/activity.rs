@@ -345,8 +345,8 @@ pub(crate) struct AnnounceReq {
     store: Option<String>,
 }
 
-/// `POST /announce` — broadcast an ephemeral message to live `/ws/sync` subscribers. Not
-/// persisted (no long-poll replay); a client not connected when it fires misses it.
+/// `POST /announce` — broadcast an ephemeral message to live channel subscribers. Not
+/// persisted (no ring replay); a client not connected when it fires misses it.
 pub(crate) async fn post_announce(
     State(state): State<AppState>,
     Json(body): Json<AnnounceReq>,

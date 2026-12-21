@@ -200,8 +200,6 @@ mod tests {
     #[test]
     fn streaming_routes_stay_on_the_async_workers() {
         for route in [
-            "/ws/sync",
-            "/ws/poll",
             "/rt/{channel}/ws",
             "/rt/{channel}/poll",
             "/terminals/{id}/attach",

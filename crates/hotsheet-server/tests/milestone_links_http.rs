@@ -19,6 +19,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
+#[path = "support/change_feed.rs"]
+mod change_feed;
+
 const SECRET: &str = "synthetic-secret";
 
 async fn send(
@@ -254,33 +257,47 @@ impl Project {
         )
     }
 
-    /// The ticket events after `cursor` with a milestone move, and the new cursor.
-    async fn moves(&self, cursor: u64) -> (Vec<(String, Value)>, u64) {
-        let polled = self.poll_changes(cursor, 0).await;
-        (milestone_moves(&polled), polled["cursor"].as_u64().unwrap())
+    /// The ticket events after `cursor` with a milestone move, and the new mark.
+    async fn moves(&self, cursor: &change_feed::Mark) -> (Vec<(String, Value)>, change_feed::Mark) {
+        let (polled, cursor) = self.poll_changes(cursor, 0).await;
+        (milestone_moves(&polled), cursor)
     }
 
-    async fn poll_changes(&self, cursor: u64, timeout_ms: u64) -> Value {
-        let page = ok(
-            &self.router,
-            "GET",
-            &format!("/ws/poll?since={cursor}&timeout_ms={timeout_ms}"),
-            None,
+    async fn change_mark(&self) -> change_feed::Mark {
+        change_feed::mark(|uri: String| async move { ok(&self.router, "GET", &uri, None).await })
+            .await
+    }
+
+    /// HS2-WFNQKA: read change events with the fixture's own channel mark. A `timeout_ms`
+    /// wait applies to the `tickets` channel.
+    async fn poll_changes(
+        &self,
+        cursor: &change_feed::Mark,
+        timeout_ms: u64,
+    ) -> (Value, change_feed::Mark) {
+        let (events, next) = change_feed::since_waiting(
+            |uri: String| async move { ok(&self.router, "GET", &uri, None).await },
+            cursor,
+            Some("tickets"),
+            timeout_ms,
         )
         .await;
-        assert_eq!(page["overflow"], false, "{page}");
-        page
+        (json!({ "events": events }), next)
     }
 
     /// Follow the returned cursor when the watcher has not published all expected moves yet.
-    async fn awaited_moves(&self, cursor: u64, count: usize) -> (Vec<(String, Value)>, u64) {
-        let mut pages = vec![self.poll_changes(cursor, 0).await];
-        let mut cursor = pages[0]["cursor"].as_u64().unwrap();
+    async fn awaited_moves(
+        &self,
+        cursor: &change_feed::Mark,
+        count: usize,
+    ) -> (Vec<(String, Value)>, change_feed::Mark) {
+        let (first, mut cursor) = self.poll_changes(cursor, 0).await;
+        let mut pages = vec![first];
         let mut moves = milestone_moves(&pages[0]);
         let elapsed = tokio::time::timeout(std::time::Duration::from_secs(2), async {
             while moves.len() < count {
-                let page = self.poll_changes(cursor, 500).await;
-                cursor = page["cursor"].as_u64().unwrap();
+                let (page, next) = self.poll_changes(&cursor, 500).await;
+                cursor = next;
                 moves.extend(milestone_moves(&page));
                 pages.push(page);
             }
@@ -319,7 +336,7 @@ async fn hs2_a820c1_checkout_links_resolve_titles_keep_updated_at_and_announce_m
     let router = &p.router;
     let alpha = p.milestone("Alpha Release", Some("2026-12-04")).await;
     let beta = p.milestone("Beta", None).await;
-    let (_, cursor) = p.moves(0).await;
+    let cursor = p.change_mark().await;
 
     // Create into a milestone by title, in either store; a title never creates one.
     let a = p
@@ -371,7 +388,7 @@ async fn hs2_a820c1_checkout_links_resolve_titles_keep_updated_at_and_announce_m
     );
 
     // Relink c, then b; neither changes updated_at; each change event names from and to.
-    let (created_moves, cursor) = p.awaited_moves(cursor, 2).await;
+    let (created_moves, cursor) = p.awaited_moves(&cursor, 2).await;
     assert_eq!(
         created_moves,
         vec![
@@ -389,7 +406,7 @@ async fn hs2_a820c1_checkout_links_resolve_titles_keep_updated_at_and_announce_m
         .patch(&b, json!({ "milestone": beta, "due_on": "2026-12-01" }))
         .await;
     assert_eq!(moved["updated_at"], b["updated_at"]);
-    let (moves, cursor) = p.awaited_moves(cursor, 2).await;
+    let (moves, cursor) = p.awaited_moves(&cursor, 2).await;
     assert_eq!(
         moves,
         vec![
@@ -400,12 +417,12 @@ async fn hs2_a820c1_checkout_links_resolve_titles_keep_updated_at_and_announce_m
     // Repeating a link changes nothing and names no move; a title edit names none either.
     p.patch(&b, json!({ "milestone": "beta" })).await;
     p.patch(&b, json!({ "title": "b renamed" })).await;
-    let (moves, cursor) = p.moves(cursor).await;
+    let (moves, cursor) = p.moves(&cursor).await;
     assert!(moves.is_empty(), "{moves:?}");
     // Clearing with null names the move to none.
     let cleared = p.patch(&c, json!({ "milestone": null })).await;
     assert!(cleared.get("milestone").is_none());
-    let (moves, _) = p.awaited_moves(cursor, 1).await;
+    let (moves, _) = p.awaited_moves(&cursor, 1).await;
     assert_eq!(moves, vec![(slug(&c), json!({ "from": beta, "to": null }))]);
 
     // List filters across both stores: by title, by id, has/none, effective due.
@@ -554,7 +571,7 @@ async fn hs2_zaf8av_threshold_writes_and_reset_replay_only_effective_checkout_ch
     )
     .await;
     assert_ne!(other["id"], checkout_id);
-    let cursor = p.poll_changes(0, 0).await["cursor"].as_u64().unwrap();
+    let cursor = p.change_mark().await;
     let put = |value| {
         ok(
             router,
@@ -563,8 +580,8 @@ async fn hs2_zaf8av_threshold_writes_and_reset_replay_only_effective_checkout_ch
             Some(json!({"scope": "shared", "value": value})),
         )
     };
-    let changes = async |cursor| {
-        let page = p.poll_changes(cursor, 0).await;
+    let changes = async |cursor: &change_feed::Mark| {
+        let (page, next) = p.poll_changes(cursor, 0).await;
         let ids = page["events"]
             .as_array()
             .unwrap()
@@ -576,14 +593,14 @@ async fn hs2_zaf8av_threshold_writes_and_reset_replay_only_effective_checkout_ch
                 event["id"].as_str().unwrap().to_owned()
             })
             .collect::<Vec<_>>();
-        (ids, page["cursor"].as_u64().unwrap())
+        (ids, next)
     };
 
     put(json!({})).await;
-    let (events, cursor) = changes(cursor).await;
+    let (events, cursor) = changes(&cursor).await;
     assert!(events.is_empty(), "{events:?}");
     put(json!({"stale_hours": 0})).await;
-    let (events, cursor) = changes(cursor).await;
+    let (events, cursor) = changes(&cursor).await;
     assert_eq!(events, [checkout_id]);
 
     put(json!({"stale_hours": 0, "confidence_floor": 70})).await;
@@ -595,12 +612,12 @@ async fn hs2_zaf8av_threshold_writes_and_reset_replay_only_effective_checkout_ch
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (events, cursor) = changes(cursor).await;
+    let (events, cursor) = changes(&cursor).await;
     assert!(events.is_empty(), "{events:?}");
 
     ok(router, "DELETE", &reset, None).await;
     ok(router, "DELETE", &reset, None).await;
-    let (events, _) = changes(cursor).await;
+    let (events, _) = changes(&cursor).await;
     assert_eq!(events, [checkout_id]);
 }
 
@@ -639,11 +656,10 @@ async fn hs2_zaf8av_reopening_a_folder_after_git_init_upgrades_its_watcher() {
             .count()
     };
     assert_eq!(status().await["initialized"], false);
-    let cursor = p.poll_changes(0, 0).await["cursor"].as_u64().unwrap();
+    let cursor = p.change_mark().await;
     put(json!({"stale_hours": 0})).await;
-    let page = p.poll_changes(cursor, 0).await;
+    let (page, mut cursor) = p.poll_changes(&cursor, 0).await;
     assert_eq!(count_events(&page, "milestones_changed"), 1);
-    let mut cursor = page["cursor"].as_u64().unwrap();
 
     let git = |args: &[&str]| {
         let result = hotsheet_ticketing::git::command()
@@ -676,8 +692,8 @@ async fn hs2_zaf8av_reopening_a_folder_after_git_init_upgrades_its_watcher() {
         git(&["switch", "-c", branch]);
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
         while tokio::time::Instant::now() < deadline {
-            let page = p.poll_changes(cursor, 500).await;
-            cursor = page["cursor"].as_u64().unwrap();
+            let (page, next) = p.poll_changes(&cursor, 500).await;
+            cursor = next;
             assert_eq!(count_events(&page, "milestones_changed"), 0);
             if count_events(&page, "repository_changed") > 0 {
                 assert_eq!(status().await["branch"], branch);
@@ -695,10 +711,9 @@ async fn hs2_zaf8av_reopening_a_folder_after_git_init_upgrades_its_watcher() {
     );
 
     put(json!({"stale_hours": 24})).await;
-    let page = p.poll_changes(cursor, 0).await;
+    let (page, cursor) = p.poll_changes(&cursor, 0).await;
     assert_eq!(count_events(&page, "milestones_changed"), 1);
-    let cursor = page["cursor"].as_u64().unwrap();
-    let page = p.poll_changes(cursor, 500).await;
+    let (page, _) = p.poll_changes(&cursor, 500).await;
     assert_eq!(count_events(&page, "milestones_changed"), 0);
 }
 
@@ -727,7 +742,7 @@ async fn hs2_p6y5bn_checkout_settings_publish_only_shared_changes() {
         initial,
         json!({"milestones":[{"id":alpha, "title":"Alpha"},{"id":beta,"title":"Beta"}],"pinned_ids":[]})
     );
-    let cursor = p.poll_changes(0, 0).await["cursor"].as_u64().unwrap();
+    let cursor = p.change_mark().await;
     let (status, _) = send(
         &p.router,
         "PUT",
@@ -752,7 +767,7 @@ async fn hs2_p6y5bn_checkout_settings_publish_only_shared_changes() {
         ok(&p.router, "PUT", &pin, Some(json!({"pinned":true}))).await,
         pinned
     );
-    let quiet = p.poll_changes(cursor, 0).await;
+    let (quiet, _) = p.poll_changes(&cursor, 0).await;
     assert_eq!(quiet["events"], json!([]));
 
     let movement = json!({"milestone_id":beta,"target_id":alpha,"placement":"before"});
@@ -762,7 +777,7 @@ async fn hs2_p6y5bn_checkout_settings_publish_only_shared_changes() {
     let remote_moved = ok(&remote, "GET", &settings, None).await;
     assert_eq!(remote_moved["milestones"], moved["milestones"]);
     assert_eq!(remote_moved["pinned_ids"], json!([]));
-    let page = p.poll_changes(cursor, 0).await;
+    let (page, cursor) = p.poll_changes(&cursor, 0).await;
     let checkout = p.base.strip_prefix("/checkouts/").unwrap();
     assert!(
         page["events"]
@@ -771,9 +786,8 @@ async fn hs2_p6y5bn_checkout_settings_publish_only_shared_changes() {
             .iter()
             .any(|event| event["kind"] == "milestones_changed" && event["store"] == checkout)
     );
-    let cursor = page["cursor"].as_u64().unwrap();
     assert_eq!(ok(&p.router, "PATCH", &order, Some(movement)).await, moved);
-    assert_eq!(p.poll_changes(cursor, 0).await["events"], json!([]));
+    assert_eq!(p.poll_changes(&cursor, 0).await.0["events"], json!([]));
     assert_eq!(ok(&p.router, "GET", &settings, None).await, moved);
     let unpinned = ok(&p.router, "PUT", &pin, Some(json!({"pinned":false}))).await;
     assert_eq!(unpinned["pinned_ids"], json!([]));
@@ -1250,8 +1264,8 @@ async fn hs2_pv2f9h_automation_setting_writes_announce_automation_changed() {
     let p = project();
     let router = &p.router;
     let checkout_id = p.base.strip_prefix("/checkouts/").unwrap().to_owned();
-    let changes = async |cursor: u64, timeout_ms: u64| {
-        let page = p.poll_changes(cursor, timeout_ms).await;
+    let changes = async |cursor: &change_feed::Mark, timeout_ms: u64| {
+        let (page, next) = p.poll_changes(cursor, timeout_ms).await;
         let ids = page["events"]
             .as_array()
             .unwrap()
@@ -1263,11 +1277,11 @@ async fn hs2_pv2f9h_automation_setting_writes_announce_automation_changed() {
                 event["id"].as_str().unwrap().to_owned()
             })
             .collect::<Vec<_>>();
-        (ids, page["cursor"].as_u64().unwrap())
+        (ids, next)
     };
     let rules = json!({"rules": [{"id": "triage", "name": "Triage", "when": "type:bug",
         "action": {"kind": "triage", "instructions": "Set a priority."}}]});
-    let cursor = p.poll_changes(0, 0).await["cursor"].as_u64().unwrap();
+    let cursor = p.change_mark().await;
 
     ok(
         router,
@@ -1276,7 +1290,7 @@ async fn hs2_pv2f9h_automation_setting_writes_announce_automation_changed() {
         Some(rules.clone()),
     )
     .await;
-    let (events, cursor) = changes(cursor, 0).await;
+    let (events, cursor) = changes(&cursor, 0).await;
     assert_eq!(events, std::slice::from_ref(&checkout_id));
     // The same list again changes nothing.
     ok(
@@ -1286,7 +1300,7 @@ async fn hs2_pv2f9h_automation_setting_writes_announce_automation_changed() {
         Some(rules),
     )
     .await;
-    let (events, cursor) = changes(cursor, 0).await;
+    let (events, cursor) = changes(&cursor, 0).await;
     assert!(events.is_empty(), "{events:?}");
 
     ok(
@@ -1296,7 +1310,7 @@ async fn hs2_pv2f9h_automation_setting_writes_announce_automation_changed() {
         Some(json!({"auto_group_new_tickets": false})),
     )
     .await;
-    let (events, cursor) = changes(cursor, 0).await;
+    let (events, cursor) = changes(&cursor, 0).await;
     assert_eq!(events, std::slice::from_ref(&checkout_id));
 
     ok(
@@ -1306,7 +1320,7 @@ async fn hs2_pv2f9h_automation_setting_writes_announce_automation_changed() {
         Some(json!({"scope": "shared", "value": true})),
     )
     .await;
-    let (events, cursor) = changes(cursor, 0).await;
+    let (events, cursor) = changes(&cursor, 0).await;
     assert_eq!(events, std::slice::from_ref(&checkout_id));
 
     // Another process (the CLI) edits the shared settings file: the watcher announces it.
@@ -1320,7 +1334,7 @@ async fn hs2_pv2f9h_automation_setting_writes_announce_automation_changed() {
     let mut cursor = cursor;
     let mut seen = Vec::new();
     for _ in 0..20 {
-        let (events, next) = changes(cursor, 500).await;
+        let (events, next) = changes(&cursor, 500).await;
         cursor = next;
         seen.extend(events);
         if !seen.is_empty() {

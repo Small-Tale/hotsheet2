@@ -31,14 +31,14 @@ async fn value(response: Response) -> Value {
     serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap()
 }
 
-async fn fixture() -> (tempfile::TempDir, Router) {
+async fn fixture() -> (tempfile::TempDir, Router, AppState) {
     let directory = tempfile::tempdir().unwrap();
     let store = FsStore::init(directory.path(), &StoreMetadata::new("HS")).unwrap();
     let state = AppState::new(store, SECRET.into())
         .unwrap()
         .with_default_codex_home(directory.path().join("no-codex-home"))
         .with_machine_home(directory.path().join("machine-home"));
-    let router = app(state);
+    let router = app(state.clone());
     for id in [TARGET, OTHER] {
         assert_eq!(
             send(
@@ -52,7 +52,7 @@ async fn fixture() -> (tempfile::TempDir, Router) {
             StatusCode::OK
         );
     }
-    (directory, router)
+    (directory, router, state)
 }
 
 async fn terminals(router: &Router) -> Value {
@@ -65,26 +65,24 @@ fn terminal<'a>(snapshot: &'a Value, id: &str) -> &'a Value {
     rows.iter().find(|row| row["id"] == id).unwrap()
 }
 
-async fn cursor(router: &Router) -> u64 {
-    value(send(router, "GET", "/ws/poll?timeout_ms=0", None).await).await["cursor"]
-        .as_u64()
-        .unwrap()
+/// A subscription to the change bus from now on. HS2-WFNQKA: the legacy long poll is gone, and
+/// the channels coalesce latest values and keep permission nudges private, so these tests read
+/// every change event in order straight from the bus the change ring records.
+fn cursor(state: &AppState) -> tokio::sync::broadcast::Receiver<hotsheet_server::ChangeEvent> {
+    state.subscribe()
 }
 
-async fn events(router: &Router, since: u64) -> Vec<Value> {
-    value(
-        send(
-            router,
-            "GET",
-            &format!("/ws/poll?since={since}&timeout_ms=0"),
-            None,
-        )
-        .await,
-    )
-    .await["events"]
-        .as_array()
-        .unwrap()
-        .clone()
+/// The change events published since `since` was taken, in order.
+fn events(
+    since: &mut tokio::sync::broadcast::Receiver<hotsheet_server::ChangeEvent>,
+) -> Vec<Value> {
+    std::iter::from_fn(|| match since.try_recv() {
+        Ok(event) => Some(event),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty) => None,
+        Err(error) => panic!("the live change bus did not retain the fixture events: {error}"),
+    })
+    .map(|event| serde_json::to_value(event).unwrap())
+    .collect()
 }
 
 async fn pending_id(router: &Router) -> u64 {
@@ -117,8 +115,8 @@ async fn resolve(router: &Router, id: u64) {
 
 #[tokio::test]
 async fn hs2_hba9z8_pending_hook_and_absent_wrong_correct_mcp_attribution_are_independent() {
-    let (_directory, router) = fixture().await;
-    let before = cursor(&router).await;
+    let (_directory, router, state) = fixture().await;
+    let mut before = cursor(&state);
     let asking = router.clone();
     let ask = tokio::spawn(async move {
         send(
@@ -142,7 +140,7 @@ async fn hs2_hba9z8_pending_hook_and_absent_wrong_correct_mcp_attribution_are_in
     );
     assert_eq!(terminal(&snapshot, TARGET)["mcp_connected"], false);
     assert!(terminal(&snapshot, OTHER).get("ai_connection").is_none());
-    let emitted = events(&router, before).await;
+    let emitted = events(&mut before);
     let kinds: Vec<_> = emitted
         .iter()
         .filter_map(|event| match event["kind"].as_str() {
@@ -180,7 +178,7 @@ async fn hs2_hba9z8_pending_hook_and_absent_wrong_correct_mcp_attribution_are_in
         ),
         (Some(TARGET), Vec::new()),
     ] {
-        let before = cursor(&router).await;
+        let mut before = cursor(&state);
         let mut lease = json!({"lease_id": "synthetic-mcp", "pid": std::process::id(), "tool": "codex", "cwd": "/synthetic/shared"});
         if let Some(id) = attribution {
             lease["terminal_id"] = json!(id);
@@ -191,8 +189,7 @@ async fn hs2_hba9z8_pending_hook_and_absent_wrong_correct_mcp_attribution_are_in
                 .status(),
             StatusCode::OK
         );
-        let announced_actual: Vec<_> = events(&router, before)
-            .await
+        let announced_actual: Vec<_> = events(&mut before)
             .iter()
             .filter(|event| event["kind"] == "mcp_presence")
             .map(|event| {
@@ -262,9 +259,9 @@ async fn hs2_hba9z8_pending_hook_and_absent_wrong_correct_mcp_attribution_are_in
 
 #[tokio::test]
 async fn hs2_hba9z8_absent_or_stale_permission_attribution_does_not_guess_a_terminal() {
-    let (_directory, router) = fixture().await;
+    let (_directory, router, state) = fixture().await;
     for attribution in [None, Some("synthetic-expired-terminal")] {
-        let before = cursor(&router).await;
+        let mut before = cursor(&state);
         let asking = router.clone();
         let ask = tokio::spawn(async move {
             let mut body = json!({"connection": "synthetic-codex", "agent": "codex", "tool": "Bash", "action": "echo synthetic-unattributed"});
@@ -279,7 +276,7 @@ async fn hs2_hba9z8_absent_or_stale_permission_attribution_does_not_guess_a_term
             assert!(terminal(&snapshot, id).get("ai_connection").is_none());
             assert!(terminal(&snapshot, id).get("last_hook_report").is_none());
         }
-        let emitted = events(&router, before).await;
+        let emitted = events(&mut before);
         assert!(
             emitted
                 .iter()

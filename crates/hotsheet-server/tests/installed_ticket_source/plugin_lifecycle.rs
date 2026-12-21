@@ -106,13 +106,15 @@ fn hs2_2rzvff_desktop_dispatch_status_and_retrust_share_the_provider_process() {
     let current = list();
     assert_ne!(current["digest"], original["digest"]);
 
-    let before_trust = get_json("/ws/poll")["cursor"].as_u64().unwrap();
+    // HS2-WFNQKA: follow the change events the real-time channels mirror.
+    let get = |uri: String| std::future::ready(get_json(&uri));
+    let before_trust = super::feed(crate::change_feed::mark(get));
     assert_eq!(
         post("trust", &json!({"digest":current["digest"]})).status(),
         204
     );
-    let replay = get_json(&format!("/ws/poll?since={before_trust}&timeout_ms=0"));
-    assert!(replay["events"].as_array().unwrap().iter().any(|event| {
+    let (replay, _) = super::feed(crate::change_feed::since(get, &before_trust));
+    assert!(replay.iter().any(|event| {
         event["kind"] == "code_plugins_changed" && event["store"] == "" && event["id"] == ""
     }));
     assert_eq!(list()["trust"], "trusted");

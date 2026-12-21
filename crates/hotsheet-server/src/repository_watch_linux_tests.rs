@@ -3,12 +3,12 @@
 //! A checkout registered through `POST /checkouts` gets its repository monitor from the
 //! production registration path (`AppState::watch_checkout_repository`). Once that monitor's
 //! native stream is live and its first comparison has finished, a working-tree edit, a
-//! commit and a branch switch each reach an ordinary `/ws/poll` long poll as a
-//! checkout-scoped `repository_changed` event with a later cursor.
+//! commit and a branch switch each reach an ordinary `tickets` channel long poll as a
+//! checkout-scoped `repository_changed` event with a later change-ring cursor (HS2-WFNQKA).
 //!
 //! Only an inotify delivery can wake the monitor here: the start-up Git-status bridge stops
 //! once the stream is live (asserted through the monitor's probe), the polls carry no
-//! `checkout` tag so they request no catch-up comparison, nothing reads the repository
+//! checkout scope so they request no catch-up comparison, nothing reads the repository
 //! status route, and the checkout ignores nothing, so no exclusion replacement stream starts.
 
 use super::*;
@@ -106,35 +106,53 @@ impl Fixture {
         (id, probe)
     }
 
-    /// Long-poll from `since` until a `repository_changed` event for `checkout` arrives;
-    /// returns that event and the cursor to poll from next. The polls carry no `checkout`
-    /// tag, so they never ask the monitor for a catch-up comparison.
+    /// Long-poll the `tickets` channel until it mirrors a `repository_changed` event for
+    /// `checkout` with a change-ring cursor after `since`; returns that event and its cursor.
+    /// The polls carry no checkout scope, so they never ask the monitor for a catch-up
+    /// comparison (HS2-WFNQKA: the channel replaces the removed `/ws/poll`).
     async fn next_repository_event(&self, checkout: &str, since: u64) -> (Value, u64) {
         let deadline = tokio::time::Instant::now() + BOUND;
-        let mut cursor = since;
+        let (status, handshake) = self
+            .send("GET", "/rt/tickets/poll?protocol=1&topic=*&wait_ms=0", None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{handshake}");
+        let epoch = handshake["epoch"].as_str().unwrap().to_owned();
+        // The channel still holds every mirrored event, so the first page replays from its start.
+        let mut after = 0;
         loop {
             let left = deadline.saturating_duration_since(tokio::time::Instant::now());
             assert!(
                 !left.is_zero(),
                 "no repository_changed event for {checkout} after cursor {since}"
             );
+            let wait = left.as_millis().min(55_000);
             let (status, polled) = self
                 .send(
                     "GET",
-                    &format!("/ws/poll?since={cursor}&timeout_ms={}", left.as_millis()),
+                    &format!(
+                        "/rt/tickets/poll?protocol=1&topic=*&epoch={epoch}&after={after}&wait_ms={wait}"
+                    ),
                     None,
                 )
                 .await;
             assert_eq!(status, StatusCode::OK, "{polled}");
-            assert_eq!(polled["overflow"], false, "{polled}");
+            assert_eq!(polled["reset"], false, "{polled}");
             let found = polled["events"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|event| event["kind"] == "repository_changed" && event["id"] == checkout)
+                .map(|event| &event["data"])
+                .find(|event| {
+                    event["kind"] == "repository_changed"
+                        && event["id"] == checkout
+                        && event["cursor"]
+                            .as_u64()
+                            .is_some_and(|cursor| cursor > since)
+                })
                 .cloned();
-            cursor = polled["cursor"].as_u64().unwrap();
+            after = polled["seq"].as_u64().unwrap();
             if let Some(event) = found {
+                let cursor = event["cursor"].as_u64().unwrap();
                 return (event, cursor);
             }
         }

@@ -6330,71 +6330,6 @@ paths:
                 type: array
                 items:
                   type: object
-  /ws/poll:
-    get:
-      operationId: pollChanges
-      security:
-        - HotsheetSecret: []
-        - HotsheetQuerySecret: []
-      description:
-        Omit since for a no-backlog handshake. With since, events have cursors greater than that value. On overflow,
-        fetch a full ticket list before continuing from the returned cursor. The cursor is process-local.
-      parameters:
-        - name: since
-          in: query
-          schema:
-            type: integer
-            minimum: 0
-        - name: timeout_ms
-          in: query
-          description: Long-poll wait; larger values are clamped to the maximum (HS2-BMG3CP).
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 55000
-            default: 25000
-        - name: checkout
-          in: query
-          schema:
-            type: string
-        - name: client
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Replay envelope.
-          content:
-            application/json:
-              schema:
-                $ref: poll-envelope.schema.json
-  /ws/sync:
-    get:
-      operationId: subscribeChanges
-      description:
-        WebSocket upgrade. A paired browser must send its registered Origin. Each text frame is one change event; this
-        transport has no initial replay.
-      security:
-        - HotsheetQuerySecret: []
-        - ClientCertificate: []
-        - RemoteSessionCookie: []
-        - RemoteSessionBearer: []
-      parameters:
-        - name: secret
-          in: query
-          schema:
-            type: string
-        - name: checkout
-          in: query
-          schema:
-            type: string
-        - name: client
-          in: query
-          schema:
-            type: string
-      responses:
-        '101':
-          description: WebSocket upgrade; text frames follow change-event.schema.json.
   /tickets:
     get:
       operationId: list_tickets
@@ -22442,7 +22377,8 @@ paths:
     get:
       operationId: channel_socket
       description:
-        Real-time channel WebSocket (HS2-78H260, docs/40-realtime-channels.md). Authenticates like /ws/sync. The client
+        Real-time channel WebSocket (HS2-78H260, docs/40-realtime-channels.md). Authenticates with the machine secret
+        (query or header) from an allowed local peer, a device certificate, or a remote browser session. The client
         sends hello first, then subscribe and unsubscribe; the server sends welcome, event, latest, reset, heartbeat,
         incompatible and error frames.
       security:
@@ -22464,9 +22400,9 @@ paths:
           in: query
           description:
             HS2-BR4TFX, docs/40-realtime-channels.md section 40.15. `checkout` binds a tickets channel subscription to
-            exactly one registered checkout and one client, holds that checkout's presence lease like /ws/sync, and
-            limits mirrored store events to the checkout's own id, its verified linked Git stores and the machine-wide
-            store. Any other value, another channel, or a missing or repeated checkout or client is refused.
+            exactly one registered checkout and one client, holds that checkout's presence lease, and limits mirrored
+            store events to the checkout's own id, its verified linked Git stores and the machine-wide store. Any other
+            value, another channel, or a missing or repeated checkout or client is refused.
           schema:
             type: string
             enum: [checkout]
@@ -22527,9 +22463,9 @@ paths:
           in: query
           description:
             HS2-BR4TFX, docs/40-realtime-channels.md section 40.15. `checkout` binds a tickets channel subscription to
-            exactly one registered checkout and one client, holds that checkout's presence lease like /ws/sync, and
-            limits mirrored store events to the checkout's own id, its verified linked Git stores and the machine-wide
-            store. Any other value, another channel, or a missing or repeated checkout or client is refused.
+            exactly one registered checkout and one client, holds that checkout's presence lease, and limits mirrored
+            store events to the checkout's own id, its verified linked Git stores and the machine-wide store. Any other
+            value, another channel, or a missing or repeated checkout or client is refused.
           schema:
             type: string
             enum: [checkout]

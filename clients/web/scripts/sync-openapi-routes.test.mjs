@@ -120,28 +120,28 @@ describe('HS2-0BT74F protected, WebSocket and claim-token contracts', () => {
   const attach = contract.paths['/terminals/{id}/attach'].get;
   const resourceToken = contract.paths['/resource-claim-token/{action}'].post;
 
-  it('HS2-DETC2H keeps the native and OpenAPI change-poll ceilings aligned', () => {
-    // HS2-9Z828M: HS2-BMG3CP moved the native ceiling into change_contract.rs; the route clamps with it.
-    const server = new URL('../../../crates/hotsheet-server/src/', import.meta.url);
-    const contractSource = readFileSync(new URL('change_contract.rs', server), 'utf8');
-    const nativeMaximum = /^pub\(crate\) const POLL_MAX_TIMEOUT_MS: u64 = ([\d_]+);$/m.exec(contractSource)?.[1];
-    // HS2-S17XGB: the web client no longer polls `/ws/poll`; the server route keeps its ceiling until
-    // HS2-WFNQKA removes it, so the native constant and the OpenAPI maximum still agree.
+  it('HS2-DETC2H keeps the native and OpenAPI channel-poll ceilings aligned', () => {
+    // HS2-WFNQKA: the legacy `/ws/poll` is gone; the real-time channel poll is the only change long poll.
+    const routes = readFileSync(
+      new URL('../../../crates/hotsheet-server/src/realtime/routes.rs', import.meta.url),
+      'utf8',
+    );
+    const nativeMaximum = /^const POLL_MAX_MS: u64 = ([\d_]+);$/m.exec(routes)?.[1];
     const ceiling = Number(nativeMaximum?.replaceAll('_', ''));
     expect(ceiling).toBe(55_000);
-    expect(readFileSync(new URL('routes/store_scoped.rs', server), 'utf8')).toContain(
-      '.min(crate::change_contract::POLL_MAX_TIMEOUT_MS)',
-    );
-    expect(contract.paths['/ws/poll'].get.parameters.find(({ name }) => name === 'timeout_ms')?.schema.maximum).toBe(
-      ceiling,
-    );
+    expect(routes).toContain('.min(POLL_MAX_MS)');
+    expect(
+      contract.paths['/rt/{channel}/poll'].get.parameters.find(({ name }) => name === 'wait_ms')?.schema.maximum,
+    ).toBe(ceiling);
+    expect(contract.paths['/ws/poll']).toBeUndefined();
+    expect(contract.paths['/ws/sync']).toBeUndefined();
   });
 
   it('distinguishes protected and WebSocket credential alternatives from the resource token', () => {
     expect(contract.security).toEqual([{ HotsheetSecret: [] }, ...otherCredentials]);
     expect(contract.components.securitySchemes.ClientCertificate).toMatchObject({ type: 'mutualTLS' });
     expect(contract.components.securitySchemes.RemoteSessionBearer).toMatchObject({ type: 'http', scheme: 'bearer' });
-    for (const ws of [contract.paths['/ws/sync'].get, attach]) {
+    for (const ws of [attach]) {
       expect(ws.security).toEqual([{ HotsheetQuerySecret: [] }, ...otherCredentials]);
       const secret = ws.parameters.find(({ name }) => name === 'secret');
       expect(secret?.in).toBe('query');

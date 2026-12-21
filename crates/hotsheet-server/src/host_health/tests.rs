@@ -1429,6 +1429,18 @@ mod server {
 
     const SECRET: &str = "host-health-secret";
 
+    /// HS2-WFNQKA: the change-ring page after `cursor` (the ring the channels mirror and replay),
+    /// shaped `{events, cursor}`.
+    fn ring_since(state: &AppState, cursor: u64) -> serde_json::Value {
+        use hotsheet_sync::LockExt;
+        let (events, overflow, seq) = state.event_log.with_lock(|log| {
+            let (events, overflow) = log.since(cursor);
+            (events, overflow, log.seq)
+        });
+        assert!(!overflow);
+        serde_json::json!({ "events": events, "cursor": seq })
+    }
+
     fn state() -> (tempfile::TempDir, AppState) {
         let dir = tempfile::tempdir().unwrap();
         let store = FsStore::init(dir.path().join("store"), &StoreMetadata::new("HS")).unwrap();
@@ -2082,8 +2094,7 @@ mod server {
         use hotsheet_sync::LockExt;
         let (_dir, state) = state();
         let router = app(state.clone());
-        let (_, start) = json(&router, "GET", "/ws/poll?timeout_ms=0", None).await;
-        let cursor = start["cursor"].as_u64().unwrap();
+        let cursor = state.event_cursor();
         state
             .host_health
             .monitor
@@ -2127,13 +2138,7 @@ mod server {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         // The choice is announced by a cursored event that names no disk.
-        let (_, replay) = json(
-            &router,
-            "GET",
-            &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-            None,
-        )
-        .await;
+        let replay = ring_since(&state, cursor);
         let disks: Vec<&serde_json::Value> = replay["events"]
             .as_array()
             .unwrap()
@@ -2196,20 +2201,12 @@ mod server {
     #[tokio::test]
     async fn crossings_are_cursored_change_events_a_long_poll_replays() {
         let (_dir, state) = state();
-        let router = app(state.clone());
-        let (_, start) = json(&router, "GET", "/ws/poll?timeout_ms=0", None).await;
-        let cursor = start["cursor"].as_u64().unwrap();
+        let cursor = state.event_cursor();
         let thresholds = default_thresholds();
         super::super::record(&state, healthy(), T0, &thresholds);
         super::super::record(&state, with_disk(15), T0 + MINUTE, &thresholds);
         super::super::record(&state, with_disk(15), T0 + 2 * MINUTE, &thresholds); // no change
-        let (_, replay) = json(
-            &router,
-            "GET",
-            &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-            None,
-        )
-        .await;
+        let replay = ring_since(&state, cursor);
         let events: Vec<(String, String, String, serde_json::Value)> = replay["events"]
             .as_array()
             .unwrap()
@@ -2248,13 +2245,7 @@ mod server {
         );
         // A reconnect at the latest cursor replays nothing more.
         let latest = replay["cursor"].as_u64().unwrap();
-        let (_, caught_up) = json(
-            &router,
-            "GET",
-            &format!("/ws/poll?since={latest}&timeout_ms=0"),
-            None,
-        )
-        .await;
+        let caught_up = ring_since(&state, latest);
         assert!(caught_up["events"].as_array().unwrap().is_empty());
     }
 

@@ -1,4 +1,6 @@
 //! HS2-1Y45MZ: isolated real TLS, CLI and service/MCP flows.
+#[path = "support/change_feed.rs"]
+mod change_feed;
 #[path = "remote_servers/support.rs"]
 mod support;
 // HS2-6EW369: the portable fixture program that validation steps run.
@@ -721,3 +723,30 @@ mod tool_capacity;
 // HS2-5E0D96: runs the portable fixture program, so on every platform.
 #[path = "remote_servers/validation.rs"]
 mod validation;
+
+/// HS2-WFNQKA: poll the real-time channels through the same authenticated router as the fixture.
+async fn change_feed_get(router: &axum::Router, uri: String) -> Value {
+    let (status, body) = orchestration::api(router.clone(), "GET", &uri, Value::Null, true).await;
+    assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+    body
+}
+
+async fn change_mark(router: &axum::Router) -> change_feed::Mark {
+    change_feed::mark(|uri| change_feed_get(router, uri)).await
+}
+
+/// These orchestration fixtures wait for ticket-channel changes while receiving any other
+/// mirrored events that arrived. Carry the independent channel positions across each read.
+async fn changes_since(
+    router: &axum::Router,
+    mark: &change_feed::Mark,
+    wait_ms: u64,
+) -> (Vec<Value>, change_feed::Mark) {
+    change_feed::since_waiting(
+        |uri| change_feed_get(router, uri),
+        mark,
+        Some("tickets"),
+        wait_ms,
+    )
+    .await
+}

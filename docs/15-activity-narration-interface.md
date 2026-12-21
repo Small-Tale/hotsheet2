@@ -440,8 +440,8 @@ client adapter, never a server dependency; other clients can inject another
     (from transcript items, lenient — the exact codex item vocabulary wants live
     confirmation, like the usage mappers). Both sample-tested.
 - **Shipped (HS2-4C68Y8) — core live stream:** every recorded event is published as
-  `ChangeEvent { kind: "activity", activity: <full event> }` over `/ws/sync` and the
-  long-poll fallback. The server-hosted drive emits coarse `turn_start`, `permission`,
+  `ChangeEvent { kind: "activity", activity: <full event> }` on the host channel (socket and
+  long poll; the legacy `/ws/sync` was removed by HS2-WFNQKA). The server-hosted drive emits coarse `turn_start`, `permission`,
   and `turn_end` events attributed to the active store, ticket, tool, and session; the
   same event is persisted before broadcast, so live and digest consumers cannot drift.
 - **Shipped (HS2-SW655F) — rich native drive events:** Codex 0.152.1

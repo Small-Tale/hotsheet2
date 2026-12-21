@@ -82,7 +82,10 @@ impl Fixture {
         let poll = self
             .send(
                 "GET",
-                &format!("/ws/poll?since=0&timeout_ms=0&checkout={id}&client=tab"),
+                // HS2-WFNQKA: a scoped tickets channel poll holds the tab's presence lease.
+                &format!(
+                    "/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0&scope=checkout&checkout={id}&client=tab"
+                ),
                 None,
             )
             .await;

@@ -241,8 +241,7 @@ use routes::providers::{
 };
 use routes::store_scoped::{
     UnhostSweep, assign_store_ticket, close_checkout_session, close_store_ticket,
-    create_store_ticket, get_store_ticket, poll_events, resolve_ticket, setup_tool,
-    update_store_ticket, ws_sync,
+    create_store_ticket, get_store_ticket, resolve_ticket, setup_tool, update_store_ticket,
 };
 pub use routes::terminals::{
     TerminalAiConnection, TerminalHalt, TerminalHookSource, TerminalQuestion,
@@ -278,7 +277,7 @@ pub use watcher::{WatchHandle, spawn_polling_watcher_for_test, spawn_watcher};
 mod checkout_source_hosting_tests;
 #[cfg(test)]
 mod request_performance_tests;
-// HS2-DM0ES8: the real inotify watcher behind `/ws/poll`, so Linux only.
+// HS2-DM0ES8: the real inotify watcher behind the change ring, so Linux only.
 #[cfg(all(test, target_os = "linux"))]
 mod repository_watch_linux_tests;
 use serde::{Deserialize, Serialize};
@@ -356,10 +355,8 @@ pub struct AppState {
     claims: Arc<Mutex<hotsheet_ticketing::ClaimCandidateCache>>,
     /// The primary store's index freshness (HS2-3R0C6G), shared with its host entry.
     freshness: Arc<hotsheet_index::IndexFreshness>,
-    /// A bounded, sequenced log of recent [`ChangeEvent`]s backing the **long-poll**
-    /// fallback (`GET /ws/poll`) for clients that can't hold a WebSocket (HS2-P3P3CC). The
-    /// live push over `/ws/sync` is the primary transport; this replays "everything since
-    /// cursor N" over plain HTTP.
+    /// A bounded, sequenced log of recent [`ChangeEvent`]s: the change ring whose cursors the
+    /// real-time channels mirror and replay from (HS2-P3P3CC, HS2-X5ARXN).
     event_log: Arc<Mutex<EventLog>>,
     job_watch: Arc<job_watch::JobWatch>,
     remote_changes: remote_change_runtime::RemoteChanges,
@@ -619,7 +616,7 @@ struct LifecycleControl {
     active_background: AtomicUsize,
     shutdown: Notify,
     /// Set once the process has begun its bounded shutdown drain (HS2-W1KJR4). Long waits
-    /// (`/permissions/ask`, `/ws/poll`) end promptly instead of holding the drain open.
+    /// (`/permissions/ask`, `/rt/{channel}/poll`) end promptly instead of holding the drain open.
     stopping: AtomicBool,
     stopping_changed: Notify,
     /// Wakes background work that found mutation admission closed by a restart or compaction
@@ -1484,7 +1481,7 @@ impl AppState {
         self.drive_registry.clone()
     }
 
-    /// Subscribe to the live change/announce bus (what `/ws/sync` pushes).
+    /// Subscribe to the live change/announce bus (what the real-time channels mirror).
     pub fn subscribe(&self) -> broadcast::Receiver<ChangeEvent> {
         self.events.subscribe()
     }
@@ -2021,8 +2018,8 @@ impl AppState {
         Ok(())
     }
 }
-/// Build the router. Ticket routes require the secret; `/health` and `/ws/sync` don't
-/// (the WS checks the secret via a query param, since browsers can't set WS headers).
+/// Build the router. Ticket routes require the secret; `/health` and the real-time channels
+/// don't (a channel checks the secret via a query param, since browsers can't set WS headers).
 pub fn app(state: AppState) -> Router {
     // HS2-VPZGJK: a Git store bound to an external or Upstash backend claims through it.
     hotsheet_resource_claims::store_claims::install();
@@ -3688,16 +3685,13 @@ pub fn app(state: AppState) -> Router {
             "/resource-claim-token/{action}",
             post(routes::resource_claims::token).layer(DefaultBodyLimit::max(1024)),
         )
-        .route("/ws/sync", get(ws_sync))
-        // Long-poll fallback for clients that can't hold a WebSocket (HS2-P3P3CC). Like
-        // `/ws/sync`, it authenticates via a `secret` query param (not a header) so the
-        // same constrained clients can use it.
-        .route("/ws/poll", get(poll_events))
         // Live terminal attach (HS2-XTTTMV): a WebSocket that replays the scrollback then
         // streams new PTY output + forwards the viewer's input. Query-param auth (a WS
-        // upgrade can't set headers from a browser), like `/ws/sync`.
+        // upgrade can't set headers from a browser).
         .route("/terminals/{id}/attach", get(attach_terminal))
-        // The shared real-time channels (HS2-78H260); they authenticate like `/ws/sync`.
+        // The shared real-time channels (HS2-78H260), the only change transport (HS2-WFNQKA):
+        // the machine secret as a query param or header, a device certificate, or a remote
+        // browser session.
         .route("/rt/{channel}/ws", get(realtime::routes::channel_socket))
         .route("/rt/{channel}/poll", get(realtime::routes::channel_poll))
         .merge(protected)

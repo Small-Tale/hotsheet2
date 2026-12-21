@@ -263,6 +263,24 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
       }),
     );
 
+  /** HS2-WFNQKA: the tab's terminal channel position, read through the same bridge. */
+  const terminalChannelMark = async (projectId: string) =>
+    (await (await browser(projectId, '/rt/terminal/poll?protocol=1&topic=*&wait_ms=0')).json()) as {
+      epoch: string;
+      seq: number;
+    };
+
+  /** The change events the terminal channel mirrored since `mark`. */
+  const terminalChannelSince = async (projectId: string, mark: { epoch: string; seq: number }) =>
+    (
+      (await (
+        await browser(
+          projectId,
+          `/rt/terminal/poll?protocol=1&topic=*&epoch=${mark.epoch}&after=${String(mark.seq)}&wait_ms=0`,
+        )
+      ).json()) as { events: Array<{ data: { kind: string; id: string } }> }
+    ).events.map((event) => event.data);
+
   /** The hosting machine's Claude hook, which talks to its own server with the machine secret. */
   const hook = (path: string, method = 'GET', body?: unknown) =>
     fetch(`${host.url}${path}`, {
@@ -484,7 +502,7 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
       });
       expect(launched.status).toBe(200);
       // The tab's change stream (through the same bridge) is what makes the prompt appear.
-      const { cursor } = (await (await browser(projectId, '/ws/poll')).json()) as { cursor: number };
+      const mark = await terminalChannelMark(projectId);
       const questions = [
         { question: 'Which path?', options: [{ label: 'Left' }, { label: 'Right' }] },
         { question: 'Why?', options: [] },
@@ -500,10 +518,9 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
         ).status,
       ).toBe(204);
 
-      const changes = (await (await browser(projectId, `/ws/poll?since=${cursor}`)).json()) as {
-        events: Array<{ kind: string; id: string }>;
-      };
-      expect(changes.events).toContainEqual(expect.objectContaining({ kind: 'terminal_question', id: terminal }));
+      expect(await terminalChannelSince(projectId, mark)).toContainEqual(
+        expect.objectContaining({ kind: 'terminal_question', id: terminal }),
+      );
 
       // What the tab displays: its own terminal, addressed by the tab's root, with the live question.
       const listed = (await (await browser(projectId, '/terminals')).json()) as TerminalView[];
@@ -604,7 +621,7 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
         // terminal id) named another session id. That ask must not replace the session the TUI's
         // SessionStart reported, or its rollout watch stops and the question never appears.
         await answeredPermissionAsk(terminal, 'synthetic-hand-run-session', `echo replaced-${tab}`);
-        const { cursor } = (await (await browser(projectId, '/ws/poll')).json()) as { cursor: number };
+        const mark = await terminalChannelMark(projectId);
         // Cover the legacy and native reply encodings through the same rollout and answer routes.
         const day = join(codexHome, 'sessions', '2026', '11', '25');
         await mkdir(day, { recursive: true });
@@ -665,10 +682,9 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
           agent: 'codex',
           questions: [{ question: 'Synthetic choice?', options: [{ label: 'Alpha' }, { label: 'Beta' }] }],
         });
-        const changes = (await (await browser(projectId, `/ws/poll?since=${cursor}`)).json()) as {
-          events: Array<{ kind: string; id: string }>;
-        };
-        expect(changes.events).toContainEqual(expect.objectContaining({ kind: 'terminal_question', id: terminal }));
+        expect(await terminalChannelSince(projectId, mark)).toContainEqual(
+          expect.objectContaining({ kind: 'terminal_question', id: terminal }),
+        );
         // The asynchronous question leaves the turn running; a permission ask the same session
         // raises meanwhile keeps the question open.
         await answeredPermissionAsk(terminal, session, `echo still-asking-${tab}`);

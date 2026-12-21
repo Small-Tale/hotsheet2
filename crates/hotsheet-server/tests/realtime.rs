@@ -804,6 +804,23 @@ async fn http_get(url: &str) -> (u16, Value) {
     http_json("GET", url, None).await
 }
 
+#[tokio::test]
+async fn hs2_wfnqka_legacy_change_routes_are_absent() {
+    let (_dir, _state, addr) = serve(Duration::from_secs(60)).await;
+    assert_eq!(
+        http_get(&format!("http://{addr}/ws/poll?timeout_ms=0"))
+            .await
+            .0,
+        404
+    );
+    let upgrade =
+        tokio_tungstenite::connect_async(format!("ws://{addr}/ws/sync?secret={SECRET}")).await;
+    assert!(matches!(
+        upgrade,
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status().as_u16() == 404
+    ));
+}
+
 /// A minimal HTTP request over the test's TCP connection.
 async fn http_json(method: &str, url: &str, body: Option<Value>) -> (u16, Value) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -833,6 +850,29 @@ async fn http_json(method: &str, url: &str, body: Option<Value>) -> (u16, Value)
         status,
         serde_json::from_str(&body).unwrap_or(Value::String(body)),
     )
+}
+
+/// The change ring's epoch, as a mirrored ticket event names it (HS2-WFNQKA): creates a
+/// synthetic ticket and reads its `created` event back from the tickets channel.
+async fn ring_epoch(addr: std::net::SocketAddr) -> String {
+    let (status, _) = http_json(
+        "POST",
+        &format!("http://{addr}/tickets"),
+        Some(json!({"title": "Synthetic ring epoch probe"})),
+    )
+    .await;
+    assert_eq!(status, 201);
+    let base = format!("http://{addr}/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0");
+    let (_, handshake) = http_get(&base).await;
+    let epoch = handshake["epoch"].as_str().unwrap();
+    let (_, replay) = http_get(&format!("{base}&epoch={epoch}&after=0")).await;
+    let created = replay["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|event| event["data"]["kind"] == "created")
+        .unwrap_or_else(|| panic!("no created event: {replay}"));
+    created["data"]["epoch"].as_str().unwrap().to_owned()
 }
 
 fn dechunk(mut body: &str) -> String {
@@ -1004,11 +1044,11 @@ async fn hs2_qerxr8_host_replays_conversation_in_native_publish_order() {
         content: content.into(),
         truncated: false,
     };
+    // HS2-5Z8HY5: a mirrored conversation event also names the change ring's epoch, the one a
+    // mirrored ticket event names, so a client keys every channel alike. HS2-WFNQKA: read it
+    // from the tickets channel now that the legacy stream is gone.
+    let ring_epoch = ring_epoch(addr).await;
     let mut native = state.subscribe();
-    // HS2-5Z8HY5: a mirrored conversation event also names the change ring's epoch, the one the
-    // legacy change stream reports, so a client keys both transports alike.
-    let (_, legacy) = http_get(&format!("http://{addr}/ws/poll?since=0&timeout_ms=0")).await;
-    let ring_epoch = legacy["epoch"].as_str().unwrap().to_owned();
     let mut mirrored = move || {
         let mut data = serde_json::to_value(native.try_recv().unwrap()).unwrap();
         data["epoch"] = json!(ring_epoch);
@@ -1245,14 +1285,13 @@ async fn hs2_5z8hy5_host_orders_conversation_and_machine_permissions_together() 
             .windows(2)
             .all(|pair| pair[0]["seq"].as_u64() < pair[1]["seq"].as_u64())
     );
-    // Conversation events name the legacy change ring's epoch, so either transport keys alike.
-    let (_, legacy) = http_get(&format!("http://{addr}/ws/poll?since=0&timeout_ms=0")).await;
-    assert!(legacy["epoch"].is_string());
+    // Conversation events name the change ring's epoch, as a mirrored ticket event does.
+    let ring_epoch = ring_epoch(addr).await;
     assert!(
         frames
             .iter()
             .filter(|frame| frame["topic"] != "machine_permissions")
-            .all(|frame| frame["data"]["epoch"] == legacy["epoch"])
+            .all(|frame| frame["data"]["epoch"] == ring_epoch.as_str())
     );
 
     // The unscoped follower sees the conversation but no permission nudge.

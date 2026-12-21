@@ -1,8 +1,8 @@
 //! Mirrors every recorded change event onto its real-time channel (HS2-MA5VQA, docs/40 §40.9).
 //!
-//! The change ring (`events.rs`) stays authoritative for `/ws/sync` and `/ws/poll` until the
-//! clients move to the channels. Each event the ring records is published here too, inside the
-//! ring's lock, so each channel's order matches the ring's.
+//! The change ring (`events.rs`) stays authoritative for cursors and ring replay; the channels are
+//! the only change transport (HS2-WFNQKA). Each event the ring records is published here too,
+//! inside the ring's lock, so each channel's order matches the ring's.
 //!
 //! Must-deliver events use the topic `store:<store id>`. Latest-value events use
 //! `<kind>:<store id>`, so each kind keeps its own current value per store. The table in

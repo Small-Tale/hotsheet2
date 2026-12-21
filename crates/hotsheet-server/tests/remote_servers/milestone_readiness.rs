@@ -797,11 +797,7 @@ async fn hs2_fvrrq4_only_the_bound_checkout_replays_direct_run_gate_changes() {
             json!({"actor":{"role":"ai","id":"scheduler-1"},"review":mark,"commit":commit}),
         )
     };
-    let since = world
-        .ok("GET", "/ws/poll?since=0&timeout_ms=0", Value::Null)
-        .await["cursor"]
-        .as_u64()
-        .unwrap();
+    let since = super::change_mark(&world.router).await;
     world.host.spawn_milestone_gate_follower();
 
     let sha = "a".repeat(40);
@@ -809,7 +805,7 @@ async fn hs2_fvrrq4_only_the_bound_checkout_replays_direct_run_gate_changes() {
         review("requested", Some(&sha)).await["gate"]["state"],
         "awaiting_approval"
     );
-    let pending_cursor = expect_risk_wake(&world, since, &unrelated.id).await;
+    let pending_cursor = expect_risk_wake(&world, &since, &unrelated.id).await;
     assert!(!has_red_gate(
         &world.ok("GET", &summary, Value::Null).await,
         &member
@@ -819,7 +815,7 @@ async fn hs2_fvrrq4_only_the_bound_checkout_replays_direct_run_gate_changes() {
         review("changes_requested", None).await["gate"]["state"],
         "failed"
     );
-    let red_cursor = expect_risk_wake(&world, pending_cursor, &unrelated.id).await;
+    let red_cursor = expect_risk_wake(&world, &pending_cursor, &unrelated.id).await;
     assert!(has_red_gate(
         &world.ok("GET", &summary, Value::Null).await,
         &member
@@ -828,17 +824,9 @@ async fn hs2_fvrrq4_only_the_bound_checkout_replays_direct_run_gate_changes() {
         review("changes_requested", None).await["gate"]["state"],
         "failed"
     );
-    let changes = world
-        .ok(
-            "GET",
-            &format!("/ws/poll?since={red_cursor}&timeout_ms=1500"),
-            Value::Null,
-        )
-        .await;
+    let (changes, _) = super::changes_since(&world.router, &red_cursor, 1500).await;
     assert!(
-        !changes["events"]
-            .as_array()
-            .unwrap()
+        !changes
             .iter()
             .any(|event| event["kind"] == "milestone_risk_changed")
     );
@@ -848,14 +836,14 @@ async fn hs2_fvrrq4_only_the_bound_checkout_replays_direct_run_gate_changes() {
         review("requested", Some(&sha)).await["gate"]["state"],
         "awaiting_approval"
     );
-    let cleared_cursor = expect_risk_wake(&world, red_cursor, &unrelated.id).await;
+    let cleared_cursor = expect_risk_wake(&world, &red_cursor, &unrelated.id).await;
     assert!(!has_red_gate(
         &world.ok("GET", &summary, Value::Null).await,
         &member
     ));
 
     assert_eq!(review("approved", None).await["gate"]["state"], "passed");
-    expect_risk_wake(&world, cleared_cursor, &unrelated.id).await;
+    expect_risk_wake(&world, &cleared_cursor, &unrelated.id).await;
     let shutdown = world
         .host
         .shutdown_orchestration(std::time::Duration::from_secs(5))
@@ -902,13 +890,7 @@ async fn hs2_tkqxyq_refusal_keeps_red_and_acknowledged_queueing_replays_the_clea
     assert_eq!(old["state"], "dispatched");
     let run = old["run_id"].as_str().unwrap();
     let review = format!("{base}/{run}/reviews");
-    let cursor = || async {
-        world
-            .ok("GET", "/ws/poll?since=0&timeout_ms=0", Value::Null)
-            .await["cursor"]
-            .as_u64()
-            .unwrap()
-    };
+    let cursor = || super::change_mark(&world.router);
     let before_gate = cursor().await;
     world.host.spawn_milestone_gate_follower();
     world
@@ -918,7 +900,7 @@ async fn hs2_tkqxyq_refusal_keeps_red_and_acknowledged_queueing_replays_the_clea
             json!({"actor":actor,"review":"requested","commit":"a".repeat(40)}),
         )
         .await;
-    let pending_cursor = expect_risk_wake(&world, before_gate, &unrelated.id).await;
+    let pending_cursor = expect_risk_wake(&world, &before_gate, &unrelated.id).await;
     world
         .ok(
             "POST",
@@ -926,7 +908,7 @@ async fn hs2_tkqxyq_refusal_keeps_red_and_acknowledged_queueing_replays_the_clea
             json!({"actor":actor,"review":"changes_requested"}),
         )
         .await;
-    expect_risk_wake(&world, pending_cursor, &unrelated.id).await;
+    expect_risk_wake(&world, &pending_cursor, &unrelated.id).await;
     world
         .ok(
             "POST",
@@ -974,7 +956,7 @@ async fn hs2_tkqxyq_refusal_keeps_red_and_acknowledged_queueing_replays_the_clea
         before_refusal
     );
     assert_risk(true).await;
-    expect_no_risk_wake(&world, refused_cursor).await;
+    expect_no_risk_wake(&world, &refused_cursor).await;
 
     world
         .ok("POST", &format!("{member_path}/release"), worker)
@@ -990,11 +972,11 @@ async fn hs2_tkqxyq_refusal_keeps_red_and_acknowledged_queueing_replays_the_clea
         before_admission
     );
     assert_risk(false).await;
-    let cleared_cursor = expect_risk_wake(&world, admission_cursor, &unrelated.id).await;
+    let cleared_cursor = expect_risk_wake(&world, &admission_cursor, &unrelated.id).await;
 
     let repeated = world.ok("POST", &base, queue).await;
     assert_eq!(admitted["run_id"], repeated["run_id"]);
-    expect_no_risk_wake(&world, cleared_cursor).await;
+    expect_no_risk_wake(&world, &cleared_cursor).await;
     let shutdown = world
         .host
         .shutdown_orchestration(std::time::Duration::from_secs(5))
@@ -1002,44 +984,29 @@ async fn hs2_tkqxyq_refusal_keeps_red_and_acknowledged_queueing_replays_the_clea
     assert!(shutdown.is_complete(), "{shutdown:?}");
 }
 
-async fn expect_no_risk_wake(world: &World, since: u64) {
-    let page = world
-        .ok(
-            "GET",
-            &format!("/ws/poll?since={since}&timeout_ms=1500"),
-            Value::Null,
-        )
-        .await;
+async fn expect_no_risk_wake(world: &World, since: &super::change_feed::Mark) {
+    let (events, _) = super::changes_since(&world.router, since, 1500).await;
     assert!(
-        !page["events"]
-            .as_array()
-            .unwrap()
+        !events
             .iter()
             .any(|event| event["kind"] == "milestone_risk_changed"),
-        "{page}"
+        "{events:?}"
     );
 }
 
-async fn expect_risk_wake(world: &World, since: u64, unrelated: &str) -> u64 {
+async fn expect_risk_wake(
+    world: &World,
+    since: &super::change_feed::Mark,
+    unrelated: &str,
+) -> super::change_feed::Mark {
     use std::time::Duration;
 
-    let changes = |cursor, timeout_ms| async move {
-        world
-            .ok(
-                "GET",
-                &format!("/ws/poll?since={cursor}&timeout_ms={timeout_ms}"),
-                Value::Null,
-            )
-            .await
-    };
     let next = tokio::time::timeout(Duration::from_secs(15), async {
-        let mut cursor = since;
+        let mut cursor = (*since).clone();
         loop {
-            let page = changes(cursor, 5000).await;
-            cursor = page["cursor"].as_u64().unwrap();
-            if let Some(event) = page["events"]
-                .as_array()
-                .unwrap()
+            let (events, mark) = super::changes_since(&world.router, &cursor, 5000).await;
+            cursor = mark;
+            if let Some(event) = events
                 .iter()
                 .find(|event| event["kind"] == "milestone_risk_changed")
             {
@@ -1049,25 +1016,23 @@ async fn expect_risk_wake(world: &World, since: u64, unrelated: &str) -> u64 {
     })
     .await
     .expect("gate transition should wake the project stream");
-    let replayed = changes(since, 0).await;
-    let risk_events: Vec<_> = replayed["events"]
-        .as_array()
-        .unwrap()
+    let (replayed, mark) = super::changes_since(&world.router, since, 0).await;
+    let risk_events: Vec<_> = replayed
         .iter()
         .filter(|event| event["kind"] == "milestone_risk_changed")
         .collect();
     assert!(
         risk_events.iter().all(|event| event["id"] != unrelated),
-        "{replayed}"
+        "{replayed:?}"
     );
-    assert!(risk_events.contains(&&next), "{replayed}");
+    assert!(risk_events.contains(&&next), "{replayed:?}");
     for event in risk_events {
         assert_eq!(event["id"], world.owner);
         assert_eq!(event["store"], world.owner);
         assert_eq!(event["slug"], "");
         assert!(event.get("message").is_none());
     }
-    replayed["cursor"].as_u64().unwrap()
+    mark
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

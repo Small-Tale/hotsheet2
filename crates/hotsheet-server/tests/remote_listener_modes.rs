@@ -57,6 +57,11 @@ fn remote_request(
     request
 }
 
+/// Whether `path` is a WebSocket entry point: a channel socket or a terminal attach.
+fn is_socket(path: &str) -> bool {
+    path.starts_with("/rt/tickets/ws") || path.contains("/attach")
+}
+
 fn request(path: &str, peer: &str, forwarded: Option<&str>) -> Request<Body> {
     let mut builder = Request::builder()
         .uri(path)
@@ -65,7 +70,7 @@ fn request(path: &str, peer: &str, forwarded: Option<&str>) -> Request<Body> {
     if let Some(forwarded) = forwarded {
         builder = builder.header("x-forwarded-for", forwarded);
     }
-    if path.starts_with("/ws/sync") || path.contains("/attach") {
+    if is_socket(path) {
         builder = builder
             .header("connection", "Upgrade")
             .header("upgrade", "websocket")
@@ -88,8 +93,9 @@ async fn hs2_w4jjje_remote_peer_cannot_use_local_bearer_on_any_entry_point() {
         "/checkouts",
         "/stores/synthetic/tickets",
         "/remote-auth/owner",
-        "/ws/poll?secret=synthetic-local-secret",
-        "/ws/sync?secret=synthetic-local-secret",
+        // HS2-WFNQKA: the real-time channels are the change transport.
+        "/rt/tickets/poll?protocol=1&wait_ms=0&secret=synthetic-local-secret",
+        "/rt/tickets/ws?secret=synthetic-local-secret",
         "/terminals/synthetic/attach?secret=synthetic-local-secret",
     ] {
         let response = router
@@ -100,7 +106,7 @@ async fn hs2_w4jjje_remote_peer_cannot_use_local_bearer_on_any_entry_point() {
         // Router-only requests have no Hyper upgrade handle, so axum rejects WebSocket
         // handshakes before the handler. The same accepted-peer guard is applied in both
         // handlers; the real browser suite exercises upgraded sockets.
-        let expected = if path.starts_with("/ws/sync") || path.contains("/attach") {
+        let expected = if is_socket(path) {
             StatusCode::UPGRADE_REQUIRED
         } else {
             StatusCode::UNAUTHORIZED
@@ -111,7 +117,7 @@ async fn hs2_w4jjje_remote_peer_cannot_use_local_bearer_on_any_entry_point() {
     for path in [
         "/checkouts",
         "/remote-auth/owner",
-        "/ws/poll?secret=synthetic-local-secret",
+        "/rt/tickets/poll?protocol=1&wait_ms=0&secret=synthetic-local-secret",
     ] {
         let response = router
             .clone()
@@ -259,7 +265,7 @@ async fn hs2_w4jjje_real_websocket_upgrade_refuses_off_box_bearer() {
         .await
         .unwrap();
     });
-    let url = format!("ws://{addr}/ws/sync?secret={SECRET}");
+    let url = format!("ws://{addr}/rt/tickets/ws?secret={SECRET}");
     let mut request = url.clone().into_client_request().unwrap();
     request
         .headers_mut()
@@ -284,7 +290,7 @@ async fn hs2_w4jjje_real_websocket_upgrade_refuses_off_box_bearer() {
         .unwrap();
     });
     for path in [
-        format!("ws://{addr}/ws/sync?secret={SECRET}"),
+        format!("ws://{addr}/rt/tickets/ws?secret={SECRET}"),
         format!("ws://{addr}/terminals/synthetic/attach?secret={SECRET}"),
     ] {
         let mut request = path.into_client_request().unwrap();

@@ -105,13 +105,20 @@ it.each(['open', 'closed', 'unexpected error', 'multiple unexpected errors'])(
     const secondError = new Error('second fixture route cleanup failed');
     try {
       expect(alive(fixture.pid)).toBe(true);
-      const url = new URL('/ws/sync', fixture.url);
+      // HS2-WFNQKA: the tickets channel socket; the legacy change socket is gone.
+      const url = new URL('/rt/tickets/ws', fixture.url);
       url.protocol = 'ws:';
       url.searchParams.set('secret', fixture.secret);
+      url.searchParams.set('scope', 'checkout');
       url.searchParams.set('checkout', fixture.checkoutId);
+      url.searchParams.set('client', 'fixture-owner');
       const socket = openUpstreamSocket({ close: async () => {}, onClose: () => {} }, url);
       expect(socket).toBeDefined();
       await once(socket, 'open');
+      const welcome = once(socket, 'message');
+      socket.send(JSON.stringify({ type: 'hello', protocol: 1, topics: ['store:*'] }));
+      const [frame] = await welcome;
+      expect(JSON.parse(String(frame))).toMatchObject({ type: 'welcome' });
       const socketClosed = new Promise((resolveClose) => socket.once('close', resolveClose));
       const removals = [];
       const stopped = fixture.stop(

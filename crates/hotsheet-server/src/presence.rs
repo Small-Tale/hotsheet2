@@ -1,8 +1,8 @@
 //! Which checkouts a client currently has open (HS2-ARJ9J1).
 //!
 //! Closing a project happens in the client, so the server infers "open" from live change-stream
-//! subscriptions: every `/ws/sync` socket and `/ws/poll` request names its checkout and the
-//! browser tab (client) it serves. A lease stays live while a socket is open, while a poll is in
+//! subscriptions: every checkout-scoped `tickets` channel socket and long poll names its checkout
+//! and the browser tab (client) it serves. A lease stays live while a socket is open, while a poll is in
 //! flight, and for [`POLL_RECONNECT_GAP`] after either ends, covering the pause between
 //! long-polls and a reconnect. A client closing a project drops its lease at once. A
 //! subscription that names no checkout (an older client) pins every store, so version skew can

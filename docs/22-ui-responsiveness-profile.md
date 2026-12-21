@@ -536,7 +536,7 @@ Another opt-in profile test, `profiles per-keystroke latency in the AI conversat
 types into the composer of the drawer chat (New Drawer Item › AI Chat) and of the dialog chat
 (the project sidebar's Open Codex Conversation). `hs-fake-agent` emulates terminal output, not a
 drive provider, so the test layers a scripted Codex drive (the AI catalog and settings,
-connection create and turns, and the `/ws/poll` long poll that carries `drive_updated` and
+connection create and turns, and the change stream that carries `drive_updated` and
 `turn_event`) over the real 400-ticket server, in the shapes of `providers.spec.ts`. Each chat
 first gets 20 answered turns of Markdown (40 messages). A chat's composer is disabled while its
 own turn runs, so the last two rows type into the dialog chat while the drawer chat, still

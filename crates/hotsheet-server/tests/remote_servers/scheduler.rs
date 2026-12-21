@@ -1122,20 +1122,16 @@ async fn hs2_wsz6hy_offline_and_git_time_zone_edits_wake_the_existing_follower_o
         .is_err(),
         "a watcher echo, same-zone write or unrelated setting emitted a milestone wake"
     );
-    let (status, replay) = call(
-        router,
-        "GET",
-        format!("/ws/poll?since={start_cursor}&timeout_ms=0"),
-        Value::Null,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{replay}");
-    assert_eq!(replay["overflow"], false);
-    let wakes = replay["events"]
-        .as_array()
-        .unwrap()
+    let replay = super::change_feed::all(|uri| super::change_feed_get(&router, uri)).await;
+    let wakes = replay
         .iter()
-        .filter(|event| event["kind"] == "milestones_changed" && event["store"] == checkout.id)
+        .filter(|event| {
+            event["kind"] == "milestones_changed"
+                && event["store"] == checkout.id
+                && event["cursor"]
+                    .as_u64()
+                    .is_some_and(|cursor| cursor > start_cursor)
+        })
         .map(|event| event["cursor"].as_u64().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(wakes, [offline, hosted, restored]);

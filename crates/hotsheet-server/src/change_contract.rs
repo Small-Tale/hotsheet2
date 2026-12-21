@@ -1,10 +1,10 @@
 //! The live change-event contract the server shares with every client (HS2-BMG3CP).
 //!
 //! `docs/contracts/v1/change-event.schema.json` owns the vocabulary: its `$defs/known_kind`
-//! enumerates every `kind` this server emits on `/ws/sync` and `/ws/poll`, while `kind` stays
+//! enumerates every `kind` this server records in the change ring, which the real-time channels mirror, while `kind` stays
 //! open so clients ignore kinds they do not know. [`KNOWN_KINDS`] mirrors that enum, and the
 //! web client mirrors it as `CHANGE_EVENT_KINDS` in `clients/web/src/change-stream-protocol.ts`.
-//! Tests below pin the three lists, the native long-poll limits and every kind literal the
+//! Tests below pin the three lists and every kind literal the
 //! server source emits, so a new kind cannot ship without the schema and client knowing it.
 
 /// Every change-event kind the server emits, sorted. Mirrors the schema's `known_kind` enum.
@@ -83,11 +83,6 @@ pub(crate) const KNOWN_KINDS: &[&str] = &[
     "views_updated",
     "withheld",
 ];
-
-/// The wait `/ws/poll` uses when a request names none (OpenAPI `default`).
-pub(crate) const POLL_DEFAULT_TIMEOUT_MS: u64 = 25_000;
-/// The longest wait `/ws/poll` honours; larger requests are clamped (OpenAPI `maximum`).
-pub(crate) const POLL_MAX_TIMEOUT_MS: u64 = 55_000;
 
 /// Whether the contract names `kind`.
 #[cfg(test)]
@@ -175,27 +170,6 @@ mod tests {
         let end = start + client[start..].find("] as const").expect("list end");
         let listed: Vec<&str> = client[start..end].split('\'').skip(1).step_by(2).collect();
         assert_eq!(listed, KNOWN_KINDS);
-    }
-
-    #[test]
-    fn hs2_bmg3cp_poll_limits_match_the_openapi_contract() {
-        // HS2-S17XGB: the web client no longer polls `/ws/poll`, so the published contract is the
-        // other side of these limits until HS2-WFNQKA removes the route.
-        let contract = read(&repo().join("docs/contracts/v1/openapi.yaml"));
-        let route = &contract[contract.find("\n  /ws/poll:").expect("/ws/poll route")..];
-        let timeout = &route[route
-            .find("- name: timeout_ms")
-            .expect("timeout_ms parameter")..];
-        let value = |field: &str| -> u64 {
-            let at = timeout.find(&format!("{field}: ")).expect(field) + field.len() + 2;
-            let digits: String = timeout[at..]
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            digits.parse().expect("numeric limit")
-        };
-        assert_eq!(value("default"), POLL_DEFAULT_TIMEOUT_MS);
-        assert_eq!(value("maximum"), POLL_MAX_TIMEOUT_MS);
     }
 
     /// Every literal kind the server source emits is a known kind: `kind:` inside a

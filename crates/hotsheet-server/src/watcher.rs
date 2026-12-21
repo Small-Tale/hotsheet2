@@ -5743,10 +5743,8 @@ mod freshness_tests {
 
     #[tokio::test]
     async fn hs2_x1pcz6_rearm_and_patch_publish_each_milestone_move_once() {
-        use axum::{body::Body, http::Request};
-        use http_body_util::BodyExt;
-        use serde_json::{Value, json};
-        use tower::ServiceExt;
+        use hotsheet_sync::LockExt;
+        use serde_json::json;
 
         let (dir, store) = store();
         let mut ticket = create(&store, "Milestone member");
@@ -5791,21 +5789,14 @@ mod freshness_tests {
         drop(tx);
         looping.join().unwrap();
 
-        let reply = crate::app(state)
-            .oneshot(
-                Request::builder()
-                    .uri("/ws/poll?since=0&timeout_ms=0")
-                    .header("x-hotsheet-secret", "secret")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert!(reply.status().is_success());
-        let page: Value =
-            serde_json::from_slice(&reply.into_body().collect().await.unwrap().to_bytes()).unwrap();
-        assert_eq!(page["overflow"], false);
-        let events = page["events"].as_array().unwrap();
+        // HS2-WFNQKA: read the change ring itself, which the channels mirror.
+        let (events, overflow, seq) = state.event_log.with_lock(|log| {
+            let (events, overflow) = log.since(0);
+            (events, overflow, log.seq)
+        });
+        assert!(!overflow);
+        let page = serde_json::to_value(&events).unwrap();
+        let events = page.as_array().unwrap();
         let moves: Vec<_> = events
             .iter()
             .filter_map(|event| event.get("milestone"))
@@ -5818,7 +5809,7 @@ mod freshness_tests {
             ],
             "{page}"
         );
-        assert_eq!(page["cursor"], events.last().unwrap()["cursor"]);
+        assert_eq!(json!(seq), events.last().unwrap()["cursor"]);
     }
 
     #[test]
@@ -7615,137 +7606,9 @@ mod stream_proof_tests {
         });
     }
 
-    #[tokio::test]
-    async fn hs2_5fsjyb_checkout_socket_reconnect_recovers_a_write_held_by_the_native_stream() {
-        use axum::body::Body;
-        use axum::http::{Request, StatusCode};
-        use futures_util::StreamExt;
-        use hyper::server::conn::http1;
-        use hyper_util::{rt::TokioIo, service::TowerToHyperService};
-        use tokio_tungstenite::{client_async, tungstenite::Message};
-        use tower::ServiceExt;
-
-        const SECRET: &str = "synthetic-reconnect-secret";
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("store");
-        let store = FsStore::init_git(&root, &StoreMetadata::new("HS")).unwrap();
-        let state = crate::AppState::new(store.clone(), SECRET.into())
-            .unwrap()
-            .with_machine_home(dir.path().join("machine-home"));
-        let checkout_root = dir.path().join("project");
-        std::fs::create_dir(&checkout_root).unwrap();
-        let checkout = state
-            .checkout_registry
-            .register(&checkout_root, None, None, vec![root.clone()])
-            .unwrap();
-        let router = crate::app(state.clone());
-        let target = super::default_watch_target(&state);
-        let entry = target.entry.clone();
-        let stream = InProcessStream::default();
-        let handle = super::spawn_watcher_in_scope_with_startup_hooks(
-            target,
-            WatcherBackend::Recommended,
-            Arc::new(TicketsWatchScope::for_store(&root)),
-            super::StartupHooks {
-                stream: stream.hooks(),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        wait_within_bound("the native stream to be proven", || {
-            entry.freshness.in_sync()
-                && entry.freshness.has_verifier()
-                && !handle.native_bridge_held()
-        });
-
-        let connect = || {
-            let router = router.clone();
-            let checkout = &checkout.id;
-            async move {
-                let (peer, server) = tokio::io::duplex(8192);
-                tokio::spawn(async move {
-                    let _ = http1::Builder::new()
-                        .serve_connection(TokioIo::new(server), TowerToHyperService::new(router))
-                        .with_upgrades()
-                        .await;
-                });
-                let url = format!(
-                    "ws://localhost/ws/sync?secret={SECRET}&checkout={checkout}&client=tab"
-                );
-                let (socket, response) =
-                    tokio::time::timeout(IN_PROCESS_BOUND, client_async(url, peer))
-                        .await
-                        .expect("the change socket handshake to finish")
-                        .unwrap();
-                assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
-                socket
-            }
-        };
-        let mut first = connect().await;
-        assert!(entry.freshness.verify(IN_PROCESS_BOUND));
-        stream.hold();
-        let late = create(&store, "external write while the stream is held");
-        stream.wrote(&store, &late);
-        wait_within_bound("the last verification to age", || {
-            !entry
-                .freshness
-                .verified_within(hotsheet_index::VERIFIED_WINDOW)
-        });
-        let cursor = state.event_cursor();
-
-        // Leave the real socket open and retry ordinary cursor polls long enough for a
-        // mistakenly requested verification to start the bridge. No route reads the ticket.
-        let idle_until = Instant::now() + super::STREAM_PROBE_WAIT + Duration::from_millis(500);
-        while Instant::now() < idle_until {
-            let uri = format!(
-                "/ws/poll?since={cursor}&checkout={}&timeout_ms=200",
-                checkout.id
-            );
-            let response = router
-                .clone()
-                .oneshot(
-                    Request::builder()
-                        .uri(uri)
-                        .header("x-hotsheet-secret", SECRET)
-                        .body(Body::empty())
-                        .unwrap(),
-                )
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert!(!handle.native_bridge_held());
-            assert!(!indexed(&entry, &late));
-        }
-
-        first.close(None).await.unwrap();
-        let mut replacement = connect().await;
-        let source = crate::multistore::store_url_id(&store);
-        let event = tokio::time::timeout(IN_PROCESS_BOUND, async {
-            while let Some(frame) = replacement.next().await {
-                if let Message::Text(text) = frame.unwrap() {
-                    let event: serde_json::Value = serde_json::from_str(&text).unwrap();
-                    // The bridge's reconciliation invalidates this store's ticket lists.
-                    if event["store"] == source.as_str()
-                        && event["kind"] == "changed"
-                        && event["id"] == ""
-                    {
-                        return event;
-                    }
-                }
-            }
-            panic!("the replacement socket closed before sending the external write");
-        })
-        .await
-        .expect("the reconnect to verify the held stream and deliver the external write");
-        assert!(event["cursor"].as_u64().unwrap() > cursor);
-        assert!(indexed(&entry, &late));
-        replacement.close(None).await.unwrap();
-        stream.release();
-    }
-
-    /// HS2-BR4TFX: the checkout-scoped `tickets` channel asks a stale watcher to verify only
-    /// when its socket opens. An idle scoped socket and repeated scoped polls never do; a
-    /// reconnected scoped socket replays the held external write's reconciliation.
+    /// HS2-BR4TFX, HS2-5FSJYB: the checkout-scoped `tickets` channel asks a stale watcher to
+    /// verify only when its socket opens. An idle scoped socket and repeated scoped polls never
+    /// do; a reconnected scoped socket replays the held external write's reconciliation.
     #[tokio::test]
     async fn hs2_br4tfx_scoped_tickets_reconnect_recovers_a_write_held_by_the_native_stream() {
         use axum::body::Body;

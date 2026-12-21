@@ -12,6 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
+#[path = "support/change_feed.rs"]
+mod change_feed;
+
 const SECRET: &str = "jira-outbox-test";
 const CONNECTION: &str = "jira-eng";
 const NATIVE_ID: &str = "ENG-9";
@@ -1503,16 +1506,12 @@ async fn synchronous_jira_write_invalidates_the_ticket_for_another_client_hs2_yb
     let writer = app(state.clone());
     let reader = app(state);
     let ticket = format!("/providers/{CONNECTION}/tickets/{NATIVE_ID}");
-    let cursor = json_body(
-        reader
-            .clone()
-            .oneshot(request("GET", "/ws/poll?timeout_ms=0", None))
-            .await
-            .unwrap(),
-    )
-    .await["cursor"]
-        .as_u64()
-        .unwrap();
+    // HS2-WFNQKA: the reader follows the change events the real-time channels mirror.
+    let get = |uri: String| {
+        let reader = reader.clone();
+        async move { json_body(reader.oneshot(request("GET", &uri, None)).await.unwrap()).await }
+    };
+    let cursor = change_feed::mark(get).await;
 
     let response = writer
         .clone()
@@ -1526,25 +1525,12 @@ async fn synchronous_jira_write_invalidates_the_ticket_for_another_client_hs2_yb
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(put_count(&fake), 1);
 
-    let polled = json_body(
-        reader
-            .clone()
-            .oneshot(request(
-                "GET",
-                &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                None,
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let events: Vec<&Value> = polled["events"]
-        .as_array()
-        .unwrap()
+    let (polled, cursor) = change_feed::since(get, &cursor).await;
+    let events: Vec<&Value> = polled
         .iter()
         .filter(|event| event["store"] == CONNECTION)
         .collect();
-    assert_eq!(events.len(), 1, "{polled}");
+    assert_eq!(events.len(), 1, "{polled:?}");
     assert_eq!(events[0]["kind"], "changed");
     assert_eq!(events[0]["id"], NATIVE_ID);
     assert_eq!(events[0]["slug"], NATIVE_ID);
@@ -1560,31 +1546,16 @@ async fn synchronous_jira_write_invalidates_the_ticket_for_another_client_hs2_yb
 
     // A refused write announces nothing.
     fake.reject_once.store(true, Ordering::SeqCst);
-    let cursor = polled["cursor"].as_u64().unwrap();
     let refused = writer
         .clone()
         .oneshot(request("PATCH", &ticket, Some(json!({"title":"Refused"}))))
         .await
         .unwrap();
     assert!(!refused.status().is_success());
-    let after = json_body(
-        reader
-            .oneshot(request(
-                "GET",
-                &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                None,
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
+    let (after, _) = change_feed::since(get, &cursor).await;
     assert!(
-        after["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|event| event["store"] != CONNECTION),
-        "{after}"
+        after.iter().all(|event| event["store"] != CONNECTION),
+        "{after:?}"
     );
 }
 

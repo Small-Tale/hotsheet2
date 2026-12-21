@@ -17,6 +17,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
+#[path = "support/change_feed.rs"]
+mod change_feed;
+
 const SECRET: &str = "synthetic-secret";
 
 fn authed(method: &str, uri: &str, body: Option<Value>) -> Request<Body> {
@@ -1297,20 +1300,29 @@ async fn hs2_9egwc4_a_server_group_write_is_committed_and_pushed_and_the_sync_lo
     assert_eq!(again["created"], false);
 }
 
-/// The `group_registry_sync` events replayed by the long poll after `cursor`, as
+/// The change events the channels published after `cursor` (from now when `None`), and the new
+/// mark (HS2-WFNQKA).
+#[cfg_attr(not(unix), allow(dead_code))] // HS2-WFNQKA: the sync test below is Unix only.
+async fn feed_since(
+    router: &axum::Router,
+    cursor: Option<&change_feed::Mark>,
+) -> (Vec<Value>, change_feed::Mark) {
+    let get = |uri: String| async move { ok(router, "GET", &uri, None).await };
+    match cursor {
+        Some(cursor) => change_feed::since(get, cursor).await,
+        None => (Vec::new(), change_feed::mark(get).await),
+    }
+}
+
+/// The `group_registry_sync` events replayed by the channels after `cursor`, as
 /// `(id, slug)`, and the new cursor.
 #[cfg(unix)] // HS2-652GYE: used only by the Unix permission test below.
-async fn registry_sync_events(router: &axum::Router, cursor: u64) -> (Vec<(String, String)>, u64) {
-    let polled = ok(
-        router,
-        "GET",
-        &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-        None,
-    )
-    .await;
-    let events = polled["events"]
-        .as_array()
-        .unwrap()
+async fn registry_sync_events(
+    router: &axum::Router,
+    cursor: Option<&change_feed::Mark>,
+) -> (Vec<(String, String)>, change_feed::Mark) {
+    let (polled, cursor) = feed_since(router, cursor).await;
+    let events = polled
         .iter()
         .filter(|event| event["kind"] == "group_registry_sync")
         .map(|event| {
@@ -1320,7 +1332,7 @@ async fn registry_sync_events(router: &axum::Router, cursor: u64) -> (Vec<(Strin
             )
         })
         .collect();
-    (events, polled["cursor"].as_u64().unwrap())
+    (events, cursor)
 }
 
 /// HS2-1CWD0H: a change of the group registry's publication state is announced once as a
@@ -1352,7 +1364,7 @@ async fn hs2_1cwd0h_registry_publication_changes_are_announced_on_the_change_str
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let watch = project.state.watch_group_registry_sync();
-    let (_, cursor) = registry_sync_events(&project.router, 0).await;
+    let (_, cursor) = registry_sync_events(&project.router, None).await;
     let base = format!("/checkouts/{}", project.checkout);
     ok(
         &project.router,
@@ -1361,7 +1373,7 @@ async fn hs2_1cwd0h_registry_publication_changes_are_announced_on_the_change_str
         Some(json!({ "name": "Sprint" })),
     )
     .await;
-    let (events, cursor) = registry_sync_events(&project.router, cursor).await;
+    let (events, cursor) = registry_sync_events(&project.router, Some(&cursor)).await;
     assert_eq!(events, [(project.checkout.clone(), "failed".to_owned())]);
 
     // Still refused: a pass and another write record the same state and announce nothing.
@@ -1373,14 +1385,14 @@ async fn hs2_1cwd0h_registry_publication_changes_are_announced_on_the_change_str
         Some(json!({ "name": "Later" })),
     )
     .await;
-    let (events, cursor) = registry_sync_events(&project.router, cursor).await;
+    let (events, cursor) = registry_sync_events(&project.router, Some(&cursor)).await;
     assert_eq!(events, []);
 
     // The sync loop publishes once the hook passes; no group operation is involved.
     std::fs::remove_file(&hook).unwrap();
     hotsheet_server::sync_loop::sync_group_registries(&project.state);
     hotsheet_server::sync_loop::sync_group_registries(&project.state);
-    let (events, cursor) = registry_sync_events(&project.router, cursor).await;
+    let (events, cursor) = registry_sync_events(&project.router, Some(&cursor)).await;
     assert_eq!(events, [(project.checkout.clone(), "synced".to_owned())]);
     let listed = ok(&project.router, "GET", &format!("{base}/groups"), None).await;
     assert_eq!(listed["registry_sync"]["state"], "synced", "{listed}");
@@ -1401,23 +1413,18 @@ async fn hs2_1cwd0h_registry_publication_changes_are_announced_on_the_change_str
             .map(|status| status.state),
         Some(hotsheet_ticketing::groups::git_sync::RegistrySyncState::Failed)
     );
-    let (events, _) = registry_sync_events(&project.router, cursor).await;
+    let (events, _) = registry_sync_events(&project.router, Some(&cursor)).await;
     assert_eq!(events, []);
 }
 
-/// The `group_registry_changed` events replayed by the long poll after `cursor`, as checkout
+/// The `group_registry_changed` events replayed by the channels after `cursor`, as checkout
 /// ids, and the new cursor.
-async fn registry_changed_events(router: &axum::Router, cursor: u64) -> (Vec<String>, u64) {
-    let polled = ok(
-        router,
-        "GET",
-        &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-        None,
-    )
-    .await;
-    let events = polled["events"]
-        .as_array()
-        .unwrap()
+async fn registry_changed_events(
+    router: &axum::Router,
+    cursor: Option<&change_feed::Mark>,
+) -> (Vec<String>, change_feed::Mark) {
+    let (polled, cursor) = feed_since(router, cursor).await;
+    let events = polled
         .iter()
         .filter(|event| event["kind"] == "group_registry_changed")
         .map(|event| {
@@ -1425,7 +1432,7 @@ async fn registry_changed_events(router: &axum::Router, cursor: u64) -> (Vec<Str
             event["id"].as_str().unwrap().to_owned()
         })
         .collect();
-    (events, polled["cursor"].as_u64().unwrap())
+    (events, cursor)
 }
 
 /// HS2-70JS8B: a registry edit through the server changes no ticket, so it is announced as a
@@ -1437,7 +1444,7 @@ async fn hs2_70js8b_registry_edits_are_announced_to_every_client() {
     let project = project();
     let router = &project.router;
     let base = format!("/checkouts/{}", project.checkout);
-    let (_, cursor) = registry_changed_events(router, 0).await;
+    let (_, cursor) = registry_changed_events(router, None).await;
 
     let sprint = ok(
         router,
@@ -1446,7 +1453,7 @@ async fn hs2_70js8b_registry_edits_are_announced_to_every_client() {
         Some(json!({ "name": "Sprint" })),
     )
     .await;
-    let (events, cursor) = registry_changed_events(router, cursor).await;
+    let (events, cursor) = registry_changed_events(router, Some(&cursor)).await;
     assert_eq!(events, std::slice::from_ref(&project.checkout));
     // The same name again reuses the entry and writes nothing.
     ok(
@@ -1456,7 +1463,7 @@ async fn hs2_70js8b_registry_edits_are_announced_to_every_client() {
         Some(json!({ "name": "Sprint" })),
     )
     .await;
-    let (events, cursor) = registry_changed_events(router, cursor).await;
+    let (events, cursor) = registry_changed_events(router, Some(&cursor)).await;
     assert!(events.is_empty(), "{events:?}");
     // A group is renamed or ungrouped through its member tickets.
     create(
@@ -1466,7 +1473,7 @@ async fn hs2_70js8b_registry_edits_are_announced_to_every_client() {
         Some(sprint["id"].as_str().unwrap()),
     )
     .await;
-    let (_, cursor) = registry_changed_events(router, cursor).await;
+    let (_, cursor) = registry_changed_events(router, Some(&cursor)).await;
 
     ok(
         router,
@@ -1475,7 +1482,7 @@ async fn hs2_70js8b_registry_edits_are_announced_to_every_client() {
         Some(json!({ "group": sprint["id"], "to": "Sprint 2" })),
     )
     .await;
-    let (events, cursor) = registry_changed_events(router, cursor).await;
+    let (events, cursor) = registry_changed_events(router, Some(&cursor)).await;
     assert_eq!(events, std::slice::from_ref(&project.checkout));
 
     // A refused rename (to an empty name) announces nothing.
@@ -1487,7 +1494,7 @@ async fn hs2_70js8b_registry_edits_are_announced_to_every_client() {
     )
     .await;
     assert!(status.is_client_error(), "{status}");
-    let (events, cursor) = registry_changed_events(router, cursor).await;
+    let (events, cursor) = registry_changed_events(router, Some(&cursor)).await;
     assert!(events.is_empty(), "{events:?}");
 
     ok(
@@ -1497,6 +1504,6 @@ async fn hs2_70js8b_registry_edits_are_announced_to_every_client() {
         Some(json!({ "group": sprint["id"] })),
     )
     .await;
-    let (events, _) = registry_changed_events(router, cursor).await;
+    let (events, _) = registry_changed_events(router, Some(&cursor)).await;
     assert_eq!(events, std::slice::from_ref(&project.checkout));
 }

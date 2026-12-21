@@ -1758,7 +1758,7 @@ directory with a synthetic file. Close Stats, wait 15 minutes, and open Stats ag
 walks at once, and the card reads "Grew most: worktrees/<name> +1 GB in 15m" or longer. Reopen
 Stats within 15 minutes and confirm that the line does not change, because a fresh walk is not
 repeated. With a large number of worktrees, confirm that the line ends in "· partial walk" rather
-than naming a directory the walk did not reach. Check the server log and a `/ws/poll` replay:
+than naming a directory the walk did not reach. Check the server log and a host channel replay (`/rt/host/poll`):
 neither contains the worktree name, only the `disk_growth` status. This check stays manual
 because automated tests cannot wait for the hourly cadence on a real volume.
 

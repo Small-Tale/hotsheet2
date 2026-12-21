@@ -93,7 +93,7 @@ pub(crate) const LONG_WAIT_ROUTES: &[&str] = &[
 
 /// Classify a matched route template (for example `/checkouts/{reference}/tickets/{id}`).
 pub(crate) fn classify(route: &str) -> RequestClass {
-    if route.starts_with("/ws/") || route.starts_with("/rt/") || route.ends_with("/attach") {
+    if route.starts_with("/rt/") || route.ends_with("/attach") {
         RequestClass::Streaming
     } else if LONG_WAIT_ROUTES.contains(&route) {
         RequestClass::LongWait
@@ -437,7 +437,11 @@ mod tests {
             assert_eq!(classify(route), RequestClass::Transfer, "{route}");
             assert_eq!(classify(route).budget(), Some(TRANSFER_BUDGET));
         }
-        for route in ["/ws/sync", "/ws/poll", "/terminals/{id}/attach"] {
+        for route in [
+            "/rt/{channel}/ws",
+            "/rt/{channel}/poll",
+            "/terminals/{id}/attach",
+        ] {
             assert_eq!(classify(route), RequestClass::Streaming, "{route}");
             assert_eq!(classify(route).budget(), None);
         }
@@ -658,11 +662,6 @@ mod tests {
                 poll("/checkouts/{reference}/resource-claims/{namespace}/{resource}/acquire"),
                 poll("/checkouts/{reference}/resource-claims/{namespace}/{resource}/wait"),
             ],
-        },
-        LongPollSource {
-            path: "hotsheet-server/src/routes/store_scoped.rs",
-            markers: 4,
-            polls: &[poll("/ws/poll")],
         },
         LongPollSource {
             path: "hotsheet-server/src/routes/terminals/signals.rs",
@@ -964,7 +963,7 @@ mod tests {
         assert_eq!(
             evaluate(
                 &Method::GET,
-                "/ws/poll",
+                "/rt/{channel}/poll",
                 RequestClass::Streaming,
                 200,
                 Duration::from_secs(30)
@@ -1021,14 +1020,14 @@ mod tests {
             )
             .route("/fast", get(|| async { "fast" }))
             .route(
-                "/ws/poll",
+                "/rt/{channel}/poll",
                 get(|| async {
                     tokio::time::sleep(Duration::from_millis(150)).await;
                     "poll"
                 }),
             )
             .layer(axum::middleware::from_fn(time_request));
-        for uri in ["/fast", "/ws/poll", "/tickets/HS-1"] {
+        for uri in ["/fast", "/rt/tickets/poll", "/tickets/HS-1"] {
             let response = app
                 .clone()
                 .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
@@ -1040,7 +1039,7 @@ mod tests {
                 .headers()
                 .get("server-timing")
                 .map(|value| value.to_str().unwrap().to_string());
-            if uri == "/ws/poll" {
+            if uri == "/rt/tickets/poll" {
                 assert_eq!(timing, None);
             } else {
                 assert!(timing.unwrap().starts_with("handler;dur="), "{uri}");

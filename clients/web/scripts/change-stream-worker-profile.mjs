@@ -124,7 +124,7 @@ async function profileMode(browser, origin, projects, worker) {
       window.WebSocket = class extends NativeWebSocket {
         constructor(url, protocols) {
           super(url, protocols ?? []);
-          if (String(url).includes('/ws/sync')) scope.__workerProfile.sockets += 1;
+          if (/\/rt\/[^/?]+\/ws\b/u.test(String(url))) scope.__workerProfile.sockets += 1;
         }
       };
     },
@@ -134,7 +134,7 @@ async function profileMode(browser, origin, projects, worker) {
   // Long-poll requests (from the page or the worker) show whether delivery stayed on WebSockets.
   let longPolls = 0;
   context.on('request', (request) => {
-    if (new URL(request.url()).pathname.endsWith('/ws/poll')) longPolls += 1;
+    if (/\/rt\/[^/]+\/poll$/u.test(new URL(request.url()).pathname)) longPolls += 1;
   });
   page.on('worker', (candidate) => workers.push(candidate.url()));
   await page.goto(`${origin}/`);

@@ -4,39 +4,37 @@ import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * HS2-AD0BXV policy: the web client no longer runs the legacy change stream (`/ws/sync`, `/ws/poll`;
- * removed with HS2-S17XGB), so browser specs take their change events from the project's channels
- * (`tests/project-channels-fixture.ts`, or `routeProjectChangeSocket` for a real server). Only the
- * server contract spec still names the legacy routes, which the server answers until HS2-WFNQKA
- * removes them. The list only shrinks: a file that stops naming them must leave it, and a new file
- * that names them fails here.
+ * HS2-AD0BXV policy: the legacy change stream (`/ws/sync`, `/ws/poll`) is gone from the web client
+ * (HS2-S17XGB) and from the server (HS2-WFNQKA). Browser specs and web scripts take their change
+ * events from the project's real-time channels (`tests/project-channels-fixture.ts`, or
+ * `routeProjectChangeSocket` for a real server), so none of them names a legacy route. The only
+ * exceptions assert that the published contract no longer lists them.
  */
-const LEGACY_BROWSER_TEST_FILES: readonly string[] = ['contracts.spec.ts'];
-
 const LEGACY_ROUTE = /ws\\?\/(?:sync|poll)\b/u;
-const TESTS = resolve(__dirname, '../tests');
+const WEB = resolve(__dirname, '..');
 const SOURCE = resolve(__dirname);
+/** Files that name a legacy route only to assert its absence (HS2-WFNQKA). */
+const ABSENCE_CHECKS: readonly string[] = ['scripts/sync-openapi-routes.test.mjs'];
 
-function browserTestFiles(directory: string): string[] {
+function filesUnder(directory: string, name: RegExp): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) return browserTestFiles(path);
-    return entry.name.endsWith('.ts') ? [relative(TESTS, path).split('\\').join('/')] : [];
+    if (entry.isDirectory()) return filesUnder(path, name);
+    return name.test(entry.name) ? [relative(WEB, path).split('\\').join('/')] : [];
   });
 }
 
-describe('HS2-AD0BXV legacy change stream in browser tests', () => {
-  const naming = browserTestFiles(TESTS)
-    .filter((file) => LEGACY_ROUTE.test(readFileSync(join(TESTS, file), 'utf8')))
+describe('HS2-AD0BXV legacy change stream in browser tests and web scripts', () => {
+  const naming = [...filesUnder(join(WEB, 'tests'), /\.ts$/u), ...filesUnder(join(WEB, 'scripts'), /\.m?[jt]s$/u)]
+    .filter((file) => LEGACY_ROUTE.test(readFileSync(join(WEB, file), 'utf8')))
     .sort();
 
-  it('adds no browser test file that names /ws/sync or /ws/poll', () => {
-    expect(naming.filter((file) => !LEGACY_BROWSER_TEST_FILES.includes(file))).toEqual([]);
+  it('names /ws/sync or /ws/poll in no browser test or web script (HS2-WFNQKA)', () => {
+    expect(naming.filter((file) => !ABSENCE_CHECKS.includes(file))).toEqual([]);
   });
 
-  it('drops a migrated file from the shrinking list', () => {
-    expect(LEGACY_BROWSER_TEST_FILES.filter((file) => !naming.includes(file))).toEqual([]);
-    expect([...LEGACY_BROWSER_TEST_FILES].sort()).toEqual(LEGACY_BROWSER_TEST_FILES);
+  it('keeps each listed absence check naming the legacy routes', () => {
+    expect(ABSENCE_CHECKS.filter((file) => !naming.includes(file))).toEqual([]);
   });
 });
 

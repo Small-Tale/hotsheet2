@@ -11,6 +11,9 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+#[path = "support/change_feed.rs"]
+mod change_feed;
+
 const CONNECTION: &str = "github-demo-claims";
 
 fn request(method: &str, path: &str, body: Option<Value>) -> Request<Body> {
@@ -96,8 +99,12 @@ async fn hs2_jz7rg9_provider_process_claims_route_through_the_bound_backend() {
     })
     .unwrap();
 
-    let (_, before) = call(&server, "GET", "/ws/poll?timeout_ms=0", None).await;
-    let cursor = before["cursor"].as_u64().unwrap();
+    // HS2-WFNQKA: follow the change events the real-time channels mirror.
+    let get = |uri: String| {
+        let server = &server;
+        async move { call(server, "GET", &uri, None).await.1 }
+    };
+    let cursor = change_feed::mark(get).await;
     let (status, claimed) = call(
         &server,
         "POST",
@@ -113,19 +120,11 @@ async fn hs2_jz7rg9_provider_process_claims_route_through_the_bound_backend() {
     assert!(!claimed.to_string().contains("worker-a"), "{claimed}");
 
     // The write is announced by checkout, connection and native id only.
-    let (_, events) = call(
-        &server,
-        "GET",
-        &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-        None,
-    )
-    .await;
-    let event = events["events"]
-        .as_array()
-        .unwrap()
+    let (events, _) = change_feed::since(get, &cursor).await;
+    let event = events
         .iter()
         .find(|event| event["kind"] == "process_claim_changed")
-        .unwrap_or_else(|| panic!("{events}"));
+        .unwrap_or_else(|| panic!("{events:?}"));
     assert_eq!(event["store"], checkout.as_str());
     assert_eq!(event["id"], CONNECTION);
     assert_eq!(event["slug"], "42");

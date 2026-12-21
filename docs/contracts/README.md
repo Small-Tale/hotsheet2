@@ -1,8 +1,9 @@
 # Client transport contracts
 
 `v1/openapi.yaml` describes the server-owned HTTP surface. The JSON Schemas in the
-same directory describe each `/ws/sync` text frame and the `/ws/poll` response.
-The OpenAPI file inventories all 439 current server router paths and their HTTP methods,
+same directory describe the change events the real-time channels (`/rt/{channel}/ws`,
+`/rt/{channel}/poll`) carry as event `data`.
+The OpenAPI file inventories all 437 current server router paths and their HTTP methods,
 with request and response DTO schemas, status codes, query parameters, and media
 types (HS2-11BVBS). Run `npm run contract:sync` from `clients/web` after changing
 the router. A newly discovered operation is marked `route-only` until its wire
@@ -25,14 +26,14 @@ members or new event kinds within a compatible protocol range; clients must
 ignore unknown members and kinds. Removing a required field, changing its type,
 or changing the meaning of an existing field requires a protocol range change.
 
-`/ws/sync` sends future events only. `/ws/poll` without `since` returns the
-current cursor without backlog; use that cursor for later polls. With `since`,
-events have greater cursors. Cursors belong to one server process and are not
-durable ticket identifiers. After `overflow: true`, rebuild the relevant client
-projection from the list API and then resume polling from the returned cursor.
-Events without a cursor are ephemeral and cannot be replayed. When a socket
-disconnects, the client should use a full refresh or the long-poll replay path
-before trusting a local projection.
+Change events reach clients only over the real-time channels
+(docs/40-realtime-channels.md); the legacy `/ws/sync` socket and `/ws/poll` long
+poll are gone (HS2-WFNQKA). A change event's `cursor` is its position in the
+server's change ring; it belongs to one server process (named by the ring's
+`epoch`) and is not a durable ticket identifier. A channel's own `epoch` and
+`seq` drive its replay: after a `reset`, rebuild the relevant client projection
+from the list API, then resume from the reply's position. Events without a
+cursor are ephemeral and cannot be replayed.
 
 This contract is checked against the server routes and representative server
 responses in the repository test suite, including the Workers view and integration
@@ -42,7 +43,7 @@ tests remain authoritative if this documentation is found to disagree with
 the shipped implementation.
 
 The [portable client-state fixtures](v1/client-state/README.md) pin client-owned
-collection, selection, history, stale-response, and replay transitions in
+collection, selection, history, and stale-response transitions in
 versioned JSON. The web runner executes them against shipped client modules;
 SwiftUI and Android can use the same inputs and expected outputs.
 
@@ -66,15 +67,15 @@ provider connection. The v1 change-event field `store` can also carry it.
 persistent store identities. In coordination worker-pool state, `source_id` is the
 full SHA-256 of the Git store’s canonical root and keys the pool’s source match.
 
-## Change-event kinds and long-poll limits
+## Change-event kinds
 
 `change-event.schema.json` owns the change-event vocabulary (HS2-BMG3CP): its
-`$defs/known_kind` lists every `kind` the server emits on `/ws/sync` and
-`/ws/poll`, and `kind` stays open, so a client ignores a kind it does not know.
+`$defs/known_kind` lists every `kind` the server records in its change ring and
+mirrors onto the real-time channels, and `kind` stays open, so a client ignores a
+kind it does not know.
 The server mirrors the list in `crates/hotsheet-server/src/change_contract.rs`
 and the web client in `clients/web/src/change-stream-protocol.ts`, which types
-`ChangeEvent.kind`. The same two modules own the `/ws/poll` default and maximum
-wait that OpenAPI documents. Tests in both pin the mirrors to the contract, and
+`ChangeEvent.kind`. Tests in both pin the mirrors to the contract, and
 a server test fails if a kind the source emits is missing from it, so a new kind
 is added to the schema, the server list and the client list in one change.
 

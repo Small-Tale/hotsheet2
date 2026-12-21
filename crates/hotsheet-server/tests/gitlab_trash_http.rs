@@ -13,6 +13,9 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
+
+#[path = "support/change_feed.rs"]
+mod change_feed;
 use tower::ServiceExt;
 
 const SECRET: &str = "synthetic-secret";
@@ -416,9 +419,12 @@ async fn hs2_ybf6y3_a_gitlab_write_invalidates_the_ticket_for_another_client() {
         t(&ok(&reader, "GET", &ticket, None).await)["priority"],
         "default"
     );
-    let cursor = ok(&reader, "GET", "/ws/poll?timeout_ms=0", None).await["cursor"]
-        .as_u64()
-        .unwrap();
+    // HS2-WFNQKA: the reader follows the change events the real-time channels mirror.
+    let get = |uri: String| {
+        let reader = reader.clone();
+        async move { ok(&reader, "GET", &uri, None).await }
+    };
+    let cursor = change_feed::mark(get).await;
 
     let written = ok(
         writer,
@@ -429,20 +435,12 @@ async fn hs2_ybf6y3_a_gitlab_write_invalidates_the_ticket_for_another_client() {
     .await;
     assert_eq!(t(&written)["priority"], "high", "{written}");
 
-    let polled = ok(
-        &reader,
-        "GET",
-        &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-        None,
-    )
-    .await;
-    let events: Vec<&Value> = polled["events"]
-        .as_array()
-        .unwrap()
+    let (polled, _) = change_feed::since(get, &cursor).await;
+    let events: Vec<&Value> = polled
         .iter()
         .filter(|event| event["store"] == "gitlab-main")
         .collect();
-    assert_eq!(events.len(), 1, "{polled}");
+    assert_eq!(events.len(), 1, "{polled:?}");
     assert_eq!(events[0]["kind"], "changed");
     assert_eq!(events[0]["id"], "5");
     assert_eq!(

@@ -11,7 +11,7 @@
 //!
 //! Change events carry `kind: "host_health"`, `store: ""`, `id` = the signal (`disk`, `memory`,
 //! `cpu`, `power`, `network`, `thermal`) or `snapshot`, `slug` = the new status, and `message` =
-//! the reason code. They are cursored, so `/ws/poll?since=` replays them. A client reads the full
+//! the reason code. They are cursored in the change ring the host channel mirrors. A client reads the full
 //! snapshot with `GET /host-health` on each event and on resync. Every value is a metric or a
 //! code; the only names reported are the busiest process's executable name and, in the snapshot
 //! alone, the largest growing Hot Sheet-managed directory (HS2-KK02QB, [`disk_growth`]).

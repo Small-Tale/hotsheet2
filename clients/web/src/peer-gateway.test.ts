@@ -70,17 +70,26 @@ describe('HS2-H4REBS peer gateway', () => {
       '/remote-auth/pair',
       '/remote-change/health',
       '/checkouts/a/tickets',
-      '/ws/sync',
+      '/rt/tickets/ws',
       '/tickets',
       // HS2-9A60CG: forwarded like every machine route; the server checks the paired session.
       '/ai-hooks/subagent-progress',
       '/announcer/settings',
     ])
       expect(isPeerGatewayPath(path), path).toBe(true);
-    for (const path of ['/', '/index.html', '/assets/app.js', '/__hotsheet/remotes', '/ux-demo', '/remote-identityx'])
+    // HS2-WFNQKA: the server no longer has the legacy `/ws/` change routes.
+    for (const path of [
+      '/',
+      '/index.html',
+      '/assets/app.js',
+      '/__hotsheet/remotes',
+      '/ux-demo',
+      '/remote-identityx',
+      '/ws/sync',
+    ])
       expect(isPeerGatewayPath(path), path).toBe(false);
-    expect(peerGatewayUrl(SERVER, '/ws/sync?secret=s&checkout=a&secret=t').toString()).toBe(
-      `${SERVER}/ws/sync?checkout=a`,
+    expect(peerGatewayUrl(SERVER, '/rt/tickets/ws?secret=s&checkout=a&secret=t').toString()).toBe(
+      `${SERVER}/rt/tickets/ws?checkout=a`,
     );
   });
 
@@ -155,7 +164,7 @@ describe('HS2-H4REBS peer gateway', () => {
   });
 
   it.each([
-    ['/ws/sync', 'hello', 'echo:hello'],
+    ['/rt/tickets/ws', 'hello', 'echo:hello'],
     ['/rt/host/ws', '{"type":"hello","protocol":1}', '{"type":"incompatible","protocol":2}'],
   ])('relays %s with its own session and preserves the upstream reply', async (path, requestText, replyText) => {
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
@@ -220,7 +229,7 @@ describe('HS2-H4REBS peer gateway', () => {
       const machinePort = await listen(machine);
       installPeerWebSocketGateway(gateway, async () => `http://127.0.0.1:${machinePort}`);
       const gatewayPort = await listen(gateway),
-        route = '/ws/sync?checkout=peer-test',
+        route = '/rt/tickets/ws?checkout=peer-test',
         signal = AbortSignal.timeout(10_000);
       const connect = () => {
         const caller = new WebSocket(`ws://127.0.0.1:${gatewayPort}${route}`, {

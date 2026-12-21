@@ -636,26 +636,26 @@ async fn hs2_br4tfx_relink_stale_checkout_and_revocation_apply_before_the_next_d
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-/// HS2-44YMZ1: the browser applies a ticket change from whichever transport delivers it first, so
-/// a scoped event names the legacy change ring's epoch and cursor, live and on a resumed replay.
+/// HS2-44YMZ1: a scoped ticket event names the change ring's epoch and cursor, live and on a
+/// resumed replay. HS2-WFNQKA: the ring position comes from the scoped channel's own reply and
+/// ring replay, now that the legacy change stream is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn hs2_44ymz1_scoped_ticket_events_name_the_legacy_ring_cursor_live_and_on_replay() {
+async fn hs2_44ymz1_scoped_ticket_events_name_the_ring_cursor_live_and_on_replay() {
     let fixture = fixture().await;
     let router = &fixture.router;
-    let legacy_poll = |since: Option<u64>| {
-        let since = since
-            .map(|since| format!("&since={since}"))
-            .unwrap_or_default();
+    let scoped_poll = |extra: &str| {
         format!(
-            "/ws/poll?timeout_ms=0{since}&checkout={}&client=tab-ledger",
-            fixture.a
+            "/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0&{}{extra}",
+            scope_query(&fixture.a, "tab-ledger")
         )
     };
-    let (status, handshake) =
-        call(router, "GET", &legacy_poll(None), None, &Principal::Native).await;
+    let (status, handshake) = call(router, "GET", &scoped_poll(""), None, &Principal::Native).await;
     assert_eq!(status, StatusCode::OK, "{handshake}");
-    let ring_epoch = handshake["epoch"].as_str().unwrap().to_owned();
-    let since = handshake["cursor"].as_u64().unwrap();
+    let ring_epoch = handshake["change_ring"]["epoch"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let since = handshake["change_ring"]["cursor"].as_u64().unwrap();
 
     let query = format!("secret={SECRET}&{}", scope_query(&fixture.a, "tab-ledger"));
     let mut socket = open(&fixture, &query, &Principal::Native).await.unwrap();
@@ -667,25 +667,27 @@ async fn hs2_44ymz1_scoped_ticket_events_name_the_legacy_ring_cursor_live_and_on
     let live = live.last().unwrap();
     assert_eq!(live["data"]["slug"], slug.as_str());
     assert_eq!(live["data"]["epoch"], ring_epoch.as_str(), "{live}");
+    assert!(live["data"]["cursor"].as_u64().unwrap() > since, "{live}");
 
-    let (status, legacy) = call(
+    // A ring replay from the handshake's position has the same write at the same cursor.
+    let (status, ring) = call(
         router,
         "GET",
-        &legacy_poll(Some(since)),
+        &scoped_poll(&format!("&ring_epoch={ring_epoch}&ring_after={since}")),
         None,
         &Principal::Native,
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{legacy}");
-    assert_eq!(legacy["epoch"], ring_epoch.as_str());
-    let legacy_created = legacy["events"]
+    assert_eq!(status, StatusCode::OK, "{ring}");
+    let ring_created = ring["events"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|event| event["kind"] == "created" && event["slug"] == slug.as_str())
-        .unwrap_or_else(|| panic!("the legacy stream has the write: {legacy}"))
+        .find(|event| event["data"]["kind"] == "created" && event["data"]["slug"] == slug.as_str())
+        .unwrap_or_else(|| panic!("the ring replay has the write: {ring}"))["data"]
         .clone();
-    assert_eq!(live["data"]["cursor"], legacy_created["cursor"]);
+    assert_eq!(ring_created["epoch"], ring_epoch.as_str());
+    assert_eq!(live["data"]["cursor"], ring_created["cursor"]);
     socket.close(None).await.unwrap();
 
     // A reconnect from the channel cursor resends the same ring identity.
@@ -695,7 +697,7 @@ async fn hs2_44ymz1_scoped_ticket_events_name_the_legacy_ring_cursor_live_and_on
     let replayed = replayed.last().unwrap();
     assert_eq!(replayed["data"]["slug"], slug.as_str());
     assert_eq!(replayed["data"]["epoch"], ring_epoch.as_str());
-    assert_eq!(replayed["data"]["cursor"], legacy_created["cursor"]);
+    assert_eq!(replayed["data"]["cursor"], ring_created["cursor"]);
 }
 
 /// The change cursor an authenticated read was served at (`X-Hotsheet-Change-Cursor`).

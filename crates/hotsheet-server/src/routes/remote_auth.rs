@@ -136,21 +136,10 @@ pub(crate) fn emit_device_list_changed(state: &AppState) {
     emit_pairing_requests_changed(state);
 }
 
-/// Whether one change-stream subscriber may receive `event` (HS2-BZHMEV). Pairing-request
-/// events reach only device managers: the trusted host (`local`: machine secret or client
-/// certificate) or a browser session that holds the admin grant now, so a grant removed
-/// meanwhile stops them. Every other kind reaches every authorized subscriber.
-pub(crate) fn event_visible(
-    state: &AppState,
-    headers: &HeaderMap,
-    local: bool,
-    websocket: bool,
-    event: &ChangeEvent,
-) -> bool {
-    kind_visible(state, headers, local, websocket, &event.kind)
-}
-
-/// [`event_visible`] by the event's kind alone, for a mirrored channel event (HS2-BR4TFX).
+/// Whether one channel subscriber may receive an event of `kind` (HS2-BZHMEV, HS2-BR4TFX).
+/// Pairing-request events reach only device managers: the trusted host (`local`: machine secret
+/// or client certificate) or a browser session that holds the admin grant now, so a grant
+/// removed meanwhile stops them. Every other kind reaches every authorized subscriber.
 pub(crate) fn kind_visible(
     state: &AppState,
     headers: &HeaderMap,
@@ -167,33 +156,6 @@ pub(crate) fn kind_visible(
         }
         _ => true,
     }
-}
-
-/// Drop the events this long-poll subscriber may not receive from one page (HS2-BZHMEV). The
-/// session is checked once per page, and only when the page holds a gated event. The page's
-/// cursor still advances past dropped events.
-pub(crate) fn retain_visible_events(
-    state: &AppState,
-    headers: &HeaderMap,
-    local: bool,
-    events: &mut Vec<ChangeEvent>,
-) {
-    if local
-        || !events.iter().any(|event| {
-            matches!(
-                event.kind.as_str(),
-                PAIRING_REQUESTS_EVENT | crate::code_plugins::STATUS_EVENT
-            )
-        })
-    {
-        return;
-    }
-    let device = session(state, headers, false, false).ok();
-    events.retain(|event| match event.kind.as_str() {
-        PAIRING_REQUESTS_EVENT => device.as_ref().is_some_and(|device| device.admin),
-        crate::code_plugins::STATUS_EVENT => device.as_ref().is_some_and(|device| device.local),
-        _ => true,
-    });
 }
 
 /// The session catalog's clock (HS2-4B0KSD), so transition tests can drive time; the wall clock

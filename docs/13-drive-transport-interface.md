@@ -453,8 +453,8 @@ call, and `Done` closes every call. Codex driven turns map a tool-like `item/sta
 generation) to native activity with source `codex-item-started`, which opens a call keyed by the
 item id; that item's `item/completed` transcript record (`codex-transcript`) closes it
 (HS2-90FMR2). Message and reasoning items are never in flight, and items of another thread or
-turn are ignored. Older servers omit these fields. It rides the existing WS and genuine-long-poll replay ring; each replayable WS event carries
-the same monotonic cursor a reconnecting client supplies to `/ws/poll`. Output,
+turn are ignored. Older servers omit these fields. It rides the change ring the real-time channels mirror; each replayable event carries the
+ring's monotonic cursor, which a reconnecting client replays from (docs/40 §40.9). Output,
 permission requests, usage, native activity, a coalescing notice, and terminal done are
 additive event variants. Clients retain unknown variants without failing their live loop.
 Per turn, the server admits 128 ordinary events, then up to eight late permission/usage

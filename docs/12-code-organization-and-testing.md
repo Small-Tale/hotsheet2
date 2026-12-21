@@ -2238,11 +2238,11 @@ use the same verified build with a separate Cargo target or explicit path (HS2-R
 Tests that intentionally use real native credentials stay explicit opt-ins
 (`desktop:test:native`).
 A test that mocks the project (`demo-checkout`) and proxies its HTTP routes to a real
-ticket server also routes the change WebSocket there with `routeProjectChangeSocket`
-(HS2-B3Z8DS). Otherwise `/ws/sync` reaches the shared Vite bridge, which has no session
+ticket server also routes the project's channel sockets there with `routeProjectChangeSocket`
+(HS2-B3Z8DS). Otherwise a channel socket reaches the shared Vite bridge, which has no session
 for the mocked project and refuses it (1006). The page then runs only on its long-poll
 fallback, so under parallel load live events such as a terminal halt arrived late. The helper
-also pipes the project's `tickets` and `host` channel sockets to the real server with the bridge's
+pipes the project's `tickets` and `host` channel sockets to the real server with the bridge's
 binding (secret, checkout, and the tickets checkout scope), so the page follows the server on its
 channels too (HS2-AD0BXV), and Terminal control's `terminal` channel socket without a checkout
 (HS2-KDMHCQ). A spec that mocks the server entirely takes its change events from
@@ -2250,12 +2250,10 @@ channels too (HS2-AD0BXV), and Terminal control's `terminal` channel socket with
 tickets and host channels over the socket and the long poll, and `publish` routes a recorded
 change event to its channel and topic as `realtime/mirror.rs` does. `openDemoProject` installs it
 and returns the handle; `providers.spec.ts`'s `mockProject` installs it for every mocked project with
-the `terminal` channel added (HS2-KDMHCQ). New specs inject change events this way, never through `/ws/sync` or
-`/ws/poll`; `src/legacy-change-stream-policy.test.ts` (HS2-AD0BXV) holds the browser test files
-that still do to a shrinking list. A mocked spec installs `mockProjectChannels` after its catch-all
-route, one per project it opens, instead of answering the legacy poll itself; the fixture answers the
-client's legacy stream quietly (`answerLegacyChangePoll`) until HS2-S17XGB removes that stream, and a
-page with its own fake `WebSocket` passes `sockets: false` so its channels follow the long poll
+the `terminal` channel added (HS2-KDMHCQ). Specs inject change events this way; the server has no legacy `/ws/sync` or `/ws/poll` route
+(HS2-WFNQKA), and `src/legacy-change-stream-policy.test.ts` (HS2-AD0BXV) fails when a browser
+test names one. A mocked spec installs `mockProjectChannels` after its catch-all route, one per
+project it opens, and a page with its own fake `WebSocket` passes `sockets: false` so its channels follow the long poll
 (HS2-SEZK6F). Such a
 test removes its routes before stopping the server, so the fallback poll that follows the
 socket's close does not fail the test. `realTicketServer().stop(page)` does that: it calls

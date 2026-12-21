@@ -114,18 +114,19 @@ fn hs2_5p32mr_signed_github_webhooks_read_through_the_approved_package() {
             .send(body)
             .unwrap()
     };
-    let read_events = |since| {
+    // HS2-WFNQKA: follow the change events the real-time channels mirror.
+    let get = |uri: String| {
         let response = agent
-            .get(&format!("{url}/ws/poll?since={since}&timeout_ms=0"))
+            .get(&format!("{url}{uri}"))
             .header("x-hotsheet-secret", SECRET)
             .call()
             .unwrap();
-        json_body(response)
+        std::future::ready(json_body(response))
     };
     let plugin_data = home
         .join(hotsheet_plugin_host::PLUGIN_DATA_DIR)
         .join("github");
-    let start = read_events(0)["cursor"].as_u64().unwrap();
+    let start = super::feed(crate::change_feed::mark(get));
     let native_body = payload(42);
     let signature =
         |body: &str| signed_github_webhook::signature(ROTATED_TOKEN.as_bytes(), body.as_bytes());
@@ -169,11 +170,8 @@ fn hs2_5p32mr_signed_github_webhooks_read_through_the_approved_package() {
     assert_eq!(duplicate["duplicate"], true);
     assert_eq!(duplicate["cursor"], installed["cursor"]);
 
-    let replay = read_events(start);
-    assert_eq!(replay["overflow"], false);
-    let events = replay["events"]
-        .as_array()
-        .unwrap()
+    let (replay, _) = super::feed(crate::change_feed::since(get, &start));
+    let events = replay
         .iter()
         .filter(|event| event["store"] == CONNECTION)
         .collect::<Vec<_>>();

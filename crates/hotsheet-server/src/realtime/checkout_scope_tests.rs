@@ -1,5 +1,5 @@
-//! HS2-BR4TFX: the checkout-scoped `tickets` channel holds the same presence lease as `/ws/sync`
-//! through the real router. Synthetic data only.
+//! HS2-BR4TFX: the checkout-scoped `tickets` channel holds the checkout's presence lease through
+//! the real router. Synthetic data only.
 
 use crate::presence::POLL_RECONNECT_GAP;
 use crate::{AppState, app};
@@ -135,7 +135,7 @@ async fn get(router: &Router, uri: &str, method: &str) -> (StatusCode, Value) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn hs2_br4tfx_a_scoped_hello_holds_the_legacy_presence_lease_until_close() {
+async fn hs2_br4tfx_a_scoped_hello_holds_the_presence_lease_until_close() {
     let fixture = fixture();
     let (state, router, checkout) = (&fixture.state, &fixture.router, fixture.checkout.as_str());
 
@@ -146,12 +146,10 @@ async fn hs2_br4tfx_a_scoped_hello_holds_the_legacy_presence_lease_until_close()
     transports(state, checkout, "tab", Some((1, 0))).await;
     assert_eq!(state.presence.transports(checkout, "tab-pending"), None);
 
-    // The legacy change socket of the same tab adds to the same lease.
-    let legacy = upgrade(
-        router,
-        &format!("/ws/sync?secret={SECRET}&checkout={checkout}&client=tab"),
-    )
-    .await;
+    // A second scoped socket of the same tab (another window's relay) adds to the same lease
+    // (HS2-WFNQKA: it replaces the removed legacy change socket here).
+    let mut second = upgrade(router, &scoped_path(checkout, "tab")).await;
+    welcome(&mut second).await;
     transports(state, checkout, "tab", Some((2, 0))).await;
 
     // Closing the scoped socket releases only its own transport.
@@ -159,7 +157,7 @@ async fn hs2_br4tfx_a_scoped_hello_holds_the_legacy_presence_lease_until_close()
     transports(state, checkout, "tab", Some((1, 0))).await;
 
     // An explicit close ends the lease at once; a reopened scoped socket starts a fresh one,
-    // and the legacy socket's late teardown cannot reduce it (HS2-ZRC3VS).
+    // and the second socket's late teardown cannot reduce it (HS2-ZRC3VS).
     let (status, _) = get(
         router,
         &format!("/checkouts/{checkout}/close?client=tab"),
@@ -171,15 +169,12 @@ async fn hs2_br4tfx_a_scoped_hello_holds_the_legacy_presence_lease_until_close()
     let mut reopened = upgrade(router, &scoped_path(checkout, "tab")).await;
     welcome(&mut reopened).await;
     transports(state, checkout, "tab", Some((1, 0))).await;
-    let receivers = state.events.receiver_count();
-    drop(legacy);
-    tokio::time::timeout(BOUND, async {
-        while state.events.receiver_count() >= receivers {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("the legacy socket tears down");
+    // The server ends the second socket's loop, and drops its lease, once it answers the close.
+    second.close(None).await.unwrap();
+    tokio::time::timeout(BOUND, async { while second.next().await.is_some() {} })
+        .await
+        .expect("the second socket tears down");
+    tokio::task::yield_now().await;
     assert_eq!(state.presence.transports(checkout, "tab"), Some((1, 0)));
     assert!(
         state
