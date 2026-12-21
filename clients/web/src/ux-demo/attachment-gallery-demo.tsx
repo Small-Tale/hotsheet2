@@ -1,17 +1,22 @@
+import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
+import { Row } from '@kerfjs/ui/row';
 
 import { AttachmentContextMenu } from '../components/attachment-context-menu';
 import { AttachmentGallery } from '../components/attachment-gallery';
+import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule } from './demo-module';
 import {
   attachmentDemoMenu,
   demoImages,
   galleryDemoDrawMode,
+  galleryDemoFailureKind,
   galleryDemoGeometry,
   galleryDemoMarkup,
   galleryDemoMuted,
   galleryDemoPlayhead,
   galleryDemoPlaying,
+  galleryDemoSaveState,
   galleryDemoScale,
   galleryDemoSelectedAnnotation,
   galleryDemoUrl,
@@ -51,6 +56,8 @@ export function AttachmentGalleryDemo() {
           selectedScale={galleryDemoScale.value}
           annotations={annotations}
           markup={galleryDemoMarkup.value}
+          saveState={galleryDemoSaveState.value}
+          failureKind={galleryDemoFailureKind.value}
           drawMode={galleryDemoDrawMode.value}
           selectedAnnotation={showcase ? 'insert' : galleryDemoSelectedAnnotation.value}
           playheadMs={timed ? galleryDemoPlayhead.value : 0}
@@ -61,9 +68,12 @@ export function AttachmentGalleryDemo() {
           volumeOpen={galleryDemoVolumeOpen.value}
         />
       ) : (
-        <button type="button" data-action="open-gallery-demo">
-          Open Gallery
-        </button>
+        <Row wrap>
+          <Button action={DEMO_ACTIONS.openGalleryDemo.value}>Open Gallery</Button>
+          <Button action={DEMO_ACTIONS.openGalleryConflictDemo.value}>Open Revision Conflict</Button>
+          <Button action={DEMO_ACTIONS.openGalleryRefreshDemo.value}>Open Attachment Reload</Button>
+          <Button action={DEMO_ACTIONS.openGalleryRefreshFailureDemo.value}>Open Reload Failure</Button>
+        </Row>
       )}
       {galleryMenu?.origin === 'gallery' && (
         <AttachmentContextMenu x={galleryMenu.x} y={galleryMenu.y} kind={galleryMenu.kind} />

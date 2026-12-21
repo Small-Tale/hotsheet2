@@ -59,6 +59,7 @@ import {
   translateGalleryAnnotation,
 } from '../gallery-annotation-editor';
 import { galleryAnnotationNudgeDelta, galleryGestureAnnotation } from '../gallery-annotation-gesture';
+import { gallerySaveBusy, type GallerySaveState } from '../gallery-annotation-workflow';
 import { galleryCropFromDrag } from '../gallery-crop';
 import { galleryDragModifiers } from '../gallery-drag-modifiers';
 import {
@@ -127,7 +128,7 @@ export interface AttachmentAndGalleryInteractionsDependencies {
   readonly attachmentGalleryDuration: Signal<number>;
   readonly error: Signal<string>;
   readonly attachmentGalleryMarkup: Signal<boolean>;
-  readonly attachmentGallerySaveState?: Signal<'idle' | 'saving' | 'failed'>;
+  readonly attachmentGallerySaveState?: Signal<GallerySaveState>;
   readonly attachmentGalleryCropMode: Signal<boolean>;
   readonly attachmentGalleryCrop: Signal<FullTicket['attachments'][number]['crop']>;
   readonly attachmentGalleryOriginalSize: Signal<{ width: number; height: number }>;
@@ -1361,7 +1362,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
       // Starting markup belongs to the Attachment annotations feature area (HS2-3GJZGG).
       if (!attachmentGalleryMarkup.value && !featureOn('annotations')) return;
       toggleGalleryMarkupSession({
-        saving: attachmentGallerySaveState?.value === 'saving',
+        saving: gallerySaveBusy(attachmentGallerySaveState?.value ?? 'idle'),
         markup: attachmentGalleryMarkup,
         begin: beginGalleryAnnotationSession,
         finish: finishGalleryAnnotationSession,

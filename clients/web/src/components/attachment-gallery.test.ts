@@ -113,6 +113,20 @@ describe('AttachmentGallery', () => {
     expect(saving).toContain('Saving markup…');
     expect(saving).not.toContain('data-action="retry-gallery-save"');
   });
+  it('shows conflict and refresh failure in the gallery and removes actions during the reload (HS2-MPVP8H)', () => {
+    const props = { images, activeUrl: '/a.png', markup: true };
+    const conflict = String(AttachmentGallery({ ...props, saveState: 'failed', failureKind: 'conflict' }));
+    expect(conflict).toContain('The attachment changed since you opened it.');
+    expect(conflict).toContain('data-action="retry-gallery-save"');
+    expect(conflict).toContain('data-action="discard-gallery-save"');
+    const failure = String(AttachmentGallery({ ...props, saveState: 'failed', failureKind: 'refresh' }));
+    expect(failure).toContain('Could not load the changed attachment. Try Discard Changes again.');
+    const refreshing = String(AttachmentGallery({ ...props, saveState: 'refreshing', failureKind: 'conflict' }));
+    expect(refreshing).toContain('Loading the current attachment…');
+    expect(refreshing).toContain('data-tone="info"');
+    expect(refreshing).not.toContain('data-action="retry-gallery-save"');
+    expect(refreshing).not.toContain('data-action="discard-gallery-save"');
+  });
   it('scopes the invariant inverse palette to gallery chrome without recoloring source media (HS2-1CACB4)', () => {
     const css = readFileSync(new URL('./attachment-gallery.css', import.meta.url), 'utf8');
     expect(css).toMatch(/\.attachment-gallery \{[^}]*color-scheme: only light;/);

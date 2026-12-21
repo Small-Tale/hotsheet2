@@ -4051,8 +4051,13 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   canonical crop projection, endpoint choice, queued navigation, failure message,
   and retry/discard transitions independent of DOM and canvas effects. The gallery
   adapter sends requests through the owning project, applies server-returned ticket
-  state, and renders the result. A revision conflict retains the draft and revision
-  until retry or discard; the server remains authoritative for whether a write succeeds.
+  state, and renders the result. A revision conflict names the changed attachment in
+  the gallery's save banner and retains the draft and original revision through retries.
+  Discard after a conflict reloads the full authoritative ticket through the owning
+  project before replacing the draft and resuming queued navigation. A failed reload
+  keeps the draft and offers another discard attempt. A removed attachment closes the
+  gallery when no other media was requested. A subsequent edit uses the refreshed
+  attachment revision (HS2-MPVP8H).
   For a supported PNG, JPEG, WebP, GIF, AVIF, BMP, ICO, or SVG attachment on a provider advertising `attachment_crop`,
   markup also offers Crop in a regular floating ToolbarControlGroup; Restore Original appears
   beside it when a crop exists, and the active Crop button shows its pressed state. Dragging

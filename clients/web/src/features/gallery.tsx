@@ -1,7 +1,7 @@
 import type { Signal } from 'kerfjs';
 import { batch, signal } from 'kerfjs';
 
-import type { Api, Attachment, FullTicket, MediaAnnotation } from '../api';
+import { type Api, ApiHttpError, type Attachment, type FullTicket, type MediaAnnotation } from '../api';
 import {
   type AttachmentReferenceContext,
   attachmentReferences,
@@ -23,11 +23,17 @@ import { GallerySurface } from '../components/gallery-surface';
 import type { GalleryAnnotationTool } from '../gallery-annotation-editor';
 import {
   beginGallerySession,
+  completeGalleryDiscard,
   completeGallerySave,
   discardGallerySession,
+  failGalleryRefresh,
   failGallerySave,
   finishGallerySession,
+  type GalleryAnnotationSession,
   type GalleryAnnotationState,
+  type GalleryFailureKind,
+  gallerySaveBusy,
+  type GallerySaveState,
   queueGalleryReset,
   updateGallerySessionOriginal,
 } from '../gallery-annotation-workflow';
@@ -112,11 +118,16 @@ export function createGalleryController(dependencies: GalleryDependencies) {
     { annotationId: string; endpoint: 'start' | 'end'; before: MediaAnnotation[] } | undefined;
   let attachmentSwipeGesture: AttachmentGallerySwipeGesture | undefined;
   let annotationWorkflow: GalleryAnnotationState = { saveState: 'idle' };
-  const attachmentGallerySaveState = signal<'idle' | 'saving' | 'failed'>('idle');
+  const attachmentGallerySaveState = signal<GallerySaveState>('idle'),
+    attachmentGalleryFailureKind = signal<GalleryFailureKind | undefined>(undefined);
   const setAnnotationWorkflow = (state: GalleryAnnotationState) => {
     annotationWorkflow = state;
-    attachmentGallerySaveState.value = state.saveState;
+    batch(() => {
+      attachmentGallerySaveState.value = state.saveState;
+      attachmentGalleryFailureKind.value = state.failureKind;
+    });
   };
+  let galleryResetGeneration = 0;
 
   let attachmentGallerySvgFrame: number | undefined, attachmentGallerySvgPreviousFrame: number | undefined;
   let attachmentGalleryLivePlayhead = 0,
@@ -207,6 +218,7 @@ export function createGalleryController(dependencies: GalleryDependencies) {
                 annotationNumberOffset,
                 markup: attachmentGalleryMarkup.value,
                 saveState: attachmentGallerySaveState.value,
+                failureKind: attachmentGalleryFailureKind.value,
                 drawMode: attachmentGalleryDrawMode.value,
                 tool: attachmentGalleryTool.value,
                 selectedAnnotation: attachmentGallerySelectedAnnotation.value,
@@ -302,13 +314,14 @@ export function createGalleryController(dependencies: GalleryDependencies) {
   function resetAttachmentGallery(url?: string, source?: GallerySource) {
     if (annotationWorkflow.session) {
       setAnnotationWorkflow(queueGalleryReset(annotationWorkflow, { url, source }));
-      if (attachmentGallerySaveState.value !== 'saving') finishGalleryAnnotationSession();
+      if (!gallerySaveBusy(attachmentGallerySaveState.value)) finishGalleryAnnotationSession();
       return;
     }
     performGalleryReset(url, source);
   }
 
   function performGalleryReset(url?: string, source?: GallerySource) {
+    const generation = ++galleryResetGeneration;
     if (attachmentGalleryPreviewUrl.value?.startsWith('blob:')) URL.revokeObjectURL(attachmentGalleryPreviewUrl.value);
     if (!url) gallerySource.value = undefined;
     else if (source) gallerySource.value = source;
@@ -375,7 +388,7 @@ export function createGalleryController(dependencies: GalleryDependencies) {
             bytes.set(chunk.subarray(0, bytes.length - offset), offset);
             offset += Math.min(chunk.length, bytes.length - offset);
           }
-          if (attachmentGalleryUrl.value === requested)
+          if (galleryResetGeneration === generation && attachmentGalleryUrl.value === requested)
             attachmentGalleryCropAvailable.value = croppableImageHeader(image.name, bytes);
         } catch {
           /* The original remains viewable even if a crop format check cannot complete. */
@@ -391,7 +404,7 @@ export function createGalleryController(dependencies: GalleryDependencies) {
           attachment.id,
         );
       original.onload = () => {
-        if (attachmentGalleryUrl.value !== requested) return;
+        if (galleryResetGeneration !== generation || attachmentGalleryUrl.value !== requested) return;
         attachmentGalleryOriginalSize.value = { width: original.naturalWidth, height: original.naturalHeight };
         if (!attachmentGalleryCropMode.value)
           attachmentGalleryAnnotations.value = projectGalleryAnnotations(
@@ -479,7 +492,7 @@ export function createGalleryController(dependencies: GalleryDependencies) {
   }
 
   function beginGalleryAnnotationSession() {
-    if (!annotationsWritable()) return;
+    if (annotationWorkflow.session || !annotationsWritable()) return;
     const current = sourceProject(),
       ticket = sourceTicket(),
       attachment = activeGalleryAttachment();
@@ -587,6 +600,29 @@ export function createGalleryController(dependencies: GalleryDependencies) {
     requestAnimationFrame(syncAttachmentGalleryMeasurement);
   }
 
+  // A stacked reader's markup and reconciliation belong to that reader's project (HS2-W8VEMP).
+  function gallerySessionClient(session: GalleryAnnotationSession): Api {
+    const owner = gallerySource.value?.project;
+    return owner?.id === session.projectId && apiFor ? apiFor(owner) : api();
+  }
+
+  function matchingGallerySource(
+    session: GalleryAnnotationSession,
+    source: GallerySource | undefined,
+  ): source is GallerySource {
+    return source?.project.id === session.projectId && source.ticket.qualified_id === session.qualifiedId;
+  }
+
+  function applyGalleryTicket(session: GalleryAnnotationSession, ticket: FullTicket) {
+    const source = gallerySource.value;
+    if (matchingGallerySource(session, source)) {
+      gallerySource.value = { ...source, ticket };
+      source.update?.(ticket);
+    }
+    if (selectedTicket.value?.qualified_id === session.qualifiedId && project()?.id === session.projectId)
+      selectedTicket.value = ticket;
+  }
+
   function finishGalleryAnnotationSession() {
     const outcome = finishGallerySession(
       annotationWorkflow,
@@ -596,15 +632,17 @@ export function createGalleryController(dependencies: GalleryDependencies) {
       attachmentGalleryUrl.value,
     );
     if (outcome.kind === 'none') return;
+    if (outcome.kind === 'discard') {
+      discardGalleryAnnotationSession();
+      return;
+    }
     setAnnotationWorkflow(outcome.state);
     if (outcome.kind === 'unchanged') {
       if (outcome.reset) performGalleryReset(outcome.reset.url, outcome.reset.source);
       return;
     }
     const { session, crop, cropChanged, annotations, method } = outcome.plan;
-    // Markup on a stacked reader's media saves through that reader's own project (HS2-W8VEMP).
-    const owner = gallerySource.value?.project,
-      client = owner?.id === session.projectId && apiFor ? apiFor(owner) : api();
+    const client = gallerySessionClient(session);
     void (async () => {
       let result;
       try {
@@ -625,19 +663,18 @@ export function createGalleryController(dependencies: GalleryDependencies) {
                 annotations,
               );
       } catch (reason) {
-        const failed = failGallerySave(annotationWorkflow, errorText(reason));
+        const failed = failGallerySave(
+          annotationWorkflow,
+          errorText(reason),
+          Boolean(session.revision) && reason instanceof ApiHttpError && reason.status === 409,
+        );
         setAnnotationWorkflow(failed);
-        error.value = failed.failure ?? '';
+        // The modal's own banner displays known revision conflicts where the draft is visible.
+        error.value = failed.failureKind ? '' : (failed.failure ?? '');
         attachmentGalleryMarkup.value = true;
         return;
       }
-      const source = gallerySource.value;
-      if (source?.ticket.id === session.ticketId && source.project.id === session.projectId) {
-        gallerySource.value = { ...source, ticket: result.ticket };
-        source.update?.(result.ticket);
-      }
-      if (selectedTicket.value?.id === session.ticketId && project()?.id === session.projectId)
-        selectedTicket.value = result.ticket;
+      applyGalleryTicket(session, result.ticket);
       const completed = completeGallerySave(annotationWorkflow);
       setAnnotationWorkflow(completed.state);
       error.value = '';
@@ -655,6 +692,34 @@ export function createGalleryController(dependencies: GalleryDependencies) {
     if (discarded.state === annotationWorkflow) return;
     setAnnotationWorkflow(discarded.state);
     error.value = '';
+    if (discarded.reload) {
+      // A stale local snapshot is not the authoritative attachment. Keep the draft visible
+      // but read-only while the explicit discard reloads the owning ticket (HS2-MPVP8H).
+      const session = discarded.reload,
+        client = gallerySessionClient(session);
+      attachmentGalleryMarkup.value = false;
+      void (async () => {
+        let ticket: FullTicket;
+        try {
+          ticket = (await client.checkoutTicket(session.projectId, session.qualifiedId)).ticket;
+        } catch (reason) {
+          setAnnotationWorkflow(failGalleryRefresh(annotationWorkflow, errorText(reason)));
+          attachmentGalleryMarkup.value = true;
+          return;
+        }
+        applyGalleryTicket(session, ticket);
+        const currentUrl = attachmentGalleryUrl.value,
+          completed = completeGalleryDiscard(annotationWorkflow, currentUrl),
+          reset = completed.reset,
+          source = matchingGallerySource(session, reset.source) ? { ...reset.source, ticket } : reset.source;
+        setAnnotationWorkflow(completed.state);
+        attachmentGalleryRevision.value++;
+        const removed =
+          reset.url === currentUrl && !ticket.attachments.some((item) => item.id === session.attachmentId);
+        performGalleryReset(removed ? undefined : reset.url, source);
+      })();
+      return;
+    }
     if (discarded.reset) performGalleryReset(discarded.reset.url, discarded.reset.source);
   }
 

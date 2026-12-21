@@ -8,7 +8,6 @@ import { FloatingToolbar } from '@kerfjs/ui/floating-toolbar';
 import { List } from '@kerfjs/ui/list';
 import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
-import { Row } from '@kerfjs/ui/row';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
 import { Toolbar } from '@kerfjs/ui/toolbar';
@@ -43,6 +42,7 @@ import type { AnnotationArrowHead, Attachment, MediaAnnotation } from '../api';
 import { isVideoAttachment } from '../attachment-references';
 import { featureOn } from '../feature-areas';
 import { ANNOTATION_EXTENT, type GalleryAnnotationTool } from '../gallery-annotation-editor';
+import { type GalleryFailureKind, gallerySaveBusy, type GallerySaveState } from '../gallery-annotation-workflow';
 import {
   ATTACHMENTS_AND_GALLERY_ACTIONS,
   ATTACHMENTS_AND_GALLERY_TARGETS,
@@ -501,6 +501,7 @@ export function AttachmentGallery({
   annotationNumberOffset = 0,
   markup = false,
   saveState = 'idle',
+  failureKind,
   selectedAnnotation,
   drawMode = false,
   tool = drawMode ? 'rect' : 'select',
@@ -526,7 +527,8 @@ export function AttachmentGallery({
   originalHeight?: number;
   annotationNumberOffset?: number;
   markup?: boolean;
-  saveState?: 'idle' | 'saving' | 'failed';
+  saveState?: GallerySaveState;
+  failureKind?: GalleryFailureKind;
   selectedAnnotation?: string;
   drawMode?: boolean;
   tool?: GalleryAnnotationTool;
@@ -602,7 +604,7 @@ export function AttachmentGallery({
                     action="toggle-gallery-markup"
                     label={markup ? 'Finish markup' : 'Annotate media'}
                     icon={Pencil}
-                    disabled={!annotationEnabled || saveState === 'saving'}
+                    disabled={!annotationEnabled || gallerySaveBusy(saveState)}
                     pressed={markup}
                     count={annotations.length}
                   />
@@ -1085,31 +1087,42 @@ export function AttachmentGallery({
         // Kerf StateBanner owns the save-state chrome; the app wrapper only floats it over the media
         // (HS2-QZ2EG3).
         <div class="attachment-gallery__save-banner">
-          {saveState === 'saving'
-            ? StateBanner({ tone: 'neutral', urgency: 'status', title: 'Saving markup…' })
+          {gallerySaveBusy(saveState)
+            ? StateBanner({
+                tone: saveState === 'refreshing' ? 'info' : 'neutral',
+                urgency: 'status',
+                title: saveState === 'refreshing' ? 'Loading the current attachment…' : 'Saving markup…',
+              })
             : StateBanner({
                 tone: 'danger',
                 urgency: 'alert',
-                title: 'Markup was not saved. Retry or discard your changes.',
+                title:
+                  failureKind === 'refresh'
+                    ? 'Could not load the changed attachment. Try Discard Changes again.'
+                    : failureKind === 'conflict'
+                      ? 'The attachment changed since you opened it. Discard Changes to load the current markup.'
+                      : 'Markup was not saved. Retry or discard your changes.',
                 // The default trailing placement wraps the actions onto their own row when the copy
                 // would fall below its readable width, such as at phone width (KF-PXCKVZ, HS2-HTRFDS).
                 action: (
-                  <Row gap="xs" wrap>
+                  <>
                     <Button
                       size="compact"
-                      tone={'danger'}
+                      shape="pill"
+                      tone="danger"
                       action={ATTACHMENTS_AND_GALLERY_ACTIONS.retryGallerySave.value}
                     >
                       Retry Save
                     </Button>
                     <Button
                       size="compact"
+                      shape="pill"
                       emphasis="secondary"
                       action={ATTACHMENTS_AND_GALLERY_ACTIONS.discardGallerySave.value}
                     >
                       Discard Changes
                     </Button>
-                  </Row>
+                  </>
                 ),
               })}
         </div>

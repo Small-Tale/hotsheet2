@@ -34333,6 +34333,102 @@ test('keeps failed gallery markup through retry or discard (HS2-VXCSMZ, HS2-8SD6
   expect(attempts).toBe(3);
 });
 
+test('reconciles a stale gallery revision only after an authoritative discard (HS2-MPVP8H) @ci-smoke', async ({
+  page,
+}) => {
+  await mockProject(page);
+  let revision = 'rev-old',
+    annotations: MediaAnnotation[] = [],
+    stale = false,
+    refreshAttempts = 0,
+    releaseReload: () => void = () => undefined;
+  const reload = new Promise<void>((resolve) => {
+      releaseReload = resolve;
+    }),
+    writes: Array<string | undefined> = [],
+    providerTicket = () => ({
+      store: 'git-local',
+      ...full,
+      attachments: [{ ...defined(full.attachments[0]), revision, annotations }],
+    });
+  await page.route(/\/tickets\/(?:git-local%3A01|01)(?:\?.*)?$/i, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    if (stale) {
+      refreshAttempts++;
+      if (refreshAttempts === 1) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+      await reload;
+    }
+    return route.fulfill({ json: providerTicket() });
+  });
+  await page.route('**/attachments/A1/markup', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const body = route.request().postDataJSON() as { expected_revision?: string; annotations: MediaAnnotation[] };
+    writes.push(body.expected_revision);
+    if (body.expected_revision !== revision)
+      return route.fulfill({ status: 409, json: { error: 'attachment changed' } });
+    annotations = body.annotations;
+    return route.fulfill({ json: providerTicket() });
+  });
+  try {
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
+    await page.getByRole('tab', { name: /Attachments/ }).click();
+    await page.getByRole('button', { name: 'Open proof.png in media gallery' }).click();
+    const gallery = page.getByRole('dialog', { name: /Image 1 of 1: proof.png/ });
+    await gallery.getByRole('button', { name: 'Annotate media' }).click();
+    await gallery.getByRole('button', { name: 'Add rectangle' }).click();
+    const box = (await gallery.locator('[data-gallery-annotation-surface="true"]').boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.85, box.y + box.height * 0.55);
+    await page.mouse.up();
+    const marks = gallery.locator('.attachment-gallery__annotation');
+    await expect(marks).toHaveCount(1);
+    const draftId = await marks.getAttribute('data-annotation-id');
+    revision = 'rev-new';
+    annotations = [{ id: 'authoritative', x: 1200, y: 2100, width: 2600, height: 4000, text: '' }];
+    stale = true;
+    await gallery.getByRole('button', { name: 'Finish markup' }).click();
+    const alert = gallery.getByRole('alert');
+    await expect(alert).toContainText('The attachment changed since you opened it.');
+    await expect(marks).toHaveAttribute('data-annotation-id', draftId!);
+    expect(writes).toEqual(['rev-old']);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(gallery.getByRole('button', { name: 'Retry Save' })).toBeInViewport();
+    await expect(gallery.getByRole('button', { name: 'Discard Changes' })).toBeInViewport();
+    await gallery.getByRole('button', { name: 'Retry Save' }).click();
+    await expect(alert).toContainText('The attachment changed since you opened it.');
+    expect(writes).toEqual(['rev-old', 'rev-old']);
+    await gallery.getByRole('button', { name: 'Discard Changes' }).click();
+    await expect(alert).toContainText('Could not load the changed attachment.');
+    await expect(marks).toHaveAttribute('data-annotation-id', draftId!);
+    await gallery.getByRole('button', { name: 'Discard Changes' }).click();
+    await expect(gallery.getByRole('status')).toContainText('Loading the current attachment…');
+    await expect(marks).toHaveAttribute('data-annotation-id', draftId!);
+    releaseReload();
+    await expect(alert).toHaveCount(0);
+    await expect(marks).toHaveAttribute('data-annotation-id', 'authoritative');
+    expect(refreshAttempts).toBe(2);
+    expect(writes).toEqual(['rev-old', 'rev-old']);
+    stale = false;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await gallery.getByRole('button', { name: 'Annotate media, 1 annotation' }).click();
+    await gallery.getByRole('button', { name: 'Add rectangle' }).click();
+    const refreshedBox = (await gallery.locator('[data-gallery-annotation-surface="true"]').boundingBox())!;
+    await page.mouse.move(refreshedBox.x + refreshedBox.width * 0.6, refreshedBox.y + refreshedBox.height * 0.2);
+    await page.mouse.down();
+    await page.mouse.move(refreshedBox.x + refreshedBox.width * 0.85, refreshedBox.y + refreshedBox.height * 0.55);
+    await page.mouse.up();
+    await expect(marks).toHaveCount(2);
+    await gallery.getByRole('button', { name: 'Finish markup' }).click();
+    await expect.poll(() => writes).toEqual(['rev-old', 'rev-old', 'rev-new']);
+    await expect(gallery.getByRole('button', { name: 'Annotate media, 2 annotations' })).toBeVisible();
+  } finally {
+    releaseReload();
+  }
+});
+
 // These gallery checks need the short acknowledgement to survive their interactions.
 async function holdShortGalleryToast(page: Page): Promise<void> {
   await page.addInitScript((shortestLifetime) => {

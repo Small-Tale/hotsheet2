@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { MediaAnnotation } from './api';
 import {
   beginGallerySession,
+  completeGalleryDiscard,
   completeGallerySave,
   discardGallerySession,
+  failGalleryRefresh,
   failGallerySave,
   finishGallerySession,
   type GalleryAnnotationSession,
@@ -84,6 +86,31 @@ describe('gallery annotation workflow (HS2-8SD6XQ)', () => {
     const changedCrop = finishGallerySession(state, [mark('before')], undefined, true);
     expect(changedCrop.kind).toBe('save');
     if (changedCrop.kind === 'save') expect(changedCrop.plan).toMatchObject({ method: 'markup', cropChanged: true });
+  });
+
+  it('reloads a conflicted revision on discard, preserving the draft and latest navigation (HS2-MPVP8H)', () => {
+    const state = beginGallerySession(idle, session({ revision: 'old' }));
+    const first = finishGallerySession(state, [mark('draft')], undefined, false);
+    expect(first.kind).toBe('save');
+    const conflict = failGallerySave(first.state, 'changed', true);
+    const retry = finishGallerySession(conflict, [mark('draft')], undefined, false);
+    expect(retry).toMatchObject({ kind: 'save', plan: { session: { revision: 'old' } } });
+    const retryFailure = failGallerySave(retry.state, 'offline');
+    expect(retryFailure.failureKind).toBe('conflict');
+    expect(finishGallerySession(retryFailure, [mark('before')], undefined, false).kind).toBe('discard');
+    const discard = discardGallerySession(retryFailure, 'current');
+    expect(discard).toMatchObject({ state: { saveState: 'refreshing' }, reload: { revision: 'old' } });
+    expect(discardGallerySession(discard.state, 'current').state).toBe(discard.state);
+    expect(finishGallerySession(discard.state, [mark('draft')], undefined, false).kind).toBe('none');
+    const failed = failGalleryRefresh(queueGalleryReset(discard.state, { url: 'later' }), 'offline');
+    expect(failed).toMatchObject({
+      failureKind: 'refresh',
+      session: { revision: 'old' },
+      pendingReset: { url: 'later' },
+    });
+    const again = discardGallerySession(failed, 'current');
+    expect(again.reload?.revision).toBe('old');
+    expect(completeGalleryDiscard(again.state, 'current')).toEqual({ state: idle, reset: { url: 'later' } });
   });
 
   it('discards a failed edit and restores the pending target, then accepts a new session', () => {

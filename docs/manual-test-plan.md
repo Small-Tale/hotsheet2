@@ -278,13 +278,18 @@ sandbox denies Chromium or WebKit startup with EPERM or a mach-port error,
 confirm the agent requests approved unsandboxed execution for that browser
 gate and reports it blocked if approval or the browser is unavailable.
 
-### Gallery annotation conflict (HS2-8SD6XQ, HS2-KTHP6F)
+### Gallery annotation conflict (HS2-8SD6XQ, HS2-KTHP6F, HS2-MPVP8H)
 
-With a real attachment provider, open the same image in two clients, save a markup
-change in one, then finish a conflicting draft in the other. Confirm the latter
-keeps its draft and reports the server conflict. Retry or discard, then confirm
-the displayed ticket matches the server result. Inspect the failed-save banner
-at wide and phone widths.
+With a real attachment provider, open the same image in two clients, draw distinct
+annotations, save in one and finish the stale draft in the other. Confirm the second
+client retains its draft, the gallery banner identifies the changed attachment,
+and Retry Save sends the original revision without overwriting the first markup.
+Discard Changes reloads the authoritative attachment and displays the first client's
+annotation and revision. If the read fails, confirm the draft stays visible and a
+second Discard Changes attempt succeeds after recovery. Draw and save another mark
+using the new revision. Inspect the banner and both actions at wide, intermediate,
+and phone widths, then return to wide. Check that the same flow through a linked
+reader updates its owning ticket and queued navigation resumes only after recovery.
 
 ### GUI-launched MCP clients (HS2-PN848F)
 

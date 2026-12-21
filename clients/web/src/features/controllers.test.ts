@@ -3,7 +3,14 @@ import { effect, type Signal, signal } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ConversationState } from '../ai-conversation';
-import { Api, type CommandDefinition, type FullTicket, type RepositoryFile, type ToolConnection } from '../api';
+import {
+  Api,
+  ApiHttpError,
+  type CommandDefinition,
+  type FullTicket,
+  type RepositoryFile,
+  type ToolConnection,
+} from '../api';
 import { setRememberedPermissionPreview } from '../components/permission-request-card';
 import type { ProjectTabBarMode } from '../components/project-tab-bar';
 import type { MobileMagnifiedTerminal, TerminalDashboardGroup } from '../components/terminal-dashboard';
@@ -1861,6 +1868,153 @@ describe('gallery save failure recovery (HS2-VXCSMZ)', () => {
     expect(save).toHaveBeenCalledTimes(2);
     expect(selectedTicket.value?.attachments[0]?.annotations).toEqual(draft);
     expect(owner.attachmentGalleryUrl.value).toBeUndefined();
+  });
+
+  it('retains the stale draft and reloads the authoritative revision before discarding (HS2-MPVP8H)', async () => {
+    const initial = ticket(),
+      image = defined(initial.attachments[0]),
+      draft = [{ id: 'draft', x: 1, y: 2, width: 3, height: 4, text: '' }],
+      serverMarks = [{ id: 'server', x: 5, y: 6, width: 7, height: 8, text: '' }];
+    image.revision = 'old';
+    const authoritative = {
+        ...initial,
+        store: 'git',
+        attachments: [{ ...image, revision: 'new', annotations: serverMarks }],
+      },
+      selectedTicket = signal<FullTicket | null>(initial),
+      api = new Api('/api/a'),
+      save = vi.spyOn(api, 'updateCheckoutAttachmentMarkup'),
+      firstRead = deferred<Awaited<ReturnType<Api['checkoutTicket']>>>(),
+      load = vi.spyOn(api, 'checkoutTicket');
+    save.mockRejectedValueOnce(new ApiHttpError('attachment changed', 409));
+    save.mockRejectedValueOnce(new ApiHttpError('offline', 503));
+    save.mockResolvedValueOnce({ store: 'git', ticket: authoritative });
+    load.mockReturnValueOnce(firstRead.promise).mockResolvedValueOnce({ store: 'git', ticket: authoritative });
+    const owner = controller(api, selectedTicket),
+      url = defined(owner.galleryImages()[0]).url;
+    owner.resetAttachmentGallery(url);
+    owner.beginGalleryAnnotationSession();
+    owner.attachmentGalleryAnnotations.value = draft;
+    owner.finishGalleryAnnotationSession();
+    await vi.waitFor(() => {
+      expect(owner.attachmentGallerySaveState.value).toBe('failed');
+    });
+    expect(String(owner.gallerySurface())).toContain('The attachment changed since you opened it.');
+    expect(owner.attachmentGalleryAnnotations.value).toEqual(draft);
+    owner.finishGalleryAnnotationSession();
+    await vi.waitFor(() => {
+      expect(owner.attachmentGallerySaveState.value).toBe('failed');
+    });
+    expect(save.mock.calls.map((call) => call[5])).toEqual(['old', 'old']);
+    expect(String(owner.gallerySurface())).toContain('The attachment changed since you opened it.');
+    owner.discardGalleryAnnotationSession();
+    expect(owner.attachmentGallerySaveState.value).toBe('refreshing');
+    expect(String(owner.gallerySurface())).toContain('Loading the current attachment…');
+    expect(owner.attachmentGalleryAnnotations.value).toEqual(draft);
+    owner.discardGalleryAnnotationSession();
+    owner.finishGalleryAnnotationSession();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(2);
+    firstRead.reject(new ApiHttpError('offline', 503));
+    await vi.waitFor(() => {
+      expect(owner.attachmentGallerySaveState.value).toBe('failed');
+    });
+    expect(String(owner.gallerySurface())).toContain('Could not load the changed attachment.');
+    expect(owner.attachmentGalleryAnnotations.value).toEqual(draft);
+    expect(selectedTicket.value).toBe(initial);
+    owner.discardGalleryAnnotationSession();
+    await vi.waitFor(() => {
+      expect(owner.attachmentGallerySaveState.value).toBe('idle');
+    });
+    expect(load.mock.calls).toEqual([
+      ['a', 'git:one'],
+      ['a', 'git:one'],
+    ]);
+    expect(selectedTicket.value).toEqual(authoritative);
+    expect(owner.attachmentGalleryAnnotations.value).toEqual(serverMarks);
+    expect(owner.attachmentGalleryUrl.value).toBe(url);
+    expect(save).toHaveBeenCalledTimes(2);
+    owner.beginGalleryAnnotationSession();
+    owner.attachmentGalleryAnnotations.value = draft;
+    owner.finishGalleryAnnotationSession();
+    await vi.waitFor(() => {
+      expect(owner.attachmentGallerySaveState.value).toBe('idle');
+    });
+    expect(save.mock.calls.map((call) => call[5])).toEqual(['old', 'old', 'new']);
+  });
+
+  it('reloads a linked reader through its owning project and resumes the pending close (HS2-MPVP8H)', async () => {
+    const workspace = ticket(),
+      linked = { ...ticket(), qualified_id: 'external:one', connection_id: 'external' },
+      image = defined(linked.attachments[0]);
+    image.revision = 'old';
+    const authoritative = { ...linked, store: 'external', attachments: [{ ...image, revision: 'new' }] },
+      selectedTicket = signal<FullTicket | null>(workspace),
+      api = new Api('/api/a'),
+      linkedApi = new Api('/api/b'),
+      workspaceRead = vi.spyOn(api, 'checkoutTicket'),
+      update = vi.fn(),
+      read = deferred<Awaited<ReturnType<Api['checkoutTicket']>>>();
+    const linkedRead = vi.spyOn(linkedApi, 'checkoutTicket').mockReturnValue(read.promise),
+      save = vi.spyOn(linkedApi, 'updateCheckoutAttachmentMarkup').mockRejectedValue(new ApiHttpError('changed', 409));
+    const owner = createGalleryController({
+      selectedTicket,
+      project: () => project('a'),
+      api: () => api,
+      apiFor: () => linkedApi,
+      attachmentContext: (ticket, owning) => ({ checkout: owning?.id ?? 'a', ticket: ticket.slug, baseUrl: '/api/a' }),
+      showToast: vi.fn(),
+      error: signal(''),
+    });
+    const source = { ticket: linked, project: project('b'), update },
+      url = defined(owner.galleryImages(linked, source.project)[0]).url;
+    owner.resetAttachmentGallery(url, source);
+    owner.beginGalleryAnnotationSession();
+    owner.attachmentGalleryAnnotations.value = [{ id: 'draft', x: 1, y: 2, width: 3, height: 4, text: '' }];
+    owner.finishGalleryAnnotationSession();
+    await vi.waitFor(() => {
+      expect(owner.attachmentGallerySaveState.value).toBe('failed');
+    });
+    owner.discardGalleryAnnotationSession();
+    owner.resetAttachmentGallery();
+    expect(owner.attachmentGalleryUrl.value).toBe(url);
+    expect(linkedRead).toHaveBeenCalledExactlyOnceWith('b', 'external:one');
+    expect(workspaceRead).not.toHaveBeenCalled();
+    read.resolve({ store: 'external', ticket: authoritative });
+    await vi.waitFor(() => {
+      expect(owner.attachmentGallerySaveState.value).toBe('idle');
+    });
+    expect(update).toHaveBeenCalledExactlyOnceWith(authoritative);
+    expect(selectedTicket.value).toBe(workspace);
+    expect(owner.attachmentGalleryUrl.value).toBeUndefined();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the gallery after discarding a revision conflict whose attachment was removed (HS2-MPVP8H)', async () => {
+    const initial = ticket();
+    defined(initial.attachments[0]).revision = 'old';
+    const selectedTicket = signal<FullTicket | null>(initial),
+      api = new Api('/api/a'),
+      save = vi.spyOn(api, 'updateCheckoutAttachmentMarkup').mockRejectedValue(new ApiHttpError('changed', 409));
+    vi.spyOn(api, 'checkoutTicket').mockResolvedValue({
+      store: 'git',
+      ticket: { ...initial, store: 'git', attachments: [] },
+    });
+    const owner = controller(api, selectedTicket);
+    owner.resetAttachmentGallery(defined(owner.galleryImages()[0]).url);
+    owner.beginGalleryAnnotationSession();
+    owner.attachmentGalleryAnnotations.value = [{ id: 'draft', x: 1, y: 2, width: 3, height: 4, text: '' }];
+    owner.finishGalleryAnnotationSession();
+    await vi.waitFor(() => {
+      expect(owner.attachmentGallerySaveState.value).toBe('failed');
+    });
+    owner.discardGalleryAnnotationSession();
+    await vi.waitFor(() => {
+      expect(owner.attachmentGallerySaveState.value).toBe('idle');
+    });
+    expect(owner.attachmentGalleryUrl.value).toBeUndefined();
+    expect(selectedTicket.value?.attachments).toEqual([]);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('discards a failed crop draft and restores persisted metadata', async () => {

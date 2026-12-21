@@ -96,7 +96,7 @@ export interface DetailsFinishTask {
 /**
  * The ticket a gallery was opened for (HS2-97E0QR). Media opened from a stacked reader belongs to
  * that reader's ticket and project, not the workspace selection; `update` receives the ticket after
- * an annotation save so the owning reader stays current.
+ * an annotation save or authoritative conflict reload so the owning reader stays current.
  */
 export interface GallerySource {
   ticket: FullTicket;

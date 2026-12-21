@@ -29,6 +29,8 @@ import { GalleryVolumePanel } from '../components/gallery-volume-panel';
 import { type TicketAttachmentItem, TicketAttachments } from '../components/ticket-attachments';
 import { wireTicketAttachmentActions } from '../components/ticket-attachments-interactions';
 import type { MenuTrigger, TriggeredMenuState } from '../context-menu-position';
+import type { GalleryFailureKind, GallerySaveState } from '../gallery-annotation-workflow';
+import { ATTACHMENTS_AND_GALLERY_ACTIONS } from '../interaction-attrs/attachments-and-gallery';
 import { ticketDraftKey } from '../ticket-draft-store';
 import { selectedId } from './components/demo-state';
 import { readerAttachments } from './content-components-demo';
@@ -74,6 +76,8 @@ export const wideDemoImage = {
 export const demoImages = [wideDemoImage, narrowDemoImage, videoDemoImage];
 export const galleryDemoUrl = signal<string | undefined>(wideDemoImage.url);
 export const galleryDemoScale = signal<number | undefined>(undefined);
+export const galleryDemoSaveState = signal<GallerySaveState>('idle'),
+  galleryDemoFailureKind = signal<GalleryFailureKind | undefined>(undefined);
 export const galleryDemoMarkup = signal(false),
   galleryDemoDrawMode = signal(false),
   galleryDemoSelectedAnnotation = signal<string | undefined>('demo-annotation'),
@@ -154,10 +158,12 @@ export function galleryDemoGeometry() {
     availableHeight: Math.max(240, height - 220),
   };
 }
-export function setGalleryDemo(open: boolean) {
+export function setGalleryDemo(open: boolean, saveState: GallerySaveState = 'idle', failureKind?: GalleryFailureKind) {
   galleryDemoUrl.value = open ? wideDemoImage.url : undefined;
   galleryDemoScale.value = undefined;
-  galleryDemoMarkup.value = false;
+  galleryDemoMarkup.value = saveState === 'failed';
+  galleryDemoSaveState.value = saveState;
+  galleryDemoFailureKind.value = failureKind;
   galleryDemoDrawMode.value = false;
   galleryDemoSelectedAnnotation.value = 'demo-annotation';
   galleryDemoPlayhead.value = 1500;
@@ -507,6 +513,31 @@ function wireTicketMetadataDemo(root: HTMLElement): () => void {
   );
   demoListeners.add(
     delegate(root, 'click', DEMO_ACTIONS.openGalleryDemo.selector, () => {
+      setGalleryDemo(true);
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', DEMO_ACTIONS.openGalleryConflictDemo.selector, () => {
+      setGalleryDemo(true, 'failed', 'conflict');
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', DEMO_ACTIONS.openGalleryRefreshDemo.selector, () => {
+      setGalleryDemo(true, 'refreshing', 'conflict');
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', DEMO_ACTIONS.openGalleryRefreshFailureDemo.selector, () => {
+      setGalleryDemo(true, 'failed', 'refresh');
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', ATTACHMENTS_AND_GALLERY_ACTIONS.retryGallerySave.selector, () => {
+      setGalleryDemo(true, 'failed', 'conflict');
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', ATTACHMENTS_AND_GALLERY_ACTIONS.discardGallerySave.selector, () => {
       setGalleryDemo(true);
     }),
   );

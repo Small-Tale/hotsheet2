@@ -3430,6 +3430,9 @@ an own class or configures the child through its props:
     `!important` pressed class remains. The annotation count is a solid info Kerf `Badge` pinned to
     the toggle's corner, and the notes-rail prompts, crop hint, and volume label are Kerf `Text`
     (HS2-5B8FMA).
+  - The save-failure StateBanner shows a changed attachment or a failed reload within the gallery,
+    with compact pill actions in its own wrapping slot. The gallery catalog specimen exposes
+    revision conflict, reload progress, and reload failure after closing the initial preview (HS2-MPVP8H).
   - The video carries `attachment-gallery__video`.
   - Media-control icons use LucideIcon `size` instead of a gallery-wide `svg` rule that also
     reached Kerf's toolbars.
