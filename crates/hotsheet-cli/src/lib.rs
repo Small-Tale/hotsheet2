@@ -278,9 +278,9 @@ pub fn resolve_store_path(requested: PathBuf, cwd: &Path) -> PathBuf {
     requested
 }
 
-/// Link the current directory (a code repo) to its standalone ticket `store`: verify the
-/// store, write its absolute path to `.hotsheet2/store`, and gitignore that link (it's
-/// machine-local). So later `hotsheet-cli` calls here resolve to the store with no `-C`.
+/// Link the current directory (a code repo) to an owned or designated ticket `store`:
+/// verify the store, write its absolute path to `.hotsheet2/store`, and gitignore that link
+/// (it's machine-local). So later `hotsheet-cli` calls here resolve to the store with no `-C`.
 pub fn link_store(store: &Path, project_dir: &Path) -> Result<PathBuf> {
     let abs = hotsheet_sync::paths::canonicalize(store)
         .with_context(|| format!("store path does not exist: {}", store.display()))?;
@@ -296,6 +296,15 @@ pub fn link_store(store: &Path, project_dir: &Path) -> Result<PathBuf> {
     // HS2-61ZMVA: the managed `.hotsheet2/` block keeps the machine-local link ignored.
     let report = hotsheet_ticketing::project_gitignore::ensure_project_block(project_dir)?;
     hotsheet_ticketing::project_gitignore::warn_conflicts(&report);
+    // HS2-X76TFB: headless linking registers the same repository-local merge drivers
+    // as server hosting, without changing committed attributes or publishing the branch.
+    if hotsheet_ticketing::merge_driver::ensure_registered(&abs, merge_driver_program().as_deref())
+        == hotsheet_ticketing::merge_driver::MergeDriverStatus::Missing
+    {
+        eprintln!(
+            "warning: the local ticket or roster merge driver could not be registered; run hotsheet-cli doctor to repair it"
+        );
+    }
     Ok(abs)
 }
 

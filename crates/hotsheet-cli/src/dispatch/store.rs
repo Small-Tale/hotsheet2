@@ -468,6 +468,7 @@ pub(crate) fn cmd_bootstrap(
             "Ticket-store remote: managed by the enclosing repository {}.",
             toplevel.display()
         );
+        print_designated_store_policy();
     } else {
         if remote.is_some() || existing_remote.is_some() {
             println!("Ticket-store remote: origin is configured.");
@@ -562,6 +563,11 @@ pub(crate) fn cmd_link(store: &Path) -> Result<()> {
         abs.display(),
         hotsheet_cli::STORE_LINK
     );
+    if let hotsheet_ticketing::store_git::StoreGitOwner::Designated { .. } =
+        FsStore::git_owner_at(&abs)
+    {
+        print_designated_store_policy();
+    }
     Ok(())
 }
 
@@ -2010,6 +2016,16 @@ pub(crate) fn shell_quote_path(path: &Path) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+// HS2-X76TFB: the repository owner publishes the entire branch; setup and repair only register
+// the store's local semantic merge drivers. Keep the guidance consistent across entry points.
+const DESIGNATED_PUBLICATION_GUIDANCE: &str = "Review the enclosing repository's entire outgoing history and publish through its normal branch workflow. Use a standalone ticket repository for independent backup.";
+const DESIGNATED_MERGE_GUIDANCE: &str = "Store init, link and repair register repository-local merge.hotsheet-ticket.driver and merge.hotsheet-roster.driver keys. Linked worktrees share these settings, and an existing valid driver command is preserved.";
+
+fn print_designated_store_policy() {
+    println!("{DESIGNATED_PUBLICATION_GUIDANCE}");
+    println!("{DESIGNATED_MERGE_GUIDANCE}");
+}
+
 /// Read-only first-run guidance. Detection never writes tool configuration and never
 /// opens/migrates HS1's database; the printed commands are explicit trust gates.
 pub(crate) fn print_onboarding_report(store: &Path, project: &Path) {
@@ -2040,6 +2056,12 @@ pub(crate) fn render_onboarding_report(
 ) -> String {
     use std::fmt::Write as _;
     let mut out = String::from("\nOnboarding (read-only):\n");
+    if let hotsheet_ticketing::store_git::StoreGitOwner::Designated { .. } =
+        FsStore::git_owner_at(store)
+    {
+        writeln!(out, "  {DESIGNATED_PUBLICATION_GUIDANCE}").unwrap();
+        writeln!(out, "  {DESIGNATED_MERGE_GUIDANCE}").unwrap();
+    }
     if detected.is_empty() {
         writeln!(out, "  AI tools: none detected on PATH; no setup was run").unwrap();
     } else {

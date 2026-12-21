@@ -139,12 +139,12 @@ enum Cmd {
         #[arg(long = "tool")]
         tools: Vec<String>,
     },
-    /// Link this directory (a code repo) to its **standalone** ticket store, so later
+    /// Link this directory (a code repo) to an owned or designated ticket store, so later
     /// `hotsheet-cli` calls here find it without `-C` (docs/02 §2.8, HS2-5CXKZ0). Writes a
     /// gitignored `.hotsheet2/store` pointing at the store's absolute path.
     #[command(display_order = root_help::STORES)]
     Link {
-        /// Path to the existing standalone ticket store.
+        /// Path to an existing owned or designated ticket store.
         store: PathBuf,
     },
     /// Explicitly activate the current pre-release store/ticket format.

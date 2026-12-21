@@ -2239,6 +2239,10 @@ repository owns its remotes, and sync reports no remote for a designated root ra
 rebasing or pushing the code repository. `backup-remote` and the migrator's automated
 backup require an owned standalone Git working-tree root, and refuse a designated or
 unowned nested store before changing its origin or pushing (HS2-ZMAGPB).
+Designated-store onboarding, linking and repair explain that the enclosing repository
+owns publication and its entire outgoing history must be reviewed. A standalone store
+can publish independently. Headless `link` registers the repository-local ticket and
+roster merge drivers immediately, just as init and repair do (HS2-X76TFB).
 Bootstrap of an existing store that no repository owns repairs it with `git init` and
 the initial commit.
 

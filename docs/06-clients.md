@@ -2117,6 +2117,10 @@ commands`, and the server's command saves). Switching between Archive and Delete
   The settings workspace and ticket-source setup flow are component-owned surfaces:
   `components/settings-workspace.tsx`, `ticket-sources-settings.tsx`,
   `ticket-source-setup-dialog.tsx`, and `provider-setup-form.tsx` own their markup.
+  The Git source editor explains designated-root publication through the enclosing
+  repository’s normal branch workflow after reviewing the entire outgoing history.
+  It describes independent standalone backup and local merge-driver registration on
+  relinking (HS2-X76TFB).
   `SettingsWorkspace` uses Kerf `List` for its centered, inset page column; it needs no
   application stylesheet. `RepositorySetup` uses the compact Kerf page column, with
   app CSS only for its branded icon disc (HS2-0ZF0KS). The application root retains

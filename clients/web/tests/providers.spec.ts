@@ -1774,6 +1774,68 @@ test('opens a ticket from the project= deep-link key and a project path (HS2-BQ0
   await expect(page.getByRole('tab', { name: /^demo/ })).toHaveAttribute('aria-selected', 'true');
 });
 
+test('HS2-X76TFB explains designated Git publication in the source editor', async ({ page, browserName }, testInfo) => {
+  await mockProject(page);
+  await page.route('**/__hotsheet/project-api/*/providers', (route) =>
+    route.fulfill({
+      json: [
+        {
+          connection_id: 'git-local',
+          provider: 'git',
+          display_name: 'HS git tickets',
+          locator: '/work/demo/tickets',
+          default: true,
+          capabilities: gitProviderCapabilities,
+        },
+      ],
+    }),
+  );
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByLabel('Settings View').click();
+  await page.locator('[data-source-row][data-source-id="git-local"]').click();
+  const dialog = page.locator('[data-ticket-source-setup-dialog]');
+  const editor = dialog.locator('[data-component="git-source-editor"]');
+  const guidance = editor.getByText(/entire outgoing history/);
+  await expect(editor.getByRole('textbox', { name: 'Location' })).toHaveValue('/work/demo/tickets');
+  await expect(editor).toContainText('Relinking registers the local ticket and roster merge drivers.');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [width, height, label] of [
+      [1280, 900, 'wide'],
+      [900, 900, 'medium'],
+      [390, 844, 'narrow'],
+      [1280, 900, 'wide-return'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await waitForSettledMotion(page);
+      await guidance.scrollIntoViewIfNeeded();
+      await expect(guidance).toBeInViewport();
+      const box = await guidance.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
+      await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible();
+      await page.screenshot({
+        path: testInfo.outputPath(`hs2-x76tfb-${browserName}-${scheme}-${label}.png`),
+        animations: 'disabled',
+      });
+      if (label === 'narrow') {
+        const gray = editor.locator('label:has(input[name="project-source-color"][value="#6b7280"])');
+        await gray.scrollIntoViewIfNeeded();
+        await expect(gray).toBeInViewport();
+        await expect(dialog.getByRole('button', { name: 'Done' })).toBeInViewport();
+        await page.screenshot({
+          path: testInfo.outputPath(`hs2-x76tfb-${browserName}-${scheme}-narrow-colors.png`),
+          animations: 'disabled',
+        });
+      }
+    }
+  }
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toBeHidden();
+});
+
 test('keeps Git source repair controls visible after an identity mismatch (HS2-AGC4ZT)', async ({ page, browser }) => {
   await mockProject(page);
   let removed = false;
