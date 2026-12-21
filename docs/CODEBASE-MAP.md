@@ -2271,7 +2271,10 @@ to}` (`events::MilestoneChange`, from `changed_many_in` and the store watcher);
   `watcher.rs` announces it when `.hotsheet2/milestones/` changes on disk
   (`milestone_registry_fingerprint`) or when `CheckoutMilestoneSettingsWatch` reads a different
   effective time zone or roll-up threshold. Hosted settings writes and file changes share this
-  checkout observation (HS2-ZAF8AV). The sync loop runs the milestone publication pass in
+  checkout observation (HS2-ZAF8AV). `run_folder_milestone_settings_monitor` uses one
+  recursive root watch on Windows so a live settings observer permits directory moves
+  (HS2-X7GSRS); the callback filters to the exact settings path and its directory. The
+  sync loop runs the milestone publication pass in
   `sync_loop::sync_group_registries`. Tests: `crates/hotsheet-server/tests/milestones_http.rs` and
   `milestone_links_http.rs` (links, filters, roll-ups, delete, move-open, refusals).
 - `crates/hotsheet-server/src/milestone_gate_watch.rs` follows typed local orchestration
