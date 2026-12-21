@@ -28,6 +28,13 @@ filter = '(package(hotsheet-server) & (test(watcher::store_root_scope_tests::hs2
 platform = 'cfg(target_os = "macos")'
 threads-required = "num-test-threads"
 
+# HS2-Q4SSMS, HS2-D8KMQR: these real registry/credential and proven catalog
+# watcher tests also need exclusive native-stream startup and delivery.
+[[profile.default.overrides]]
+filter = 'package(=hotsheet-server) & (test(=remote_change_runtime::tests::hs2_6269xg_host_watches_registry_and_publishes_safe_health_until_shutdown) | test(=remote_change_runtime::tests::hs2_n16r1m_credential_only_changes_wake_the_existing_host_watcher) | (binary(=remote_auth) & test(=hs2_q5ffwn_device_list_long_poll_wakes_when_another_server_changes_the_catalog)))'
+platform = 'cfg(target_os = "macos")'
+threads-required = "num-test-threads"
+
 # HS2-3PX1E4: keep a JUnit report of every run so slow tests are found from data:
 #   node scripts/test-profile.mjs --nextest target/nextest/default/junit.xml
 [profile.default.junit]
