@@ -614,8 +614,12 @@ The host snapshot also covers explicitly registered native profile aliases (HS2-
 independent of the orchestration scheduler's account labels. Codex requires its App Server
 `initialize` response to identify the registered canonical home before reading any account
 measurement. Each profile gets its own bounded initial observation, existing-daemon connection,
-account-change invalidation and reconnect backoff. Registry changes retire the prior generation's
-sample, and every host read checks that the binding still resolves to the same physical directory.
+account-change invalidation and reconnect backoff. The profile monitor observes atomic registry
+replacement through the shared nonrecursive `BackgroundWatcher`, which starts and stops the
+platform stream off the monitor thread. Initial reads, registration status wakes and local directory
+revalidation cover changes while native events are unavailable or delayed (HS2-4Q7CMM). Registry
+changes retire the prior generation's sample, and every host read checks that the binding still
+resolves to the same physical directory.
 A configured profile without verified readings is unavailable. An unbound alias disappears from
 the snapshot. A disappeared or replaced directory is unavailable until the registry proves it
 again. A disconnected Codex observer's last verified measurements are stale until a new connection

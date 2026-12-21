@@ -5522,6 +5522,14 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
   `docs/manual-test-plan.md # Named native profiles on Host Stats (HS2-62M866)`.
   Automated fixtures use synthetic accounts and perform zero model turns. HS2-BJDRJV tracks
   real named-profile provider acceptance.
+- HS2-4Q7CMM: the shared watcher policy in `crates/hotsheet-jobs/tests/waiter.rs # hs2_n1qdzw_waiters_start_the_platform_watcher_only_through_the_shared_one`
+  covers the profile monitor's native stream ownership. `crates/hotsheet-jobs/tests/waiter.rs # hs2_4q7cmm_named_profile_monitor_uses_the_background_watcher`
+  pins nonblocking startup and teardown ownership. The shared `BackgroundWatcher` tests in
+  `crates/hotsheet-jobs/src/watch.rs` cover delayed and refused native stream startup and detached
+  teardown. The real registry registration and unbind
+  case in `crates/hotsheet-server/src/provider_usage/named_profiles_tests.rs # hs2_62m866_registry_changes_invalidate_the_host_snapshot_even_without_probes`
+  covers event-driven invalidation with the local fallback and probes off; the other profile tests
+  retain independent transport, generation fencing and provider request bounds.
 
 ### Active Codex Work usage (HS2-NFQ1NK)
 

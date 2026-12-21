@@ -351,6 +351,19 @@ fn hs2_n1qdzw_waiters_start_the_platform_watcher_only_through_the_shared_one() {
     assert_eq!(shared.matches("watcher.watch(").count(), 1);
 }
 
+/// HS2-4Q7CMM: a slow native start or stop must not block the named-profile
+/// monitor's server shutdown. The shared background watcher owns that lifetime.
+#[test]
+fn hs2_4q7cmm_named_profile_monitor_uses_the_background_watcher() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let source = std::fs::read_to_string(
+        crates.join("hotsheet-server/src/provider_usage/named_profiles.rs"),
+    )
+    .unwrap();
+    assert!(source.contains("BackgroundWatcher::start("));
+    assert!(!source.contains("PathWatcher::start("));
+}
+
 /// Policy (HS2-236XY3): the Linux per-directory inotify watcher is the shared watcher's own
 /// backend. Only `inotify_tree.rs` creates an inotify watcher directly, and only
 /// `PathWatcher::start_excluding` starts it, so consumers keep going through `PathWatcher`.

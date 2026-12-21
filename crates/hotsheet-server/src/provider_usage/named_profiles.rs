@@ -7,7 +7,7 @@ use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use hotsheet_aitools::codex::{CodexAccountReadings, CodexAppServer};
-use hotsheet_jobs::watch::{Delivery, PathWatcher, RecursiveMode};
+use hotsheet_jobs::watch::{BackgroundWatcher, RecursiveMode};
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::provider_auth_profiles::{NativeAuthProvider, ResolvedNativeAuthProfile};
@@ -234,11 +234,12 @@ impl NamedProfiles {
 pub(super) fn monitor(state: &AppState, codex: Option<CodexProbe>) {
     let (wake, events) = mpsc::sync_channel(1);
     let notify_wake = wake.clone();
-    // HS2-N1QDZW: start the platform stream through the shared watcher, keeping its
-    // guard alive for the monitor's lifetime. Access-only events never wake this reader.
-    let _watcher = PathWatcher::start(
+    let status_wake = wake.clone();
+    // HS2-4Q7CMM: the shared watcher starts and stops the native stream off the
+    // monitor thread, so slow platform calls cannot hold up server shutdown.
+    let _watcher = BackgroundWatcher::start(
         &[(state.machine_home(), RecursiveMode::NonRecursive)],
-        move |event: Delivery| {
+        move |event| {
             if event.as_ref().map_or(true, |event| {
                 event.paths.iter().any(|path| {
                     path.file_name()
@@ -248,8 +249,11 @@ pub(super) fn monitor(state: &AppState, codex: Option<CodexProbe>) {
                 let _ = notify_wake.try_send(()); // A pending wake already requests reconciliation.
             }
         },
-    )
-    .ok(); // Local revalidation continues without events.
+        move |_| {
+            // Reconcile on a live or refused registration to cover changes during startup.
+            let _ = status_wake.try_send(()); // A pending wake already requests reconciliation.
+        },
+    );
     let mut next = Instant::now();
     while !state.is_stopping() {
         if Instant::now() >= next {
