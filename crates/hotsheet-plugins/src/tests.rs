@@ -692,6 +692,19 @@ fn hs2_6wfczr_role_skills_state_preferences_while_the_dispatcher_decides() {
 }
 
 #[test]
+fn hs2_jxqjkr_dispatcher_skill_surfaces_starvation_after_the_delay() {
+    let source = include_str!("../../../plugins/shared/role-skills/hotsheet-dispatcher.md");
+    let dispatcher = source.split_whitespace().collect::<Vec<_>>().join(" ");
+    for phrase in [
+        "fairness delay (default 30 minutes, HS2-JXQJKR)",
+        "`starving_ticket` blocker and `starving_tickets` entries",
+        "Strict filters remain in force regardless of age.",
+    ] {
+        assert!(dispatcher.contains(phrase), "dispatcher missing {phrase}");
+    }
+}
+
+#[test]
 fn hs2_9g0m3v_integrator_skill_documents_the_built_batch_steps_and_its_deviation() {
     let flatten = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let integrator = flatten(include_str!(

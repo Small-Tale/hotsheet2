@@ -3,7 +3,7 @@ name: hotsheet-dispatcher
 description: Keep a local dispatcher assigning independent Hot Sheet tickets while an integrator reviews and ships handoffs.
 ---
 
-<!-- hotsheet-skill-version: 12 -->
+<!-- hotsheet-skill-version: 13 -->
 
 Own the whole queue plan and worker refill. The `$hotsheet-integrator` session alone owns
 `main`, review decisions, gates, push, CI and ticket completion. `$hotsheet-worker`
@@ -101,8 +101,11 @@ on its session and, under `worker_matches`, its ordered `candidates`, an
 - When two workers request the same ticket, pick one by your normal rules and refuse
   the other with `assigned` once the first is reserved.
 - `unmatched_tickets` lists ready tickets that no live idle worker's strict filters
-  admit. Report them to the integrator as starving work; do not reassign a strict
-  worker to clear them.
+  admit. The authority's `next --after` records these episodes and wakes at the
+  configured fairness delay (default 30 minutes, HS2-JXQJKR). Report the
+  `starving_ticket` blocker and `starving_tickets` entries (slug, age and strict
+  filters) to the integrator. The notifier warns once per episode. Strict filters
+  remain in force regardless of age.
 
 ## Refill independent workers
 
