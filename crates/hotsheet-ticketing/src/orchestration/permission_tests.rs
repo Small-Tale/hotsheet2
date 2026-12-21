@@ -1138,3 +1138,195 @@ fn hs2_5675t5_forgetting_orphaned_targets_frees_the_rule_cap() {
         Err(OrchestrationError::Capacity)
     ));
 }
+
+#[test]
+fn hs2_remfb3_decision_notice_deduplicates_before_push_without_changing_authority() {
+    let mut f = Fixture::new();
+    let k = key(1, PermissionAction::TicketsWrite, None);
+    let ask = PermissionAsk {
+        actor_id: "codex-planner-one".into(),
+        ..ask(&k, "exact-write")
+    };
+    let request_id = pending_id(f.ask(&ask));
+    let now = f.clock.0.get();
+    assert!(f.ledger.unnotified_decisions(now).unwrap().is_empty());
+    let allowed = f
+        .answer(&request_id, PermissionAnswer::AllowOnce)
+        .unwrap()
+        .request;
+    assert_eq!(
+        f.ledger.unnotified_decisions(now).unwrap().as_slice(),
+        std::slice::from_ref(&allowed)
+    );
+    let mut wrong = allowed.clone();
+    wrong.operation_id = "other-write".into();
+    assert!(
+        !f.ledger
+            .reserve_decision_notice(&wrong, "planner-one", now)
+            .unwrap()
+    );
+    wrong = allowed.clone();
+    wrong.actor_id = "codex-other".into();
+    assert!(
+        !f.ledger
+            .reserve_decision_notice(&wrong, "planner-one", now)
+            .unwrap()
+    );
+
+    // Independent instances share the authority ledger lock. Exactly one process
+    // may record intent before a push, even when both saw the same decided request.
+    let first = PermissionLedger::new(f._home.path());
+    let second = PermissionLedger::new(f._home.path());
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| {
+            first
+                .reserve_decision_notice(&allowed, "planner-one", now)
+                .unwrap()
+        });
+        let b = scope.spawn(|| {
+            second
+                .reserve_decision_notice(&allowed, "planner-one", now)
+                .unwrap()
+        });
+        assert_ne!(a.join().unwrap(), b.join().unwrap());
+    });
+    let restarted = PermissionLedger::new(f._home.path());
+    assert!(
+        restarted.unnotified_decisions(now).unwrap().is_empty(),
+        "an interrupted Sending is never resent"
+    );
+    assert!(
+        !restarted
+            .reserve_decision_notice(&allowed, "planner-one", now)
+            .unwrap()
+    );
+    restarted
+        .finish_decision_notice(&request_id, "replacement", PushAttempt::Delivered)
+        .unwrap();
+    let notices = f._home.path().join("orchestration-permission-notices.json");
+    let recorded =
+        || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&notices).unwrap()).unwrap();
+    assert_eq!(recorded()["notices"][&request_id]["state"], "sending");
+    restarted
+        .finish_decision_notice(&request_id, "planner-one", PushAttempt::Held)
+        .unwrap();
+    assert_eq!(recorded()["notices"][&request_id]["state"], "held");
+    restarted
+        .finish_decision_notice(&request_id, "planner-one", PushAttempt::Delivered)
+        .unwrap();
+    assert_eq!(
+        recorded()["notices"][&request_id]["state"],
+        "held",
+        "repeated outcome changes nothing"
+    );
+    assert_eq!(f.ledger.get(OWNER, &request_id, now).unwrap(), allowed);
+    assert!(matches!(
+        f.ledger.peek(&ask, now).unwrap(),
+        Some(Asked::AllowedOnce(_))
+    ));
+    assert!(
+        f.used(&request_id),
+        "notification did not consume the exact operation's grant"
+    );
+
+    let denied_id = pending_id(f.ask(&PermissionAsk {
+        operation_id: "denied-write".into(),
+        ..ask.clone()
+    }));
+    let denied = f
+        .answer(&denied_id, PermissionAnswer::Deny)
+        .unwrap()
+        .request;
+    assert_eq!(
+        f.ledger.unnotified_decisions(now).unwrap().as_slice(),
+        std::slice::from_ref(&denied)
+    );
+    assert!(
+        f.ledger
+            .reserve_decision_notice(&denied, "planner-one", now)
+            .unwrap()
+    );
+    f.ledger
+        .finish_decision_notice(&denied_id, "planner-one", PushAttempt::NotReady)
+        .unwrap();
+    assert_eq!(
+        recorded()["notices"][&denied_id]["state"],
+        "unavailable_or_uncertain"
+    );
+    assert!(
+        !f.ledger
+            .reserve_decision_notice(&denied, "planner-one", now)
+            .unwrap()
+    );
+    assert!(f.ledger.unnotified_decisions(now).unwrap().is_empty());
+    assert_eq!(f.ledger.get(OWNER, &denied_id, now).unwrap(), denied);
+}
+
+#[test]
+fn hs2_remfb3_notice_reservation_omits_used_and_lapsed_and_prunes_evicted_ids() {
+    let mut f = Fixture::new();
+    let k = key(1, PermissionAction::TicketsWrite, None);
+    let original = pending_id(f.ask(&ask(&k, "already-notified")));
+    let original_request = f
+        .answer(&original, PermissionAnswer::AllowOnce)
+        .unwrap()
+        .request;
+    let now = f.clock.0.get();
+    assert!(
+        f.ledger
+            .reserve_decision_notice(&original_request, "planner-one", now)
+            .unwrap()
+    );
+    f.ledger
+        .finish_decision_notice(&original, "planner-one", PushAttempt::Delivered)
+        .unwrap();
+    assert!(f.used(&original));
+    let used = pending_id(f.ask(&ask(&k, "already-used")));
+    let past = f
+        .answer(&used, PermissionAnswer::AllowOnce)
+        .unwrap()
+        .request;
+    assert!(f.used(&used));
+    assert!(
+        !f.ledger
+            .reserve_decision_notice(&past, "planner-one", now)
+            .unwrap()
+    );
+    let expiring = pending_id(f.ask(&ask(&k, "expired-write")));
+    let expired = f
+        .answer(&expiring, PermissionAnswer::AllowOnce)
+        .unwrap()
+        .request;
+    let later = now + PERMISSION_ALLOWED_MS;
+    assert!(f.ledger.unnotified_decisions(later).unwrap().is_empty());
+    assert!(
+        !f.ledger
+            .reserve_decision_notice(&expired, "planner-one", later)
+            .unwrap()
+    );
+
+    // Construct the exact state after the bounded authority ledger evicts its oldest
+    // used request. The next reservation prunes just that orphan notice, not an
+    // existing request's replay guard. Ledger pruning itself is covered above.
+    let path = f._home.path().join("orchestration-permissions.json");
+    let mut file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    file["requests"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|request| request["request_id"] != original);
+    std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+    let next = pending_id(f.ask(&ask(&k, "new-decision")));
+    let decision = f.answer(&next, PermissionAnswer::Deny).unwrap().request;
+    assert!(
+        f.ledger
+            .reserve_decision_notice(&decision, "planner-one", now)
+            .unwrap()
+    );
+    let notices: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(f._home.path().join("orchestration-permission-notices.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(notices["notices"].get(&original).is_none());
+    assert_eq!(notices["notices"][&next]["state"], "sending");
+}

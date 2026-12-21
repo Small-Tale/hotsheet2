@@ -2192,6 +2192,10 @@ HS2-4K43DK), `DELETE
 orchestrator requests are brought in line with the ledger whenever a client reads
 `GET /permissions`, and whenever the runtime's permission signal changes (HS2-E16FWJ),
 so one filed or answered by a headless CLI reaches connected clients without a read.
+The same permission signal delivers a scoped decision notice to the original live
+planner when it is ready (HS2-REMFB3). This uses the existing session push path and
+an independent delivery-intent record. The notice tells the planner to read the
+current request and operation, and does not authorize or replay an action itself.
 See [26](26-orchestration-projects.md) §26.7 and §26.28.
 
 **Rule reach, origin, and lifetime (HS2-J6009Z).** These are separate concepts.

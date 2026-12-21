@@ -892,3 +892,184 @@ async fn hs2_3h51nm_a_drafting_update_fails_when_its_planner_is_lost_in_a_restar
     assert_eq!(drawer(&world.router).await.len(), 1);
     world.finish().await;
 }
+
+/// HS2-REMFB3: a real permission-card answer reaches the exact planner in its
+/// already open terminal through the permission follower, without a goal answer
+/// or separate operator continuation. The same signal carries a direct ledger
+/// answer. No external model or provider is involved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hs2_remfb3_permission_answers_push_the_original_live_planner_once() {
+    let world = World::new(
+        &["tickets_read", "sessions_manage"],
+        PUSH_AGENT,
+        PUSH_PLUGIN,
+    )
+    .await;
+    // Permit the target action in policy, but leave tickets_write unremembered so
+    // the actual operation must ask a person, just as a new template target does.
+    world
+        .allow(
+            &["tickets_read", "tickets_write", "sessions_manage"],
+            json!({}),
+        )
+        .await;
+    world.host.spawn_permission_follower();
+    let person = json!({"role":"human","id":"maintainer"});
+    let goal = world.ticket("Synthetic planner with no follow-up question");
+    let (status, proposed) = world
+        .call(
+            "POST",
+            "/planning/propose",
+            json!({"tool":REPORT_TOOL,"operation_id":"notice-plan","actor":person}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{proposed}");
+    let terminal = proposed["session"]["session"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let worker = proposed["session"]["worker_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    received_prompt(&world.reports, &terminal, "notice-plan");
+    replannable(&world).await;
+    let planner = json!({"role":"ai","id":worker});
+    let create = |operation: &str| {
+        json!({
+            "ticket":{"native_id":goal.slug}, "target_id":TARGET,
+            "connection_id":world.checkout.sources[0].connection_id,
+            "operation_id":operation, "title":"Synthetic planned work", "actor":planner
+        })
+    };
+    let (status, waiting) = world
+        .call("POST", "/tickets/create", create("notice-allow-write"))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{waiting}");
+    assert_eq!(waiting["code"], "permission_required");
+    let allow_id = waiting["request_id"].as_str().unwrap().to_owned();
+    let (_, cards) = api(
+        world.router.clone(),
+        "GET",
+        "/permissions",
+        Value::Null,
+        true,
+    )
+    .await;
+    let card = cards
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|card| card["orchestrator"]["request_id"] == allow_id)
+        .unwrap();
+    let card_id = card["id"].as_u64().unwrap();
+    let (status, response) = api(
+        world.router.clone(),
+        "POST",
+        &format!("/permissions/{card_id}"),
+        json!({"decision":"allow","scope":"once"}),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response["persisted"], false);
+    let notice = received_prompt(&world.reports, &terminal, "notice-allow-write");
+    for value in [
+        allow_id.as_str(),
+        world.checkout.id.as_str(),
+        TARGET,
+        worker.as_str(),
+        "tickets_write",
+        "allow_once",
+        "This notice carries no authority",
+    ] {
+        assert!(
+            notice.contains(value),
+            "the notification lacks {value}: {notice}"
+        );
+    }
+    let (_, repeated) = world
+        .call(
+            "POST",
+            &format!("/permissions/{allow_id}"),
+            json!({"answer":"allow_once","actor":person}),
+        )
+        .await;
+    assert_eq!(repeated["changed"], false, "{repeated}");
+    // The notice itself neither creates the ticket nor consumes Allow Once. The
+    // planner's exact operation must still go through the ordinary authority gate.
+    let (_, ledger) = world.call("GET", "/permissions", Value::Null).await;
+    let allowed = ledger["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|request| request["request_id"] == allow_id)
+        .unwrap();
+    assert_eq!(allowed["state"], "allowed");
+    let (status, created) = world
+        .call("POST", "/tickets/create", create("notice-allow-write"))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    assert_eq!(created["created"], true);
+
+    replannable(&world).await;
+    let (status, waiting) = world
+        .call("POST", "/tickets/create", create("notice-deny-write"))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{waiting}");
+    assert_eq!(
+        waiting["code"], "permission_required",
+        "no broad rule was remembered"
+    );
+    let deny_id = waiting["request_id"].as_str().unwrap().to_owned();
+    // The supported direct decision route shares the machine-local permission
+    // signal with the card route, including when a headless client answers it.
+    let (status, denied) = world
+        .call(
+            "POST",
+            &format!("/permissions/{deny_id}"),
+            json!({"answer":"deny","actor":person}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{denied}");
+    let notice = received_prompt(&world.reports, &terminal, "notice-deny-write");
+    assert!(notice.contains(&deny_id));
+    assert!(notice.contains("\"recorded_decision\":\"deny\""));
+    assert!(notice.contains("If denied, do not retry it or bypass the denial"));
+    // The second distinct answer also wakes the follower, exercising replay of the
+    // earlier settled request. Only the original two exact notices were pushed.
+    let prompts =
+        std::fs::read_to_string(world.reports.join(format!("{terminal}.prompts"))).unwrap();
+    assert_eq!(
+        prompts
+            .lines()
+            .filter(|line| line.contains("notice-allow-write"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        prompts
+            .lines()
+            .filter(|line| line.contains("notice-deny-write"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        drawer(&world.router).await.len(),
+        1,
+        "no new planner or replacement session"
+    );
+    let (status, refused) = world
+        .call("POST", "/tickets/create", create("notice-deny-write"))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    let (_, ledger) = world.call("GET", "/permissions", Value::Null).await;
+    let denied = ledger["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|request| request["request_id"] == deny_id)
+        .unwrap();
+    assert_eq!(denied["state"], "denied");
+    world.finish().await;
+}

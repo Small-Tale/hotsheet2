@@ -230,6 +230,42 @@ pub(crate) fn retry_role(state: &AppState, terminal_id: &str) {
             tracing::warn!(code = error.code(), "role prompt retry failed");
         }
     });
+    retry_planner_permissions(state, terminal_id);
+}
+
+/// HS2-REMFB3: a registration or finished turn can make a planner ready for a
+/// permission decision that arrived while it was active. This does not depend on
+/// a pending role prompt, or tell any other terminal about the decision.
+fn retry_planner_permissions(state: &AppState, terminal_id: &str) {
+    if state.is_stopping() {
+        return;
+    }
+    let hosted =
+        hotsheet_ticketing::orchestration::HostedSessionRegistry::new(state.machine_home())
+            .by_session(terminal_id)
+            .ok()
+            .flatten()
+            .is_some_and(|session| {
+                session.role == hotsheet_ticketing::orchestration::SessionRole::Planner
+                    && session.ended_at_ms.is_none()
+            });
+    if !hosted {
+        return;
+    }
+    let handle = tokio::runtime::Handle::current();
+    spawn_session_callback(state, terminal_id, move |state, terminal_id| {
+        let Ok(runtime) = super::orchestration::server_runtime(state, handle) else {
+            return;
+        };
+        if let Err(error) =
+            runtime.notify_planner_permissions(Some(terminal_id), super::permissions::now_ms())
+        {
+            tracing::warn!(
+                code = error.code(),
+                "planner permission notice retry failed"
+            );
+        }
+    });
 }
 
 fn retry_role_with(

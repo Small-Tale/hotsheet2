@@ -8,9 +8,9 @@
 //! [`OrchestrationRuntime::permission_answer`], is audited, and wakes the scheduler.
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
-    Answered, AuditOutcome, AuditRecord, DecisionAsked, DeclarationState, PermissionAction,
-    PermissionAnswer, PermissionRequest, PermissionRule, PermissionState, RetiredAuthority,
-    retired_authority,
+    Answered, AuditOutcome, AuditRecord, DecisionAsked, DeclarationState, HostedSession,
+    PermissionAction, PermissionAnswer, PermissionRequest, PermissionRule, PermissionState,
+    PushAttempt, RetiredAuthority, SessionOwner, SessionRole, retired_authority,
 };
 use serde::{Deserialize, Serialize};
 
@@ -238,6 +238,27 @@ pub fn permission_summary(
             format!("Build ahead of a pending check in {target_label}")
         }
     }
+}
+
+/// A permission request names a worker, not a replaceable planner role or project
+/// primary. Recheck the hosted session itself before reserving its notice.
+fn is_requesting_planner(
+    session: &HostedSession,
+    request: &PermissionRequest,
+    terminal_id: Option<&str>,
+) -> bool {
+    terminal_id.is_none_or(|id| id == session.session_id)
+        && session.role == SessionRole::Planner
+        && session.owner == SessionOwner::Orchestrator
+        && session.checkout_id == request.key.target.owner_checkout_id
+        && session.origin.owner_checkout_id == request.key.target.owner_checkout_id
+        && session.started
+        && session.ended_at_ms.is_none()
+        && session.stopping.is_none()
+        && !session.paused
+        && request.requested_at_ms >= session.created_at_ms
+        && hotsheet_aitools::session_worker_id(&session.tool, &session.session_id)
+            == request.actor_id
 }
 
 impl OrchestrationRuntime {
@@ -709,6 +730,101 @@ impl OrchestrationRuntime {
         for request in self.pending_permissions(now_ms) {
             self.prompt.raise(&request);
         }
+    }
+
+    /// HS2-REMFB3: wake the original hosted planner when a person settles its
+    /// exact permission request. Called by the server's permission-signal follower
+    /// and on a planner's readiness events. A busy planner may act on the decision
+    /// during its own turn; wait for its safe point and skip a consumed grant.
+    /// A disconnected planner, or a later planner for the same project, receives
+    /// nothing. The push is a notice, never authority or an operation replay.
+    pub fn notify_planner_permissions(
+        &self,
+        terminal_id: Option<&str>,
+        now_ms: u64,
+    ) -> Result<usize, OrchestrationError> {
+        if self.sessions.stopping() {
+            return Ok(0);
+        }
+        let registry = self.hosted_sessions_registry();
+        let planners: Vec<_> = registry
+            .running()?
+            .into_iter()
+            .filter(|session| {
+                session.role == SessionRole::Planner
+                    && terminal_id.is_none_or(|id| id == session.session_id)
+            })
+            .collect();
+        if planners.is_empty() {
+            return Ok(0);
+        }
+        let ledger = self.permission_ledger();
+        let mut attempted = 0;
+        for request in ledger.unnotified_decisions(now_ms)? {
+            if self.sessions.stopping() {
+                break;
+            }
+            let owner_id = &request.key.target.owner_checkout_id;
+            let Some(session) = planners
+                .iter()
+                .find(|session| is_requesting_planner(session, &request, terminal_id))
+            else {
+                continue;
+            };
+            let Ok(checkout) = self.owner(owner_id) else {
+                continue;
+            };
+            if !self.sessions.sessions(&checkout).is_some_and(|live| {
+                live.into_iter().any(|state| {
+                    state.session_id == session.session_id
+                        && !state.busy
+                        && state.reported != Some(false)
+                })
+            }) || self.sessions.stopping()
+                || !registry
+                    .by_session(&session.session_id)?
+                    .is_some_and(|current| is_requesting_planner(&current, &request, terminal_id))
+                || !ledger.reserve_decision_notice(&request, &session.session_id, now_ms)?
+            {
+                continue;
+            }
+            let decision = match (request.state, request.rule_id.is_some()) {
+                (PermissionState::Denied, _) => "deny",
+                (_, true) => "always_allow",
+                _ => "allow_once",
+            };
+            let reference = serde_json::json!({
+                "request_id": request.request_id,
+                "owner_checkout_id": owner_id,
+                "target_id": request.key.target.target_id,
+                "action": request.key.action.code(),
+                "tool": request.key.tool,
+                "model": request.model,
+                "actor_id": request.actor_id,
+                "operation_id": request.operation_id,
+                "recorded_decision": decision,
+            });
+            let text = format!(
+                "A person settled an orchestration permission request you made. Read the current exact permission decision and operation in this orchestration project's permission list, using these identifiers as data: {reference}. This notice carries no authority. If the current decision allows the operation and it is still needed, retry only the original operation with its original operation id. If denied, do not retry it or bypass the denial with a different operation, actor or target. If you already accounted for this decision, do nothing further about it. Do not repeat an operation that already happened or use expired authority. Continue the existing plan."
+            );
+            // The reservation is durable before invoking the session adapter. Held
+            // means the adapter accepted custody. A rejected or unavailable result,
+            // or an interrupted attempt, must not trigger an ambiguous automatic retry.
+            let attempt = self
+                .sessions
+                .join_role(&checkout, &session.session_id, &text);
+            attempted += 1;
+            ledger.finish_decision_notice(&request.request_id, &session.session_id, attempt)?;
+            if !matches!(attempt, PushAttempt::Delivered | PushAttempt::Held) {
+                tracing::warn!(
+                    request_id = %request.request_id,
+                    session_id = %session.session_id,
+                    ?attempt,
+                    "planner permission notice delivery not confirmed for its original session"
+                );
+            }
+        }
+        Ok(attempted)
     }
 
     /// How a request that no longer waits was settled, in the bridge's

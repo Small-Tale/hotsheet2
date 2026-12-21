@@ -704,6 +704,21 @@ AI Session": the orchestrator is not a session. Answering publishes the ordinary
 `permission_resolved` event and wakes the scheduler, so a waiting step is placed
 again without polling.
 
+HS2-REMFB3: if the request came from an AI planner that is still live in its
+own orchestration project, the permission signal also wakes that exact planner.
+A planner in a turn receives the notice at its next safe point if the decision
+is still outstanding. It reads the current permission and original operation,
+proceeds only under existing authority, and never retries a denied operation
+under a different id or target. Used and lapsed requests produce no notice.
+Disconnected, finished, paused or human-owned sessions receive no notice, and a
+replacement planner never inherits one. The server records one delivery intent
+before pushing the notice, with its accepted, held or unavailable outcome in a
+separate bounded local `orchestration-permission-notices.json` file. Interrupted
+or uncertain attempts are not replayed automatically. The delivery record is
+independent of the authoritative permission ledger and grants no permission.
+Goal-ticket feedback continues to reach its original asker through the existing
+feedback path.
+
 | Answer       | Effect                                                                                                                                                                                               |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Allow Once   | Allows that one operation. It is used only when the action succeeds, so a failed attempt can retry under the same operation id; an unused Allow Once lapses after an hour.                           |

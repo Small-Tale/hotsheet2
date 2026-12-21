@@ -1359,3 +1359,325 @@ fn hs2_m7rxcb_plan_show_lists_goal_titles_bounded() {
     let read: super::super::planning::GoalTicket = serde_json::from_value(older).unwrap();
     assert_eq!(read.title, "");
 }
+
+#[test]
+fn hs2_remfb3_permission_decisions_reach_only_the_requesting_planner_at_its_safe_point() {
+    use hotsheet_ticketing::orchestration::{
+        Asked, PermissionAction, PermissionAnswer, PermissionAsk, PermissionKey, PermissionState,
+    };
+
+    let mut rng = Rng(8_500);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let f = Fixture::new(1, &mut tx);
+    let owner = f.m.owner.id.clone();
+    let _goal = f.goal("Plan a synthetic write");
+    let original = f
+        .propose(json!({"operation_id":"notices-plan"}), &mut tx)
+        .unwrap();
+    let terminal_id = original.session.session.session_id.clone();
+    let worker_id = original.session.worker_id.clone();
+    let target = f.m.reference(1);
+    let ledger = f.m.runtime.permission_ledger();
+    let now = tx.clock.now_ms();
+    let initial = f.host.pushes().len();
+    let ask = |actor: &str, operation: &str, tx: &mut Transaction<'_>| {
+        let Asked::Pending { request, .. } = ledger
+            .ask(
+                &PermissionAsk {
+                    key: PermissionKey {
+                        target: target.clone(),
+                        action: PermissionAction::TicketsWrite,
+                        tool: None,
+                    },
+                    model: None,
+                    operation_id: operation.into(),
+                    actor_id: actor.into(),
+                    each_time: false,
+                },
+                tx,
+            )
+            .unwrap()
+        else {
+            panic!("expected a pending permission request")
+        };
+        request
+    };
+    let allowed = ask(&worker_id, "beta-write-once", &mut tx);
+    assert_eq!(
+        f.m.runtime.notify_planner_permissions(None, now).unwrap(),
+        0
+    );
+    f.host.set_busy(&terminal_id, true);
+    answer(
+        &f.m.runtime,
+        &owner,
+        &allowed.request_id,
+        PermissionAnswer::AllowOnce,
+        &mut tx,
+    );
+    assert_eq!(
+        f.m.runtime.notify_planner_permissions(None, now).unwrap(),
+        0,
+        "a working planner is not interrupted"
+    );
+    assert_eq!(f.host.pushes().len(), initial);
+    f.host.set_busy(&terminal_id, false);
+    assert_eq!(
+        f.m.runtime
+            .notify_planner_permissions(Some("unrelated-terminal"), now)
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        f.m.runtime
+            .notify_planner_permissions(Some(&terminal_id), now)
+            .unwrap(),
+        1
+    );
+    let pushes = f.host.pushes();
+    let (to, text) = &pushes[initial];
+    assert_eq!(to, &terminal_id);
+    for value in [
+        allowed.request_id.as_str(),
+        owner.as_str(),
+        target.target_id.as_str(),
+        worker_id.as_str(),
+        "beta-write-once",
+        "tickets_write",
+        "allow_once",
+        "This notice carries no authority",
+        "Read the current exact permission decision and operation",
+    ] {
+        assert!(
+            text.contains(value),
+            "permission notification lacks {value}: {text}"
+        );
+    }
+    assert_eq!(
+        ledger.get(&owner, &allowed.request_id, now).unwrap().state,
+        PermissionState::Allowed
+    );
+    // The card answer and readiness event may both run; a repeated read or answer
+    // is never another prompt, and the notice did not consume the one-time grant.
+    answer(
+        &f.m.runtime,
+        &owner,
+        &allowed.request_id,
+        PermissionAnswer::AllowOnce,
+        &mut tx,
+    );
+    assert_eq!(
+        f.m.runtime.notify_planner_permissions(None, now).unwrap(),
+        0
+    );
+    assert!(ledger.used(&allowed.request_id, &mut tx).unwrap());
+
+    let denied = ask(&worker_id, "beta-write-denied", &mut tx);
+    answer(
+        &f.m.runtime,
+        &owner,
+        &denied.request_id,
+        PermissionAnswer::Deny,
+        &mut tx,
+    );
+    f.host
+        .push_answers
+        .lock()
+        .unwrap()
+        .push_back(PushAttempt::Held);
+    assert_eq!(
+        f.m.runtime.notify_planner_permissions(None, now).unwrap(),
+        1
+    );
+    let pushes = f.host.pushes();
+    let (to, text) = &pushes[initial + 1];
+    assert_eq!(to, &terminal_id);
+    assert!(text.contains(&denied.request_id));
+    assert!(text.contains("beta-write-denied"));
+    assert!(text.contains("\"recorded_decision\":\"deny\""));
+    assert!(text.contains("If denied, do not retry it or bypass the denial"));
+    assert_eq!(
+        ledger.get(&owner, &denied.request_id, now).unwrap().state,
+        PermissionState::Denied
+    );
+    assert_eq!(
+        f.m.runtime
+            .notify_planner_permissions(Some(&terminal_id), now)
+            .unwrap(),
+        0,
+        "Held is accepted custody, not another send"
+    );
+
+    let other_actor = ask("claude-some-other-worker", "not-this-planner", &mut tx);
+    answer(
+        &f.m.runtime,
+        &owner,
+        &other_actor.request_id,
+        PermissionAnswer::Deny,
+        &mut tx,
+    );
+    assert_eq!(
+        f.m.runtime.notify_planner_permissions(None, now).unwrap(),
+        0
+    );
+    let wrong_owner = "other-project-owner";
+    let mut wrong_target = target.clone();
+    wrong_target.owner_checkout_id = wrong_owner.into();
+    let Asked::Pending { request: wrong, .. } = ledger
+        .ask(
+            &PermissionAsk {
+                key: PermissionKey {
+                    target: wrong_target,
+                    action: PermissionAction::TicketsWrite,
+                    tool: None,
+                },
+                model: None,
+                operation_id: "different-owner-write".into(),
+                actor_id: worker_id.clone(),
+                each_time: false,
+            },
+            &mut tx,
+        )
+        .unwrap()
+    else {
+        panic!("expected a pending permission request")
+    };
+    ledger
+        .answer(
+            wrong_owner,
+            &wrong.request_id,
+            PermissionAnswer::Deny,
+            None,
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(
+        f.m.runtime
+            .notify_planner_permissions(Some(&terminal_id), now)
+            .unwrap(),
+        0,
+        "even the same actor id on a different owner is not addressed to this planner"
+    );
+    let disconnected = ask(&worker_id, "disconnected-write", &mut tx);
+    answer(
+        &f.m.runtime,
+        &owner,
+        &disconnected.request_id,
+        PermissionAnswer::Deny,
+        &mut tx,
+    );
+    f.host.crash(&terminal_id);
+    assert_eq!(
+        f.m.runtime.notify_planner_permissions(None, now).unwrap(),
+        0
+    );
+    let replacement = f
+        .propose(json!({"operation_id":"replacement-plan"}), &mut tx)
+        .unwrap();
+    assert_ne!(replacement.session.session.session_id, terminal_id);
+    assert_eq!(
+        f.m.runtime
+            .notify_planner_permissions(Some(&replacement.session.session.session_id), now)
+            .unwrap(),
+        0,
+        "a replacement planner never inherits notices"
+    );
+    assert_eq!(
+        f.host.pushes().len(),
+        initial + 3,
+        "only the two notices and the new role prompt"
+    );
+}
+
+#[test]
+fn hs2_remfb3_remembered_rule_notifies_each_original_request_once_and_records_unavailable() {
+    use hotsheet_ticketing::orchestration::{
+        Asked, PermissionAction, PermissionAnswer, PermissionAsk, PermissionKey,
+    };
+
+    let mut rng = Rng(8_700);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let f = Fixture::new(1, &mut tx);
+    let owner = f.m.owner.id.clone();
+    let planner = f
+        .propose(json!({"operation_id":"remembered-plan"}), &mut tx)
+        .unwrap();
+    let terminal = &planner.session.session.session_id;
+    let ledger = f.m.runtime.permission_ledger();
+    let key = PermissionKey {
+        target: f.m.reference(1),
+        action: PermissionAction::TicketsWrite,
+        tool: None,
+    };
+    let pending = |operation: &str, tx: &mut Transaction<'_>| {
+        let Asked::Pending { request, .. } = ledger
+            .ask(
+                &PermissionAsk {
+                    key: key.clone(),
+                    model: None,
+                    operation_id: operation.into(),
+                    actor_id: planner.session.worker_id.clone(),
+                    each_time: false,
+                },
+                tx,
+            )
+            .unwrap()
+        else {
+            panic!("expected pending permission")
+        };
+        request
+    };
+    let first = pending("first-exact-write", &mut tx);
+    let second = pending("second-exact-write", &mut tx);
+    let answered =
+        f.m.runtime
+            .permission_answer(
+                &owner,
+                &first.request_id,
+                PermissionAnswer::AlwaysAllow,
+                Some(&human()),
+                &mut tx,
+            )
+            .unwrap();
+    assert_eq!(
+        answered.also_allowed.as_slice(),
+        std::slice::from_ref(&second.request_id)
+    );
+    let initial = f.host.pushes().len();
+    f.host
+        .push_answers
+        .lock()
+        .unwrap()
+        .push_back(PushAttempt::NotReady);
+    let now = tx.clock.now_ms();
+    assert_eq!(
+        f.m.runtime
+            .notify_planner_permissions(Some(terminal), now)
+            .unwrap(),
+        2
+    );
+    let pushes = f.host.pushes();
+    for (push, request) in pushes[initial..].iter().zip([first, second]) {
+        assert_eq!(&push.0, terminal);
+        assert!(push.1.contains(&request.request_id));
+        assert!(push.1.contains(&request.operation_id));
+        assert!(push.1.contains("\"recorded_decision\":\"always_allow\""));
+    }
+    assert_eq!(
+        f.m.runtime.notify_planner_permissions(None, now).unwrap(),
+        0,
+        "an unavailable push may have been accepted; no automatic retry"
+    );
+    assert_eq!(f.host.pushes().len(), initial + 2);
+    assert_eq!(
+        ledger.rules(&owner).unwrap().len(),
+        1,
+        "no new grant or rule from notification"
+    );
+}

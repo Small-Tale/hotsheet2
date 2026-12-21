@@ -17,7 +17,7 @@
 //!
 //! Records hold identifiers and codes only.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -348,15 +348,45 @@ struct PermissionFile {
     decisions: Vec<DecisionAsked>,
 }
 
+/// HS2-REMFB3: notification delivery is not permission authority. Keep its replay
+/// guard in a separate machine-local file so existing permission files and readers
+/// need no schema change. An interrupted or uncertain attempt is never resent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PermissionNoticeState {
+    Sending,
+    Accepted,
+    Held,
+    UnavailableOrUncertain,
+    Unsupported,
+    Rejected,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PermissionNotice {
+    session_id: String,
+    state: PermissionNoticeState,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PermissionNoticeFile {
+    schema_version: u32,
+    notices: BTreeMap<String, PermissionNotice>,
+}
+
 #[derive(Clone)]
 pub struct PermissionLedger {
     storage: Storage,
+    notices: Storage,
 }
 
 impl PermissionLedger {
     pub fn new(home: &Path) -> Self {
         Self {
             storage: Storage::machine_named(home, "orchestration-permissions.json"),
+            notices: Storage::machine_named(home, "orchestration-permission-notices.json"),
         }
     }
 
@@ -378,6 +408,131 @@ impl PermissionLedger {
         validate_file(file)?;
         let bytes = serde_json::to_vec(file).map_err(|_| OrchestrationError::Corrupt)?;
         self.storage.write(&bytes, MAX_PERMISSION_BYTES)
+    }
+
+    fn read_notices(&self) -> Result<PermissionNoticeFile, OrchestrationError> {
+        let Some(bytes) = self.notices.read(MAX_PERMISSION_BYTES)? else {
+            return Ok(PermissionNoticeFile {
+                schema_version: ORCHESTRATION_VERSION,
+                notices: BTreeMap::new(),
+            });
+        };
+        let file: PermissionNoticeFile = decode(&bytes)?;
+        if file.notices.len() > MAX_PERMISSION_REQUESTS {
+            return Err(OrchestrationError::Corrupt);
+        }
+        for (request_id, notice) in &file.notices {
+            valid_token(request_id).map_err(|_| OrchestrationError::Corrupt)?;
+            valid_identifier(&notice.session_id).map_err(|_| OrchestrationError::Corrupt)?;
+        }
+        Ok(file)
+    }
+
+    fn write_notices(&self, file: &PermissionNoticeFile) -> Result<(), OrchestrationError> {
+        let bytes = serde_json::to_vec(file).map_err(|_| OrchestrationError::Corrupt)?;
+        self.notices.write(&bytes, MAX_PERMISSION_BYTES)
+    }
+
+    /// HS2-REMFB3: decided requests that could still tell their original planner
+    /// something. This is a read, not a permission check or a notification reservation.
+    /// A used or lapsed request, a pending question, and an earlier notification intent
+    /// have nothing new to tell it. The reservation rechecks both files under the lock.
+    pub fn unnotified_decisions(
+        &self,
+        now_ms: u64,
+    ) -> Result<Vec<PermissionRequest>, OrchestrationError> {
+        let file = self.read_file()?;
+        let notices = self.read_notices()?;
+        Ok(file
+            .requests
+            .into_iter()
+            .map(|request| current(request, now_ms))
+            .filter(|request| {
+                matches!(
+                    request.state,
+                    PermissionState::Allowed | PermissionState::Denied
+                ) && request.answered_at_ms.is_some()
+                    && !notices.notices.contains_key(&request.request_id)
+            })
+            .collect())
+    }
+
+    /// Reserve one notification to the exact original planner's terminal before
+    /// attempting external delivery. All processes use the permission file's lock:
+    /// concurrent followers, duplicate answers and process restarts cannot resend it.
+    /// Never change the actual request, rule, operation or authority here.
+    pub fn reserve_decision_notice(
+        &self,
+        request: &PermissionRequest,
+        session_id: &str,
+        now_ms: u64,
+    ) -> Result<bool, OrchestrationError> {
+        valid_token(&request.request_id)?;
+        valid_identifier(session_id)?;
+        let _lock = self.storage.lock()?;
+        let file = self.read_file()?;
+        let current_request = file
+            .requests
+            .iter()
+            .find(|stored| stored.request_id == request.request_id)
+            .cloned()
+            .map(|stored| current(stored, now_ms));
+        if current_request.as_ref() != Some(request)
+            || !matches!(
+                request.state,
+                PermissionState::Allowed | PermissionState::Denied
+            )
+            || request.answered_at_ms.is_none()
+        {
+            return Ok(false);
+        }
+        let mut notices = self.read_notices()?;
+        if notices.notices.contains_key(&request.request_id) {
+            return Ok(false);
+        }
+        // Request ids are globally unique. Prune only entries whose exact request
+        // the authority ledger evicted, while holding that ledger's lock.
+        notices.notices.retain(|request_id, _| {
+            file.requests
+                .iter()
+                .any(|stored| &stored.request_id == request_id)
+        });
+        notices.notices.insert(
+            request.request_id.clone(),
+            PermissionNotice {
+                session_id: session_id.into(),
+                state: PermissionNoticeState::Sending,
+            },
+        );
+        self.write_notices(&notices)?;
+        Ok(true)
+    }
+
+    /// Record what the existing host push reported. An unavailable or uncertain
+    /// outcome is not a successful delivery and is never automatically replayed;
+    /// Held means the adapter accepted custody of the message, not that it arrived.
+    pub fn finish_decision_notice(
+        &self,
+        request_id: &str,
+        session_id: &str,
+        attempt: PushAttempt,
+    ) -> Result<(), OrchestrationError> {
+        let _lock = self.storage.lock()?;
+        let mut file = self.read_notices()?;
+        let Some(notice) = file.notices.get_mut(request_id) else {
+            return Ok(());
+        };
+        if notice.session_id != session_id || notice.state != PermissionNoticeState::Sending {
+            return Ok(());
+        }
+        notice.state = match attempt {
+            PushAttempt::Delivered => PermissionNoticeState::Accepted,
+            PushAttempt::Held => PermissionNoticeState::Held,
+            PushAttempt::NotReady => PermissionNoticeState::UnavailableOrUncertain,
+            PushAttempt::Unsupported => PermissionNoticeState::Unsupported,
+            PushAttempt::Rejected => PermissionNoticeState::Rejected,
+        };
+        self.write_notices(&file)
     }
 
     /// The answer without writing anything: never files or uses a request.

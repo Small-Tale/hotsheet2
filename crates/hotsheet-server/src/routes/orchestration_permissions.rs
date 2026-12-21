@@ -134,6 +134,28 @@ pub(crate) async fn sync_waiting(state: &AppState) {
     }
 }
 
+/// A notification can call a blocking session adapter. Keep that work in the
+/// server's tracked orchestration tasks, so a stopping server joins an in-flight
+/// attempt and admits no later ones.
+fn notify_planners(state: &AppState) {
+    let worker = state.clone();
+    let handle = tokio::runtime::Handle::current();
+    state.orchestration_tasks().spawn_loop(async move {
+        let callback_state = worker.clone();
+        let _ = super::orchestration::blocking_step(&worker, move || {
+            let Ok(runtime) = super::orchestration::server_runtime(&callback_state, handle) else {
+                return;
+            };
+            if let Err(error) =
+                runtime.notify_planner_permissions(None, super::permissions::now_ms())
+            {
+                tracing::warn!(code = error.code(), "planner permission notice failed");
+            }
+        })
+        .await;
+    });
+}
+
 impl AppState {
     /// HS2-E16FWJ: show orchestrator requests that another process on this machine
     /// filed (a headless CLI, another server), and settle cards it answered, without
@@ -192,6 +214,10 @@ impl AppState {
                             break;
                         }
                         sync_waiting(&state).await;
+                        // HS2-REMFB3: the same local signal covers card and headless answers.
+                        // Settle the cards first, then notify exact eligible planners, outside
+                        // the permission-answer HTTP response and ordinary card queries.
+                        notify_planners(&state);
                     }
                     () = state.stopping() => break,
                 }

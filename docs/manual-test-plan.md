@@ -1903,6 +1903,15 @@ machines or a desktop notification and has not been run.
    first with a read-write device certificate and confirm each is refused.
 5. In a session launched by Hot Sheet, run `orchestration permission answer` and
    confirm `forbidden`; run `permission list` and `audit` and confirm they work.
+6. Start the planner in a disposable orchestration project with a target write that
+   asks a person (HS2-REMFB3). Let its turn finish while the request waits. Answer
+   Allow Once through the card and confirm the same planner receives the decision
+   notice, reads the current permission list and retries only the original
+   operation, without a new goal question or manual continuation. Repeat with a
+   Deny and confirm it reads the decision without retrying the denied operation.
+   Answer a request during an active turn and confirm the outstanding decision
+   reaches the planner at its safe point. Close the requesting planner before
+   answering another request and confirm a replacement does not receive its notice.
 
 ### Orchestration target declarations and bindings (HS2-4J6V46)
 
