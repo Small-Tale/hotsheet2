@@ -1653,7 +1653,9 @@ two projects through Minimize Tab in the shipped app, opens the submenu, picks a
 by pointer and another by keyboard (End, ArrowRight, ArrowDown, Enter), asserts the rail switches
 without restoring the tabs, and that restoring both removes the group. It captures the
 submenu at wide and medium widths and on return to wide, and checks that the phone Workspace
-Grid omits the rail (Chromium and WebKit, HS2-ZR6F77). The UX demo's
+Grid omits the rail (Chromium and WebKit, HS2-ZR6F77). HS2-7AGTRR establishes each theme and viewport
+capture with a fresh pointer-opened submenu after the previous popup closes and layout settles,
+then reopens the submenu before the independent pointer selection. The UX demo's
 TerminalTicketRail shows two minimized projects and `ux-demo.spec.ts` opens its submenu.
 HS2-RNW1YT covers the grid sidebar's Minimized Projects group: `project-minimization.test.ts`
 checks `partitionMinimizedProjects` (order, none, stale ids, restore, all minimized);

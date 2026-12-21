@@ -3,8 +3,9 @@ import { expect, type Page, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { openGlobalDashboard } from './global-dashboards';
 import { capabilities } from './mobile-project-fixture';
-import { phoneTopView } from './phone-stack';
+import { expectPhoneLayoutSettled, phoneTopView } from './phone-stack';
 import { mockProjectChannels } from './project-channels-fixture';
+import { waitForSettledMotion } from './settled-motion';
 
 // HS2-2609BW: the workspace grid ticket rail's project switcher lists open projects directly and
 // gathers minimized ones under a final Minimized Projects submenu. The shipped app restores four
@@ -181,27 +182,57 @@ test('HS2-2609BW the rail switcher gathers minimized projects under a Minimized 
   await expect(launch.locator('[data-lucide="cloud"]')).toBeVisible();
   await expect(beta.locator('.project-tab__work-count')).toHaveText('1');
 
+  // HS2-7AGTRR: a rail redraw can restore the top-level popup without its pointer-opened
+  // submenu. Each media/viewport scene establishes its own menu through the real controls.
+  const closeSwitcher = async () => {
+    if (await menu.isVisible()) await page.keyboard.press('Escape');
+    if (await menu.isVisible()) await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+  };
+  const prepareSubmenu = async () => {
+    await expect(switcher).toBeVisible();
+    await waitForSettledMotion(page);
+    // Reacquire the entire gesture if a late responsive redraw replaces the menu between
+    // hovering its parent and its child. Retrying only the child cannot reopen a closed submenu.
+    await expect(async () => {
+      // Sub-budget action cap (HS2-4DCFMG): bound each gesture attempt so toPass can reopen
+      // a replaced nested popup within the full capture preparation budget.
+      if (!(await menu.isVisible())) await trigger.click({ timeout: 2_000 });
+      if (!(await beta.isVisible())) await group.hover({ timeout: 2_000 });
+      await beta.hover({ timeout: 2_000 });
+      await expect(group).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
+      await expect(launch).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+  };
+  const changeScheme = async (colorScheme: 'light' | 'dark') => {
+    await closeSwitcher();
+    await page.emulateMedia({ colorScheme });
+    await expect
+      .poll(() => page.evaluate((scheme) => matchMedia(`(prefers-color-scheme: ${scheme})`).matches, colorScheme))
+      .toBe(true);
+    await waitForSettledMotion(page);
+  };
   const capture = async (name: string) => {
-    await beta.hover();
+    await prepareSubmenu();
     await page.screenshot({
       path: testInfo.outputPath(`HS2-2609BW-rail-switcher-${name}.png`),
       animations: 'disabled',
     });
   };
   await capture('wide-light');
-  await page.emulateMedia({ colorScheme: 'dark' });
+  await changeScheme('dark');
   await capture('wide-dark');
-  await page.emulateMedia({ colorScheme: 'light' });
+  await changeScheme('light');
   for (const [label, width] of [
     ['medium', 1100],
     ['phone', 900],
     ['wide-return', 1440],
   ] as const) {
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    await closeSwitcher();
     await page.setViewportSize({ width, height: 900 });
     // The phone Workspace Grid omits its ticket rail (HS2-AZTESX).
     if (label === 'phone') {
+      await expectPhoneLayoutSettled(page);
       await expect(phoneTopView(page)).toBeVisible();
       await expect(rail).toHaveCount(0);
       await page.screenshot({
@@ -210,15 +241,13 @@ test('HS2-2609BW the rail switcher gathers minimized projects under a Minimized 
       });
       continue;
     }
-    await expect(switcher).toBeVisible();
-    await trigger.click();
-    await group.hover();
-    await expect(beta).toBeVisible();
+    await expect(page.locator('.app-shell[data-mobile="false"]')).toBeVisible();
     await capture(label);
   }
-  await page.emulateMedia({ colorScheme: 'dark' });
+  await changeScheme('dark');
   await capture('wide-return-dark');
-  await page.emulateMedia({ colorScheme: 'light' });
+  await changeScheme('light');
+  await prepareSubmenu();
 
   // Pointer: picking a minimized project switches the rail to it without restoring its tab, as the
   // switcher always treated a minimized project.
