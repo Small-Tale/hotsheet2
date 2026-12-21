@@ -7,8 +7,8 @@
 //! device's client cert. Enrollment is manual — `issue_device` returns the device cert, its
 //! key, and the CA cert for the operator to copy to the device by hand; a `revoked`
 //! fingerprint list the verifier consults kills a lost device. [`pkcs12`] packages the same
-//! material as one password-protected `.p12` file (HS2-KQ8NEP); QR enrollment stays deferred
-//! pending HS2-KQ8NEP's design decision. This crate is **rcgen-only** (no rustls) so
+//! material as one password-protected `.p12` file (HS2-KQ8NEP). The server also uses
+//! [`enrollment`] to issue a package on one-time HTTPS redemption. This crate is **rcgen-only** (no rustls) so
 //! the CLI can issue certs without linking the server; the server layers the rustls verifier
 //! on top of what's here.
 //!
@@ -28,6 +28,7 @@ use rcgen::{
 };
 use sha2::{Digest, Sha256};
 
+pub mod enrollment;
 pub mod pkcs12;
 pub mod renewal;
 pub use pkcs12::{
@@ -73,6 +74,10 @@ pub enum TlsError {
         "the renewal for device {0} was already collected; run cert renew {0} to issue a fresh one (the unused one is revoked)"
     )]
     AlreadyCollected(String),
+    #[error("certificate package: {0}")]
+    Package(#[from] Pkcs12Error),
+    #[error("enrollment requires a read-only or read-write role")]
+    InvalidEnrollmentRole,
     #[error("ACL: {0}")]
     Acl(#[from] serde_json::Error),
 }

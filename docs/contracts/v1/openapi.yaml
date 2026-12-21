@@ -22774,6 +22774,85 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /remote-auth/owner/enrollment:
+    post:
+      operationId: start_device_enrollment
+      summary: Start a one-time initial mTLS device enrollment (HS2-KQ8NEP)
+      description:
+        Only the trusted host or a manager with the Host Access grant may start enrollment. A separate HTTPS listener
+        bound to a concrete signed host address serves one GET of the password-protected .p12. The URL and passphrase
+        are returned once and never cached. The main listener retains its configured authentication. An unredeemed link
+        issues no certificate and closes at expiry or cancellation.
+      security:
+        - HotsheetSecret: []
+        - RemoteSessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, role, ttl_seconds]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+                role:
+                  type: string
+                  enum: [read_only, read_write]
+                ttl_seconds:
+                  type: integer
+                  minimum: 1
+                  maximum: 600
+                host:
+                  type: string
+                  description: Concrete name or IP from the existing host certificate SANs.
+      responses:
+        '201':
+          description: The one-time link, passphrase and CA fingerprint. Cache-Control is no-store.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartedDeviceEnrollment'
+        default:
+          description:
+            Manager credential or host access missing, invalid name, role, TTL or host, certificate already issued,
+            active enrollment, TLS unavailable, or host stopping.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /remote-auth/owner/enrollment/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      operationId: cancel_device_enrollment
+      summary: Idempotently cancel an unredeemed enrollment (HS2-KQ8NEP)
+      description:
+        Requires the trusted host or a manager with Host Access. A redemption already in progress finishes its material
+        operation.
+      security:
+        - HotsheetSecret: []
+        - RemoteSessionCookie: []
+      responses:
+        '204':
+          description: Cancelled or already ended.
+        default:
+          description: Missing manager credentials or host access, or invalid enrollment id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
   /remote-auth/owner/host-certificate/renew:
     post:
       operationId: renew_host_certificate
@@ -24981,6 +25060,50 @@ components:
           type: string
         ca_pem:
           type: string
+    DeviceEnrollment:
+      type: object
+      required: [id, name, role, host, expires_at, phase]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum: [read_only, read_write]
+        host:
+          type: string
+        expires_at:
+          type: integer
+          format: int64
+          description: Unix seconds (the listener enforces the monotonic deadline).
+        phase:
+          type: string
+          enum: [ready, redeeming, downloaded, expired, cancelled, failed]
+      description: Secret-free status of the latest enrollment.
+    StartedDeviceEnrollment:
+      allOf:
+        - $ref: '#/components/schemas/DeviceEnrollment'
+        - type: object
+          required: [url, passphrase, ca_fingerprint, epoch]
+          properties:
+            url:
+              type: string
+              format: uri
+              description: HTTPS one-time URL with the CA fingerprint in the fragment. Treat as a secret.
+            passphrase:
+              type: string
+              description: The password for the .p12 package, shown only to the manager.
+            epoch:
+              type: string
+              description: Identity of the running host instance which created this enrollment.
+            revision:
+              type: integer
+              format: int64
+              description: Enrollment start cursor when the host device catalog is configured.
+            ca_fingerprint:
+              type: string
+              pattern: '^[a-f0-9]{64}$'
     RemoteDeviceList:
       type: object
       required:
@@ -25025,6 +25148,25 @@ components:
             $ref: '#/components/schemas/CertificateInfo'
         host_certificate:
           $ref: '#/components/schemas/HostCertificateInfo'
+        enrollment_hosts:
+          description:
+            HS2-KQ8NEP concrete signed host names and IPs. Present for a local-grant manager with initialized TLS
+            material.
+          type: array
+          items:
+            type: string
+        enrollment_epoch:
+          type: string
+          description: Running host instance identity for the local-grant enrollment snapshot.
+        enrollment:
+          $ref: '#/components/schemas/DeviceEnrollment'
+        enrollment_history:
+          description:
+            Up to eight previous terminal enrollments in this host instance, identified by exact id. No credentials.
+          type: array
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/DeviceEnrollment'
     NoteDoctorFinding:
       type: object
       required:

@@ -634,3 +634,163 @@ describe('HS2-KQ8NEP Download Renewal… with a .p12 choice', () => {
     expect(renewalFileName('attachment; filename="synthetic-renewal.p12"', 'synthetic')).toBe('synthetic-renewal.json');
   });
 });
+
+describe('HS2-KQ8NEP one-time device enrollment', () => {
+  const draft = { name: 'synthetic-phone', role: 'read_only' as const, host: '127.0.0.1' };
+  const view = { ...draft, id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', expires_at: 600, phase: 'ready' as const };
+  const fingerprint = 'a'.repeat(64),
+    url = `https://127.0.0.1:12345/enroll/${'A'.repeat(43)}#ca-sha256=${fingerprint}`,
+    passphrase = 'synthetic-only-passphrase';
+  const epoch = 'synthetic-enrollment-epoch';
+  const answer = { ...view, url, passphrase, ca_fingerprint: fingerprint, epoch, revision: 2 };
+  const snapshot = (revision: number, enrollment?: unknown, extra: Record<string, unknown> = {}) =>
+    list(revision, {
+      enrollment_hosts: ['localhost', '127.0.0.1'],
+      enrollment_epoch: epoch,
+      ...(enrollment ? { enrollment } : {}),
+      ...extra,
+    });
+
+  it('creates one explicit enrollment, forgets the link on redemption and keeps the passphrase until Done', async () => {
+    const host = scriptedHost(),
+      copy = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    const devices = createRemoteDevices({ request: host.request, canManage: () => true, copy });
+    devices.start();
+    defined(await host.next()).answer(Response.json(snapshot(1)));
+    const poll = defined(await host.next());
+    devices.openEnrollment();
+    devices.editEnrollment(draft);
+    const start = devices.confirmEnrollment(draft),
+      call = defined(await host.next());
+    expect(call.path).toBe(`${REMOTE_DEVICES_PATH}/enrollment`);
+    expect(call.body).toEqual({ ...draft, ttl_seconds: 600 });
+    expect(await devices.confirmEnrollment(draft)).toBe(false);
+    call.answer(Response.json(answer, { status: 201 }));
+    expect(await start).toBe(true);
+    expect(devices.enrollment.value?.url === url).toBe(true);
+    expect(await devices.copyEnrollmentValue('url')).toBe(true);
+    expect(copy).toHaveBeenCalledOnce();
+    poll.answer(Response.json(snapshot(2, { ...view, phase: 'redeeming' })));
+    const next = defined(await host.next());
+    expect(devices.enrollment.value?.url).toBeUndefined();
+    expect(await devices.copyEnrollmentValue('url')).toBe(false);
+    next.answer(Response.json(snapshot(3, { ...view, phase: 'downloaded' })));
+    await host.next();
+    expect(devices.enrollment.value?.view?.phase).toBe('downloaded');
+    expect(devices.enrollment.value?.passphrase === passphrase).toBe(true);
+    expect(await devices.copyEnrollmentValue('passphrase')).toBe(true);
+    devices.closeEnrollment();
+    expect(devices.enrollment.value).toBeUndefined();
+    expect(await devices.copyEnrollmentValue('passphrase')).toBe(false);
+    expect(host.calls.filter((call) => call.method === 'DELETE')).toHaveLength(0);
+    devices.stop();
+  });
+
+  it('uses exact terminal history and the receipt cursor, clears ambiguous replacement/restart even when a name and role are reused', async () => {
+    for (const outcome of ['downloaded', 'cancelled', 'restarted'] as const) {
+      const host = scriptedHost(),
+        devices = createRemoteDevices({ request: host.request, canManage: () => true });
+      devices.start();
+      defined(await host.next()).answer(Response.json(snapshot(1)));
+      const poll = defined(await host.next());
+      devices.openEnrollment();
+      devices.editEnrollment(draft);
+      const start = devices.confirmEnrollment(draft),
+        call = defined(await host.next());
+      // A repeated browser change while submitting must not replace the input object or cancel its answer.
+      devices.editEnrollment(draft);
+      call.answer(Response.json({ ...answer, revision: 4 }, { status: 201 }));
+      await start;
+      expect(devices.enrollment.value?.url === url).toBe(true);
+      poll.answer(Response.json(snapshot(2, { ...view, id: 'old-enrollment' })));
+      const next = defined(await host.next());
+      expect(devices.enrollment.value?.url === url).toBe(true);
+      // A different enrollment can issue a certificate with the very same name and role. Only
+      // the previous enrollment's exact terminal status permits retaining the old passphrase.
+      const certificates = [
+        {
+          name: draft.name,
+          fingerprint: 'synthetic-fingerprint',
+          role: draft.role,
+          issued_at: 1,
+          expires_at: 90,
+          state: 'ok',
+        },
+      ];
+      const result =
+        outcome === 'restarted'
+          ? snapshot(1, undefined, { enrollment_epoch: 'restarted', certificates })
+          : snapshot(
+              5,
+              { ...view, id: 'new-enrollment' },
+              { certificates, enrollment_history: [{ ...view, phase: outcome }] },
+            );
+      next.answer(Response.json(result));
+      await host.next();
+      expect(devices.enrollment.value?.url).toBeUndefined();
+      expect(devices.enrollment.value?.passphrase === passphrase).toBe(outcome === 'downloaded');
+      if (outcome === 'restarted') expect(devices.enrollment.value?.unavailable).toBe(true);
+      else expect(devices.enrollment.value?.view?.phase).toBe(outcome);
+      devices.closeEnrollment();
+      expect(host.calls.filter((call) => call.method === 'DELETE')).toHaveLength(0);
+      devices.stop();
+    }
+  });
+
+  it('cancels a late start answer after close and leaves external enrollment alone unless explicitly cancelled', async () => {
+    const host = scriptedHost(),
+      devices = createRemoteDevices({ request: host.request, canManage: () => true });
+    devices.start();
+    defined(await host.next()).answer(Response.json(snapshot(1)));
+    const poll = defined(await host.next());
+    devices.openEnrollment();
+    devices.editEnrollment(draft);
+    const start = devices.confirmEnrollment(draft),
+      call = defined(await host.next());
+    devices.closeEnrollment();
+    call.answer(Response.json(answer, { status: 201 }));
+    const cancel = defined(await host.next());
+    expect(cancel.method).toBe('DELETE');
+    expect(cancel.path).toBe(`${REMOTE_DEVICES_PATH}/enrollment/${view.id}`);
+    cancel.answer(new Response(null, { status: 204 }));
+    await start;
+    expect(devices.enrollment.value).toBeUndefined();
+    poll.answer(Response.json(snapshot(2, view)));
+    await host.next();
+    devices.openEnrollment();
+    expect(devices.enrollment.value?.view?.id).toBe(view.id);
+    expect(devices.enrollment.value?.url).toBeUndefined();
+    devices.closeEnrollment(false);
+    expect(host.calls.filter((call) => call.method === 'DELETE')).toHaveLength(1);
+    devices.openEnrollment();
+    devices.closeEnrollment();
+    const explicit = defined(await host.next());
+    expect(explicit.method).toBe('DELETE');
+    explicit.answer(new Response(null, { status: 204 }));
+    devices.stop();
+  });
+
+  it('drops all ephemeral values when an enrollment expires or host access disappears', async () => {
+    const host = scriptedHost(),
+      devices = createRemoteDevices({ request: host.request, canManage: () => true });
+    devices.start();
+    defined(await host.next()).answer(Response.json(snapshot(1)));
+    const poll = defined(await host.next());
+    devices.openEnrollment();
+    devices.editEnrollment(draft);
+    const start = devices.confirmEnrollment(draft);
+    defined(await host.next()).answer(Response.json(answer, { status: 201 }));
+    await start;
+    poll.answer(Response.json(snapshot(2, { ...view, phase: 'expired' })));
+    const next = defined(await host.next());
+    expect(devices.enrollment.value?.view?.phase).toBe('expired');
+    expect(devices.enrollment.value?.url).toBeUndefined();
+    expect(devices.enrollment.value?.passphrase).toBeUndefined();
+    next.answer(Response.json(list(3, { manager: { local: false } })));
+    await host.next();
+    expect(devices.enrollment.value).toBeUndefined();
+    devices.openEnrollment();
+    expect(devices.enrollment.value).toBeUndefined();
+    devices.stop();
+  });
+});

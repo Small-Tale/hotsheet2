@@ -1,6 +1,6 @@
 //! HS2-KQ8NEP: real CLI coverage of `cert issue|renew|export --p12`: password sources, the
 //! generated passphrase printed once, private never-overwritten files, and the one-time export
-//! shared with `--bundle`.
+//! shared with `--bundle`, and the one-time enrollment owner API CLI.
 
 #[path = "../../test-support/coverage_profile.rs"]
 mod coverage_profile;
@@ -385,4 +385,230 @@ fn hs2_kq8nep_a_bundle_export_consumes_the_p12_export() {
         .failure()
         .stderr(predicate::str::contains("already exported"));
     assert!(!p12.exists());
+}
+
+#[test]
+fn hs2_kq8nep_enrollment_validates_role_and_ttl_before_finding_a_host() {
+    let fixture = Fixture::new();
+    for ttl in ["0s", "500ms", "1500ms", "601s", "11m"] {
+        fixture
+            .cert(&["enroll", "tablet", "--role", "read-only", "--ttl", ttl])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(
+                "between 1s and 10m in whole seconds",
+            ));
+    }
+    fixture
+        .cert(&["enroll", "tablet", "--role", "deny"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("invalid value"));
+    fixture
+        .cert(&["enroll", "tablet"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--role"));
+    fixture
+        .cert(&["enroll", "tablet", "--role", "read-only", "--ttl", "10m"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("no running Hot Sheet host found"));
+    fixture
+        .cert(&["cancel-enrollment", "01MA8FACS1WGDGA15Z735E48YW"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("no running Hot Sheet host found"));
+    let machine = hotsheet_cli::external_launch::machine_host_store(fixture.home.path());
+    for store in [fixture.store.path(), machine.as_path()] {
+        assert!(!hotsheet_cli::external_launch::instance_path(fixture.home.path(), store).exists());
+    }
+}
+
+#[test]
+fn hs2_kq8nep_enrollment_uses_the_project_host_once_and_cancels_idempotently() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    let fixture = Fixture::new();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let machine = hotsheet_cli::external_launch::machine_host_store(fixture.home.path());
+    std::fs::create_dir_all(&machine).unwrap();
+    // Both anchors are live; the current project's instance must win, including its secret.
+    for (store, secret) in [
+        (fixture.store.path(), "synthetic-project-secret"),
+        (machine.as_path(), "synthetic-other-secret"),
+    ] {
+        let instance = hotsheet_cli::external_launch::instance_path(fixture.home.path(), store);
+        std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
+        std::fs::write(
+            instance,
+            serde_json::json!({
+                "pid": std::process::id(),
+                "url": url,
+                "secret": secret,
+                "store_path": hotsheet_sync::paths::canonicalize(store).unwrap(),
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+
+    let id = "01MA8FACS1WGDGA15Z735E48YW";
+    let first = serde_json::json!({
+        "id": id,
+        "name": "tablet",
+        "role": "read_only",
+        "expires_at": 1893456000,
+        "phase": "ready",
+        "epoch": "01MA8FACS1WGDGA15Z735E48YZ",
+        "revision": 1893456000000_i64,
+        "host": "site.local",
+        "url": "https://site.local:12345/enroll/synthetic-once-a#ca-sha256=aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899",
+        "passphrase": "synthetic once passphrase a",
+        "ca_fingerprint": "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899",
+    });
+    let second = serde_json::json!({
+        "id": "01MA8FACS1WGDGA15Z735E48YX",
+        "name": "phone",
+        "role": "read_write",
+        "expires_at": 1893456600,
+        "phase": "ready",
+        "epoch": "01MA8FACS1WGDGA15Z735E48YZ",
+        "revision": 1893456000000_i64,
+        "host": "192.0.2.1",
+        "url": "https://192.0.2.1:12345/enroll/synthetic-once-b#ca-sha256=aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899",
+        "passphrase": "synthetic once passphrase b",
+        "ca_fingerprint": "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899",
+    });
+    let delete = format!("DELETE /remote-auth/owner/enrollment/{id} HTTP/1.1");
+    let requests = [
+        (
+            "POST /remote-auth/owner/enrollment HTTP/1.1".to_owned(),
+            Some(
+                serde_json::json!({"name":"tablet", "role":"read_only", "ttl_seconds":1, "host":"site.local"}),
+            ),
+            "201 Created",
+            Some(first.clone()),
+        ),
+        (
+            "POST /remote-auth/owner/enrollment HTTP/1.1".to_owned(),
+            Some(serde_json::json!({"name":"phone", "role":"read_write", "ttl_seconds":600})),
+            "201 Created",
+            Some(second.clone()),
+        ),
+        (delete.clone(), None, "204 No Content", None),
+        (delete, None, "204 No Content", None),
+        (
+            "POST /remote-auth/owner/enrollment HTTP/1.1".to_owned(),
+            Some(
+                serde_json::json!({"name":"unreachable", "role":"read_only", "ttl_seconds":60, "host":"unreachable.invalid"}),
+            ),
+            "400 Bad Request",
+            Some(serde_json::json!({"error":"choose a host name or IP from the host certificate"})),
+        ),
+    ];
+    let server = std::thread::spawn(move || {
+        for (request_line, expected_body, status, response) in requests {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line.trim_end(), request_line);
+            let mut length = 0;
+            let mut authorized = false;
+            loop {
+                line.clear();
+                assert_ne!(
+                    reader.read_line(&mut line).unwrap(),
+                    0,
+                    "incomplete request headers"
+                );
+                if line.trim().is_empty() {
+                    break;
+                }
+                let (header, value) = line.split_once(':').unwrap();
+                if header.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse().unwrap();
+                } else if header.eq_ignore_ascii_case("x-hotsheet-secret") {
+                    authorized = value.trim() == "synthetic-project-secret";
+                }
+            }
+            assert!(authorized, "the selected project's instance secret is sent");
+            let mut bytes = vec![0; length];
+            reader.read_exact(&mut bytes).unwrap();
+            let body = (!bytes.is_empty())
+                .then(|| serde_json::from_slice::<serde_json::Value>(&bytes).unwrap());
+            assert_eq!(body, expected_body);
+            let bytes = response
+                .map(|value| serde_json::to_vec(&value).unwrap())
+                .unwrap_or_default();
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len(),
+            )
+            .unwrap();
+            reader.get_mut().write_all(&bytes).unwrap();
+        }
+    });
+
+    for (args, expected) in [
+        (
+            &[
+                "enroll",
+                "tablet",
+                "--role",
+                "read-only",
+                "--ttl",
+                "1s",
+                "--host",
+                "site.local",
+            ][..],
+            first,
+        ),
+        (&["enroll", "phone", "--role", "read-write"][..], second),
+    ] {
+        let output = fixture.cert(args).output().unwrap();
+        assert_eq!(json(&output), expected);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        for field in ["url", "passphrase"] {
+            let secret = expected[field].as_str().unwrap();
+            assert_eq!(stdout.matches(secret).count(), 1);
+            assert!(!stderr.contains(secret));
+        }
+        assert!(!stdout.contains("synthetic-project-secret"));
+        assert!(!stderr.contains("synthetic-project-secret"));
+    }
+    for _ in 0..2 {
+        fixture
+            .cert(&["cancel-enrollment", id])
+            .assert()
+            .success()
+            .stdout(predicate::str::is_empty());
+    }
+    fixture
+        .cert(&[
+            "enroll",
+            "unreachable",
+            "--role",
+            "read-only",
+            "--ttl",
+            "1m",
+            "--host",
+            "unreachable.invalid",
+        ])
+        .assert()
+        .failure()
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains(
+            "choose a host name or IP from the host certificate",
+        ));
+    server.join().unwrap();
 }

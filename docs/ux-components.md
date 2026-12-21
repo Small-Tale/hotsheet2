@@ -2602,7 +2602,8 @@ synthetic data.
   Download Renewal… and a browser's `DeviceCertificateDialog` both compose
   `CertificatePackageDialog`, which shows a one-time `.p12` passphrase (HS2-KQ8NEP, HS2-9RNVS5).
   `DeviceCertificateBanner` shows this browser's own mTLS certificate reminder, request and
-  download states (HS2-9RNVS5). QR enrollment is **planned**.
+  download states (HS2-9RNVS5). `DeviceEnrollmentDialog` composes the Add Device form, one-time QR,
+  passphrase, and enrollment states (HS2-KQ8NEP).
   See [remote access requirements](08-distributed-and-remote.md).
 
 ### 8.3 Settings

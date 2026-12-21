@@ -452,7 +452,12 @@ export const demoCatalog: DemoCategory[] = [
       cataloged('notification-settings', ['notification-channel-dialog', 'notification-rule-dialog']),
       cataloged('notification-channel-dialog'),
       cataloged('notification-rule-dialog'),
-      cataloged('remote-devices-settings', ['list-action-row', 'certificate-package-dialog']),
+      cataloged('remote-devices-settings', [
+        'list-action-row',
+        'certificate-package-dialog',
+        'device-enrollment-dialog',
+      ]),
+      cataloged('device-enrollment-dialog', ['surface-scaffold', 'text-field']),
       cataloged('certificate-package-dialog', ['surface-scaffold', 'text-field']),
       cataloged('device-certificate-dialog', ['certificate-package-dialog']),
       cataloged('project-general-settings', ['select']),

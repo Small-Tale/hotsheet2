@@ -1,6 +1,7 @@
 import '@kerfjs/ui/foundation.css';
 import '@kerfjs/ui/webawesome.css';
 import '@awesome.me/webawesome/dist/components/button/button.js';
+import '@awesome.me/webawesome/dist/components/qr-code/qr-code.js';
 import '@awesome.me/webawesome/dist/components/checkbox/checkbox.js';
 // Kerf's Catalog composes a Workbench of Panes, Toolbars, and Lists and owns only its stage CSS, so
 // the demo loads each composed primitive's stylesheet (Kerf 5.0.0-beta.55).

@@ -706,6 +706,31 @@ pub fn set_device_role_seeded(
     })
 }
 
+/// The explicit ACL a local manager adopts, preserving existing legacy grants.
+/// Call under the TLS material lock before changing the recorded certificates.
+pub(crate) fn seeded_acl(paths: &Paths, now: i64) -> Result<DeviceAcl, TlsError> {
+    if let Some(acl) = load_acl(paths)? {
+        return Ok(acl);
+    }
+    let mut acl = DeviceAcl::default();
+    let renewals = load(paths)?;
+    for info in list_certificates(paths, now)? {
+        if info.state == CertificateState::Revoked {
+            continue;
+        }
+        acl.devices.insert(info.fingerprint, DeviceRole::ReadWrite);
+        if let Some(approved) = renewals
+            .devices
+            .get(&info.name)
+            .and_then(|renewal| renewal.approved.as_ref())
+        {
+            acl.devices
+                .insert(approved.old_fingerprint.clone(), DeviceRole::ReadWrite);
+        }
+    }
+    Ok(acl)
+}
+
 fn set_device_role_seeded_unlocked(
     paths: &Paths,
     name: &str,
@@ -713,23 +738,7 @@ fn set_device_role_seeded_unlocked(
     now: i64,
 ) -> Result<String, TlsError> {
     if load_acl(paths)?.is_none() {
-        let mut acl = DeviceAcl::default();
-        let renewals = load(paths)?;
-        for info in list_certificates(paths, now)? {
-            if info.state == CertificateState::Revoked {
-                continue;
-            }
-            acl.devices.insert(info.fingerprint, DeviceRole::ReadWrite);
-            if let Some(approved) = renewals
-                .devices
-                .get(&info.name)
-                .and_then(|renewal| renewal.approved.as_ref())
-            {
-                acl.devices
-                    .insert(approved.old_fingerprint.clone(), DeviceRole::ReadWrite);
-            }
-        }
-        save_acl(paths, &acl)?;
+        save_acl(paths, &seeded_acl(paths, now)?)?;
     }
     let fingerprint = crate::set_device_role(paths, name, role)?;
     // Mid-renewal the device still uses its older leaf: give it the same role.

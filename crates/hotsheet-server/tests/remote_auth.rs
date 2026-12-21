@@ -2460,3 +2460,112 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     }
     out
 }
+
+#[tokio::test]
+async fn hs2_kq8nep_initial_enrollment_requires_host_access_and_csrf() {
+    let (dir, state) = fixture();
+    let tls = hotsheet_tls::Paths::at(dir.path().join("tls"));
+    hotsheet_tls::init_ca(&tls, &[]).unwrap();
+    let router = app(state.with_tls_dir(&tls.dir));
+    let (admin, admin_csrf, _) = paired(
+        &router,
+        "Synthetic admin",
+        json!({"role":"read_write","admin":true}),
+    )
+    .await;
+    let (host, host_csrf, _) = paired(
+        &router,
+        "Synthetic local admin",
+        json!({"role":"read_write","admin":true,"local":true}),
+    )
+    .await;
+    let route = "/remote-auth/owner/enrollment";
+    let body =
+        json!({"name":"synthetic-phone","role":"read_only","ttl_seconds":60,"host":"127.0.0.1"});
+    let denied = router
+        .clone()
+        .oneshot(request(
+            "POST",
+            route,
+            Some(body.clone()),
+            Some(&admin),
+            Some(&admin_csrf),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json_body(denied).await["code"], "host_access_required");
+    let denied = router
+        .clone()
+        .oneshot(request(
+            "POST",
+            route,
+            Some(body.clone()),
+            Some(&host),
+            None,
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    let started = router
+        .clone()
+        .oneshot(request(
+            "POST",
+            route,
+            Some(body),
+            Some(&host),
+            Some(&host_csrf),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(started.status(), StatusCode::CREATED);
+    let started = json_body(started).await;
+    let cancel = format!("{route}/{}", started["id"].as_str().unwrap());
+    let admin_list = router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/remote-auth/owner",
+            None,
+            Some(&admin),
+            None,
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(admin_list.status(), StatusCode::OK);
+    let admin_list = json_body(admin_list).await;
+    assert!(admin_list.get("enrollment").is_none());
+    assert!(admin_list.get("enrollment_hosts").is_none());
+    assert!(admin_list.get("enrollment_epoch").is_none());
+    assert!(admin_list.get("enrollment_history").is_none());
+    let denied = router
+        .clone()
+        .oneshot(request(
+            "DELETE",
+            &cancel,
+            None,
+            Some(&admin),
+            Some(&admin_csrf),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    let cancelled = router
+        .oneshot(request(
+            "DELETE",
+            &cancel,
+            None,
+            Some(&host),
+            Some(&host_csrf),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(cancelled.status(), StatusCode::NO_CONTENT);
+    assert!(hotsheet_tls::enrollment::check_name(&tls, "synthetic-phone").is_ok());
+}

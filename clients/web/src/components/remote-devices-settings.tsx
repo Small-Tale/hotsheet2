@@ -18,6 +18,7 @@ import {
   MonitorSmartphone,
   MoreHorizontal,
   Pencil,
+  Plus,
   RefreshCw,
   Server,
   ShieldCheck,
@@ -25,6 +26,8 @@ import {
 } from 'lucide';
 
 import {
+  DEVICE_ENROLLMENT_ID,
+  type EnrollmentDialog,
   HOST_CERTIFICATE_ID,
   type RemoteDevicesState,
   type RenewalDownloadDialog,
@@ -48,6 +51,7 @@ import {
   remoteDeviceSummary,
 } from '../remote-devices-model';
 import { CertificatePackageDialog } from './certificate-package-dialog';
+import { DeviceEnrollmentDialog } from './device-enrollment-dialog';
 
 export interface RemoteDevicesSettingsProps {
   state?: RemoteDevicesState;
@@ -63,6 +67,7 @@ export interface RemoteDevicesSettingsProps {
   formatTime?: (seconds: number) => string;
   /** HS2-KQ8NEP: the open Download Renewal… dialog, with a `.p12` passphrase once downloaded. */
   renewalDownload?: RenewalDownloadDialog;
+  enrollment?: EnrollmentDialog;
 }
 
 const ACTIONS = NOTIFICATIONS_AND_LINKS_ACTIONS;
@@ -310,6 +315,7 @@ export function RemoteDevicesSettings({
   busy = [],
   formatTime = deviceTime,
   renewalDownload,
+  enrollment,
 }: RemoteDevicesSettingsProps) {
   const loading = !list && state !== 'forbidden',
     pending = list?.pending ?? [],
@@ -483,7 +489,22 @@ export function RemoteDevicesSettings({
             </List>
             {list?.host_certificate || list?.certificates ? (
               <List gap="xs">
-                <ListHeader label="Certificates" />
+                {list.manager.local && list.enrollment_hosts?.length ? (
+                  <ListHeader
+                    label="Certificates"
+                    action={ACTIONS.openDeviceEnrollment.value}
+                    actionLabel="Add Device…"
+                    actionIcon={<LucideIcon icon={Plus} name="plus" />}
+                    status={
+                      list.enrollment?.phase === 'ready' || list.enrollment?.phase === 'redeeming'
+                        ? 'Enrollment Active'
+                        : undefined
+                    }
+                    actionDisabled={busy.includes(DEVICE_ENROLLMENT_ID)}
+                  />
+                ) : (
+                  <ListHeader label="Certificates" />
+                )}
                 <List gap={rem(0.125)}>
                   {list.host_certificate ? hostCertificateRow(list.host_certificate, busy, formatTime) : null}
                   {(list.certificates ?? []).map((certificate) =>
@@ -496,6 +517,15 @@ export function RemoteDevicesSettings({
         )}
       </List>
       {renewalDownload ? renewalDownloadDialog(renewalDownload, busy, writeError) : null}
+      {enrollment ? (
+        <DeviceEnrollmentDialog
+          dialog={enrollment}
+          hosts={list?.enrollment_hosts ?? []}
+          busy={busy.includes(DEVICE_ENROLLMENT_ID)}
+          error={writeError}
+          formatTime={formatTime}
+        />
+      ) : null}
     </div>
   );
 }

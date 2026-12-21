@@ -74,6 +74,7 @@ pub mod notifications;
 mod provider_webhooks;
 mod remote_change_runtime;
 // HS2-H1CSSN: the owner of this server's orchestration loops and threads.
+mod enrollment;
 pub mod orchestration_tasks;
 mod presence;
 pub mod project_activity;
@@ -345,6 +346,7 @@ pub struct AppState {
     remote_auth: Option<remote_auth::RemoteAuth>,
     /// HS2-MSXYJN: the mTLS material directory; `None` means the primary store's own.
     tls_dir: Option<std::path::PathBuf>,
+    enrollment: Arc<enrollment::Manager>,
     events: broadcast::Sender<ChangeEvent>,
     index: Arc<Mutex<Index>>,
     /// The primary store's stat-validated corrupt-ticket cache (HS2-KYSBT2), shared with
@@ -796,6 +798,7 @@ impl AppState {
             token_failures: Arc::default(),
             remote_auth: None,
             tls_dir: None,
+            enrollment: Arc::default(),
             events,
             index,
             corrupt,
@@ -3642,6 +3645,11 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/remote-auth/owner/certificates/{name}/export-p12",
             post(routes::certificates::owner_export_p12),
+        )
+        .route("/remote-auth/owner/enrollment", post(enrollment::start))
+        .route(
+            "/remote-auth/owner/enrollment/{id}",
+            axum::routing::delete(enrollment::cancel),
         )
         .route(
             "/remote-auth/owner/host-certificate/renew",

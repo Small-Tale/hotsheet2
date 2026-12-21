@@ -6,8 +6,10 @@ import { errorText } from '../json-value';
 import { bridgeErrorMessage } from '../local-bridge-client';
 import { remoteAuthAccessDenied } from '../remote-auth-client';
 import {
+  type DeviceEnrollment,
   parseP12Export,
   parseRemoteDeviceList,
+  parseStartedEnrollment,
   type RemoteDeviceChange,
   type RemoteDeviceList,
   type RemoteDeviceRole,
@@ -43,6 +45,37 @@ export interface RenewalDownloadDialog {
   format: RenewalDownloadFormat;
   /** The downloaded `.p12` file's name and its passphrase, once the host answered. */
   downloaded?: { fileName: string; passphrase: string };
+}
+
+export const DEVICE_ENROLLMENT_ID = 'device-enrollment';
+
+export interface EnrollmentDraft {
+  name: string;
+  role: RemoteDeviceRole;
+  host: string;
+}
+
+export interface EnrollmentDialog {
+  draft: EnrollmentDraft;
+  view?: DeviceEnrollment;
+  /** Secrets remain only in the dialog which started enrollment. After redemption retain the
+   * passphrase until Done, so the phone can import its newly downloaded file. */
+  url?: string;
+  passphrase?: string;
+  caFingerprint?: string;
+  owned?: boolean;
+  /** The start receipt establishes which server and list cursor can supersede this view. */
+  epoch?: string;
+  serverId?: string;
+  receiptRevision?: number;
+  receiptReadGeneration?: number;
+  unavailable?: boolean;
+}
+
+const activeEnrollment = (view?: DeviceEnrollment) => view?.phase === 'ready' || view?.phase === 'redeeming';
+
+function defaultEnrollmentHost(hosts: readonly string[]): string {
+  return hosts.find((host) => host !== 'localhost' && !host.startsWith('127.') && host !== '::1') ?? hosts[0] ?? '';
 }
 
 /** Decode standard base64 into bytes; refuses anything else (HS2-KQ8NEP). */
@@ -117,13 +150,17 @@ export function createRemoteDevices(
     readError = signal(''),
     writeError = signal(''),
     busy = signal<readonly string[]>([]),
-    renewalDownload = signal<RenewalDownloadDialog | undefined>(undefined);
+    renewalDownload = signal<RenewalDownloadDialog | undefined>(undefined),
+    enrollment = signal<EnrollmentDialog | undefined>(undefined);
+  let enrollmentDialog: EnrollmentDialog | undefined;
+  let readGeneration = 0;
   let running: AbortController | undefined;
   // A plain mirror of `list`: `start` runs inside the runtime's category effect, which must not
   // subscribe to every list update.
   let current: RemoteDeviceList | undefined;
 
   async function read(path: string, abort: AbortSignal): Promise<'ok' | 'forbidden' | 'failed' | 'aborted'> {
+    const generation = ++readGeneration;
     try {
       const response = await request(path, { credentials: 'same-origin', signal: abort });
       if (remoteAuthAccessDenied(response.status)) return 'forbidden';
@@ -133,6 +170,7 @@ export function createRemoteDevices(
       if (abort.aborted) return 'aborted';
       current = next;
       list.value = next;
+      observeEnrollment(next, generation);
       state.value = 'ready';
       readError.value = '';
       return 'ok';
@@ -172,6 +210,7 @@ export function createRemoteDevices(
     current = undefined;
     list.value = undefined;
     state.value = 'forbidden';
+    setEnrollment(undefined);
   }
 
   /** Begin following the list when the category shows; a second call keeps the running poll. Each call
@@ -193,6 +232,7 @@ export function createRemoteDevices(
     running = undefined;
     // HS2-KQ8NEP: leaving the category closes Download Renewal… and forgets any passphrase.
     renewalDownload.value = undefined;
+    closeEnrollment(false);
     // Written, never read: this runs inside the runtime's category effect.
     state.value = current ? 'ready' : 'idle';
   }
@@ -297,6 +337,149 @@ export function createRemoteDevices(
     );
   }
 
+  function setEnrollment(dialog: EnrollmentDialog | undefined) {
+    enrollmentDialog = dialog;
+    enrollment.value = dialog;
+  }
+
+  function observeEnrollment(next: RemoteDeviceList, generation: number) {
+    const dialog = enrollmentDialog;
+    if (!next.manager.local) {
+      setEnrollment(undefined);
+      return;
+    }
+    if (!dialog?.view) return;
+    const previous = dialog.view;
+    const differentHost = dialog.serverId !== next.server_id;
+    const differentEpoch = dialog.epoch !== next.enrollment_epoch;
+    // The outstanding long poll can predate the POST response or even belong to the host
+    // before a restart. A subsequent read establishes the authoritative epoch.
+    if (differentHost || differentEpoch) {
+      if (generation <= (dialog.receiptReadGeneration ?? 0)) return;
+    } else if (next.revision < (dialog.receiptRevision ?? 0) && next.enrollment?.id !== dialog.view.id) return;
+    if (differentHost) {
+      setEnrollment(undefined);
+      return;
+    }
+    if (dialog.unavailable || !activeEnrollment(previous)) return;
+    const view =
+      next.enrollment?.id === previous.id
+        ? next.enrollment
+        : next.enrollment_history?.find((entry) => entry.id === previous.id);
+    if (differentEpoch || !view) {
+      // An unknown or restarted enrollment cannot establish that this particular package was
+      // issued. Do not infer identity or retain an old passphrase from a reused name and role.
+      setEnrollment({ ...dialog, unavailable: true, url: undefined, caFingerprint: undefined, passphrase: undefined });
+      return;
+    }
+    if (view.phase === dialog.view.phase || view.phase === 'ready') return;
+    if (view.phase === 'redeeming' || view.phase === 'downloaded') {
+      setEnrollment({ ...dialog, view, url: undefined });
+    } else {
+      setEnrollment({ ...dialog, view, url: undefined, passphrase: undefined, caFingerprint: undefined });
+    }
+  }
+
+  function openEnrollment() {
+    const hosts = current?.enrollment_hosts;
+    if (!current?.manager.local || !hosts?.length) return;
+    writeError.value = '';
+    const view = current.enrollment;
+    setEnrollment(
+      activeEnrollment(view) && view
+        ? {
+            draft: { name: view.name, role: view.role, host: view.host },
+            view,
+            epoch: current.enrollment_epoch,
+            serverId: current.server_id,
+            receiptRevision: current.revision,
+          }
+        : {
+            draft: { name: '', role: 'read_only', host: defaultEnrollmentHost(hosts) },
+          },
+    );
+  }
+
+  function editEnrollment(draft: EnrollmentDraft) {
+    const dialog = enrollmentDialog;
+    if (!dialog || dialog.view || busy.value.includes(DEVICE_ENROLLMENT_ID)) return;
+    if (dialog.draft.name === draft.name && dialog.draft.role === draft.role && dialog.draft.host === draft.host)
+      return;
+    setEnrollment({ ...dialog, draft });
+  }
+
+  async function cancelEnrollment(id: string) {
+    try {
+      await send(`${REMOTE_DEVICES_PATH}/enrollment/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        cache: 'no-store',
+      });
+      return true;
+    } catch (reason) {
+      const message = errorText(reason);
+      writeError.value = message;
+      dependencies.showToast?.(`Could not cancel enrollment. ${message}`);
+      return false;
+    }
+  }
+
+  /** A closed form never reveals a late answer. Cancel an owned unredeemed link when leaving
+   * Settings; an enrollment started by the CLI or another manager needs explicit cancellation. */
+  function closeEnrollment(explicit = true) {
+    const dialog = enrollmentDialog;
+    setEnrollment(undefined);
+    if (dialog?.view?.phase === 'ready' && !dialog.unavailable && (dialog.owned || explicit))
+      void cancelEnrollment(dialog.view.id);
+  }
+
+  async function confirmEnrollment(draft: EnrollmentDraft) {
+    const dialog = enrollmentDialog;
+    if (!dialog || dialog.view || !current?.manager.local) return false;
+    const serverId = current.server_id;
+    return run(DEVICE_ENROLLMENT_ID, 'Could not start device enrollment.', async () => {
+      const response = await send(`${REMOTE_DEVICES_PATH}/enrollment`, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...draft, ttl_seconds: 600 }),
+      });
+      const answer = parseStartedEnrollment(await response.json().catch(() => undefined));
+      if (enrollmentDialog !== dialog) {
+        await cancelEnrollment(answer.id);
+        return;
+      }
+      const { url, passphrase, ca_fingerprint, epoch, revision, ...view } = answer;
+      setEnrollment({
+        draft,
+        view,
+        url,
+        passphrase,
+        caFingerprint: ca_fingerprint,
+        owned: true,
+        epoch,
+        serverId,
+        receiptRevision: revision,
+        receiptReadGeneration: readGeneration,
+      });
+      if (current) observeEnrollment(current, readGeneration);
+    });
+  }
+
+  function copyEnrollmentValue(field: 'url' | 'passphrase') {
+    const value = enrollmentDialog?.[field];
+    if (!value) return Promise.resolve(false);
+    return copy(value).then(
+      () => {
+        dependencies.showToast?.(field === 'url' ? 'Copied the enrollment link.' : 'Copied the passphrase.');
+        return true;
+      },
+      (reason: unknown) => {
+        dependencies.showToast?.(`Could not copy. ${errorText(reason)}`.trim());
+        return false;
+      },
+    );
+  }
+
   /** Run one row command with its busy mark; a failure shows in the region and as a toast. */
   async function run(id: string, failure: string, work: () => Promise<void>) {
     if (busy.value.includes(id)) return false;
@@ -351,6 +534,12 @@ export function createRemoteDevices(
       ),
     downloadCertificateRenewal,
     /** HS2-KQ8NEP: the Download Renewal… dialog: its state and commands. */
+    enrollment,
+    openEnrollment,
+    editEnrollment,
+    confirmEnrollment,
+    closeEnrollment,
+    copyEnrollmentValue,
     renewalDownload,
     openRenewalDownload,
     chooseRenewalDownloadFormat,

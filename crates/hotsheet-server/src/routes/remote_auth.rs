@@ -86,6 +86,15 @@ pub(crate) struct DeviceList {
     /// HS2-MSXYJN: the host's own mTLS leaf; absent on a host without mTLS.
     #[serde(skip_serializing_if = "Option::is_none")]
     host_certificate: Option<hotsheet_tls::HostCertificateInfo>,
+    /// HS2-KQ8NEP: available signed host names and the latest enrollment status, owner only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enrollment_hosts: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enrollment_epoch: Option<ulid::Ulid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enrollment: Option<crate::enrollment::View>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    enrollment_history: Vec<crate::enrollment::View>,
 }
 
 /// How long one device-list long poll waits before answering unchanged.
@@ -353,8 +362,22 @@ fn device_list(state: &AppState, manager: Manager) -> Result<DeviceList, ApiErro
     let (revision, devices, pending) = catalog.device_snapshot(now(state));
     let (certificates, host_certificate) =
         crate::routes::certificates::device_list_rows(state, now(state));
+    let (enrollment, enrollment_history) = if manager.local {
+        state.enrollment.snapshot()
+    } else {
+        (None, Vec::new())
+    };
     Ok(DeviceList {
         certificates,
+        enrollment_hosts: if manager.local && host_certificate.is_some() {
+            hotsheet_tls::enrollment::hosts(&state.tls_paths()).ok()
+        } else {
+            None
+        },
+        enrollment_epoch: (manager.local && host_certificate.is_some())
+            .then_some(state.change_epoch),
+        enrollment,
+        enrollment_history,
         host_certificate,
         server_id: catalog.server_id(),
         revision,

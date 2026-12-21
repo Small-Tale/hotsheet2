@@ -57,9 +57,14 @@ function listen(server: Server): Promise<number> {
 describe('HS2-H4REBS peer gateway', () => {
   it('covers exactly the machine server router', () => {
     const routes = new Set<string>();
-    for (const file of rustSources(SERVER_SOURCE))
-      for (const match of readFileSync(file, 'utf8').matchAll(/\.route\(\s*"\/([^"/]*)/g))
-        if (match[1] && !TEST_FIXTURE_ROUTES.has(match[1])) routes.add(match[1]);
+    for (const file of rustSources(SERVER_SOURCE)) {
+      for (const match of readFileSync(file, 'utf8').matchAll(/\.route\(\s*"\/([^"/]*)/g)) {
+        if (!match[1] || TEST_FIXTURE_ROUTES.has(match[1])) continue;
+        // HS2-KQ8NEP: this exact route belongs to the separate, short-lived HTTPS listener.
+        if (file === join(SERVER_SOURCE, 'enrollment.rs') && match[1] === 'enroll') continue;
+        routes.add(match[1]);
+      }
+    }
     expect([...PEER_GATEWAY_PREFIXES].sort()).toEqual([...routes].sort());
   });
 
@@ -85,6 +90,7 @@ describe('HS2-H4REBS peer gateway', () => {
       '/__hotsheet/remotes',
       '/ux-demo',
       '/remote-identityx',
+      '/enroll/synthetic-token', // HS2-KQ8NEP: never forward enrollment capabilities.
       '/ws/sync',
     ])
       expect(isPeerGatewayPath(path), path).toBe(false);

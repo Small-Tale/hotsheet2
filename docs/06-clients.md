@@ -2283,6 +2283,12 @@ commands`, and the server's command saves). Switching between Archive and Delete
   counted on the Settings view-mode choice (the same count badge as Notifications, with "N
   pairing requests waiting" in its name and in the overflow menu's Show Settings item) and on
   the Devices category row (a Kerf `Badge` in its trailing slot), which leads to the requests.
+  For a host with TLS material, the Certificates section's Add Device… action (HS2-KQ8NEP) opens a
+  dialog to enter a device name, choose read-only or read-write access and a signed host address. Create Link
+  opens a separate 10-minute HTTPS enrollment. The dialog shows the QR, copyable link, CA fingerprint and
+  generated passphrase. The phone establishes CA trust separately, scans the QR and downloads the `.p12`
+  once. A cursor-backed state update removes the link after redemption while keeping its passphrase until
+  Done. An unused link can be cancelled from the dialog. No credential appears in the shared list.
   A request that arrives after the first read also raises a transient notice naming the
   device and the route ("Open Settings → Devices to approve or reject it"), except while
   Devices is showing; the badges stay as its record. A local display timer drops a request

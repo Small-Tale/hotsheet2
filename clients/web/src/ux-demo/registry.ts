@@ -51,6 +51,7 @@ import { demoModule as desktopRemoteDialog } from './desktop-remote-dialog-demo'
 import { demoModule as developmentStrategySettings } from './development-strategy-settings-demo';
 import { demoModule as deviceCertificateBanner } from './device-certificate-banner-demo';
 import { demoModule as deviceCertificateDialog } from './device-certificate-dialog-demo';
+import { demoModule as deviceEnrollmentDialog } from './device-enrollment-dialog-demo';
 import { demoModule as dialogLayout } from './dialog-layout-demo';
 import { demoModule as driveControl } from './drive-control-demo';
 import { demoModule as driveOptionsMenu } from './drive-options-menu-demo';
@@ -341,6 +342,7 @@ export const demoModules: readonly DemoModule[] = [
   notificationChannelDialog,
   notificationRuleDialog,
   remoteDevicesSettings,
+  deviceEnrollmentDialog,
   certificatePackageDialog,
   deviceCertificateDialog,
   projectGeneralSettings,

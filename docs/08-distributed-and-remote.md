@@ -764,11 +764,29 @@ The ticket asks how mobile devices connect to one or more servers. Directions:
   WKWebView) or via the app. For the **native SwiftUI** client, the cert lives in
   the iOS keychain and the app makes mTLS calls directly (no WebView cert-handling
   problem that the Tauri desktop has).
-- **Pairing:** **QR-based enrollment** (already shipped in HS1 — the desktop shows
-  a QR; the phone scans it to obtain the origin + enrollment material over a
-  tunnel/loopback, then provisions its device cert). This is the recommended
-  primary mobile onboarding: point the phone at a Mac's running server by scanning
-  a code.
+- **Pairing (HS2-KQ8NEP, maintainer choice 2026-12-21):** App Settings → Devices → Add Device,
+  or `cert enroll <name> --role read-only|read-write --ttl 10m [--host <name-or-IP>]`, opens a separate
+  server-only HTTPS listener on an ephemeral port using the existing host leaf. Choose a reachable concrete
+  SAN from that leaf (configure the LAN IP or name at `cert init --host` for a new CA). The QR contains an
+  unpredictable one-time URL and the CA SHA-256 fingerprint in its fragment. The manager sees the independent
+  generated `.p12` passphrase once, to type privately on the phone after it downloads. Establish trust in
+  the host CA through a trusted separate channel before opening the HTTPS link. A URL fragment cannot itself
+  establish browser trust. The main mTLS listener stays unchanged.
+  - The temporary listener accepts only the matching GET, with no main API routes or client certificate required.
+    Wrong paths, methods, expired links and repeats cannot issue another certificate. The listener closes at
+    redemption, cancellation, host shutdown or the monotonic deadline (1–600 seconds). It bounds open connections,
+    handshakes and response drain. A cancelled or expired unused enrollment leaves no new certificate.
+  - The redemption packages the signed leaf, private key and CA in memory and records the explicit device role
+    under the existing TLS material lock before any package is returned. Existing legacy device grants are
+    preserved when first creating the ACL. If the connection drops after redemption, the link cannot be reused.
+    The host can revoke or renew the recorded certificate with the existing workflows.
+  - The start and cancellation routes require the trusted host or an administrator with Host Access. The
+    owner device list's cursor-backed enrollment status contains identifiers, times and phase only. The running
+    host retains the eight most recent terminal statuses in memory so delayed list reads can identify an earlier
+    enrollment by its exact id. A restart discards this history. The link and
+    passphrase are returned only to the starting manager with no-store. Cancellation is available through
+    `cert cancel-enrollment <id>`. The host dialog retains the passphrase after redemption until Done, so the
+    device can import the file. The physical-device import and trust prompts remain manual validation (HS2-TBEP3N).
 - **Multiple servers:** the phone's remote registry (§8.2) holds several servers;
   each is added by its own pairing. A project picker spans all paired servers.
 - **What mobile does:** view/triage tickets, search, answer permission prompts,
@@ -806,7 +824,7 @@ The ticket asks how mobile devices connect to one or more servers. Directions:
   characters, answers or prints a generated one once and stores it nowhere, and the file is written
   owner-only and never over another file. The legacy PKCS#12 algorithms it uses for import
   compatibility make the passphrase, not the cipher, the protection, so the file and its passphrase
-  travel separately. QR enrollment remains pending the HS2-KQ8NEP design decision.
+  travel separately. The short-lived QR enrollment listener in §8.3 preserves this separation and the main mTLS policy.
 
 ## 8.5 Git-native distributed claim/lease (no central coordinator)
 

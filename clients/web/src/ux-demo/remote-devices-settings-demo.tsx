@@ -3,7 +3,14 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { RemoteDevicesSettings, type RemoteDevicesSettingsProps } from '../components/remote-devices-settings';
 import { wireRemoteDevicesSettings } from '../components/remote-devices-settings-interactions';
 import { createRemoteDevices } from '../features/remote-devices';
-import type { CertificateState, ClientCertificate, RemoteDeviceList, RemoteDeviceRole } from '../remote-devices-model';
+import type {
+  CertificateState,
+  ClientCertificate,
+  DeviceEnrollment,
+  EnrollmentPhase,
+  RemoteDeviceList,
+  RemoteDeviceRole,
+} from '../remote-devices-model';
 import type { DemoModule } from './demo-module';
 
 /** A fixed clock so the catalog renders the same times everywhere. */
@@ -93,6 +100,8 @@ function fixtureList(): RemoteDeviceList {
       state: 'ok',
       reminder_days_left: null,
     },
+    enrollment_hosts: ['localhost', '127.0.0.1', 'synthetic-host.example.ts.net'],
+    enrollment_epoch: '01ARZ3NDEKTSV4RRFFQ69G5FAW',
     certificates: [
       certificate('build-server', 'ok', 'read_write', 80),
       { ...certificate('synthetic-phone', 'reminder', 'read_only', 38), reminder_days_left: 40 },
@@ -143,6 +152,7 @@ export function remoteDevicesSettingsWorkspaceFixture(): RemoteDevicesSettingsPr
  */
 function createDemoHost() {
   let list = fixtureList();
+  let enrollmentCounter = 0;
   let wake: (() => void) | undefined;
   const changed = () => {
     list = { ...list, revision: list.revision + 1 };
@@ -171,6 +181,51 @@ function createDemoHost() {
       return json(list);
     }
     if (method === 'GET') return json(list);
+    if (url.pathname.endsWith('/enrollment') && method === 'POST') {
+      if (
+        typeof body.name !== 'string' ||
+        typeof body.host !== 'string' ||
+        (body.role !== 'read_only' && body.role !== 'read_write')
+      )
+        return json({ error: 'Choose a name, access and host address.' }, 400);
+      if (list.enrollment?.phase === 'ready' || list.enrollment?.phase === 'redeeming')
+        return json({ error: 'An enrollment is already active.' }, 409);
+      const view: DeviceEnrollment = {
+        id: `01ARZ3NDEKTSV4RRFFQ6${String(++enrollmentCounter).padStart(6, '0')}`,
+        name: body.name,
+        role: body.role,
+        host: body.host,
+        expires_at: NOW + 600,
+        phase: 'ready',
+      };
+      list = {
+        ...list,
+        enrollment: view,
+        enrollment_history: list.enrollment
+          ? [list.enrollment, ...(list.enrollment_history ?? [])].slice(0, 8)
+          : list.enrollment_history,
+      };
+      changed();
+      const fingerprint = 'a'.repeat(64);
+      return json(
+        {
+          ...view,
+          url: `https://${view.host}:12345/enroll/${'A'.repeat(43)}#ca-sha256=${fingerprint}`,
+          passphrase: 'demo-only-not-a-real-passphrase',
+          ca_fingerprint: fingerprint,
+          epoch: list.enrollment_epoch,
+          revision: list.revision,
+        },
+        201,
+      );
+    }
+    if (/\/enrollment\/[^/]+$/.test(url.pathname) && method === 'DELETE') {
+      if (list.enrollment?.phase === 'ready' && url.pathname.endsWith(`/${list.enrollment.id}`)) {
+        list = { ...list, enrollment: { ...list.enrollment, phase: 'cancelled' } };
+        changed();
+      }
+      return new Response(null, { status: 204 });
+    }
     // HS2-MSXYJN: certificate rows change in place, as the host's files do.
     if (url.pathname.endsWith('/host-certificate/renew')) {
       if (list.host_certificate)
@@ -328,6 +383,11 @@ function createDemoHost() {
   };
   return {
     devices: createRemoteDevices({ request, canManage: () => true }),
+    enrollmentPhase: (phase: EnrollmentPhase) => {
+      if (!list.enrollment) return;
+      list = { ...list, enrollment: { ...list.enrollment, phase } };
+      changed();
+    },
     reset: () => {
       list = fixtureList();
       changed();
@@ -335,7 +395,8 @@ function createDemoHost() {
   };
 }
 
-const host = createDemoHost();
+export const remoteDevicesDemoHost = createDemoHost();
+const host = remoteDevicesDemoHost;
 
 export function RemoteDevicesSettingsDemo() {
   return (
@@ -349,6 +410,7 @@ export function RemoteDevicesSettingsDemo() {
           busy={host.devices.busy.value}
           formatTime={time}
           renewalDownload={host.devices.renewalDownload.value}
+          enrollment={host.devices.enrollment.value}
         />
       </CatalogExample>
       <CatalogExample label="Seen From an Administrator Device">
@@ -389,6 +451,7 @@ export const demoModule: DemoModule = {
       reset: () => {
         host.reset();
         host.devices.closeRenewalDownload();
+        host.devices.closeEnrollment(false);
       },
     },
   },

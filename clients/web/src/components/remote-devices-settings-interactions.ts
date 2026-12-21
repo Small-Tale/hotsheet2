@@ -3,7 +3,7 @@ import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { openContextPopupMenu } from '../context-menu-position';
-import type { RemoteDevices } from '../features/remote-devices';
+import type { EnrollmentDraft, RemoteDevices } from '../features/remote-devices';
 import {
   NOTIFICATIONS_AND_LINKS_ACTIONS as ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS as TARGETS,
@@ -142,6 +142,56 @@ export function wireRemoteDevicesSettings(root: HTMLElement, devices: RemoteDevi
   lifetime.add(
     delegateCapture(root, 'kui-request-close', TARGETS.renewalDownloadDialog.selector, () => {
       devices.closeRenewalDownload();
+    }),
+  );
+  function enrollmentDraft(target: Element): EnrollmentDraft | undefined {
+    if (!(target instanceof HTMLFormElement)) return undefined;
+    const fields = new FormData(target),
+      name = fields.get('name'),
+      role = fields.get('role'),
+      host = fields.get('host');
+    return typeof name === 'string' && (role === 'read_only' || role === 'read_write') && typeof host === 'string'
+      ? { name, role, host }
+      : undefined;
+  }
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.openDeviceEnrollment.selector, () => {
+      devices.openEnrollment();
+    }),
+  );
+  for (const event of ['input', 'change'] as const) {
+    lifetime.add(
+      delegate(root, event, ACTIONS.submitDeviceEnrollment.selector, (_event, target) => {
+        const draft = enrollmentDraft(target);
+        if (draft) devices.editEnrollment(draft);
+      }),
+    );
+  }
+  lifetime.add(
+    delegate(root, 'submit', ACTIONS.submitDeviceEnrollment.selector, (event, target) => {
+      event.preventDefault();
+      const draft = enrollmentDraft(target);
+      if (draft) void devices.confirmEnrollment(draft);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.closeDeviceEnrollment.selector, () => {
+      devices.closeEnrollment();
+    }),
+  );
+  lifetime.add(
+    delegateCapture(root, 'kui-request-close', TARGETS.deviceEnrollmentDialog.selector, () => {
+      devices.closeEnrollment(false);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.copyEnrollmentLink.selector, () => {
+      void devices.copyEnrollmentValue('url');
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.copyEnrollmentPassphrase.selector, () => {
+      void devices.copyEnrollmentValue('passphrase');
     }),
   );
   lifetime.add(

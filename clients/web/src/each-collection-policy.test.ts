@@ -203,6 +203,7 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'ux-demo/components/action-log.tsx#ActionLog': [1, 'demo'],
   'ux-demo/choice-card-demo.tsx#ChoiceCardDemo': [1, 'demo'],
   'ux-demo/desktop-remote-dialog-demo.tsx#DesktopRemoteDialogDemo': [1, 'demo'],
+  'ux-demo/device-enrollment-dialog-demo.tsx#DeviceEnrollmentDialogDemo': [1, 'demo'], // HS2-KQ8NEP
   'ux-demo/grid-sidebar-gauges-demo.tsx#GridSidebarGaugesDemo': [1, 'demo'],
   'ux-demo/guidance-settings-demo.tsx#GuidanceSettingsDemo': [1, 'demo'],
   'ux-demo/hs1-migration-banner-demo.tsx#Hs1MigrationBannerDemo': [1, 'demo'],

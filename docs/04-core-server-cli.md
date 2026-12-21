@@ -2643,7 +2643,15 @@ operations.
   > protection. Export and renewal share the one-time export with `--bundle` and Download Renewal: one export
   > per approval in either format. Every input is checked before a certificate is issued or an export is
   > recorded.
-  > **Deferred:** QR enrollment (pending the HS2-KQ8NEP design decision) and intermediate-CA UX.
+  > **QR enrollment (HS2-KQ8NEP):** `cert enroll <name> --role read-only|read-write --ttl 10m [--host <name-or-IP>]`
+  > starts the same one-time HTTPS listener as App Settings → Devices → Add Device on the running local host serving
+  > the selected project. TTL accepts 1–600 whole seconds (default 10 minutes). Choose a concrete host certificate SAN
+  > with `--host` if more than one non-loopback address is configured. The command prints the URL, CA fingerprint and
+  > passphrase once in its JSON answer. Establish trust in the CA over a trusted separate channel before opening the
+  > link on a new device. The host issues the certificate and assigns its explicit role only on successful token
+  > redemption. `cert cancel-enrollment <id>` idempotently cancels an unredeemed link. The server closes the listener
+  > on expiry or redemption. The normal mTLS handshake is unchanged. See [08 §8.3](08-distributed-and-remote.md#83-mobile-ios-configuration--connection).
+  > **Deferred:** intermediate-CA UX.
 
   > **Direct listener modes (HS2-W4JJJE):** `hotsheet-cli -C <store> serve --bind 0.0.0.0:8787 --remote-transport http` deliberately serves plaintext with
   > paired-device session authorization. `https` uses the `cert init` server leaf

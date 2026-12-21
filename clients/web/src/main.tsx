@@ -4,6 +4,7 @@ import '@kerfjs/ui/popup-menu/register';
 // touches the document as it loads (Kerf UI 5.0.0-beta.106), which node-environment unit tests lack.
 import '@kerfjs/ui/surface-scaffold/register';
 import '@awesome.me/webawesome/dist/components/button/button.js';
+import '@awesome.me/webawesome/dist/components/qr-code/qr-code.js';
 import '@awesome.me/webawesome/dist/components/dialog/dialog.js';
 // Kerf's foundation owns the canonical --kui-space-* scale and typography tokens (HS2-0HT772).
 import '@kerfjs/ui/foundation.css';

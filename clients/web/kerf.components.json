@@ -9530,6 +9530,73 @@
       }
     },
     {
+      "id": "device-enrollment-dialog",
+      "name": "DeviceEnrollmentDialog",
+      "kind": "component",
+      "purpose": "Add Device dialog for a one-time HTTPS certificate package: name, role and host choice, QR link, passphrase and lifecycle (HS2-KQ8NEP).",
+      "source": "src/components/device-enrollment-dialog.tsx",
+      "publicExports": [
+        {
+          "name": "DeviceEnrollmentDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/device-enrollment-dialog.tsx",
+        "src/features/remote-devices.ts",
+        "src/components/remote-devices-settings-interactions.ts"
+      ],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/device-enrollment-dialog.tsx",
+        "composition": "src/components/device-enrollment-dialog.tsx"
+      },
+      "selection": {
+        "useWhen": ["An authorized host manager starts or observes initial device certificate enrollment."],
+        "avoidWhen": ["A device is renewing an existing certificate."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "remote-reconnecting-banner",
       "name": "RemoteReconnectingBanner",
       "kind": "component",

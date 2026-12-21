@@ -270,6 +270,7 @@ describe('UX demo catalog', () => {
       'notification-channel-dialog',
       'notification-rule-dialog',
       'remote-devices-settings',
+      'device-enrollment-dialog',
       'certificate-package-dialog',
       'device-certificate-dialog',
       'project-general-settings',

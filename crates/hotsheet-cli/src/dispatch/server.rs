@@ -193,6 +193,33 @@ pub(crate) fn cmd_cert(store_path: &Path, cmd: &CertCmd) -> Result<()> {
             println!("# ===== project CA (ca.crt — to verify the server) =====");
             print!("{}", dev.ca_pem);
         }
+        CertCmd::Enroll {
+            name,
+            role,
+            ttl_seconds,
+            host,
+        } => {
+            let mut body = serde_json::json!({
+                "name": name,
+                "role": device_role(role)?,
+                "ttl_seconds": ttl_seconds,
+            });
+            if let Some(host) = host {
+                body["host"] = serde_json::json!(host);
+            }
+            // HS2-KQ8NEP: this one-time answer belongs only on stdout for the local owner.
+            let enrollment = local_server_json_with_body(
+                store_path,
+                "POST",
+                "remote-auth/owner/enrollment",
+                Some(&body),
+            )?;
+            println!("{}", serde_json::to_string_pretty(&enrollment)?);
+        }
+        CertCmd::CancelEnrollment { id } => {
+            let route = format!("remote-auth/owner/enrollment/{}", urlencoding_component(id));
+            local_server_json(store_path, "DELETE", &route)?;
+        }
         CertCmd::List { json } => cert_list(&paths, *json)?,
         // HS2-MSXYJN: the same approval as App Settings → Devices → Renew Certificate.
         CertCmd::Renew {
@@ -377,6 +404,16 @@ fn device_role(role: &str) -> Result<hotsheet_tls::DeviceRole> {
         "deny" => hotsheet_tls::DeviceRole::Deny,
         _ => bail!("role must be read-only, read-write, or deny"),
     })
+}
+
+/// The enrollment listener is short-lived; the wire contract holds whole seconds.
+fn enrollment_ttl_seconds(value: &str) -> Result<u64, String> {
+    let duration =
+        hotsheet_resource_claims::parse_duration(value).map_err(|error| error.to_string())?;
+    if duration.subsec_nanos() != 0 || !(1..=600).contains(&duration.as_secs()) {
+        return Err("enrollment TTL must be between 1s and 10m in whole seconds".to_owned());
+    }
+    Ok(duration.as_secs())
 }
 
 /// HS2-FZXXTG: issue a device certificate and write the pairing bundle the other machine
@@ -646,6 +683,22 @@ pub(crate) enum CertCmd {
         #[command(flatten)]
         p12: super::cert_p12::P12Args,
     },
+    /// Create a short-lived, one-time .p12 enrollment on the running local host (HS2-KQ8NEP).
+    /// Prints its enrollment URL and passphrase once; share them privately with the device.
+    Enroll {
+        name: String,
+        /// The device's explicit access role.
+        #[arg(long, value_parser = ["read-only", "read-write"])]
+        role: String,
+        /// How long the enrollment can be redeemed (1s to 10m).
+        #[arg(long = "ttl", value_name = "DURATION", default_value = "10m", value_parser = enrollment_ttl_seconds)]
+        ttl_seconds: u64,
+        /// IP or DNS name the new device can reach.
+        #[arg(long)]
+        host: Option<String>,
+    },
+    /// Cancel an outstanding enrollment by id on the running local host.
+    CancelEnrollment { id: String },
     /// List device certificates and the host certificate with their expiry and status
     /// (renew-soon, renewal-requested, awaiting-device, export-needed, expired, revoked).
     List {

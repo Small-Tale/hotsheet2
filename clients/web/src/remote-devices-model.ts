@@ -53,6 +53,31 @@ export interface RemoteDeviceList {
   certificates?: ClientCertificate[];
   /** HS2-MSXYJN: the host's own mTLS certificate; absent on a host without mTLS. */
   host_certificate?: HostCertificate;
+  /** HS2-KQ8NEP: concrete SANs and the latest secret-free enrollment state, host access only. */
+  enrollment_hosts?: string[];
+  enrollment_epoch?: string;
+  enrollment?: DeviceEnrollment;
+  enrollment_history?: DeviceEnrollment[];
+}
+
+export type EnrollmentPhase = 'ready' | 'redeeming' | 'downloaded' | 'expired' | 'cancelled' | 'failed';
+
+export interface DeviceEnrollment {
+  id: string;
+  name: string;
+  role: RemoteDeviceRole;
+  host: string;
+  expires_at: number;
+  phase: EnrollmentPhase;
+}
+
+/** Returned only once by the authorized start request. Never part of the list or event. */
+export interface StartedEnrollment extends DeviceEnrollment {
+  url: string;
+  passphrase: string;
+  ca_fingerprint: string;
+  epoch: string;
+  revision: number;
 }
 
 /** Where a certificate stands (HS2-MSXYJN, docs/08 §8.2.2). */
@@ -153,6 +178,63 @@ const list = (value: Record<string, unknown>, key: string): unknown[] => {
   return field;
 };
 
+const ENROLLMENT_PHASES: readonly EnrollmentPhase[] = [
+  'ready',
+  'redeeming',
+  'downloaded',
+  'expired',
+  'cancelled',
+  'failed',
+];
+
+function parseEnrollment(value: unknown): DeviceEnrollment {
+  const entry = record(value, 'enrollment'),
+    phase = entry.phase;
+  if (typeof phase !== 'string' || !ENROLLMENT_PHASES.includes(phase as EnrollmentPhase))
+    throw new RemoteDeviceListError('enrollment.phase');
+  return {
+    id: text(entry, 'id', 'enrollment'),
+    name: text(entry, 'name', 'enrollment'),
+    role: role(entry, 'enrollment'),
+    host: text(entry, 'host', 'enrollment'),
+    expires_at: number(entry, 'expires_at', 'enrollment'),
+    phase: phase as EnrollmentPhase,
+  };
+}
+
+export function parseStartedEnrollment(value: unknown): StartedEnrollment {
+  const entry = record(value, 'enrollment'),
+    view = parseEnrollment(entry),
+    url = text(entry, 'url', 'enrollment'),
+    passphrase = text(entry, 'passphrase', 'enrollment'),
+    ca_fingerprint = text(entry, 'ca_fingerprint', 'enrollment');
+  // Refuse malformed data without putting private values in errors or toasts.
+  const parsed = URL.canParse(url) ? new URL(url) : undefined;
+  if (
+    view.phase !== 'ready' ||
+    !parsed ||
+    parsed.protocol !== 'https:' ||
+    parsed.username ||
+    parsed.password ||
+    !parsed.port ||
+    parsed.search ||
+    !/^\/enroll\/[A-Za-z0-9_-]{43}$/.test(parsed.pathname) ||
+    !/^[a-f0-9]{64}$/.test(ca_fingerprint) ||
+    parsed.hash !== `#ca-sha256=${ca_fingerprint}` ||
+    parsed.hostname.replace(/^\[|\]$/g, '') !== view.host ||
+    !passphrase
+  )
+    throw new RemoteDeviceListError('enrollment response');
+  return {
+    ...view,
+    url,
+    passphrase,
+    ca_fingerprint,
+    epoch: text(entry, 'epoch', 'enrollment'),
+    revision: number(entry, 'revision', 'enrollment'),
+  };
+}
+
 export function parseRemoteDeviceList(value: unknown): RemoteDeviceList {
   const body = record(value, 'body'),
     manager = record(body.manager, 'manager'),
@@ -219,6 +301,19 @@ export function parseRemoteDeviceList(value: unknown): RemoteDeviceList {
             };
           })(),
         }),
+    ...(body.enrollment_hosts === undefined
+      ? {}
+      : {
+          enrollment_hosts: list(body, 'enrollment_hosts').map((host) => {
+            if (typeof host !== 'string' || !host) throw new RemoteDeviceListError('enrollment_hosts');
+            return host;
+          }),
+        }),
+    ...(body.enrollment_epoch === undefined ? {} : { enrollment_epoch: text(body, 'enrollment_epoch', 'body') }),
+    ...(body.enrollment === undefined ? {} : { enrollment: parseEnrollment(body.enrollment) }),
+    ...(body.enrollment_history === undefined
+      ? {}
+      : { enrollment_history: list(body, 'enrollment_history').map(parseEnrollment) }),
     pending: list(body, 'pending').map((item, index) => {
       const what = `pending[${index}]`,
         entry = record(item, what);

@@ -316,3 +316,45 @@ describe('HS2-MSXYJN certificates in App Settings → Devices', () => {
     expect(markup).not.toContain('data-host-certificate');
   });
 });
+
+describe('HS2-KQ8NEP initial device enrollment in Devices', () => {
+  const hosts = ['localhost', '127.0.0.1'];
+  const list = { ...fixture({ local: true }), enrollment_hosts: hosts, certificates: [] };
+  const draft = { name: 'synthetic-phone', role: 'read_only' as const, host: '127.0.0.1' };
+  const view = { ...draft, id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', expires_at: 600, phase: 'ready' as const };
+  it('offers Add Device only to the manager with host access and supported TLS capability', () => {
+    expect(render({ state: 'ready', list })).toContain('Add Device…');
+    expect(render({ state: 'ready', list: { ...list, manager: { local: false } } })).not.toContain('Add Device…');
+    expect(render({ state: 'ready', list: { ...list, enrollment_hosts: undefined } })).not.toContain('Add Device…');
+  });
+  it('renders the form, one-time QR, passphrase after redemption and no secret after expiry', () => {
+    const form = render({ state: 'ready', list, enrollment: { draft } });
+    expect(form).toContain('Device Name');
+    expect(form).toContain('Read-Only');
+    expect(form).toContain('Host Address');
+    const ready = render({
+      state: 'ready',
+      list,
+      enrollment: {
+        draft,
+        view,
+        url: 'https://synthetic.invalid',
+        passphrase: 'demo-only',
+        caFingerprint: 'a'.repeat(64),
+      },
+    });
+    expect(ready).toContain('wa-qr-code');
+    expect(ready).toContain('Copy Link');
+    expect(ready).toContain('Copy Passphrase');
+    const complete = render({
+      state: 'ready',
+      list,
+      enrollment: { draft, view: { ...view, phase: 'downloaded' }, passphrase: 'demo-only' },
+    });
+    expect(complete).not.toContain('wa-qr-code');
+    expect(complete).toContain('demo-only');
+    const expired = render({ state: 'ready', list, enrollment: { draft, view: { ...view, phase: 'expired' } } });
+    expect(expired).toContain('The enrollment link expired.');
+    expect(expired).not.toContain('demo-only');
+  });
+});

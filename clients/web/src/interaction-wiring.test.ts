@@ -224,7 +224,9 @@ describe('feature-owned interaction wiring (HS2-YWF98M)', () => {
   it('keeps main.tsx as a bounded side-effect bootstrap', () => {
     // HS2-2055AY/HS2-7DBJMS: Kerf overlay wiring and remote approval remain in the bounded browser entry.
     // HS2-EF4BGZ selects the `/ux-demo` branch by pathname ahead of the app boot.
-    expect(main.split('\n')).toHaveLength(85);
+    // HS2-KQ8NEP: register the enrollment QR element only at the browser entry.
+    expect(main).toContain("import '@awesome.me/webawesome/dist/components/qr-code/qr-code.js';");
+    expect(main.split('\n')).toHaveLength(86);
     // HS2-C10P75: the entry takes over from index.html's inline boot guard before the launch screen's server
     // phases, and a failed start shows the boot failure screen instead of leaving the window blank.
     const watch = 'void watchServerStartPhases(document, { signal: launchWatch.signal });';
