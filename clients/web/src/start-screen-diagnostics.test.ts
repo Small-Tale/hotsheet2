@@ -1,13 +1,13 @@
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from 'vitest';
 
-import { bootDiagnostics } from '../tests/start-screen';
+import { bootDiagnostics, watchBootNetworkChanges } from '../tests/start-screen';
 
-function request(path: string, responseEnd: number, status?: number, failure?: string): Request {
+function request(path: string, responseEnd: number, status?: number, failure?: string, startTime?: number): Request {
   return {
     url: () => `http://fixture.invalid/${path}`,
     method: () => 'GET',
-    timing: () => ({ responseEnd }),
+    timing: () => ({ responseEnd, startTime }),
     existingResponse: () => (status === undefined ? null : { status: () => status }),
     failure: () => (failure === undefined ? null : { errorText: failure }),
   } as Request;
@@ -38,6 +38,49 @@ test('HS2-EGMEC6 reports unfinished boot transfers after response headers arrive
 function consoleMessage(type: string, text: string, url = '') {
   return { type: () => type, text: () => text, location: () => ({ url, lineNumber: 0, columnNumber: 0 }) };
 }
+
+test('HS2-V01C3H records request start lower bounds and diagnostic observation for native network aborts', async () => {
+  const start = Date.parse('2020-01-01T10:18:37.732Z');
+  const page = {
+    evaluate: async () => undefined,
+    pageErrors: async () => [],
+    consoleMessages: async () => [],
+    requests: async () => [
+      request('later.js', -1, undefined, 'net::ERR_NETWORK_CHANGED', start + 1100),
+      request('earlier.js', -1, undefined, 'net::ERR_NETWORK_CHANGED', start),
+      request('other.js', -1, undefined, 'net::ERR_ABORTED', start - 1000),
+      request('unknown.js', -1, undefined, 'net::ERR_NETWORK_CHANGED'),
+    ],
+  } as unknown as Page;
+  const diagnostics = await bootDiagnostics(page);
+  expect(diagnostics).toContain(
+    'HS2-V01C3H network timing: 3 tracked abort(s); earliest request start UTC 2020-01-01T10:18:37.732Z; diagnostic observed UTC',
+  );
+});
+
+test('HS2-V01C3H observes the first console or request failure receipt before boot diagnostics and resets on main navigation', async () => {
+  const handlers = new Map<string, (event: unknown) => void>();
+  const frame = {};
+  const page = {
+    on: (event: string, handler: (event: unknown) => void) => handlers.set(event, handler),
+    mainFrame: () => frame,
+    evaluate: async () => undefined,
+    pageErrors: async () => [],
+    consoleMessages: async () => [],
+    requests: async () => [],
+  } as unknown as Page;
+  watchBootNetworkChanges(page);
+  handlers.get('console')!(consoleMessage('error', 'net::ERR_NETWORK_CHANGED'));
+  handlers.get('requestfailed')!(request('fixture.js', -1, undefined, 'net::ERR_NETWORK_CHANGED'));
+  const observed = await bootDiagnostics(page);
+  expect(observed).toMatch(
+    /HS2-V01C3H first browser network-change receipt UTC [0-9T:.-]+Z; source console; console 1, requestfailed 1/,
+  );
+  handlers.get('framenavigated')!(frame);
+  expect(await bootDiagnostics(page)).not.toContain('first browser network-change receipt');
+  handlers.get('requestfailed')!(request('next.js', -1, undefined, 'net::ERR_NETWORK_CHANGED'));
+  expect(await bootDiagnostics(page)).toContain('source requestfailed; console 0, requestfailed 1');
+});
 
 test('HS2-R6WQ64 names each failed resource load and classifies a host network change', async () => {
   const page = {

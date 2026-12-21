@@ -210,9 +210,11 @@ test('HS2-6CVSWX runs the platform browser suite in shards and merges one report
   assert.match(browsers, /PLAYWRIGHT_BLOB_OUTPUT_NAME: report-\$\{\{ matrix\.shard \}\}\.zip/);
   assert.match(browsers, /HOTSHEET_PLAYWRIGHT_RETRIES: '2'/);
   assert.match(browsers, /name: platform-blob-\$\{\{ matrix\.target \}\}-\$\{\{ matrix\.shard \}\}/);
-  const run = browsers.split('\n').find((line) => line.includes('npx playwright test "'));
-  assert.ok(run?.includes('${{ matrix.test_wrapper }}'), 'Linux shards keep the Secret Service wrapper');
+  const run = browsers.split('\n').find((line) => line.includes('${{ matrix.test_wrapper }} npx playwright test "'));
+  assert.ok(run, 'Linux shards keep the Secret Service wrapper');
   assert.match(run, /--reporter=dot,blob$/);
+  assert.ok(run.includes('"${witness[@]}"'), 'macOS adds the diagnostic wrapper to the single existing command');
+  assert.equal(browsers.split('\n').filter((line) => line.includes('npx playwright test "')).length, 1);
   const step = browsers.slice(browsers.indexOf('- name: Run shard'));
   const minutes = Number(/timeout-minutes: (\d+)/.exec(step)?.[1]);
   const job = Number(/\n    timeout-minutes: (\d+)/.exec(browsers)?.[1]);
@@ -1870,6 +1872,67 @@ exit "$HOTSHEET_SLEEP_STATUS"
       );
       if (warnings === 3) messages.push('::error::Playwright install failed after three bounded attempts');
       assert.equal(outcome.stdout, messages.length ? `${messages.join('\n')}\n` : '', name);
+    }
+  },
+);
+
+// HS2-V01C3H: diagnose transient native network changes without changing browser test outcomes.
+test('HS2-V01C3H keeps macOS network evidence separate and uploads even recovered retries', ROOT_TEST_OPTIONS, () => {
+  assert.match(
+    workflow,
+    /if \[ "\$\{\{ matrix\.os \}\}" = "macos" \]; then\s+witness=\(bash \.\.\/\.\.\/scripts\/macos-browser-network-witness\.sh/,
+  );
+  assert.match(
+    workflow,
+    /Upload sanitized macOS network notification timings\s+if: \$\{\{ always\(\) && matrix\.os == 'macos' \}\}/,
+  );
+  assert.match(workflow, /name: platform-macos-network-events-\$\{\{ matrix\.target \}\}-\$\{\{ matrix\.shard \}\}/);
+  assert.match(workflow, /path: \$\{\{ runner\.temp \}\}\/macos-network-events\.jsonl/);
+});
+
+test(
+  'HS2-V01C3H native network observer emits bounded categories and preserves a child failure',
+  { ...ROOT_TEST_OPTIONS, skip: process.platform !== 'darwin' },
+  () => {
+    const directory = mkdtempSync(join(tmpdir(), 'hs2-v01c3h-'));
+    const output = join(directory, 'events.jsonl');
+    const observer = join(directory, 'observer');
+    const wrapper = fileURLToPath(new URL('./macos-browser-network-witness.sh', import.meta.url));
+    const source = fileURLToPath(new URL('./macos-network-notifications.swift', import.meta.url));
+    try {
+      const compiled = spawnSync('xcrun', ['swiftc', source, '-o', observer], { encoding: 'utf8' });
+      assert.equal(compiled.status, 0, compiled.stderr);
+      const synthetic = spawnSync(observer, ['--self-test'], { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
+      assert.equal(synthetic.status, 0, synthetic.stderr);
+      const events = synthetic.stdout.trim().split('\n').map(JSON.parse);
+      assert.equal(events.length, 4097);
+      assert.deepEqual(events[0].counts, { global_ipv4: 1, interface_link: 1, service_dns: 1, other: 1 });
+      assert.equal(events.at(-1).event, 'notification-limit-reached');
+      assert.doesNotMatch(synthetic.stdout, /synthetic-interface|synthetic-service|unexpected-synthetic-key/);
+      assert.ok(events.every((event) => Number.isFinite(Date.parse(event.utc)) && event.observer_elapsed_ms >= 0));
+      const run = spawnSync('bash', [wrapper, output, 'bash', '-c', 'exit 17'], { encoding: 'utf8' });
+      assert.equal(run.status, 17, run.stderr);
+      const actual = readFileSync(output, 'utf8').trim().split('\n').map(JSON.parse);
+      assert.equal(actual[0].event, 'ready');
+      assert.ok(actual.some((event) => event.event === 'browser-command-start'));
+      assert.equal(actual.find((event) => event.event === 'browser-command-end').exit_code, 17);
+      assert.equal(actual.at(-1).event, 'observer-stopped');
+      assert.equal(existsSync(`${output}.observer`), false);
+
+      const fakeBin = join(directory, 'bin');
+      mkdirSync(fakeBin);
+      writeFileSync(join(fakeBin, 'xcrun'), '#!/bin/bash\nexit 1\n', { mode: 0o700 });
+      const noObserver = spawnSync('bash', [wrapper, output, 'bash', '-c', 'exit 29'], {
+        env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}` },
+        encoding: 'utf8',
+      });
+      assert.equal(noObserver.status, 29, noObserver.stderr);
+      const unavailable = readFileSync(output, 'utf8').trim().split('\n').map(JSON.parse);
+      assert.equal(unavailable[0].event, 'observer-compile-failed');
+      assert.equal(unavailable.find((event) => event.event === 'browser-command-end').exit_code, 29);
+      assert.equal(unavailable.at(-1).event, 'observer-stopped');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
   },
 );

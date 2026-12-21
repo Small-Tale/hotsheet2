@@ -181,6 +181,20 @@ the failure episode. A person can close them when the evidence is sufficient.
 The ticket includes the run link, tested commit, target, step, and any
 bounded JUnit test names available for that step. Logs stay in Actions.
 
+For recurring native macOS browser boot aborts (HS2-V01C3H), the existing shard
+command runs alongside a read-only SystemConfiguration notification observer.
+Each shard uploads `platform-macos-network-events-<target>-<shard>` even if
+its tests recover on retry. The bounded JSONL records UTC receipt time, observer
+elapsed time, and counts of global, interface, service or other state notification
+keys, with a fixed subtype allowlist (IPv4, IPv6, link, DNS, proxies, or other). It never reads or emits their values or names. Compiler or observer failure
+is recorded independently, and the browser command's exit status is preserved.
+The shared provider fixture records the first browser receipt of
+`ERR_NETWORK_CHANGED` before navigation and prints UTC/counts on a failed boot,
+plus earliest tracked request-start UTC when available. Request start is a lower
+bound, and event receipt is clock correlation evidence rather than proof of the
+causal interface event. Compare the sanitized notification artifact with the
+failed Playwright attempt's timestamps and boot diagnostics.
+
 The writer uses a disposable Git snapshot with no remote configured for the
 CLI. Its separate transport checkout publishes one fast-forward after all
 ticket edits are committed. If another writer advances the store branch, the
