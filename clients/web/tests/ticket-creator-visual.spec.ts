@@ -1,6 +1,7 @@
 import { expect, type Locator, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
+import { activateKeepingFocus } from './engine-input';
 import { mockLayeredProjects } from './layered-projects-fixture';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -209,6 +210,7 @@ test('captures the wide Create ticket modal opaque over the inspector once its f
 // motion, then resets it and returns focus to the launcher; Minimize keeps the draft.
 test('closes the Kerf DialogSurface composer by Escape or Cancel and resets its draft only after closing (HS2-CR912H)', async ({
   page,
+  browserName,
 }) => {
   await mockLayeredProjects(page);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -217,7 +219,7 @@ test('closes the Kerf DialogSurface composer by Escape or Cancel and resets its 
   const launcher = page.getByRole('button', { name: /New ticket/ }).first(),
     dialog = page.getByRole('dialog', { name: 'Create ticket' }),
     title = dialog.getByRole('textbox', { name: 'Ticket Title' });
-  await launcher.click();
+  await activateKeepingFocus(launcher, browserName);
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveJSProperty('open', true);
   expect(await dialog.evaluate((node) => node.matches(':modal')), 'modal').toBe(true);
@@ -226,22 +228,22 @@ test('closes the Kerf DialogSurface composer by Escape or Cancel and resets its 
   // Record whether the form was still there, with its draft, when the native dialog closed: a window
   // capture listener runs before the app's own close handler resets the draft.
   await dialog.evaluate((node) => {
-    window.addEventListener(
-      'close',
-      (event) => {
-        if (event.target !== node) return;
-        (window as typeof window & { __formAtClose?: boolean }).__formAtClose =
-          node.querySelector<HTMLInputElement>('[name="new-ticket-title"]')?.value === 'A draft to dismiss';
-      },
-      { capture: true, once: true },
-    );
+    const recordClose = (event: Event) => {
+      if (event.target !== node || node.hasAttribute('open')) return;
+      (window as typeof window & { __formAtClose?: boolean }).__formAtClose =
+        node.querySelector<HTMLInputElement>('[name="new-ticket-title"]')?.value === 'A draft to dismiss';
+      window.removeEventListener('close', recordClose, true);
+    };
+    window.addEventListener('close', recordClose, true);
   });
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  expect(
-    await page.evaluate(() => (window as typeof window & { __formAtClose?: boolean }).__formAtClose),
-    'form at close',
-  ).toBe(true);
+  // HS2-WSNWMM: the dialog can be hidden before its queued native close event is delivered.
+  await expect
+    .poll(() => page.evaluate(() => (window as typeof window & { __formAtClose?: boolean }).__formAtClose), {
+      message: 'form at close',
+    })
+    .toBe(true);
   await expect(page.locator('[data-dialog-component="quick-ticket-composer"] form')).toHaveCount(0);
   await expect(launcher).toBeFocused();
   await launcher.click();
