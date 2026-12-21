@@ -2289,9 +2289,12 @@ qualifies is logged and skipped at server startup.
 report available from `doctor --project <code-repo>`. It detects installed plugin
 tools and recommends explicit, idempotent `setup` commands. It recognizes HS1 only
 when `<project>/.hotsheet/db/PG_VERSION` exists, warns the user to close HS1, and
-prints the exact one-project `hotsheet-migrate` command. Neither command silently
-changes tool configuration or starts migration; interactive prompting and optional
-continuous config sync remain client work (HS2-8B0YZX).
+prints the exact one-project `hotsheet-migrate` command. Setup and migration remain
+report-only on these headless first-run paths. A person runs the recommended commands
+explicitly. Opening or adding a project in the app gives consent to the default automatic
+setup refresh, including subsequent opens, with Ask and Off available as described in
+[05](05-ai-tool-plugins.md) §5.1a (HS2-8B0YZX, HS2-K99RB5). The app offers HS1 import
+through its migration banner and requires a separate explicit import action.
 
 **Drive a tool (the headless "play") + the work loop:**
 

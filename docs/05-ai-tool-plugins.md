@@ -63,6 +63,15 @@ Identical output is a
 byte-level no-op, and managed instruction markers remain the boundary around content
 Hot Sheet may replace.
 
+**First-run consent (HS2-8B0YZX).** In the default Automatic mode, opening or adding a
+project in the app is consent to setup of detected, enabled AI tools and refresh of
+previously managed, enabled tools. Later opens keep the managed files current. The app
+uses the same idempotent setup path without a separate prompt for each tool, while the
+AI tools themselves retain their own project trust requirements. The headless `init`
+and `doctor --project` onboarding report recommends explicit setup and HS1 migration
+commands ([04](04-core-server-cli.md), Headless first run). HS1 migration requires a
+separate explicit action in the app or CLI.
+
 **Automatic, ask first, or off (HS2-K99RB5).** The `ai_setup.refresh_on_open` setting
 chooses what the project-open refresh does with generated AI-tool files (managed sections
 of `AGENTS.md` and `CLAUDE.md`, bundled skills, MCP and hook configuration). The
