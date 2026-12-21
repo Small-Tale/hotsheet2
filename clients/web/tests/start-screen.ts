@@ -61,6 +61,42 @@ function resourcePath(url: string | undefined): string | undefined {
   }
 }
 
+// HS2-V01C3H: record only UTC receipt time and separate event counts before navigation begins.
+// Tests install this on their isolated page, never on the user's browser or at import time.
+type NetworkBootWitness = {
+  firstObservedUtc?: string;
+  firstSource?: 'console' | 'requestfailed';
+  console: number;
+  requestfailed: number;
+};
+const networkWitnesses = new WeakMap<Page, NetworkBootWitness>();
+
+export function watchBootNetworkChanges(page: Page): void {
+  if (networkWitnesses.has(page)) return;
+  const reset = () => {
+    networkWitnesses.set(page, { console: 0, requestfailed: 0 });
+  };
+  reset();
+  const observe = (source: 'console' | 'requestfailed', text: string) => {
+    if (!text.includes('ERR_NETWORK_CHANGED')) return;
+    const witness = networkWitnesses.get(page)!;
+    witness[source]++;
+    if (!witness.firstObservedUtc) {
+      witness.firstObservedUtc = new Date().toISOString();
+      witness.firstSource = source;
+    }
+  };
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) reset();
+  });
+  page.on('console', (message) => {
+    observe('console', message.text());
+  });
+  page.on('requestfailed', (request) => {
+    observe('requestfailed', request.failure()?.errorText ?? '');
+  });
+}
+
 /** What the page's boot did: its launch state, page errors, console errors and unfinished requests. */
 export async function bootDiagnostics(page: Page): Promise<string> {
   const lines: string[] = ['Boot diagnostics (HS2-C10P75):'];
@@ -115,9 +151,27 @@ export async function bootDiagnostics(page: Page): Promise<string> {
       `- host network change: ${networkChanged} load(s) aborted with net::ERR_NETWORK_CHANGED (a host interface or address changed during boot)`,
     );
 
+  const witness = networkWitnesses.get(page);
+  if (witness?.firstObservedUtc)
+    lines.push(
+      `- HS2-V01C3H first browser network-change receipt UTC ${witness.firstObservedUtc}; source ${witness.firstSource}; console ${witness.console}, requestfailed ${witness.requestfailed}`,
+    );
   const requests = await bounded(page.requests(), []);
   const pending = requests.filter((request) => !request.failure() && request.timing().responseEnd === -1);
   const failed = requests.filter((request) => request.failure());
+  // HS2-V01C3H: correlate the tracked requests with the native runner's sanitized UTC witness.
+  // A request start is a lower bound for its abort, not the time of the network notification.
+  const networkFailures = failed.filter((request) => request.failure()?.errorText.includes('ERR_NETWORK_CHANGED'));
+  if (networkChanged > 0 || networkFailures.length > 0) {
+    const observedAt = Date.now();
+    const starts = networkFailures
+      .map((request) => request.timing().startTime)
+      .filter((time) => Number.isFinite(time) && time > 0 && time <= observedAt);
+    const earliest = starts.length ? new Date(Math.min(...starts)).toISOString() : 'unavailable';
+    lines.push(
+      `- HS2-V01C3H network timing: ${networkFailures.length} tracked abort(s); earliest request start UTC ${earliest}; diagnostic observed UTC ${new Date(observedAt).toISOString()}`,
+    );
+  }
   const errored = requests.filter((request) => (request.existingResponse()?.status() ?? 0) >= 400);
   lines.push(`- unfinished requests: ${pending.length} of the last ${requests.length}`);
   for (const request of tail(pending)) lines.push(`  - ${requestLine(request)}`);

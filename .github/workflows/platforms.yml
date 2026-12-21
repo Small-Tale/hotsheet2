@@ -532,7 +532,22 @@ jobs:
           # verify-playwright-shards.mjs requires this per-shard name (HS2-ZZ17V8).
           PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip
         # Quoted, so a Windows `--test-list=D:\...` path keeps its backslashes.
-        run: ${{ matrix.test_wrapper }} npx playwright test "${{ steps.plan.outputs.selection }}" --fully-parallel --workers=2 --reporter=dot,blob
+        # HS2-V01C3H: capture native network notifications on macOS without changing the test command.
+        run: |
+          witness=()
+          if [ "${{ matrix.os }}" = "macos" ]; then
+            witness=(bash ../../scripts/macos-browser-network-witness.sh "$RUNNER_TEMP/macos-network-events.jsonl")
+          fi
+          "${witness[@]}" ${{ matrix.test_wrapper }} npx playwright test "${{ steps.plan.outputs.selection }}" --fully-parallel --workers=2 --reporter=dot,blob
+
+      - name: Upload sanitized macOS network notification timings
+        if: ${{ always() && matrix.os == 'macos' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: platform-macos-network-events-${{ matrix.target }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/macos-network-events.jsonl
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Upload the shard's blob report
         if: always()

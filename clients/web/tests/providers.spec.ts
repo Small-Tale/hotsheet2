@@ -86,6 +86,7 @@ import {
   ticketChangeEvent,
 } from './server-event-fixtures';
 import { waitForSettledMotion } from './settled-motion';
+import { watchBootNetworkChanges } from './start-screen';
 import { printThenEcho } from './terminal-fixture-command';
 import { expectOnTextEdge } from './text-edge-geometry';
 import { ticketsJson } from './ticket-page-fixture';
@@ -3144,6 +3145,7 @@ async function mockProject(
   linkedSource = false,
   legacyUnverifiedAtFirst = false,
 ) {
+  watchBootNetworkChanges(page);
   let storedAutomation: { action: 'off' | 'allow' | 'deny'; delayMs: number } | undefined;
   let rows: TicketRow[] = [
     { ...row, feedback_needed: Boolean(primaryFeedbackNeeded) },
