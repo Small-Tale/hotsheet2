@@ -13990,9 +13990,19 @@ test('clicks exact feedback character positions, removes a split, and composes a
   await firstBlock.hover();
   await note.screenshot({ path: 'target/visual-captures/hs2-cdpb73-inline-add-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
+  await expectPhoneLayoutSettled(page);
+  await expect(page.locator('dialog[data-reader-dialog]')).toHaveCount(0);
+  await expect(note).toBeVisible();
+  await waitForSettledMotion(page);
   await firstBlock.hover();
   await note.screenshot({ path: 'target/visual-captures/hs2-cdpb73-inline-add-390.png' });
   await page.setViewportSize({ width: 1280, height: 800 });
+  // HS2-2K3RZJ: the current-reader locator can still match the outgoing phone article
+  // while the desktop dialog opens. Wait for the reverse crossing before computing a click.
+  await expect(phoneReaderViews(page)).toHaveCount(0);
+  await expect(page.locator('dialog[data-reader-dialog]:modal')).toHaveCount(1);
+  await expect(note).toBeVisible();
+  await waitForSettledMotion(page);
   await clickAfter('Something');
   const first = note.getByRole('textbox', { name: /Response at character/ });
   await expect(first).toBeFocused();
@@ -14011,6 +14021,10 @@ test('clicks exact feedback character positions, removes a split, and composes a
   });
   await expect(second).toHaveJSProperty('selectionStart', 'My second response'.length);
   await page.setViewportSize({ width: 760, height: 900 });
+  await expectPhoneLayoutSettled(page);
+  await expect(page.locator('dialog[data-reader-dialog]')).toHaveCount(0);
+  await expect(second).toBeVisible();
+  await waitForSettledMotion(page);
   await expect
     .poll(() =>
       second.evaluate((editor) => {
