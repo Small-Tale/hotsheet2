@@ -2,16 +2,13 @@ import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { foregroundColorVar } from '@kerfjs/ui/css-values';
 import { List } from '@kerfjs/ui/list';
-import { RadioGroup } from '@kerfjs/ui/radio-group';
 import { Row } from '@kerfjs/ui/row';
 import { Select } from '@kerfjs/ui/select';
 import { SunkenPanel } from '@kerfjs/ui/sunken-panel';
-import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Mark, Text } from '@kerfjs/ui/text';
-import { TextField } from '@kerfjs/ui/text-field';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarText } from '@kerfjs/ui/toolbar-text';
-import { attr, delegate, effect, signal } from 'kerfjs';
+import { delegate, effect, signal } from 'kerfjs';
 import { action } from 'kerfjs/actions';
 import { createScope } from 'kerfjs/scope';
 import { CircleHelp } from 'lucide';
@@ -27,6 +24,7 @@ import type { DriveContextUsage } from '../api';
 import { AIConversation, type AIConversationProps } from '../components/ai-conversation';
 import { wireAiConversation } from '../components/ai-conversation-interactions';
 import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
+import { NoteRepairProblemDialog } from '../components/note-repair-problem-dialog';
 import { NoteRepairReview } from '../components/note-repair-review';
 import { NotificationCard } from '../components/notification-card';
 import { syncControlledOpen } from '../controlled-open';
@@ -46,9 +44,12 @@ import {
 } from '../conversation-selection';
 import { contextReadingView } from '../drive-context-reading';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { INSPECTOR_AND_EDITOR_ACTIONS, INSPECTOR_AND_EDITOR_TARGETS } from '../interaction-attrs/inspector-and-editor';
+import { noteRepairProblemDescription } from '../note-repair-problem';
 import type { PermissionItem } from '../permission-notifications';
 import { trackReactiveRead } from '../track-reactive-read';
 import { DemoEvent } from './components/demo-event';
+import { onDemoSelected, selectedId } from './components/demo-state';
 import { type DemoDevice, DeviceSetting } from './components/device-setting';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
@@ -77,26 +78,11 @@ const repairProblem = signal('');
 const repairDetails = signal('');
 const repairDesignDraft = signal('');
 const repairDesignDiscussing = signal(false);
-const repairChoices = [
-  { value: 'formatting', label: 'Formatting is broken' },
-  { value: 'duplicate', label: 'Duplicated text' },
-  { value: 'section', label: 'Wrong section' },
-  { value: 'other', label: 'Something else' },
-];
-const repairProblemName = attr('name', 'repair-design-problem');
-const repairDetailsName = attr('name', 'repair-design-details');
 const repairDesignActions = {
-  cancel: action('demo-cancel-note-repair-problem'),
-  proceed: action('demo-continue-note-repair-problem'),
   close: action('demo-close-note-repair-preview'),
   discuss: action('demo-discuss-note-repair-preview'),
   apply: action('demo-apply-note-repair-preview'),
 };
-
-function repairProblemDescription() {
-  const choice = repairChoices.find((item) => item.value === repairProblem.value);
-  return [choice?.value === 'other' ? undefined : choice?.label, repairDetails.value.trim()].filter(Boolean).join('. ');
-}
 
 function RepairProblemDesign() {
   return (
@@ -110,46 +96,10 @@ function RepairProblemDesign() {
           <Button action="open-ai-conversation-demo">AI Fix This Note</Button>
         </Row>
       </List>
-      <DialogSurface
-        label="AI Fix This Note"
-        size="small"
-        rootAttributes={{
-          'data-note-repair-problem-design': '',
-          'data-controlled-open': String(aiConversationDemoOpen.value),
-        }}
-        footer={
-          <Row gap="xs" hAlign="right" wrap>
-            <Button emphasis="plain" action={repairDesignActions.cancel.value}>
-              Cancel
-            </Button>
-            <Button
-              emphasis="primary"
-              action={repairDesignActions.proceed.value}
-              disabled={!repairProblemDescription()}
-            >
-              Continue
-            </Button>
-          </Row>
-        }
-      >
-        <List gap="m">
-          <RadioGroup
-            label="What's wrong with this note?"
-            name={repairProblemName.value}
-            value={repairProblem.value || undefined}
-            choices={repairChoices}
-          />
-          <TextField
-            name={repairDetailsName.value}
-            label="Describe the Problem"
-            hint="Choose a preset or enter details."
-            value={repairDetails.value}
-            multiline
-            rows={3}
-            placeholder="What should the AI fix?"
-          />
-        </List>
-      </DialogSurface>
+      <NoteRepairProblemDialog
+        draft={{ problem: repairProblem.value, details: repairDetails.value }}
+        open={aiConversationDemoOpen.value}
+      />
     </CatalogExample>
   );
 }
@@ -332,7 +282,7 @@ function scenarioState() {
         {
           id: 'repair-design-question',
           role: 'user' as const,
-          content: `Fix this note. ${repairProblemDescription() || 'Duplicated text. Keep the original meaning.'}`,
+          content: `Fix this note. ${noteRepairProblemDescription(repairProblem.value, repairDetails.value) || 'Duplicated text. Keep the original meaning.'}`,
         },
         {
           id: 'repair-design-answer',
@@ -445,6 +395,7 @@ function demoTurnProgress(scenario: AIConversationScenario): ConversationTurnPro
 }
 
 export function AIConversationDemo() {
+  if (selectedId.value === 'note-repair-problem-dialog') return <RepairProblemDesign />;
   const state = scenarioState();
   const embedded = aiConversationPresentation.value === 'embedded';
   const conversation: AIConversationProps = {
@@ -678,6 +629,15 @@ export function openAIConversationDemo(root: HTMLElement): void {
 function wireAiConversationDemo(root: HTMLElement): () => void {
   const demoListeners = createScope();
   const rowFocus = createConversationRowFocusContinuity(root.ownerDocument);
+  demoListeners.add(
+    onDemoSelected((id) => {
+      if (id === 'note-repair-problem-dialog') {
+        repairProblem.value = '';
+        repairDetails.value = '';
+        openAIConversationDemo(root);
+      }
+    }),
+  );
   let demoHistoryCursor: ConversationHistoryCursor | undefined;
   demoListeners.add(
     delegate(root, 'change', '[data-settings="ai-conversation"] [name="presentation"]', (_event, target) => {
@@ -711,28 +671,38 @@ function wireAiConversationDemo(root: HTMLElement): () => void {
   );
   demoListeners.add(
     delegate(root, 'click', DEMO_ACTIONS.openAiConversationDemo.selector, () => {
+      if (selectedId.peek() === 'note-repair-problem-dialog') {
+        repairProblem.value = '';
+        repairDetails.value = '';
+      }
       openAIConversationDemo(root);
     }),
   );
   // The proposed note repair controls only advance synthetic demo states.
   demoListeners.add(
-    delegate(root, 'change', repairProblemName.selector, (_event, target) => {
+    delegate(root, 'change', INSPECTOR_AND_EDITOR_TARGETS.noteRepairProblemField.selector, (_event, target) => {
       repairProblem.value = (target as FormControl).value;
     }),
   );
   demoListeners.add(
-    delegate(root, 'input', repairDetailsName.selector, (_event, target) => {
+    delegate(root, 'input', INSPECTOR_AND_EDITOR_TARGETS.noteRepairDetailsField.selector, (_event, target) => {
       repairDetails.value = (target as FormControl).value;
     }),
   );
   const closeRepairDesign = () => {
     aiConversationDemoOpen.value = false;
   };
-  demoListeners.add(delegate(root, 'click', repairDesignActions.cancel.selector, closeRepairDesign));
+  demoListeners.add(
+    delegate(root, 'click', INSPECTOR_AND_EDITOR_ACTIONS.cancelNoteRepairProblem.selector, closeRepairDesign),
+  );
   demoListeners.add(delegate(root, 'click', repairDesignActions.close.selector, closeRepairDesign));
   demoListeners.add(
-    delegate(root, 'click', repairDesignActions.proceed.selector, () => {
-      if (!repairProblemDescription()) return;
+    delegate(root, 'click', INSPECTOR_AND_EDITOR_ACTIONS.continueNoteRepairProblem.selector, () => {
+      if (!noteRepairProblemDescription(repairProblem.value, repairDetails.value)) return;
+      if (selectedId.peek() === 'note-repair-problem-dialog') {
+        closeRepairDesign();
+        return;
+      }
       aiConversationScenario.value = 'repair-highlight-design';
       repairDesignDraft.value = '';
       repairDesignDiscussing.value = false;
@@ -757,8 +727,8 @@ function wireAiConversationDemo(root: HTMLElement): () => void {
   const onProblemDialogClosed = (event: Event) => {
     if (
       event.target instanceof HTMLDialogElement &&
-      event.target.hasAttribute('data-note-repair-problem-design') &&
-      aiConversationScenario.value === 'repair-problem-design'
+      event.target.matches(INSPECTOR_AND_EDITOR_TARGETS.noteRepairProblemDialog.selector) &&
+      (aiConversationScenario.value === 'repair-problem-design' || selectedId.value === 'note-repair-problem-dialog')
     )
       closeRepairDesign();
   };

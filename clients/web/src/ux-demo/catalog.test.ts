@@ -181,6 +181,7 @@ describe('UX demo catalog', () => {
       'note-composer',
       'note-card',
       'note-repair-review',
+      'note-repair-problem-dialog',
       'note-metadata-dialog',
       'ai-conversation',
       'ai-content-label',

@@ -378,6 +378,7 @@ import {
   writeBehindConnectionIds,
 } from '../new-ticket-source';
 import { noteRepairTurn } from '../note-repair-conversation';
+import { noteRepairProblemDescription } from '../note-repair-problem';
 import { previewNoteRepair } from '../note-repair-proposal';
 import { responseLinkLabel, responseLinkTargets, responseLinkUnavailable } from '../note-response-link';
 import { mergeRetainedCreatedRows, PendingCreatedTickets, prependCreatedTicketRow } from '../pending-created-tickets';
@@ -7851,6 +7852,17 @@ export async function startHotSheetWebClient(
     message?: string;
   };
   const noteRepairSession = signal<NoteRepairSession | undefined>(undefined);
+  const noteRepairProblem = signal<
+    | {
+        ticket: FullTicket;
+        note: Note;
+        projectId: string;
+        frameId?: string;
+        problem: string;
+        details: string;
+      }
+    | undefined
+  >(undefined);
   const noteMetadataDialog = signal<NoteMetadataDialogState | undefined>(undefined);
   function beginNoteMetadataEdit(noteId: string, mode: NoteMetadataMode, frame?: TicketReaderFrame) {
     const ticket = frame?.ticket ?? selectedTicket.peek(),
@@ -7967,14 +7979,40 @@ export async function startHotSheetWebClient(
       noteMetadataDialog.value = { ...state, error: errorText(reason) };
     }
   }
-  async function beginNoteRepair(noteId: string, frame?: TicketReaderFrame) {
+  function beginNoteRepair(noteId: string, frame?: TicketReaderFrame) {
     const ticket = frame?.ticket ?? selectedTicket.peek(),
       owner = frame ? projects.peek().find((item) => item.id === frame.projectId) : project(),
       note = ticket?.notes.find((item) => item.id === noteId);
     if (!ticket || !note || !owner) return;
+    noteRepairProblem.value = { ticket, note, projectId: owner.id, frameId: frame?.id, problem: '', details: '' };
+  }
+  async function continueNoteRepair() {
+    const draft = noteRepairProblem.peek();
+    if (!draft) return;
+    const description = noteRepairProblemDescription(draft.problem, draft.details);
+    if (!description) return;
+    const { ticket, note, projectId, frameId } = draft;
+    const owner = projects.peek().find((item) => item.id === projectId);
+    const stillCurrent = () => {
+      const frame = linkedReaderStack.peek().at(-1);
+      const current = frameId ? (frame?.id === frameId ? frame.ticket : undefined) : selectedTicket.peek();
+      return Boolean(
+        current &&
+        (frameId ? frame?.projectId : project()?.id) === projectId &&
+        current.qualified_id === ticket.qualified_id &&
+        current.concurrency_token === ticket.concurrency_token,
+      );
+    };
+    noteRepairProblem.value = undefined;
+    if (!owner || !stillCurrent()) {
+      error.value = 'The ticket changed. Start a fresh repair.';
+      return;
+    }
     try {
-      const report = await new Api(owner.apiPath).checkoutTicketNoteDoctor(owner.id, ticket.slug, noteId);
+      const report = await new Api(owner.apiPath).checkoutTicketNoteDoctor(owner.id, ticket.slug, note.id);
+      if (!stillCurrent()) throw new Error('The ticket changed. Start a fresh repair.');
       await openSidebarConversation();
+      if (!stillCurrent()) throw new Error('The ticket changed. Start a fresh repair.');
       const connectionId = conversationConnectionId.peek();
       if (!conversationOpen.peek() || !connectionId) throw new Error('The configured AI conversation could not open.');
       const firstResponseIndex = Object.hasOwn(conversationStates.peek(), connectionId)
@@ -7984,7 +8022,7 @@ export async function startHotSheetWebClient(
         note,
         ticket,
         projectId: owner.id,
-        frameId: frame?.id,
+        frameId,
         connectionId,
         firstResponseIndex,
         report,
@@ -8008,6 +8046,7 @@ export async function startHotSheetWebClient(
             text: item.text,
             response_to: item.response_to,
           })),
+        reported_problem: description,
         doctor_findings: report.findings,
       };
       setConversationDraft(
@@ -8963,6 +9002,7 @@ export async function startHotSheetWebClient(
     aiConversationSurface,
     aiFeedbackDialog,
     noteMetadataDialog,
+    noteRepairProblemDraft: () => noteRepairProblem.value,
     confirmation,
     appRoot,
     appTabContextMenu,
@@ -10156,6 +10196,14 @@ export async function startHotSheetWebClient(
     confirmation,
     updateSelected,
     beginNoteRepair,
+    continueNoteRepair,
+    cancelNoteRepairProblem: () => {
+      noteRepairProblem.value = undefined;
+    },
+    changeNoteRepairProblem: (field, value) => {
+      const draft = noteRepairProblem.peek();
+      if (draft) noteRepairProblem.value = { ...draft, [field]: value };
+    },
     applyNoteRepair,
     dismissNoteRepair: closeNoteRepair,
     discussNoteRepair,

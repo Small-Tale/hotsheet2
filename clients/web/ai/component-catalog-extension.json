@@ -2017,6 +2017,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "note-repair-problem-dialog",
+      "name": "NoteRepairProblemDialog",
+      "kind": "component",
+      "purpose": "Collect the problem and optional details before sending an AI note repair request.",
+      "useWhen": [
+        "A person starts AI repair of a stored note."
+      ],
+      "avoidWhen": [
+        "The repair discussion is already open."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/note-repair-problem-dialog.tsx",
+      "geometry": {
+        "margin": "parent",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "note-repair-review",
       "name": "NoteRepairReview",
       "kind": "component",

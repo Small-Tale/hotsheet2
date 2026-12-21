@@ -25,6 +25,8 @@ export const INSPECTOR_AND_EDITOR_ACTIONS = {
   dismissFeedback: action('dismiss-feedback'),
   deleteNote: action('delete-note'),
   repairNote: action('repair-note'),
+  cancelNoteRepairProblem: action('cancel-note-repair-problem'),
+  continueNoteRepairProblem: action('continue-note-repair-problem'),
   editNoteMetadata: action('edit-note-metadata'),
   saveNoteMetadata: action('save-note-metadata'),
   cancelNoteMetadata: action('cancel-note-metadata'),
@@ -89,6 +91,9 @@ export const INSPECTOR_AND_EDITOR_TARGETS = {
   ticketInspectorHeader: attr('data-component', 'ticket-inspector-header'),
   ticketInspectorBody: attr('data-component', 'ticket-inspector-body'),
   noteMetadataDialog: attr('data-dialog-component', 'note-metadata-dialog'),
+  noteRepairProblemDialog: attr('data-dialog-component', 'note-repair-problem-dialog'),
+  noteRepairProblemField: attr('name', 'note-repair-problem'),
+  noteRepairDetailsField: attr('name', 'note-repair-details'),
   /** The Add Blocker dialog's search field and root (HS2-CHH28E). */
   blockerSearchField: attr('name', 'blocker-target-search'),
   blockerDialog: attr('data-dialog-component', 'ticket-blocker-dialog'),

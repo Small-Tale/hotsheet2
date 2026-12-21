@@ -6479,6 +6479,69 @@
       }
     },
     {
+      "id": "note-repair-problem-dialog",
+      "name": "NoteRepairProblemDialog",
+      "kind": "component",
+      "purpose": "Collect the problem and optional details before sending an AI note repair request.",
+      "source": "src/components/note-repair-problem-dialog.tsx",
+      "publicExports": [
+        {
+          "name": "NoteRepairProblemDialog"
+        }
+      ],
+      "sourceLinks": ["src/components/note-repair-problem-dialog.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "parent",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/note-repair-problem-dialog.tsx",
+        "composition": "src/components/note-repair-problem-dialog.tsx"
+      },
+      "selection": {
+        "useWhen": ["A person starts AI repair of a stored note."],
+        "avoidWhen": ["The repair discussion is already open."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "note-metadata-dialog",
       "name": "NoteMetadataDialog",
       "kind": "component",

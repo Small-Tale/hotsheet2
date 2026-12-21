@@ -300,6 +300,7 @@ export const demoCatalog: DemoCategory[] = [
           cataloged('note-composer'),
           cataloged('note-card'),
           cataloged('note-repair-review'),
+          cataloged('note-repair-problem-dialog'),
           cataloged('note-metadata-dialog'),
         ],
       },

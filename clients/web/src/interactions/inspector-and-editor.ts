@@ -133,7 +133,10 @@ export interface InspectorAndEditorInteractionsDependencies {
   readonly newNoteDraft: Signal<string>;
   readonly scheduleProjectSessionPersistence: () => void;
   readonly updateSelected: (patch: Record<string, unknown>) => Promise<boolean>;
-  readonly beginNoteRepair: (noteId: string, frame?: TicketReaderFrame) => Promise<void>;
+  readonly beginNoteRepair: (noteId: string, frame?: TicketReaderFrame) => void;
+  readonly continueNoteRepair: () => Promise<void>;
+  readonly cancelNoteRepairProblem: () => void;
+  readonly changeNoteRepairProblem: (field: 'problem' | 'details', value: string) => void;
   readonly applyNoteRepair: () => Promise<void>;
   readonly dismissNoteRepair: () => void;
   readonly discussNoteRepair: () => void;
@@ -238,6 +241,9 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     scheduleProjectSessionPersistence,
     updateSelected,
     beginNoteRepair,
+    continueNoteRepair,
+    cancelNoteRepairProblem,
+    changeNoteRepairProblem,
     applyNoteRepair,
     dismissNoteRepair,
     discussNoteRepair,
@@ -1382,8 +1388,46 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.repairNote.selector, (_event, target) => {
       const noteId = data(target).noteId;
-      if (noteId) void beginNoteRepair(noteId, linkedReaderFrame(target));
+      if (noteId) beginNoteRepair(noteId, linkedReaderFrame(target));
     }),
+  );
+  lifetime.add(
+    delegate(
+      document.body,
+      'change',
+      INSPECTOR_AND_EDITOR_TARGETS.noteRepairProblemField.selector,
+      (_event, target) => {
+        changeNoteRepairProblem('problem', (target as HTMLInputElement).value);
+      },
+    ),
+  );
+  lifetime.add(
+    delegate(document.body, 'input', INSPECTOR_AND_EDITOR_TARGETS.noteRepairDetailsField.selector, (_event, target) => {
+      changeNoteRepairProblem('details', (target as HTMLTextAreaElement).value);
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.continueNoteRepairProblem.selector, () => {
+      void continueNoteRepair();
+    }),
+  );
+  lifetime.add(
+    delegate(
+      document.body,
+      'click',
+      INSPECTOR_AND_EDITOR_ACTIONS.cancelNoteRepairProblem.selector,
+      cancelNoteRepairProblem,
+    ),
+  );
+  lifetime.add(
+    delegate(
+      document.body,
+      'kui-request-close',
+      INSPECTOR_AND_EDITOR_TARGETS.noteRepairProblemDialog.selector,
+      (event, target) => {
+        if (event.composedPath()[0] === target) cancelNoteRepairProblem();
+      },
+    ),
   );
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.applyNoteRepair.selector, () => {

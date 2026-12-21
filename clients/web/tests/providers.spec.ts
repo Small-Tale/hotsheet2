@@ -47584,8 +47584,9 @@ test('HS2-4C32A0 groups tickets automatically through a private AI turn and the 
   }
 });
 
-test('HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversation and applies it through the real server', async ({
+test('HS2-W3SJDZ HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversation and applies it through the real server', async ({
   page,
+  browserName,
 }) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
@@ -47618,6 +47619,7 @@ test('HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversatio
       });
       await route.fulfill({ response });
     });
+    await routeEmptyJobs(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await openMockedProject(page);
@@ -47634,6 +47636,57 @@ test('HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversatio
     await page.keyboard.press('Escape');
     await card.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'AI Fix This Note' }).click();
+    // HS2-W3SJDZ: no conversation starts until the person describes the problem and continues.
+    const problem = page.getByRole('dialog', { name: 'AI Fix This Note' });
+    const continueButton = problem.getByRole('button', { name: 'Continue' });
+    const details = problem.getByRole('textbox', { name: 'Describe the Problem' });
+    await expect(problem).toBeVisible();
+    await expect(continueButton).toBeDisabled();
+    await problem.getByRole('radio', { name: 'Something else' }).check();
+    await expect(continueButton).toBeDisabled();
+    await details.fill('A cancelled draft');
+    await expect(continueButton).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(problem).toBeHidden();
+    await expect(page.locator('[data-dialog-component="ai-conversation"]')).toBeHidden();
+    await card.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'AI Fix This Note' }).click();
+    await expect(details).toHaveValue('');
+    await expect(continueButton).toBeDisabled();
+    await details.fill('Free-text-only problem');
+    await expect(continueButton).toBeEnabled();
+    await problem.getByRole('button', { name: 'Cancel' }).click();
+    await expect(problem).toBeHidden();
+    await card.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'AI Fix This Note' }).click();
+    await expect(continueButton).toBeDisabled();
+    await problem.getByRole('radio', { name: 'Formatting is broken' }).check();
+    await details.fill('Correct the feedback type.');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width] of [
+        ['wide', 1440],
+        ['medium', 900],
+        ['narrow', 390],
+        ['returned-wide', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(problem.getByRole('radio', { name: 'Formatting is broken' })).toBeChecked();
+        await expect(details).toHaveValue('Correct the feedback type.');
+        await expect(continueButton).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: `target/visual-captures/hs2-w3sjdz-${browserName}-${scheme}-${label}.png` });
+      }
+    }
+    const repairRequest = page.waitForRequest(
+      (request) => request.method() === 'POST' && Boolean(request.postData()?.includes('Use the note-repair skill')),
+    );
+    await continueButton.click();
+    const repairBody = (await repairRequest).postDataJSON() as { content: string };
+    const repairContext = JSON.parse(repairBody.content.slice(repairBody.content.indexOf('\n\n') + 2)) as {
+      reported_problem: string;
+    };
+    expect(repairContext.reported_problem).toBe('Formatting is broken. Correct the feedback type.');
+    await expect(problem).toBeHidden();
     // HS2-YP9WXV: the conversation itself shows the proposed changes and asks what to do; there is no
     // separate review popup beside it, and the sheet stays centered.
     const conversation = page.locator('[data-dialog-component="ai-conversation"]'),
@@ -47672,6 +47725,8 @@ test('HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversatio
     // A second repair asks again; Discuss steps the question aside until the AI answers the next message.
     await card.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'AI Fix This Note' }).click();
+    await problem.getByRole('textbox', { name: 'Describe the Problem' }).fill('Fix the kind.');
+    await continueButton.click();
     await expect(review).toContainText('Correct the synthetic prompt type.');
     await expect(review).toHaveCount(1);
     await review.getByRole('button', { name: 'Discuss' }).click();
@@ -47701,6 +47756,14 @@ test('HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversatio
     await repairedCard.focus();
     await page.keyboard.press('ContextMenu');
     await expect(page.getByRole('menuitem', { name: 'AI Fix This Note' })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'AI Fix This Note' }).click();
+    await expect(problem).toBeVisible();
+    await expect(continueButton).toBeDisabled();
+    await problem.getByRole('radio', { name: 'Wrong section' }).check();
+    await expect(continueButton).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(problem).toBeHidden();
+    await expect(repairedCard).toBeVisible();
   } finally {
     await server.stop(page);
   }

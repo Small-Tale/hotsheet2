@@ -2011,7 +2011,11 @@ icons; structural separators do not require icons.
   states, and the `AIConversation` demo's Note Repair Question state shows it in place.
   HS2-TTYCWS Design v2 is available in the AIConversation catalog as two mock-only
   states (Note Repair Problem Prompt and Note Repair Highlighted Preview). The
-  proposed problem prompt and fixed highlighted fixture await maintainer sign-off.
+  problem prompt was approved and now reuses the production `NoteRepairProblemDialog`
+  (HS2-W3SJDZ). The highlighted preview is an approved fixed synthetic fixture pending implementation (HS2-P4ZW5Q).
+- `NoteRepairProblemDialog` — **demo built**: the pre-conversation note repair prompt.
+  It uses the approved presets, multiline details, Cancel and a Continue action enabled
+  when the draft describes a problem.
 
 - `NoteMetadataDialog` — **demo built** for explicit stored-note type, timeline
   summary, and confidence correction (HS2-Q0GWXT).

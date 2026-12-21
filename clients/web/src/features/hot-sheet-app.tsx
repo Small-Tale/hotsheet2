@@ -32,6 +32,7 @@ import { ManualModelDialog } from '../components/manual-model-dialog';
 import { type NewTicketDestination } from '../components/new-ticket-destination';
 import { NotWorkingSurface } from '../components/not-working-surface';
 import { NoteMetadataDialog, type NoteMetadataDialogState } from '../components/note-metadata-dialog';
+import { NoteRepairProblemDialog, type NoteRepairProblemDraft } from '../components/note-repair-problem-dialog';
 import { type NotificationView } from '../components/notification-navigation';
 import { ticketPriorityValue } from '../components/priority-presentation';
 import { ProjectCloseDialog, type ProjectCloseDialogState } from '../components/project-close-dialog';
@@ -113,6 +114,7 @@ export interface HotSheetAppDependencies {
   aiConversationSurface: () => SafeHtml | null;
   aiFeedbackDialog: Signal<AiFeedbackDialogState | undefined>;
   noteMetadataDialog: Signal<NoteMetadataDialogState | undefined>;
+  noteRepairProblemDraft: () => NoteRepairProblemDraft | undefined;
   /** The shared in-app confirmation (HS2-6S1346). */
   confirmation: ConfirmationWorkflow;
   appRoot: HTMLElement;
@@ -304,6 +306,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     aiConversationSurface,
     aiFeedbackDialog,
     noteMetadataDialog,
+    noteRepairProblemDraft,
     confirmation,
     appRoot,
     appTabContextMenu,
@@ -598,6 +601,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
         <AiLaunchDialog state={aiLaunchDialog.value} />
         <AiFeedbackDialog state={aiFeedbackDialog.value} />
         <NoteMetadataDialog state={noteMetadataDialog.value} activeReaderId={activeReaderId} />
+        <NoteRepairProblemDialog draft={noteRepairProblemDraft()} activeReaderId={activeReaderId} />
         {migration && (
           <Hs1MigrationDialog
             projectName={migration.name}

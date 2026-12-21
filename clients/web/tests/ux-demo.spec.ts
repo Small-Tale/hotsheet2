@@ -9831,6 +9831,23 @@ async function openAIConversationStates(page: Page, viewport = { width: 1280, he
   return { conversationHost, dialog, transcript, close, show, openSettings };
 }
 
+test('HS2-W3SJDZ the standalone note repair prompt demo exercises the production dialog', async ({ page }) => {
+  await page.goto('/ux-demo?component=note-repair-problem-dialog');
+  const problem = page.getByRole('dialog', { name: 'AI Fix This Note' });
+  const proceed = problem.getByRole('button', { name: 'Continue' });
+  await expect(problem).toBeVisible();
+  await expect(proceed).toBeDisabled();
+  await problem.getByRole('radio', { name: 'Wrong section' }).check();
+  await expect(proceed).toBeEnabled();
+  await proceed.click();
+  await expect(problem).toBeHidden();
+  await page.getByRole('button', { name: 'AI Fix This Note' }).click();
+  await expect(problem).toBeVisible();
+  await expect(proceed).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(problem).toBeHidden();
+});
+
 test('HS2-TTYCWS mocks the note repair problem prompt and highlighted in-chat preview', async ({ page }, testInfo) => {
   const { dialog, openSettings } = await openAIConversationStates(page, { width: 1440, height: 900 });
   await openSettings();

@@ -95,6 +95,7 @@ import { demoModule as noteCard } from './note-card-demo';
 import { demoModule as noteComposer } from './note-composer-demo';
 import { demoModule as noteDelivery } from './note-delivery-demo';
 import { demoModule as noteMetadataDialog } from './note-metadata-dialog-demo';
+import { demoModule as noteRepairProblemDialog } from './note-repair-problem-dialog-demo';
 import { demoModule as noteRepairReview } from './note-repair-review-demo';
 import { demoModule as notificationCard } from './notification-card-demo';
 import { demoModule as notificationCenter } from './notification-center-demo';
@@ -385,6 +386,7 @@ export const demoModules: readonly DemoModule[] = [
   contentComponents,
   noteCard,
   noteRepairReview,
+  noteRepairProblemDialog,
   noteMetadataDialog,
   noteComposer,
   markdownEditor,

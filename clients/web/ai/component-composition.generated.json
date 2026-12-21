@@ -6238,6 +6238,70 @@
       }
     },
     {
+      "key": "hotsheet-web:note-repair-problem-dialog",
+      "package": "hotsheet-web",
+      "id": "note-repair-problem-dialog",
+      "name": "NoteRepairProblemDialog",
+      "kind": "component",
+      "purpose": "Collect the problem and optional details before sending an AI note repair request.",
+      "publicExports": [
+        {
+          "name": "NoteRepairProblemDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/note-repair-problem-dialog.tsx"
+      ],
+      "source": "src/components/note-repair-problem-dialog.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "parent",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/note-repair-problem-dialog.tsx",
+        "composition": "src/components/note-repair-problem-dialog.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:note-repair-review",
       "package": "hotsheet-web",
       "id": "note-repair-review",

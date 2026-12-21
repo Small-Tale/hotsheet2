@@ -6550,8 +6550,11 @@ read-only when opened via the reader icon). In HS2 there is **one reader mode**,
 
 Stored note cards in the sidebar and ticket reader offer the same **AI fix this note**
 action from a visible overflow button, right-click, the Context Menu key, and
-Shift+F10 (HS2-5E8Y9R). The client requests deterministic note-doctor findings,
-opens the project's configured AI conversation with focused ticket context. When the
+Shift+F10 (HS2-5E8Y9R). A centered dialog asks what is wrong, with Formatting is broken,
+Duplicated text, Wrong section, Something else and an optional multiline description.
+Continue requires a specific preset or nonblank details. Cancel discards the draft.
+Continue rechecks the selected ticket and note, requests deterministic note-doctor findings,
+and opens the project's configured AI conversation with the reported problem and focused ticket context (HS2-W3SJDZ). When the
 AI's proposal is ready, the conversation itself shows the proposed changes after the
 last message and asks what to do, in the same card as the app's other AI questions;
 there is no separate review popup, and the conversation stays centered (HS2-YP9WXV).
