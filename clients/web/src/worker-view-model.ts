@@ -104,6 +104,13 @@ export interface WorkerCoverageGap {
   details: string[];
 }
 
+/** HS2-JXQJKR: a ready ticket excluded by live idle workers for the fairness delay. */
+export interface StarvingTicket {
+  slug: string;
+  unmatched_since: number;
+  age_seconds: number;
+}
+
 export interface WorkerView {
   cursor: string;
   project_id: string;
@@ -120,6 +127,8 @@ export interface WorkerView {
   speculation?: WorkerSpeculation;
   /** HS2-S76HW1: batch integration state; absent until a batch was ever opened, or when malformed. */
   batches?: WorkerBatches;
+  /** HS2-JXQJKR: omitted when no ticket has crossed the fairness delay. */
+  starving_tickets?: StarvingTicket[];
   /**
    * Expired workers that hold no assignment, claim, plan entry or live connection (HS2-V9BXWF). The
    * default view hides them and reports only this count; an `include_past` read lists them in
@@ -444,6 +453,24 @@ function coverageGap(value: unknown): WorkerCoverageGap {
   };
 }
 
+function starvingTicket(value: unknown): StarvingTicket {
+  const item = record(value);
+  const slug = string(item.slug);
+  const since = item.unmatched_since;
+  const age = item.age_seconds;
+  if (
+    !slug.trim() ||
+    typeof since !== 'number' ||
+    !Number.isSafeInteger(since) ||
+    since < 0 ||
+    typeof age !== 'number' ||
+    !Number.isSafeInteger(age) ||
+    age < 0
+  )
+    throw new ServerResponseShapeError('worker view');
+  return { slug, unmatched_since: since, age_seconds: age };
+}
+
 /** A malformed 2xx response is an explicit unavailable state, never an empty worker list. */
 export function parseWorkerView(value: unknown): WorkerView {
   const item = record(value);
@@ -461,6 +488,7 @@ export function parseWorkerView(value: unknown): WorkerView {
             throw new ServerResponseShapeError('worker view');
           })(),
     ...(item.cadence === undefined ? {} : { cadence: cadence(item.cadence) }),
+    ...(item.starving_tickets === undefined ? {} : { starving_tickets: array(item.starving_tickets, starvingTicket) }),
     ...(item.train === undefined || item.train === null ? {} : { train: parseWorkerTrain(item.train) }),
     // Read leniently: a malformed speculation member never makes the Workers view unavailable.
     ...(item.speculation === undefined ? {} : { speculation: parseWorkerSpeculation(item.speculation) }),

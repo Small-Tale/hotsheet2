@@ -266,6 +266,7 @@ export function DemoWorkerColumns({
   coverage = 'complete',
   showWorkers = true,
   batches = false,
+  starvation = false,
   past = false,
   train,
 }: {
@@ -274,6 +275,8 @@ export function DemoWorkerColumns({
   showWorkers?: boolean;
   /** HS2-S76HW1: a tripped breaker and a red batch in the status region. */
   batches?: boolean;
+  /** HS2-JXQJKR: two ready tickets have crossed the strict preference fairness delay. */
+  starvation?: boolean;
   /** HS2-CPBSG9: two past workers behind the status strip's toggle. */
   past?: boolean;
   /** HS2-15VJSS: the Release Train block in one of its states. */
@@ -306,6 +309,14 @@ export function DemoWorkerColumns({
     ...(coverage === 'gaps' ? { coverage_gaps: DEMO_COVERAGE_GAPS } : {}),
     connection_coverage: true,
     ...(past ? { past_workers: 2 } : {}),
+    ...(starvation
+      ? {
+          starving_tickets: [
+            { slug: 'HS2-DEMO8', unmatched_since: 1_766_000_000, age_seconds: 2700 },
+            { slug: 'HS2-DEMO9', unmatched_since: 1_765_998_000, age_seconds: 4700 },
+          ],
+        }
+      : {}),
     ...(train
       ? {
           train: demoTrain(
@@ -385,7 +396,7 @@ export function DemoWorkerColumns({
   return (
     <>
       {/* One dialog for every specimen: the default one renders it (HS2-F27PB6). */}
-      {layout === 'grid' && coverage === 'complete' && showWorkers && !batches && !past && !train && (
+      {layout === 'grid' && coverage === 'complete' && showWorkers && !batches && !starvation && !past && !train && (
         <WorkerGitStatusDialog state={demoGitStatus.value} compact={demoGitStatusCompact.value} />
       )}
       <WorkerColumns

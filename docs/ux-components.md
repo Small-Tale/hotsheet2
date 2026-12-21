@@ -1224,6 +1224,8 @@ always retain native clipboard behavior.
   distinguish offered, working, planned, handoff, integration, and remote CI.
   Source-qualified row identity drives inspector activation. A coverage banner
   and unknown state prevent incomplete provider observations from looking empty.
+  The Starving Tickets specimens at wide and phone sizes show the real per-source
+  warning `StateBanner` with each ready ticket's age (HS2-JXQJKR).
   The Coverage Gaps specimen includes the separate **GitHub Up Next** preview
   (HS2-53Q87P). Its source selector and list use Kerf Select, Disclosure, and List.
 

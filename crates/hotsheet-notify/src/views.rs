@@ -3,10 +3,34 @@
 //! [`memberships`] which of those views the ticket is in and records them on the message, so
 //! [`crate::Rule::matches`] stays a pure check.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
 use hotsheet_ticketing::checkouts::Checkout;
+use hotsheet_ticketing::git_history::local_checkout_commit_references;
 use hotsheet_ticketing::saved_views::{self, ViewQuery};
+use hotsheet_ticketing::search_expression::CommitReferences;
 
 use crate::config::{NotificationConfig, ViewRef};
+
+/// Cache the bounded local commit-reference lookup per checkout while evaluating the
+/// saved views of a notification. A project with several matching view rules scans once.
+#[derive(Default)]
+pub struct CheckoutCommitEvidence {
+    by_root: RefCell<HashMap<PathBuf, Option<CommitReferences>>>,
+}
+
+impl CheckoutCommitEvidence {
+    pub fn contains(&self, root: &Path, slug: &str) -> bool {
+        self.by_root
+            .borrow_mut()
+            .entry(root.to_path_buf())
+            .or_insert_with(|| local_checkout_commit_references(root).ok())
+            .as_ref()
+            .is_some_and(|references| references.contains(slug))
+    }
+}
 
 /// The views enabled rules name, in rule order without repeats.
 fn wanted(config: &NotificationConfig) -> Vec<&ViewRef> {

@@ -628,6 +628,13 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   detail, and, for a live idle worker whose strict filters match nothing, its
   `Idle: …` reason. Older servers and workers that state none show none of these
   (HS2-6WFCZR; real-app visual review is HS2-3PXPP7).
+  The Workers status region shows a warning banner for each source reporting
+  `starving_tickets` (HS2-JXQJKR). It names the source and lists each ticket slug
+  and elapsed unmatched duration from the authority's report. When a matching idle
+  worker registers, or the ticket leaves the ready queue, the banner updates or
+  clears by the same live tickets channel. Servers omitting the new field remain
+  compatible. A failed source read hides that source's stale starvation facts.
+  The notification rule editor offers the **Starving Ticket** event.
   Use the shared column ticket summary and Kerf's column track: horizontally
   reachable columns on desktop and paged columns with a next-column peek on phones.
   Preserve column identity, order, focus, and scroll across updates and size changes.

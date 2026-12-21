@@ -67,6 +67,43 @@ const row = (ticket: WireTicketRow): TicketRowProps => ({
 });
 
 describe('HS2-E9SR7R Workers composition', () => {
+  it('HS2-JXQJKR shows the source-qualified starvation list and age, clearing resolved and failed views', () => {
+    const starving = { slug: 'HS2-READY1', unmatched_since: 1_800_000_000, age_seconds: 1800 };
+    const sources = [
+      { connectionId: 'one', name: 'Local tickets', capabilities: { native_store: true } },
+      { connectionId: 'two', name: 'Shared tickets', capabilities: { native_store: true } },
+    ];
+    const first = { ...view, starving_tickets: [starving, { ...starving, slug: 'HS2-READY2', age_seconds: 4500 }] };
+    const second = { ...view, source_id: 'two', starving_tickets: [{ ...starving, age_seconds: 2400 }] };
+    const render = (overrides: Partial<Parameters<typeof WorkerColumns>[0]> = {}) =>
+      String(
+        WorkerColumns({
+          views: [first, second],
+          details: {},
+          ticketRow: row,
+          loading: false,
+          sourceErrors: [],
+          sources,
+          layout: 'paged',
+          ...overrides,
+        }),
+      );
+    const markup = render();
+    expect(markup).toContain('data-worker-starvation="one"');
+    expect(markup).toContain('data-worker-starvation="two"');
+    expect(markup).toContain('Starving Tickets · Local tickets');
+    expect(markup).toContain('Starving Ticket · Shared tickets');
+    expect(markup).toContain('HS2-READY1 unmatched for 30m');
+    expect(markup).toContain('HS2-READY2 unmatched for 1h 15m');
+    expect(markup).toContain('HS2-READY1 unmatched for 40m');
+    const resolved = render({ views: [{ ...first, starving_tickets: [] }, second] });
+    expect(resolved).not.toContain('data-worker-starvation="one"');
+    expect(resolved).toContain('data-worker-starvation="two"');
+    const failed = render({ sourceErrors: [{ connectionId: 'two', name: 'Shared tickets', message: 'Unavailable' }] });
+    expect(failed).toContain('data-worker-starvation="one"');
+    expect(failed).not.toContain('data-worker-starvation="two"');
+    expect(render({ views: [view] })).not.toContain('data-worker-starvation');
+  });
   it('HS2-0BJ1A3 shows the staged-main goal and green promotion action in the real column parent', () => {
     const markup = String(
       WorkerColumns({

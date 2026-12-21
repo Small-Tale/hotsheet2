@@ -297,3 +297,111 @@ fn hs2_6wfczr_cli_refusal_wakes_the_worker_and_an_honored_request_is_consumed() 
     let preferences = &snapshot.state.workers["worker"].preferences;
     assert!(preferences.request.is_none() && preferences.refusal.is_none());
 }
+
+#[test]
+fn hs2_jxqjkr_next_observes_and_wakes_once_at_starvation_threshold() {
+    // The real wait fixture has observed startup taking up to 28 seconds under
+    // shared-host load. Keep the threshold beyond that without a fixed sleep.
+    const DELAY: u32 = 35;
+    let delay = DELAY.to_string();
+    let mut f = Fixture::new();
+    // Register the same independently owned Git source as the real project setup path.
+    f.store = hotsheet_ticketing::FsStore::init_git(
+        f.store.root(),
+        &hotsheet_ticketing::StoreMetadata::new("HS"),
+    )
+    .unwrap();
+    let checkout =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(f.home().join("checkouts.json"))
+            .register(
+                &f.project,
+                Some("synthetic-starvation"),
+                None,
+                vec![f.store.root().to_path_buf()],
+            )
+            .unwrap();
+    let key = hotsheet_ticketing::settings::STARVATION_DELAY_SETTING;
+    let set = f
+        .command(&["settings", "set", key, &delay, "--scope", "shared"])
+        .current_dir(&f.project)
+        .output()
+        .unwrap();
+    assert!(
+        set.status.success(),
+        "{}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+    assert_eq!(
+        checkout.settings().starvation_delay_seconds().unwrap(),
+        DELAY
+    );
+    let other = tagged(&f, "Ready without the strict tag", &[]);
+    json(&f, &strs(&worker("register", &["--only", "tag:glance"])));
+    let role = [
+        "next",
+        "--role",
+        "integrator",
+        "--id",
+        "integrator",
+        "--session",
+        "integrator-session",
+        "--lease-seconds",
+        "600",
+    ];
+    let before = json(&f, &["status"]);
+    assert_eq!(before["unmatched_tickets"], serde_json::json!([other.slug]));
+    assert!(before.get("starving_tickets").is_none());
+    let path = f.project.join(".git/hotsheet-coordination/starvation.json");
+    assert!(!path.exists(), "status is a pure projection");
+    let first = json(&f, &role);
+    assert!(first.get("starving_tickets").is_none());
+    assert!(path.exists());
+    let wait = [&role[..], &["--after", first["cursor"].as_str().unwrap()]].concat();
+    // The existing fixture proves the second authority process registered and is
+    // waiting before the threshold, rather than passing on an already-mature read.
+    let mut waiting = f.waiting(&wait);
+    let arrived = serde_json::to_value(
+        waiting.result_within(std::time::Duration::from_secs(u64::from(DELAY))),
+    )
+    .unwrap();
+    assert_ne!(arrived["cursor"], first["cursor"]);
+    assert_eq!(arrived["starving_tickets"][0]["slug"], other.slug);
+    assert!(
+        arrived["starving_tickets"][0]["age_seconds"]
+            .as_u64()
+            .unwrap()
+            >= u64::from(DELAY)
+    );
+    assert_eq!(
+        arrived["starving_tickets"][0]["strict_filters"]["worker"],
+        "only tag:glance"
+    );
+    assert_eq!(
+        arrived["starving_tickets"][0]["notification_state"],
+        "no_route"
+    );
+    let status = json(&f, &["status"]);
+    assert_eq!(status["cursor"], arrived["cursor"]);
+    assert_eq!(
+        status["starving_tickets"][0]["unmatched_since"],
+        arrived["starving_tickets"][0]["unmatched_since"]
+    );
+    let view = json(&f, &["workers"]);
+    assert_eq!(view["starving_tickets"][0]["slug"], other.slug);
+    assert_eq!(
+        view["starving_tickets"][0]["unmatched_since"],
+        arrived["starving_tickets"][0]["unmatched_since"]
+    );
+    let before_clear = std::fs::read(&path).unwrap();
+    json(&f, &strs(&worker("register", &["--clear-preferences"])));
+    let resolved = json(&f, &["workers"]);
+    assert!(resolved.get("starving_tickets").is_none());
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        before_clear,
+        "worker and view do not write the authority ledger"
+    );
+    let resolved = json(&f, &role);
+    assert!(resolved.get("starving_tickets").is_none());
+    assert_ne!(std::fs::read(&path).unwrap(), before_clear);
+}

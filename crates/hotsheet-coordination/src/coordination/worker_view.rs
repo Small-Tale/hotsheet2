@@ -129,6 +129,9 @@ pub struct WorkerView {
     /// Ready tickets no live idle worker's strict preferences admit (HS2-6WFCZR).
     #[serde(default)]
     pub unmatched_tickets: Vec<String>,
+    /// Starvation episodes which have reached the fairness delay (HS2-JXQJKR).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub starving_tickets: Vec<super::starvation::StarvingTicket>,
     /// Provisional assignments with their speculative base and pending gates
     /// (HS2-2SJPCH). Absent when the pool never reserved provisional work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -589,6 +592,7 @@ impl WorkerView {
                 .as_ref()
                 .and_then(|batches| batches.train.clone()),
             unmatched_tickets: snapshot.unmatched_tickets.clone(),
+            starving_tickets: snapshot.starving_tickets.clone(),
             speculation: snapshot.speculation.clone(),
             batches: WorkerBatches::from_status(snapshot.batches.as_ref()),
         }
@@ -706,12 +710,13 @@ impl Coordinator {
             (registry_home.as_path(), RecursiveMode::NonRecursive),
             (providers_directory.as_path(), RecursiveMode::NonRecursive),
             (git_common, RecursiveMode::NonRecursive),
-            if settings_directory_watched {
-                (settings_directory.as_path(), RecursiveMode::NonRecursive)
-            } else {
-                (self.project.as_path(), RecursiveMode::NonRecursive)
-            },
         ];
+        super::wait::add_settings_watches(
+            &mut watched,
+            &self.project,
+            &settings_directory,
+            settings_directory_watched,
+        );
         watched.extend(
             shipping_directories
                 .iter()
@@ -753,6 +758,7 @@ impl Coordinator {
                 .chain(snapshot.state.workers.values())
                 .map(|session| session.expires_at)
                 .chain(snapshot.live_claims.iter().map(|claim| claim.expires_at))
+                .chain(snapshot.starvation_deadline)
                 // HS2-X02H47: a cancellation slice can cross an expiry before the next
                 // iteration. Only a snapshot read has incorporated that transition.
                 .filter(|at| *at > sampled_at)
@@ -778,9 +784,12 @@ impl Coordinator {
                 receiver.recv_timeout(slice)
             };
             // The step a read is reported as, when this wake calls for one.
+            let mut settings_replaced = false;
             let read = match wake {
                 Ok(Wake::Status(state)) => Some(WatchStep::StreamStatus(state)),
                 Ok(Wake::Event(Ok(event))) => {
+                    settings_replaced =
+                        super::wait::settings_directory_replaced(&event, &settings_directory);
                     let tickets = self.source.join("tickets");
                     let checkouts = registry_home.join("checkouts.json");
                     let state = self.directory.join("state.json");
@@ -788,6 +797,7 @@ impl Coordinator {
                     let relevant = event.need_rescan()
                         || event.paths.iter().any(|path| {
                             path == &state
+                                || path == &self.directory.join(super::starvation::LEDGER_FILE)
                                 || path == &settings
                                 || path == &settings_directory
                                 || path == &providers
@@ -822,10 +832,12 @@ impl Coordinator {
                 }
             };
             if let Some(step) = read {
-                if !settings_directory_watched && settings_directory.is_dir() {
-                    watcher.add(&settings_directory, RecursiveMode::NonRecursive);
-                    settings_directory_watched = true;
-                }
+                super::wait::reconcile_settings_watch(
+                    &watcher,
+                    &settings_directory,
+                    &mut settings_directory_watched,
+                    settings_replaced,
+                );
                 for (directory, watched) in &mut shipping_directories {
                     if !*watched && directory.is_dir() {
                         watcher.add(directory, RecursiveMode::Recursive);
@@ -878,6 +890,9 @@ mod tests {
             integration_strategy: None,
             worker_matches: Default::default(),
             unmatched_tickets: Vec::new(),
+            starving_tickets: Vec::new(),
+            starvation_deadline: None,
+            starvation_delay_seconds: 1800,
             batches: None,
             speculation: None,
             pull_requests: None,

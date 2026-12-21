@@ -39291,12 +39291,53 @@ components:
           type: array
           items:
             type: string
+        starving_tickets:
+          description: Current strict-preference starvation episodes at or beyond the shared delay (HS2-JXQJKR).
+          type: array
+          items:
+            $ref: '#/components/schemas/StarvingTicket'
         speculation:
           $ref: '#/components/schemas/WorkerSpeculation'
         batches:
           $ref: '#/components/schemas/WorkerBatches'
         train:
           $ref: '#/components/schemas/TrainStatus'
+      additionalProperties: false
+    StarvingTicket:
+      type: object
+      required:
+        - slug
+        - unmatched_since
+        - age_seconds
+        - strict_filters
+        - notification_state
+      properties:
+        slug:
+          type: string
+        unmatched_since:
+          description: Whole Unix seconds when the authority first observed the unmatched ticket.
+          type: integer
+        age_seconds:
+          type: integer
+          minimum: 0
+        strict_filters:
+          description: The current idle workers and their strict preference summaries.
+          type: object
+          additionalProperties:
+            type: string
+        notification_state:
+          description:
+            The durable notification outcome for this episode. Retryable failures occurred before dispatch; uncertain
+            attempts are never replayed.
+          type: string
+          enum:
+            - pending
+            - attempting
+            - routed
+            - no_route
+            - delivery_failed
+            - retryable
+            - uncertain
       additionalProperties: false
     TrainOpenDeparture:
       description: The release-train departure a promotion may use now (HS2-RCKZSE).

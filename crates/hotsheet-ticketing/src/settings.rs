@@ -42,6 +42,22 @@ pub const DEFAULT_AUTO_GROUP_NEW_TICKETS: bool = true;
 pub const INHERIT_GLOBAL_SHELL_HISTORY_SETTING: &str = "terminal.inherit_global_shell_history";
 /// Each terminal keeps private recall unless the person opts out.
 pub const DEFAULT_INHERIT_GLOBAL_SHELL_HISTORY: bool = false;
+/// Shared project delay before an unmatched ready ticket becomes starving (HS2-JXQJKR).
+pub const STARVATION_DELAY_SETTING: &str = "coordination.starvation_delay_seconds";
+pub const DEFAULT_STARVATION_DELAY_SECONDS: u32 = 30 * 60;
+
+fn parse_starvation_delay(value: Value) -> Result<u32, SettingsError> {
+    value
+        .as_u64()
+        .and_then(|seconds| u32::try_from(seconds).ok())
+        .filter(|seconds| *seconds > 0)
+        .ok_or_else(|| {
+            invalid_value(
+                STARVATION_DELAY_SETTING,
+                "must be a positive whole number of seconds",
+            )
+        })
+}
 
 fn parse_milestone_rollup_thresholds(
     value: Value,
@@ -569,6 +585,11 @@ impl Settings {
             // HS2-K99RB5: this machine or all its projects, never committed for the team.
             crate::setup_refresh::validate(value, scope)?;
         }
+        if key == STARVATION_DELAY_SETTING {
+            let spec = crate::settings_registry::require(key)?;
+            crate::settings_registry::require_scope(spec, scope)?;
+            parse_starvation_delay(value.clone())?;
+        }
         if key == crate::milestone_rollup::THRESHOLDS_SETTING {
             let spec = crate::settings_registry::require(key)?;
             crate::settings_registry::require_scope(spec, scope)?;
@@ -650,6 +671,14 @@ impl Settings {
         milestone_rollup_thresholds_from_value(
             self.get(crate::milestone_rollup::THRESHOLDS_SETTING, Scope::Shared)?,
         )
+    }
+
+    /// One shared fairness delay for the project's assignment authority and readers (HS2-JXQJKR).
+    pub fn starvation_delay_seconds(&self) -> Result<u32, SettingsError> {
+        self.get(STARVATION_DELAY_SETTING, Scope::Shared)?
+            .map(parse_starvation_delay)
+            .transpose()
+            .map(|value| value.unwrap_or(DEFAULT_STARVATION_DELAY_SECONDS))
     }
 
     /// Effective Trash retention, defaulting to 30 days when the project has no value.

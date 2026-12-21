@@ -27,6 +27,18 @@ export function WorkerColumnsCatalogDemo() {
       >
         <DemoWorkerColumns batches />
       </CatalogExample>
+      <CatalogExample
+        label="Starving Tickets"
+        viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
+        <DemoWorkerColumns starvation />
+      </CatalogExample>
+      <CatalogExample
+        label="Starving Tickets on Phone"
+        viewport={{ width: 'compact', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
+        <DemoWorkerColumns layout="paged" starvation />
+      </CatalogExample>
       {/* HS2-CPBSG9: the status strip's past-workers toggle; pressing it adds the past columns. */}
       <CatalogExample
         label="Past Workers"

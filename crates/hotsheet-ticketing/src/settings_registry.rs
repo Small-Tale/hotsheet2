@@ -72,6 +72,12 @@ pub const REGISTRY: &[SettingSpec] = &[
         scopes: SHARED_ONLY,
         default_scope: Scope::Shared,
     },
+    // HS2-JXQJKR: the assignment authority and all readers share the fairness delay.
+    SettingSpec {
+        key: crate::settings::STARVATION_DELAY_SETTING,
+        scopes: SHARED_ONLY,
+        default_scope: Scope::Shared,
+    },
     // Project › Terminals (HS2-BDW1BN): shell history is personal, never committed for the team.
     SettingSpec {
         key: crate::settings::INHERIT_GLOBAL_SHELL_HISTORY_SETTING,
@@ -212,6 +218,9 @@ fn built_in(key: &str) -> Option<Value> {
         crate::permission_automation::SETTING => {
             serde_json::to_value(crate::permission_automation::PermissionAutomation::default()).ok()
         }
+        crate::settings::STARVATION_DELAY_SETTING => Some(Value::from(
+            crate::settings::DEFAULT_STARVATION_DELAY_SECONDS,
+        )),
         crate::setup_refresh::SETTING => Some(Value::from(
             crate::setup_refresh::RefreshOnOpen::default().as_str(),
         )),

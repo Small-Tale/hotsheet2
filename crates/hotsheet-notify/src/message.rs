@@ -33,6 +33,9 @@ pub enum EventKind {
     /// A Job failed, or its producer stopped reporting (`lost`) (HS2-FCBYC8).
     #[serde(rename = "job.failed")]
     JobFailed,
+    /// A ready ticket passed the strict worker starvation delay (HS2-JXQJKR).
+    #[serde(rename = "coordination.starving_ticket")]
+    CoordinationStarvingTicket,
     /// A user-initiated channel test; delivered only to the named channel.
     #[serde(rename = "test")]
     Test,
@@ -43,7 +46,7 @@ pub enum EventKind {
 }
 
 impl EventKind {
-    pub const ALL: [EventKind; 11] = [
+    pub const ALL: [EventKind; 12] = [
         EventKind::TicketStatusChanged,
         EventKind::TicketFeedbackNeeded,
         EventKind::TicketBlocked,
@@ -53,6 +56,7 @@ impl EventKind {
         EventKind::ProjectStopped,
         EventKind::JobFinished,
         EventKind::JobFailed,
+        EventKind::CoordinationStarvingTicket,
         EventKind::Test,
         EventKind::HeldSummary,
     ];
@@ -69,6 +73,7 @@ impl EventKind {
             EventKind::ProjectStopped => "project.stopped",
             EventKind::JobFinished => "job.finished",
             EventKind::JobFailed => "job.failed",
+            EventKind::CoordinationStarvingTicket => "coordination.starving_ticket",
             EventKind::Test => "test",
             EventKind::HeldSummary => "notifications.held",
         }
@@ -86,6 +91,7 @@ impl EventKind {
             EventKind::ProjectStopped => "Project Stopped or Stuck",
             EventKind::JobFinished => "Job Finished",
             EventKind::JobFailed => "Job Failed",
+            EventKind::CoordinationStarvingTicket => "Starving Ticket",
             EventKind::Test => "Test",
             EventKind::HeldSummary => "Held Notifications",
         }

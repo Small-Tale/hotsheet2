@@ -1381,6 +1381,10 @@ MCP Job tool definitions, routing and serverless parity live in
 ## Entry points
 
 - **CLI:** `crates/hotsheet-cli/src/main.rs` → binary `hotsheet-cli` (live ticket ops).
+  `coordination/starvation.rs` keeps the authority-owned strict-preference episode ledger,
+  deadline and notification state; `coordination/wait.rs` observes it and routes one mature
+  notice at a time through the CLI notifier dispatcher (HS2-JXQJKR). The shared Workers
+  snapshot projects the same age and source facts without mutating the ledger.
   `coordination/worker_view.rs` projects exact sessions, assignments and claims;
   `coordination workers` and MCP `hotsheet_workers` expose the headless read;
   expired idle sessions are past workers, shown only with `--include-past` (HS2-V9BXWF).

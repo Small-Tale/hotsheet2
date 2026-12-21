@@ -4103,8 +4103,34 @@ refused request, and the idle reason. `$hotsheet-worker` maps a short natural-la
 argument to the flags; `$hotsheet-dispatcher` documents the matching and refusal
 rules.
 
-Deferred: a configurable delay that promotes soft-preference workers to starving
-tickets, and starvation notifications (HS2-JXQJKR).
+**Fairness delay (HS2-JXQJKR).** The live assignment authority's ordinary `next` wait
+records when it first observes an unmatched ready ticket in a small versioned ledger
+beside the pool (`hotsheet-coordination/starvation.json` in the Git common directory). An observation with a
+matching worker or no live idle worker ends that episode. A source that cannot be read
+supplies no resolution evidence. The ledger survives restarts; pools that have never
+had an unmatched ticket leave it absent. The positive integer Shared project setting
+`coordination.starvation_delay_seconds` defaults to 1800 (30 minutes).
+
+After the delay, `status`, `next`, `workers`, REST and MCP provide the same
+`starving_tickets` entries (`slug`, `unmatched_since` in Unix seconds, `age_seconds`,
+`strict_filters`, the current idle workers and their strict summaries, and
+`notification_state`, the durable notification outcome). The snapshot's
+`dispatch_blockers` includes `starving_ticket`. Read paths project current eligibility
+against the ledger and never record episodes. The cursor changes for episode start,
+resolution, threshold crossing and notification outcome, with age derived at read time. `next --after`
+waits on the earliest pending threshold using a one-shot deadline, alongside real
+state changes; lease renewal alone still schedules no queue scan. The Workers view
+shows the matching warning per source. Re-registering an idle worker whose strict
+set now admits the ticket resolves the warning. Strict filters stay strict at every age,
+and normal priority still precedes soft preferences.
+
+The authority claims one `coordination.starving_ticket` notification for each episode
+at the threshold and routes it through configured notifier rules ([32](32-notifier-plugins.md)).
+The notification names the ticket slug and elapsed unmatched time, with ticket facts for
+ordinary notifier rules. A failure proven to precede dispatch can retry on a subsequent
+authority `next` invocation, once per wait. The notification outcome is durable; a delivery failure
+or an uncertain interrupted attempt is visible and is never automatically replayed.
+A later independently observed episode can announce again.
 
 #### Batch integration (HS2-9G0M3V)
 

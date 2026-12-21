@@ -498,6 +498,7 @@ test('HS2-3KNAPN real worker view and integration strategy responses match the O
         }),
       );
       await pool('setup');
+      await hs('settings', 'set', 'coordination.starvation_delay_seconds', '1', '--scope', 'shared');
       await pool(
         'strategy-allow',
         '--strategy',
@@ -583,6 +584,43 @@ test('HS2-3KNAPN real worker view and integration strategy responses match the O
         '--detail',
         'outside the strict filter',
       );
+      // HS2-JXQJKR: exercise the strict starvation member on a real, non-empty WorkerView.
+      // Its threshold wakes the existing authority's next wait without a periodic network request.
+      const authority = async (after?: string) =>
+        JSON.parse(
+          (
+            await run(
+              cli,
+              [
+                '-C',
+                store,
+                'coordination',
+                '--project',
+                root,
+                'next',
+                '--role',
+                'integrator',
+                '--id',
+                'integrator-1',
+                '--session',
+                'int-1',
+                ...lease,
+                '--strategy',
+                'batch',
+                ...(after ? ['--after', after] : []),
+              ],
+              { cwd: root, env: seedEnv, timeout: 15_000 },
+            )
+          ).stdout,
+        ) as {
+          cursor: string;
+          starving_tickets?: Array<{ slug: string }>;
+        };
+      let snapshot = await authority();
+      const thresholdDeadline = Date.now() + 15_000;
+      while (!snapshot.starving_tickets?.length && Date.now() < thresholdDeadline)
+        snapshot = await authority(snapshot.cursor);
+      expect(snapshot.starving_tickets?.map((ticket) => ticket.slug)).toContain(refused);
       // Expires into a past worker: the shortest lease the CLI accepts.
       await pool(
         'register',
@@ -608,6 +646,7 @@ test('HS2-3KNAPN real worker view and integration strategy responses match the O
       past_workers: number;
       integration_strategy: string | null;
       unmatched_tickets: string[];
+      starving_tickets?: Array<{ slug: string; unmatched_since: number; age_seconds: number }>;
       uncovered_sources: string[];
       coverage_gaps: Array<{ connection_id: string; name: string; reason: string }>;
       workers: Array<{ id: string; availability: string; preferences: { refusal?: { slug: string } } | null }>;
@@ -617,6 +656,7 @@ test('HS2-3KNAPN real worker view and integration strategy responses match the O
     expect(workerView(current), JSON.stringify(workerView.errors)).toBe(true);
     expect(current.integration_strategy).toBe('batch');
     expect(current.unmatched_tickets.length).toBeGreaterThan(0);
+    expect(current.starving_tickets?.find((ticket) => ticket.slug === refused)?.age_seconds).toBeGreaterThanOrEqual(1);
     expect(current.workers.find((row) => row.id === 'worker-strict')?.preferences?.refusal?.slug).toBe(refused);
     expect(current.workers.find((row) => row.id === 'worker-glance')?.preferences).not.toBeNull();
     // HS2-83KFB5: every uncovered source appears once in coverage_gaps, named, with a reason.

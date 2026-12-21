@@ -17,17 +17,21 @@ impl Coordinator {
     ) -> Result<Snapshot, CoordinationError> {
         // HS2-26JAEN: the pool, its batch ledger and its speculation ledger are read in
         // one lock session, so a reservation is never seen without its record.
-        let (state, ledger, speculation_ledger, pr_ledger) =
-            self.change_batches(|state, ledger| {
+        let (state, ledger, speculation_ledger, pr_ledger, starvation_ledger) = self
+            .change_batches(|state, ledger| {
                 Ok((
                     state.clone(),
                     ledger.clone(),
                     self.speculation_ledger_locked()?,
                     // HS2-SHA5NM: the pull request ledger shares the lock session too.
                     self.pull_requests_locked()?,
+                    self.starvation_ledger_locked()?,
                 ))
             })?;
         let settings = StrategyPolicy::settings_for_checkout(&self.project, &self.registry_home)?;
+        let starvation_delay_seconds = settings
+            .starvation_delay_seconds()
+            .map_err(super::strategy::StrategyPolicyError::from)?;
         let (policy, integration) =
             super::development_strategy::DevelopmentPolicy::read_pair(&settings)?;
         let selection = policy.resolve(&integration, None, None)?;
@@ -225,7 +229,7 @@ impl Coordinator {
             "provider_query_required; use provider-specific query/claim/event capabilities"
         }
         .to_owned();
-        let dispatch_blockers =
+        let mut dispatch_blockers =
             Self::dispatch_blockers(&state, now, &live_workers, local_queue.is_some());
         // HS2-J77XJA: with the project's opt-in, a dependency awaiting CI no longer holds
         // a plan row or a worker match back. Disabled, nothing here is read.
@@ -308,6 +312,17 @@ impl Coordinator {
             });
         let (worker_matches, unmatched_tickets) =
             super::preferences::project(&state, facts.as_ref(), &live_workers);
+        let starvation = starvation_ledger.project(
+            local_queue.as_deref(),
+            &unmatched_tickets,
+            &state,
+            &live_workers,
+            starvation_delay_seconds,
+            now,
+        );
+        if !starvation.tickets.is_empty() {
+            dispatch_blockers.push("starving_ticket".to_owned());
+        }
         // A closing ticket changes the Workers view without changing the pool, so the
         // finished set is part of the semantic cursor (HS2-V9BXWF).
         let mut digest = Sha256::new();
@@ -321,6 +336,10 @@ impl Coordinator {
             &worker_matches,
             &unmatched_tickets,
         ))?);
+        // A threshold changes the cursor once. Status age remains a time projection.
+        if !starvation.cursor_facts.is_empty() {
+            digest.update(serde_json::to_vec(&starvation.cursor_facts)?);
+        }
         if !pending_worker_shipping.is_empty() {
             digest.update(serde_json::to_vec(&pending_worker_shipping)?);
         }
@@ -367,6 +386,9 @@ impl Coordinator {
             integration_strategy,
             worker_matches,
             unmatched_tickets,
+            starving_tickets: starvation.tickets,
+            starvation_deadline: starvation.deadline,
+            starvation_delay_seconds,
             batches,
             speculation,
             pull_requests,

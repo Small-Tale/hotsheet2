@@ -1323,16 +1323,21 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         } => {
             let strategy = r.strategy_request(&args.project)?;
             let preferences = r.preference_request()?;
-            let snapshot = coordinator.next(&WaitRequest {
-                role: r.role,
-                id: r.identity.id,
-                generation: r.identity.session,
-                lease_seconds: r.lease_seconds,
-                return_route: r.route,
-                after,
-                strategy,
-                preferences,
-            })?;
+            let snapshot = coordinator.next_with_starvation_notices(
+                &WaitRequest {
+                    role: r.role,
+                    id: r.identity.id,
+                    generation: r.identity.session,
+                    lease_seconds: r.lease_seconds,
+                    return_route: r.route,
+                    after,
+                    strategy,
+                    preferences,
+                },
+                &mut |notice| {
+                    super::notify::starvation_notice(coordinator.project(), &ctx.path, notice)
+                },
+            )?;
             println!("{}", serde_json::to_string_pretty(&snapshot)?);
             return Ok(());
         }

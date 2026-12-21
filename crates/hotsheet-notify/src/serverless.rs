@@ -6,17 +6,16 @@
 //! from the same `crate::transitions` the server uses. A notification problem never
 //! fails the write: it is reported on stderr and in the delivery log.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::transitions::{Origin, TicketFlags, TicketState, transition_messages};
+use crate::views::CheckoutCommitEvidence;
 use crate::{Dispatcher, EventKind, NotificationConfig, Outcome, Registry};
 use hotsheet_index::{Index, IndexError, default_index_path};
 use hotsheet_process_journal::process_liveness::pid_alive;
-use hotsheet_ticketing::git_history::local_checkout_commit_references;
-use hotsheet_ticketing::search_expression::CommitReferences;
 use hotsheet_ticketing::{FsStore, KeyRegistry, OsKeychain, TicketRow};
 
 /// The index rows a transition compares, captured before a ticket write runs.
@@ -45,6 +44,30 @@ fn same_path(a: &Path, b: &Path) -> bool {
     let canonical =
         |p: &Path| hotsheet_sync::paths::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     canonical(a) == canonical(b)
+}
+
+/// The registered checkouts of an exact local ticket source, shared by ticket
+/// transitions and coordination starvation notification rules (HS2-JXQJKR).
+pub fn linked_checkouts(
+    home: &Path,
+    root: &Path,
+) -> Result<
+    Vec<hotsheet_ticketing::checkouts::Checkout>,
+    hotsheet_ticketing::checkouts::CheckoutError,
+> {
+    Ok(
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
+            .list()?
+            .into_iter()
+            .filter(|checkout| {
+                same_path(Path::new(&checkout.root), root)
+                    || checkout
+                        .stores
+                        .iter()
+                        .any(|store| same_path(Path::new(store), root))
+            })
+            .collect(),
+    )
 }
 
 /// Whether a live server registered itself as hosting `root` (`${HOTSHEET_HOME}/instances`).
@@ -87,22 +110,6 @@ fn flags(row: &TicketRow) -> TicketFlags {
 fn rows(store: &FsStore, index_path: &Path) -> Result<Vec<TicketRow>, IndexError> {
     Index::open_reconciled(index_path, store)?
         .query(&hotsheet_ticketing::ops::TicketQuery::default())
-}
-
-#[derive(Default)]
-struct CheckoutCommitEvidence {
-    by_root: RefCell<HashMap<PathBuf, Option<CommitReferences>>>,
-}
-
-impl CheckoutCommitEvidence {
-    fn contains(&self, root: &Path, slug: &str) -> bool {
-        self.by_root
-            .borrow_mut()
-            .entry(root.to_path_buf())
-            .or_insert_with(|| local_checkout_commit_references(root).ok())
-            .as_ref()
-            .is_some_and(|references| references.contains(slug))
-    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -153,16 +160,7 @@ impl Watch {
         let after = rows(&self.store, &self.index_path)?;
         let store_id = hotsheet_ticketing::git_connection_id(&self.store);
         let root = self.store.root().to_path_buf();
-        let linked: Vec<_> =
-            hotsheet_ticketing::checkouts::CheckoutRegistry::new(self.home.join("checkouts.json"))
-                .list()
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|c| {
-                    same_path(Path::new(&c.root), &root)
-                        || c.stores.iter().any(|s| same_path(Path::new(s), &root))
-                })
-                .collect();
+        let linked = linked_checkouts(&self.home, &root).unwrap_or_default();
         let project_name = linked
             .iter()
             .map(|c| c.alias.trim())

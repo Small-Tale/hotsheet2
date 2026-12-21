@@ -32,7 +32,7 @@ A message carries:
 
 - **`event`**: one of `ticket.status_changed`, `ticket.feedback_needed`,
   `ticket.blocked`, `permission.requested`, `notification`, `digest`, `project.stopped`,
-  `job.finished`, `job.failed`, `test`, or `notifications.held` (a channel's summary of held deliveries, HS2-CFMSP2);
+  `job.finished`, `job.failed`, `coordination.starving_ticket`, `test`, or `notifications.held` (a channel's summary of held deliveries, HS2-CFMSP2);
 - **`title`** and a CommonMark **`body`**;
 - **`severity`**: `info` < `success` < `warning` < `error`;
 - the **project** (a checkout id, store id, or project path), the project's display
@@ -384,6 +384,24 @@ that left the store are dropped. A delivery problem is reported on stderr and ne
 fails the Job command. With neither a server nor a monitor running, a lease that expires
 unobserved is announced only when the next Job command or the next server records it as
 `lost`; no extra producer watches for it.
+
+**Strict worker starvation (HS2-JXQJKR).** The live assignment authority's
+`coordination next` observation claims a `coordination.starving_ticket` event when a
+ready ticket remains unmatched by current live idle workers for the project fairness
+delay ([05](05-ai-tool-plugins.md), Worker preferences). The authority persists the
+attempt in the episode ledger before routing the warning through the same notifier
+dispatcher, outside the pool lock. It is the sole event producer with or without a
+running server. The message carries the checkout and store, ticket slug and elapsed
+unmatched time, with an episode-specific dedupe key. Ordinary rule filters use the
+exact selected ticket's current status, category, priority, tags, title and linked
+saved-view memberships. The headline and body use the slug and elapsed time. The
+authority records `routed`, `no_route`, `delivery_failed`, or `retryable` (a failure
+before dispatch). That last state can retry on a later authority `next` invocation,
+with at most one attempt per wait. A config repair is not itself a timed retry; the
+next invocation uses the current configuration. A restart during an `attempting` state
+records `uncertain` instead of replaying a possibly delivered event. Status reads
+never announce it. A resolved episode followed by a newly unmatched observation may
+announce again after the delay.
 
 `digest` (HS2-D33WPH) is reserved for that producer. Until it ships, scripts and agents
 can raise any event with `hotsheet-cli notify send --event <kind>`.

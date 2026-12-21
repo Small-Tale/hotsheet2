@@ -285,6 +285,11 @@ describe('rules (HS2-DPBJJA)', () => {
     expect(eventLabel('custom.event')).toBe('custom.event');
   });
 
+  it('HS2-JXQJKR offers the strict-preference starvation event when editing notifier rules', () => {
+    expect(eventLabel('coordination.starving_ticket')).toBe('Starving Ticket');
+    expect(NOTIFICATION_EVENTS.map((item) => item.value)).toContain('coordination.starving_ticket');
+  });
+
   it('maps notifiers to icons with a plugin fallback', () => {
     expect(notifierIconName('email')).toBe('mail');
     expect(notifierIconName('custom-pager')).toBe('puzzle');

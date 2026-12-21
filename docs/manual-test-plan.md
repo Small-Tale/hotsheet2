@@ -3046,6 +3046,24 @@ and check the choice stayed with the first project. With VoiceOver, the toggle
 reads "Show 1 Past Worker" with its pressed state. Review 1440, 900, 390 and
 returned 1440 widths in light and dark.
 
+### Worker preference starvation (HS2-JXQJKR)
+
+In a disposable checkout with Workers enabled, set the shared
+`coordination.starvation_delay_seconds` to a short positive delay. Register a live
+assignment authority and an idle worker whose strict filter excludes two Up Next
+ready tickets. Open Workers and run the authority's `coordination next`, then
+`next --after <cursor>`. Before the threshold, the strict worker is idle and the
+starvation banner is absent. At the threshold the waiting authority returns and the
+Workers status region displays **Starving Tickets**, the source, both slugs and their
+unmatched ages. Review 1440, 900, 390 and returned 1440 widths in light and dark.
+Check the banner's text, bounds, warning contrast and the worker column below it.
+Register the same worker with matching filters. The authority observes the change,
+and the banner disappears on the already open view. Drop and reconnect the tickets
+channel, restore the strict filter and repeat the wait. The new episode has a fresh
+age and the same banner reappears. In an isolated notifier configuration, select
+**Starving Ticket** in a rule and confirm one delivery per episode. Strict filters
+stay in force and no repeated network request is needed to refresh the banner.
+
 ### Worker branch, worktree and Git status (HS2-F27PB6)
 
 In a disposable checkout with the Workers area turned on, add a linked worktree on a

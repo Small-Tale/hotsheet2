@@ -21,6 +21,7 @@ export const NOTIFICATION_EVENTS = [
   { value: 'ticket.blocked', label: 'Blocked' },
   { value: 'permission.requested', label: 'Permission Requested' },
   { value: 'project.stopped', label: 'Project Stopped or Stuck' },
+  { value: 'coordination.starving_ticket', label: 'Starving Ticket' },
   { value: 'job.finished', label: 'Job Finished' },
   { value: 'job.failed', label: 'Job Failed' },
   { value: 'notification', label: 'Published Notification' },

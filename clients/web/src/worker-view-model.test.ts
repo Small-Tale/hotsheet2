@@ -66,6 +66,24 @@ const view = (source_id: string, workers: WorkerRow[]): WorkerView => ({
 });
 
 describe('HS2-E9SR7R worker view projection', () => {
+  it('HS2-JXQJKR reads starvation ages and remains compatible with an older or empty view', () => {
+    const base = view('s', []);
+    const starving = [{ slug: 'HS2-READY1', unmatched_since: 1_800_000_000, age_seconds: 1800 }];
+    expect(parseWorkerView(base).starving_tickets).toBeUndefined();
+    expect(parseWorkerView({ ...base, starving_tickets: starving }).starving_tickets).toEqual(starving);
+    expect(parseWorkerView({ ...base, starving_tickets: [] }).starving_tickets).toEqual([]);
+    for (const invalid of [
+      null,
+      {},
+      [{ ...starving[0], slug: '' }],
+      [{ ...starving[0], unmatched_since: -1 }],
+      [{ ...starving[0], age_seconds: -1 }],
+      [{ ...starving[0], age_seconds: 1.5 }],
+      [{ ...starving[0], age_seconds: '1800' }],
+    ]) {
+      expect(() => parseWorkerView({ ...base, starving_tickets: invalid })).toThrow();
+    }
+  });
   it('HS2-0BJ1A3 parses optional cadence and refuses a malformed goal', () => {
     const status = {
       goal_minutes: 360,

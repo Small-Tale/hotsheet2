@@ -16,6 +16,7 @@ import {
   VIEWS_AND_SAVED_VIEWS_ACTIONS,
   VIEWS_AND_SAVED_VIEWS_TARGETS,
 } from '../interaction-attrs/views-and-saved-views';
+import { formatDuration } from '../stats-right-now';
 import type { SystemJobColumn } from '../system-jobs';
 import { workerBatchBanners } from '../worker-batches';
 import { workerLocationLabel } from '../worker-location';
@@ -312,6 +313,19 @@ export function WorkerColumns({
       coverage.connectionUnknown,
     cadenceViews = currentViews.filter((view) => view.cadence),
     trainViews = currentViews.flatMap((view) => (view.train ? [{ source: view.source_id, train: view.train }] : [])),
+    // HS2-JXQJKR: the authority's report is per source; do not infer starvation from idle cards.
+    starvationBanners = currentViews.flatMap((view) => {
+      const tickets = view.starving_tickets ?? [];
+      if (!tickets.length) return [];
+      const name = sources?.find((source) => source.connectionId === view.source_id)?.name;
+      return [
+        {
+          source: view.source_id,
+          title: `${tickets.length === 1 ? 'Starving Ticket' : 'Starving Tickets'}${name ? ` · ${name}` : ''}`,
+          detail: `No matching idle worker. ${tickets.map((ticket) => `${ticket.slug} unmatched for ${formatDuration(ticket.age_seconds * 1000)}`).join(' · ')}`,
+        },
+      ];
+    }),
     // HS2-S76HW1: a tripped circuit breaker and every unfinished batch, per source.
     batchBanners = currentViews.flatMap((view) =>
       workerBatchBanners(view.batches, (seconds) => new Date(seconds * 1000).toLocaleString()).map((banner) => ({
@@ -364,10 +378,24 @@ export function WorkerColumns({
         cadenceViews.length > 0 ||
         trainViews.length > 0 ||
         batchBanners.length > 0 ||
+        starvationBanners.length > 0 ||
         pastToggle ||
         (hasColumns && workerStatus)) && (
         <div class="worker-columns__status">
           {coverageIncomplete && <WorkerCoverageSummary coverage={coverage} />}
+          {starvationBanners.map((banner) => (
+            <StateBanner
+              tone="warning"
+              urgency="status"
+              title={banner.title}
+              detail={banner.detail}
+              copyLayout="stacked"
+              rootAttributes={{
+                'data-key': `starvation:${banner.source}`,
+                'data-worker-starvation': banner.source,
+              }}
+            />
+          ))}
           {batchBanners.map((banner) => (
             <StateBanner
               tone={banner.tone}

@@ -1,6 +1,7 @@
 //! Filesystem subscriptions wake active calls. Lease deadlines renew availability;
 //! they never query the ticket queue or issue network requests (HS2-76VMYG).
 
+use std::collections::BTreeSet;
 use std::fs::OpenOptions;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -15,6 +16,9 @@ use sha2::{Digest, Sha256};
 
 use super::source_support::provider_registry_conflict;
 use super::{CoordinationError, Coordinator, RequestRefusal, Role, Snapshot, WaitRequest};
+
+type StarvationNotifier<'a> =
+    dyn FnMut(&super::starvation::Notice) -> super::starvation::NoticeOutcome + 'a;
 
 fn now() -> i64 {
     time::OffsetDateTime::now_utc().unix_timestamp()
@@ -112,6 +116,59 @@ impl Coordinator {
     }
 
     pub fn next(&self, request: &WaitRequest) -> Result<Snapshot, CoordinationError> {
+        self.next_observing(request, None)
+    }
+
+    /// Run the normal availability wait, delivering each newly claimed starvation
+    /// event outside the pool lock through the caller's notifier dispatcher.
+    pub fn next_with_starvation_notices(
+        &self,
+        request: &WaitRequest,
+        notify: &mut dyn FnMut(&super::starvation::Notice) -> super::starvation::NoticeOutcome,
+    ) -> Result<Snapshot, CoordinationError> {
+        self.next_observing(request, Some(notify))
+    }
+
+    fn wait_snapshot(
+        &self,
+        request: &WaitRequest,
+        registered: bool,
+        sampled_at: &mut i64,
+        notify: &mut Option<&mut StarvationNotifier<'_>>,
+        attempted: &mut BTreeSet<u64>,
+    ) -> Result<Snapshot, CoordinationError> {
+        loop {
+            let mut snapshot = self.snapshot(*sampled_at)?;
+            if !registered {
+                return Ok(snapshot);
+            }
+            let attempts = notify.is_some().then_some(&*attempted);
+            let observation =
+                self.observe_starvation(request, &snapshot, *sampled_at, &now, attempts)?;
+            if let (Some(notify), Some(notice)) = (notify.as_deref_mut(), observation.notice) {
+                // The next candidate is sampled again after each dispatch. A notifier can
+                // take time or trigger a ticket/worker/settings change itself, so a list
+                // collected before another delivery is never authority to send later.
+                if self.claim_starvation_notice(request, &notice, &snapshot, *sampled_at, &now)? {
+                    attempted.insert(notice.sequence);
+                    let outcome = notify(&notice);
+                    self.finish_starvation_notice(request, &notice, outcome, &now)?;
+                }
+                *sampled_at = now();
+                continue;
+            }
+            if observation.changed {
+                snapshot = self.snapshot(*sampled_at)?;
+            }
+            return Ok(snapshot);
+        }
+    }
+
+    fn next_observing(
+        &self,
+        request: &WaitRequest,
+        mut notify: Option<&mut StarvationNotifier<'_>>,
+    ) -> Result<Snapshot, CoordinationError> {
         let _waiter = self.lock_waiter(request)?;
         let (sender, receiver) = mpsc::channel();
         std::fs::create_dir_all(&self.registry_home)?;
@@ -130,6 +187,11 @@ impl Coordinator {
             .parent()
             .map_or_else(|| registry_home.clone(), std::path::Path::to_path_buf);
         let tickets = self.source.join("tickets");
+        // A shared delay edit must wake a pending authority wait, including the first
+        // write that creates the settings directory (HS2-JXQJKR).
+        let settings_directory = self.project.join(".hotsheet2");
+        let settings_file = settings_directory.join("settings.json");
+        let mut settings_directory_watched = settings_directory.is_dir();
         let mut watched = vec![
             (self.directory.as_path(), RecursiveMode::NonRecursive),
             (self.source.as_path(), RecursiveMode::NonRecursive),
@@ -140,6 +202,14 @@ impl Coordinator {
         }
         if tickets.is_dir() {
             watched.push((tickets.as_path(), RecursiveMode::Recursive));
+        }
+        if request.role != Role::Worker {
+            add_settings_watches(
+                &mut watched,
+                &self.project,
+                &settings_directory,
+                settings_directory_watched,
+            );
         }
         // HS2-SFQ7C0: a server publishing or withdrawing a webhook watch proof changes
         // source coverage, so it wakes this wait like any other registry change.
@@ -192,7 +262,14 @@ impl Coordinator {
             request.preferences.clone(),
         )?;
         let mut snapshot_checked_at = now();
-        let mut snapshot = self.snapshot(snapshot_checked_at)?;
+        let mut attempted = BTreeSet::new();
+        let mut snapshot = self.wait_snapshot(
+            request,
+            registered,
+            &mut snapshot_checked_at,
+            &mut notify,
+            &mut attempted,
+        )?;
         let mut state_cursor = Self::state_cursor(&snapshot.state, snapshot_checked_at)?;
         // A refusal recorded before this wait is reported now; only a new one wakes it.
         let initial_refusal = refusal(request, &snapshot);
@@ -253,11 +330,13 @@ impl Coordinator {
                 .min();
             let claim_expiry = claim_deadline(request.role, &snapshot, snapshot_checked_at);
             let departure = train_deadline(request.role, &snapshot, snapshot_checked_at);
+            let starvation = starvation_deadline(request.role, &snapshot, snapshot_checked_at);
             let deadline = [
                 registered.then_some(renew_at),
                 peer_expiry,
                 claim_expiry,
                 departure,
+                starvation,
             ]
             .into_iter()
             .flatten()
@@ -265,6 +344,7 @@ impl Coordinator {
             let mut ticket_changed = false;
             let mut ledger_changed = false;
             let mut relevant_event = false;
+            let mut settings_replaced = false;
             // HS2-F6F42W: until the stream is live nothing reports a change, so read again
             // at the re-check interval (local files only).
             let pending = watcher.recheck();
@@ -289,12 +369,14 @@ impl Coordinator {
                             EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
                         ) =>
                 {
+                    settings_replaced = settings_directory_replaced(&event, &settings_directory);
                     // HS2-RCKZSE: a commanded train departure writes only the batch ledger.
                     // HS2-SHA5NM: so does a pull request read that moves no assignment.
                     ledger_changed = event.paths.iter().any(|p| {
                         p.file_name().is_some_and(|n| {
                             n == super::batch::LEDGER_FILE
                                 || n == super::pull_request::PR_LEDGER_FILE
+                                || n == super::starvation::LEDGER_FILE
                         })
                     });
                     relevant_event = event.need_rescan()
@@ -305,6 +387,8 @@ impl Coordinator {
                                 || p == &providers_file
                                 || p.starts_with(&watch_proofs)
                                 || p.starts_with(&pr_signals)
+                                || p == &settings_file
+                                || p == &settings_directory
                                 || p.file_name().is_some_and(|n| n == "state.json")
                         });
                     ticket_changed = event.need_rescan()
@@ -314,6 +398,8 @@ impl Coordinator {
                                 || p == &providers_file
                                 || p.starts_with(&watch_proofs)
                                 || p.starts_with(&pr_signals)
+                                || p == &settings_file
+                                || p == &settings_directory
                         });
                 }
                 Ok(Ok(_)) => {}
@@ -348,12 +434,22 @@ impl Coordinator {
             }
             let claim_expired = claim_expiry.is_some_and(|at| current >= at);
             let departed = departure.is_some_and(|at| current >= at);
+            let starvation_due = starvation.is_some_and(|at| current >= at);
             if !relevant_event
                 && !claim_expired
                 && !departed
+                && !starvation_due
                 && peer_expiry.is_none_or(|at| current < at)
             {
                 continue;
+            }
+            if request.role != Role::Worker {
+                reconcile_settings_watch(
+                    &watcher,
+                    &settings_directory,
+                    &mut settings_directory_watched,
+                    settings_replaced,
+                );
             }
             let mut state = self.state()?;
             if !registered && Self::require_dispatcher_authority(&state).is_ok() {
@@ -393,11 +489,21 @@ impl Coordinator {
             let next_cursor = Self::state_cursor(&state, current)?;
             if next_cursor != state_cursor
                 || (request.role != Role::Worker
-                    && (ticket_changed || claim_expired || ledger_changed || departed))
+                    && (ticket_changed
+                        || claim_expired
+                        || ledger_changed
+                        || departed
+                        || starvation_due))
             {
-                snapshot = self.snapshot(current)?;
                 snapshot_checked_at = current;
-                state_cursor = next_cursor;
+                snapshot = self.wait_snapshot(
+                    request,
+                    registered,
+                    &mut snapshot_checked_at,
+                    &mut notify,
+                    &mut attempted,
+                )?;
+                state_cursor = Self::state_cursor(&snapshot.state, snapshot_checked_at)?;
                 if (registered || snapshot.state.stopped.is_some())
                     && ready(request, &snapshot, initial_refusal.as_ref())
                 {
@@ -410,6 +516,59 @@ impl Coordinator {
             }
         }
     }
+}
+
+/// Keep the parent's nonrecursive watch so a replaced settings directory is observable
+/// even when the platform's earlier directory watch referred to its old identity.
+pub(super) fn add_settings_watches<'a>(
+    watched: &mut Vec<(&'a std::path::Path, RecursiveMode)>,
+    project: &'a std::path::Path,
+    settings_directory: &'a std::path::Path,
+    directory_exists: bool,
+) {
+    if !watched.iter().any(|(path, _)| *path == project) {
+        watched.push((project, RecursiveMode::NonRecursive));
+    }
+    if directory_exists && !watched.iter().any(|(path, _)| *path == settings_directory) {
+        watched.push((settings_directory, RecursiveMode::NonRecursive));
+    }
+}
+
+/// A report naming the directory itself can represent a replacement on a coalescing
+/// stream. File-only modifications need no watcher re-registration.
+pub(super) fn settings_directory_replaced(
+    event: &Event,
+    settings_directory: &std::path::Path,
+) -> bool {
+    event.paths.iter().any(|path| path == settings_directory)
+        && matches!(
+            event.kind,
+            EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
+        )
+}
+
+fn settings_watch_change(watched: bool, exists: bool, replaced: bool) -> (bool, bool) {
+    (
+        watched && (replaced || !exists),
+        exists && (replaced || !watched),
+    )
+}
+
+pub(super) fn reconcile_settings_watch(
+    watcher: &BackgroundWatcher,
+    directory: &std::path::Path,
+    watched: &mut bool,
+    replaced: bool,
+) {
+    let exists = directory.is_dir();
+    let (remove, add) = settings_watch_change(*watched, exists, replaced);
+    let removed = [directory];
+    let added = [(directory, RecursiveMode::NonRecursive)];
+    watcher.change(
+        if remove { &removed } else { &[] },
+        if add { &added } else { &[] },
+    );
+    *watched = exists;
 }
 
 // Workers wait for their mailbox, not queue eligibility. Scheduling an unrelated
@@ -439,6 +598,17 @@ pub(super) fn train_deadline(role: Role, snapshot: &Snapshot, checked_at: i64) -
         .as_ref()?
         .next_departure_at
         .filter(|at| *at > checked_at)
+}
+
+/// Only the assignment authority schedules the next unelapsed starvation boundary.
+pub(super) fn starvation_deadline(role: Role, snapshot: &Snapshot, checked_at: i64) -> Option<i64> {
+    match (role, snapshot.state.authority) {
+        (Role::Integrator, super::Authority::Integrator)
+        | (Role::Dispatcher, super::Authority::Dispatcher) => {
+            snapshot.starvation_deadline.filter(|at| *at > checked_at)
+        }
+        _ => None,
+    }
 }
 
 /// The authority's refusal of this exact worker session's pending request (HS2-6WFCZR).
@@ -482,6 +652,33 @@ pub(super) fn ready(
 mod tests {
     use super::*;
     use crate::coordination::{ReturnRoute, State, tests::fixture};
+
+    #[test]
+    fn hs2_jxqjkr_settings_watch_keeps_parent_and_rearms_recreated_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path();
+        let settings = project.join(".hotsheet2");
+        let mut watched = Vec::new();
+        add_settings_watches(&mut watched, project, &settings, false);
+        assert_eq!(watched, [(project, RecursiveMode::NonRecursive)]);
+        add_settings_watches(&mut watched, project, &settings, true);
+        assert_eq!(
+            watched,
+            [
+                (project, RecursiveMode::NonRecursive),
+                (settings.as_path(), RecursiveMode::NonRecursive)
+            ]
+        );
+        assert_eq!(settings_watch_change(false, true, true), (false, true));
+        assert_eq!(settings_watch_change(true, true, false), (false, false));
+        assert_eq!(settings_watch_change(true, false, true), (true, false));
+        assert_eq!(settings_watch_change(true, true, true), (true, true));
+        let replaced = Event::new(EventKind::Modify(ModifyKind::Any)).add_path(settings.clone());
+        assert!(settings_directory_replaced(&replaced, &settings));
+        let ordinary =
+            Event::new(EventKind::Modify(ModifyKind::Any)).add_path(settings.join("settings.json"));
+        assert!(!settings_directory_replaced(&ordinary, &settings));
+    }
 
     fn request() -> WaitRequest {
         WaitRequest {

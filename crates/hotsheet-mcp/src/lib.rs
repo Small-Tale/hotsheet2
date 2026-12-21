@@ -508,7 +508,7 @@ fn base_tools_list() -> Value {
         },
         {
             "name": "hotsheet_workers",
-            "description": "Read the authoritative worker view for a registered checkout and linked source. Shows exact coordination sessions, assignments, claims, and unknown source coverage; `speculation` lists provisional assignments with their speculative base SHA, pending CI gates, state and the repairs that come first (HS2-2SJPCH; opt a ticket out with the `speculate:never` tag through hotsheet_update). It never registers a worker or claims a ticket.",
+            "description": "Read the authoritative worker view for a registered checkout and linked source. Shows exact coordination sessions, assignments, claims, and unknown source coverage; `speculation` lists provisional assignments with their speculative base SHA, pending CI gates, state and the repairs that come first (HS2-2SJPCH; opt a ticket out with the `speculate:never` tag through hotsheet_update). `starving_tickets` lists current strict-preference starvation episodes after the project delay, including age, the strict filters that exclude them and notification outcome (HS2-JXQJKR). It never registers a worker, claims a ticket or records starvation observations.",
             "inputSchema": { "type": "object", "properties": {
                 "checkout": str_prop("registered checkout id or alias"),
                 "connection_id": str_prop("optional linked Git source id; required when no unambiguous default exists"),
@@ -11181,6 +11181,114 @@ mod tests {
             "{calls:?}"
         );
         assert!(!calls[1].contains("include_past"), "{calls:?}");
+    }
+
+    #[test]
+    fn hs2_jxqjkr_worker_tool_reports_mature_starvation_without_writing_the_ledger() {
+        use hotsheet_coordination::{
+            Coordinator, PreferenceRequest, ReturnRoute, Role, WaitRequest, WorkerPreferences,
+        };
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("code");
+        let source = root.path().join("tickets");
+        let home = root.path().join("home");
+        std::fs::create_dir(&project).unwrap();
+        assert!(
+            hotsheet_ticketing::git::launch("git")
+                .args(["init", "-q"])
+                .arg(&project)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let store = FsStore::init_git(&source, &StoreMetadata::new("HS")).unwrap();
+        let registry =
+            hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"));
+        registry
+            .register(&project, Some("workers"), None, vec![source.clone()])
+            .unwrap();
+        hotsheet_ticketing::Settings::for_project_with_global_home(project.clone(), home.clone())
+            .set(
+                hotsheet_ticketing::settings::STARVATION_DELAY_SETTING,
+                json!(1),
+                hotsheet_ticketing::Scope::Shared,
+            )
+            .unwrap();
+        let ticket = hotsheet_ticketing::ops::create(
+            &store,
+            hotsheet_model::Ulid::new(),
+            "HS",
+            hotsheet_model::Timestamp::from_datetime(time::OffsetDateTime::now_utc()),
+            hotsheet_ticketing::NewTicket {
+                title: "Synthetic unmatched item".into(),
+                up_next: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let coordinator = Coordinator::open_with_registry_home(&project, &source, home).unwrap();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        coordinator
+            .register_full(
+                Role::Worker,
+                "strict",
+                "generation-a",
+                now,
+                120,
+                ReturnRoute::HumanRelay,
+                Default::default(),
+                PreferenceRequest::replace(
+                    WorkerPreferences::stated(
+                        Vec::new(),
+                        vec!["tag:glance".parse().unwrap()],
+                        Vec::new(),
+                        None,
+                    )
+                    .unwrap(),
+                    true,
+                ),
+            )
+            .unwrap();
+        let backend = CoreBackend::new(store).with_checkout_registry(registry);
+        let path = coordinator
+            .git_common_dir()
+            .join("hotsheet-coordination/starvation.json");
+        let before = call(&backend, "hotsheet_workers", json!({"checkout":"workers"}));
+        assert_eq!(before["unmatched_tickets"], json!([ticket.slug]));
+        assert!(before.get("starving_tickets").is_none() && !path.exists());
+        let mut request = WaitRequest {
+            role: Role::Integrator,
+            id: "integrator".into(),
+            generation: "generation-a".into(),
+            lease_seconds: 120,
+            return_route: ReturnRoute::HumanRelay,
+            after: None,
+            strategy: Default::default(),
+            preferences: PreferenceRequest::keep(),
+        };
+        let initial = coordinator.next(&request).unwrap();
+        request.after = Some(initial.cursor);
+        let (sent, received) = std::sync::mpsc::channel();
+        let waiter = std::thread::spawn(move || sent.send(coordinator.next(&request)).unwrap());
+        let mature = received
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .unwrap()
+            .unwrap();
+        waiter.join().unwrap();
+        assert_eq!(mature.starving_tickets.len(), 1);
+        let bytes = std::fs::read(&path).unwrap();
+        let view = call(&backend, "hotsheet_workers", json!({"checkout":"workers"}));
+        assert_eq!(view["starving_tickets"][0]["slug"], ticket.slug);
+        assert_eq!(
+            view["starving_tickets"][0]["unmatched_since"],
+            mature.starving_tickets[0].unmatched_since
+        );
+        assert!(view["starving_tickets"][0]["age_seconds"].as_u64().unwrap() >= 1);
+        assert_eq!(
+            view["starving_tickets"][0]["strict_filters"]["strict"],
+            "only tag:glance"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
 
     #[test]

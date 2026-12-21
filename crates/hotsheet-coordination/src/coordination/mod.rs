@@ -69,6 +69,7 @@ pub mod speculation_api;
 pub mod speculation_runtime;
 #[cfg(test)]
 mod speculation_tests;
+pub mod starvation;
 pub mod strategy;
 #[cfg(test)]
 mod strategy_tests;

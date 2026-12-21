@@ -1303,3 +1303,227 @@ fn hs2_n60fgt_job_outcomes_notify_without_a_server_and_defer_to_a_live_one() {
     finish(&served, "failed");
     quiet("the server would send this");
 }
+
+#[test]
+fn hs2_jxqjkr_starvation_notifier_sends_once_per_authority_observed_episode() {
+    use hotsheet_model::{Priority, Timestamp, Ulid};
+    use hotsheet_ticketing::{FsStore, NewTicket, Scope, StoreMetadata, ops};
+    use std::time::Duration;
+
+    let env = env();
+    let (base, received) = loopback();
+    let root = env.home.parent().unwrap();
+    let project = root.join("synthetic-project");
+    let source = root.join("synthetic.hs2");
+    std::fs::create_dir(&project).unwrap();
+    assert!(
+        hotsheet_ticketing::git::launch("git")
+            .args(["init", "-q"])
+            .arg(&project)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let store = FsStore::init_git(&source, &StoreMetadata::new("HS")).unwrap();
+    let checkout =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(env.home.join("checkouts.json"))
+            .register(
+                &project,
+                Some("synthetic-starvation"),
+                None,
+                vec![source.clone()],
+            )
+            .unwrap();
+    hotsheet_ticketing::Settings::for_project_with_global_home(project.clone(), env.home.clone())
+        .set(
+            hotsheet_ticketing::settings::STARVATION_DELAY_SETTING,
+            serde_json::json!(1),
+            Scope::Shared,
+        )
+        .unwrap();
+    let ticket = ops::create(
+        &store,
+        Ulid::new(),
+        "HS",
+        Timestamp::from_datetime(time::OffsetDateTime::now_utc()),
+        NewTicket {
+            title: "Synthetic ready ticket".into(),
+            category: "task".into(),
+            tags: vec!["starvation-fixture".into()],
+            up_next: true,
+            priority: Priority::Highest,
+            ..NewTicket::default()
+        },
+    )
+    .unwrap();
+    hotsheet_ticketing::saved_views::replace(
+        &checkout.settings(),
+        &[hotsheet_ticketing::saved_views::SavedView {
+            id: "ready-fixture".into(),
+            name: "Ready Fixture".into(),
+            query: "tag:starvation-fixture".into(),
+        }],
+    )
+    .unwrap();
+    hs(&env)
+        .args(["channel", "add", "hook", "--notifier", "webhook"])
+        .assert()
+        .success();
+    hs(&env)
+        .args(["channel", "secret", "hook", "url"])
+        .write_stdin(format!("{base}/hook\n"))
+        .assert()
+        .success();
+    hs(&env)
+        .args([
+            "rule",
+            "add",
+            "starvation",
+            "--event",
+            "coordination.starving_ticket",
+            "--channel",
+            "hook",
+            "--status",
+            "not_started",
+            "--category",
+            "task",
+            "--priority",
+            "highest",
+            "--tag",
+            "starvation-fixture",
+            "--text",
+            "Synthetic ready ticket",
+            "--view",
+            "synthetic-starvation/ready-fixture",
+        ])
+        .assert()
+        .success();
+    let coord = |args: &[&str]| {
+        let output = Command::new(workspace_bin::path("hotsheet-cli"))
+            .arg("--test-fixture-credentials")
+            .arg("-C")
+            .arg(&source)
+            .args(["coordination", "--project"])
+            .arg(&project)
+            .args(args)
+            .env("HOTSHEET_HOME", &env.home)
+            .env_remove("HOTSHEET_STORE")
+            .env_remove("HOTSHEET_ACTOR_ID")
+            .env_remove("HOTSHEET_ACTOR_ROLE")
+            .env_remove("HOTSHEET_WORKER_ID")
+            .timeout(Duration::from_secs(60))
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        serde_json::from_slice::<Value>(&output).unwrap()
+    };
+    let worker = [
+        "register",
+        "--role",
+        "worker",
+        "--id",
+        "worker",
+        "--session",
+        "w1",
+        "--lease-seconds",
+        "600",
+        "--all-participants-upgraded",
+    ];
+    let authority = [
+        "next",
+        "--role",
+        "integrator",
+        "--id",
+        "integrator",
+        "--session",
+        "i1",
+        "--lease-seconds",
+        "600",
+    ];
+    let start_episode = |fail_before_dispatch: bool| {
+        coord(&[&worker[..], &["--only", "tag:other"]].concat());
+        let start = coord(&authority);
+        assert!(start.get("starving_tickets").is_none());
+        let config_path = env.home.join("notifications.json");
+        let saved = std::fs::read(&config_path).unwrap();
+        if fail_before_dispatch {
+            std::fs::write(&config_path, b"invalid synthetic notification config").unwrap();
+        }
+        let mut arrived = coord(
+            &[
+                &authority[..],
+                &["--after", start["cursor"].as_str().unwrap()],
+            ]
+            .concat(),
+        );
+        assert_eq!(arrived["starving_tickets"][0]["slug"], ticket.slug);
+        if fail_before_dispatch {
+            assert_eq!(
+                arrived["starving_tickets"][0]["notification_state"],
+                "retryable"
+            );
+            assert!(received.try_recv().is_err());
+            std::fs::write(&config_path, saved).unwrap();
+            // A new authority wait can retry a failure proven to precede dispatch.
+            arrived = coord(&authority);
+        }
+        assert_eq!(
+            arrived["starving_tickets"][0]["notification_state"],
+            "routed"
+        );
+        let delivery = received.recv_timeout(Duration::from_secs(20)).unwrap();
+        let event: Value = serde_json::from_str(&delivery.body).unwrap();
+        assert_eq!(event["event"], "coordination.starving_ticket");
+        assert_eq!(event["severity"], "warning");
+        assert_eq!(event["project"], checkout.id);
+        assert_eq!(event["ticket"]["slug"], ticket.slug);
+        assert_eq!(event["ticket"]["priority"], "highest");
+        assert_eq!(event["ticket"]["category"], "task");
+        assert_eq!(event["ticket"]["status"], "not_started");
+        assert_eq!(
+            event["ticket"]["tags"],
+            serde_json::json!(["starvation-fixture"])
+        );
+        assert_eq!(
+            event["ticket"]["views"],
+            serde_json::json!([{"checkout":checkout.id,"view":"ready-fixture"}])
+        );
+        assert!(
+            !event["title"]
+                .as_str()
+                .unwrap()
+                .contains("Synthetic ready ticket")
+        );
+        assert!(
+            !event["body"]
+                .as_str()
+                .unwrap()
+                .contains("Synthetic ready ticket")
+        );
+    };
+    start_episode(true);
+    coord(&authority); // replacement CLI process, same durable episode
+    coord(&["status"]);
+    coord(&["workers"]);
+    assert!(
+        received.try_recv().is_err(),
+        "one event for the first episode"
+    );
+    coord(&[&worker[..], &["--clear-preferences"]].concat());
+    coord(&authority);
+    start_episode(false);
+    coord(&authority);
+    assert!(
+        received.try_recv().is_err(),
+        "one event for the second episode"
+    );
+    let log = std::fs::read_to_string(env.home.join("notification-deliveries.jsonl")).unwrap();
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.contains("coordination.starving_ticket"))
+            .count(),
+        2
+    );
+}

@@ -169,7 +169,8 @@ pub(crate) enum RuleCmd {
 pub(crate) struct RuleAddArgs {
     pub(crate) id: String,
     /// Event kind (repeatable): ticket.status_changed, ticket.feedback_needed,
-    /// ticket.blocked, permission.requested, notification, digest, project.stopped.
+    /// ticket.blocked, permission.requested, notification, digest, project.stopped,
+    /// coordination.starving_ticket, job.finished, job.failed.
     #[arg(long = "event", required = true)]
     pub(crate) events: Vec<String>,
     /// Channel id (repeatable).
@@ -433,6 +434,136 @@ pub(crate) fn run(cmd: Cmd, _ctx: &Ctx) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The assignment authority owns each starvation episode (HS2-JXQJKR), even when a server
+/// is running. It claims the notice under the pool lock before calling this ordinary notifier
+/// path, then records the result. A pre-dispatch failure is safe to retry; a dispatched event
+/// uses the notifier's own delivery retry rules.
+pub(super) fn starvation_notice(
+    project: &Path,
+    source: &Path,
+    notice: &hotsheet_cli::coordination::starvation::Notice,
+) -> hotsheet_cli::coordination::starvation::NoticeOutcome {
+    match send_starvation_notice(project, source, notice) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            eprintln!("Starvation notification not dispatched: {error}");
+            hotsheet_cli::coordination::starvation::NoticeOutcome::RetryableBeforeDispatch
+        }
+    }
+}
+
+fn send_starvation_notice(
+    project: &Path,
+    source: &Path,
+    notice: &hotsheet_cli::coordination::starvation::Notice,
+) -> Result<hotsheet_cli::coordination::starvation::NoticeOutcome> {
+    use hotsheet_cli::coordination::starvation::NoticeOutcome;
+
+    let home = home();
+    let config = NotificationConfig::load(&home)?;
+    let event = EventKind::CoordinationStarvingTicket;
+    if !config
+        .rules
+        .iter()
+        .any(|rule| rule.enabled && rule.events.contains(&event))
+    {
+        return Ok(NoticeOutcome::NoRoute);
+    }
+    let checkout =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
+            .checkout_identity_at_root(project)?
+            .map(|(checkout, _)| checkout);
+    let checkout_id = match &checkout {
+        Some(checkout) => checkout.id.clone(),
+        None => hotsheet_ticketing::checkouts::checkout_id(project)?,
+    };
+    let store = hotsheet_ticketing::FsStore::open_without_maintenance(source)?;
+    anyhow::ensure!(
+        hotsheet_ticketing::git_connection_id(&store) == notice.ticket.connection_id,
+        "starvation notification source no longer matches the observed ticket"
+    );
+    let ticket = store.read_ticket(&notice.ticket.native_id.parse::<hotsheet_model::Ulid>()?)?;
+    anyhow::ensure!(
+        ticket.slug == notice.starving.slug,
+        "starvation notification ticket identity changed"
+    );
+    let linked = hotsheet_notify::serverless::linked_checkouts(&home, store.root())?;
+    let commits = hotsheet_notify::views::CheckoutCommitEvidence::default();
+    let now = time::OffsetDateTime::now_utc();
+    let views = hotsheet_notify::views::memberships(&config, &linked, |checkout, query| {
+        query.matches_with_commits(&ticket, now, &|| {
+            commits.contains(Path::new(&checkout.root), &ticket.slug)
+        })
+    });
+    let starving = &notice.starving;
+    let mut message = Message::new(
+        event,
+        format!("{} is waiting for a matching worker", starving.slug),
+    );
+    message.body = format!(
+        "No live idle worker's strict preferences admit this ready ticket (unmatched for {} seconds).",
+        starving.age_seconds
+    );
+    message.severity = Severity::Warning;
+    message.project = Some(checkout_id.clone());
+    message.project_name = checkout.map(|checkout| checkout.alias);
+    message.checkouts = linked.iter().map(|checkout| checkout.id.clone()).collect();
+    if !message.checkouts.contains(&checkout_id) {
+        message.checkouts.push(checkout_id.clone());
+    }
+    message.store = Some(notice.ticket.connection_id.clone());
+    message.ticket = Some(hotsheet_notify::TicketFacts {
+        slug: ticket.slug,
+        // Metadata supports the ordinary title/text rule filter; the event's title and
+        // body contain only the slug and elapsed time.
+        title: Some(ticket.title),
+        status: serde_json::to_value(ticket.status)?
+            .as_str()
+            .map(str::to_owned),
+        previous_status: None,
+        category: Some(ticket.category),
+        priority: serde_json::to_value(ticket.priority)?
+            .as_str()
+            .map(str::to_owned),
+        tags: ticket.tags,
+        views,
+    });
+    message.dedupe_key = Some(format!(
+        "coordination:starvation:{}:{}:{}:{}",
+        checkout_id,
+        notice.ticket.qualified(),
+        starving.unmatched_since,
+        notice.sequence
+    ));
+    if let Some(base) = hotsheet_notify::links::link_base(&home, &config) {
+        message.url = Some(hotsheet_notify::links::deep_link(
+            &base,
+            &checkout_id,
+            Some(&starving.slug),
+        ));
+    }
+    let records = dispatcher(&home, Registry::live(&home)).dispatch(&config, &message);
+    let mut failed = false;
+    let mut routed = false;
+    for record in records.iter().filter(|record| record.event == event) {
+        routed = true;
+        if record.outcome == Outcome::Failed {
+            eprintln!(
+                "Starvation notification failed for channel {}",
+                record.channel
+            );
+            failed = true;
+        }
+    }
+    Ok(if failed {
+        NoticeOutcome::DeliveryFailed
+    } else if !routed {
+        NoticeOutcome::NoRoute
+    } else {
+        NoticeOutcome::Routed
+    })
 }
 
 fn dispatcher(home: &Path, registry: Registry) -> Dispatcher {

@@ -14631,7 +14631,7 @@
       "id": "worker-columns",
       "name": "WorkerColumns",
       "kind": "composition",
-      "purpose": "Observed worker columns with source-qualified assigned and tentative planned tickets.",
+      "purpose": "Observed worker columns with source-qualified assigned and tentative planned tickets and starvation status.",
       "publicExports": [
         {
           "name": "WorkerColumns"

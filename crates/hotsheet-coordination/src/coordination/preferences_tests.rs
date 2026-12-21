@@ -1,5 +1,7 @@
 //! Worker ticket preferences and requests across the schema-nine upgrade (HS2-6WFCZR).
 
+use std::collections::BTreeSet;
+
 use hotsheet_model::{Priority, Timestamp, Ulid};
 use hotsheet_ticketing::NewTicket;
 
@@ -851,4 +853,645 @@ fn hs2_6wfczr_worker_view_reports_preferences_matching_and_unmatched_tickets() {
     let encoded = serde_json::to_value(&view).unwrap();
     assert_eq!(encoded["workers"].as_array().unwrap().len(), 3);
     let _ = (other, SHA);
+}
+
+fn starvation_authority(role: Role, id: &str, generation: &str) -> WaitRequest {
+    WaitRequest {
+        role,
+        id: id.into(),
+        generation: generation.into(),
+        lease_seconds: 3600,
+        return_route: ReturnRoute::HumanRelay,
+        after: None,
+        strategy: StrategyRequest::default(),
+        preferences: PreferenceRequest::keep(),
+    }
+}
+
+fn long_worker(c: &Coordinator, at: i64, preferences: WorkerPreferences) {
+    c.register_full(
+        Role::Worker,
+        "strict",
+        "generation-1",
+        at,
+        3600,
+        ReturnRoute::HumanRelay,
+        StrategyRequest::default(),
+        PreferenceRequest::replace(preferences, true),
+    )
+    .unwrap();
+}
+
+#[test]
+fn hs2_jxqjkr_durable_episodes_project_purely_at_deadline_and_rearm_on_match() {
+    let (_root, c) = fixture();
+    let tickets = Tickets::new(&c);
+    let first = tickets.create("Unmatched highest", "task", Priority::Highest, &[]);
+    let second = tickets.create("Unmatched high", "task", Priority::High, &[]);
+    let matching = tickets.create("Matching", "task", Priority::Default, &["glance"]);
+    let request = starvation_authority(Role::Integrator, "integrator", "generation-1");
+    c.register(
+        Role::Integrator,
+        &request.id,
+        &request.generation,
+        NOW,
+        3600,
+        ReturnRoute::HumanRelay,
+    )
+    .unwrap();
+    let strict = stated(&[], &["tag:glance"], &[], None);
+    long_worker(&c, NOW, strict.clone());
+    let path = c.directory.join(starvation::LEDGER_FILE);
+    let initial = c.snapshot(NOW).unwrap();
+    assert_eq!(
+        initial.unmatched_tickets,
+        [first.slug.clone(), second.slug.clone()]
+    );
+    assert_eq!(
+        initial.worker_matches["strict"].candidates[0].slug,
+        matching.slug
+    );
+    assert_eq!(initial.starvation_delay_seconds, 1800);
+    assert!(initial.starving_tickets.is_empty() && !path.exists());
+    assert!(
+        !serde_json::to_value(&initial)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("starving_tickets")
+    );
+    let observed = c
+        .observe_starvation(&request, &initial, NOW, &|| NOW, Some(&BTreeSet::new()))
+        .unwrap();
+    assert!(observed.changed && observed.notice.is_none());
+    let ledger_before = fs::read(&path).unwrap();
+    let start = c.snapshot(NOW).unwrap();
+    assert_ne!(start.cursor, initial.cursor);
+    assert_eq!(
+        wait::starvation_deadline(Role::Integrator, &start, NOW),
+        Some(NOW + 1800)
+    );
+    assert_eq!(wait::starvation_deadline(Role::Worker, &start, NOW), None);
+    assert_eq!(
+        wait::starvation_deadline(Role::Dispatcher, &start, NOW),
+        None
+    );
+    let just_before = c.snapshot(NOW + 1799).unwrap();
+    assert_eq!(just_before.cursor, start.cursor);
+    assert!(just_before.starving_tickets.is_empty());
+    let at = c.snapshot(NOW + 1800).unwrap();
+    assert_ne!(at.cursor, start.cursor);
+    assert_eq!(
+        at.starving_tickets
+            .iter()
+            .map(|t| t.slug.as_str())
+            .collect::<Vec<_>>(),
+        [first.slug.as_str(), second.slug.as_str()]
+    );
+    assert_eq!(at.starving_tickets[0].age_seconds, 1800);
+    assert_eq!(at.starving_tickets[0].unmatched_since, NOW);
+    assert_eq!(
+        at.starving_tickets[0].strict_filters["strict"],
+        "only tag:glance"
+    );
+    assert!(at.dispatch_blockers.contains(&"starving_ticket".to_owned()));
+    assert_eq!(
+        wait::starvation_deadline(Role::Integrator, &at, NOW + 1800),
+        None
+    );
+    let after = c.snapshot(NOW + 1801).unwrap();
+    assert_eq!(after.cursor, at.cursor);
+    assert_eq!(after.starving_tickets[0].age_seconds, 1801);
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        ledger_before,
+        "read-only snapshots do not write"
+    );
+    let view = WorkerView::from_snapshot(&after, NOW + 1801, &Default::default(), false);
+    assert_eq!(view.starving_tickets, after.starving_tickets);
+    assert_eq!(
+        WorkerView::worker_state_cursor(&at),
+        WorkerView::worker_state_cursor(&after)
+    );
+
+    let reopened =
+        Coordinator::open_with_registry_home(&c.project, &c.source, c.registry_home.clone())
+            .unwrap();
+    let mut attempted = BTreeSet::new();
+    let mut emit = |expected: &starvation::StarvingTicket| {
+        let notice = reopened
+            .observe_starvation(
+                &request,
+                &after,
+                NOW + 1801,
+                &|| NOW + 1801,
+                Some(&attempted),
+            )
+            .unwrap()
+            .notice
+            .unwrap();
+        assert_eq!(&notice.starving, expected);
+        assert!(
+            reopened
+                .claim_starvation_notice(&request, &notice, &after, NOW + 1801, &|| NOW + 1801)
+                .unwrap()
+        );
+        attempted.insert(notice.sequence);
+        reopened
+            .finish_starvation_notice(
+                &request,
+                &notice,
+                starvation::NoticeOutcome::Routed,
+                &|| NOW + 1801,
+            )
+            .unwrap();
+        notice.sequence
+    };
+    let first_sequence = emit(&after.starving_tickets[0]);
+    emit(&after.starving_tickets[1]);
+    let routed = reopened.snapshot(NOW + 1801).unwrap();
+    assert!(
+        routed
+            .starving_tickets
+            .iter()
+            .all(|ticket| ticket.notification_state == starvation::NotificationState::Routed)
+    );
+    let announced = fs::read(&path).unwrap();
+    assert_ne!(announced, ledger_before);
+    let repeat = reopened
+        .observe_starvation(
+            &request,
+            &after,
+            NOW + 1801,
+            &|| NOW + 1801,
+            Some(&BTreeSet::new()),
+        )
+        .unwrap();
+    assert!(!repeat.changed && repeat.notice.is_none());
+    assert_eq!(fs::read(&path).unwrap(), announced);
+
+    // Re-registration immediately resolves the projected starvation; only the authority
+    // removes the episodes. A second episode gets a fresh start and emission identity.
+    long_worker(&c, NOW + 1802, WorkerPreferences::default());
+    let resolved = c.snapshot(NOW + 1802).unwrap();
+    assert!(resolved.starving_tickets.is_empty() && resolved.unmatched_tickets.is_empty());
+    assert!(
+        !resolved
+            .dispatch_blockers
+            .contains(&"starving_ticket".to_owned())
+    );
+    assert_eq!(fs::read(&path).unwrap(), announced);
+    assert!(
+        c.observe_starvation(
+            &request,
+            &resolved,
+            NOW + 1802,
+            &|| NOW + 1802,
+            Some(&BTreeSet::new())
+        )
+        .unwrap()
+        .changed
+    );
+    long_worker(&c, NOW + 1803, strict);
+    c.register(
+        Role::Integrator,
+        &request.id,
+        &request.generation,
+        NOW + 1803,
+        3600,
+        ReturnRoute::HumanRelay,
+    )
+    .unwrap();
+    let again = c.snapshot(NOW + 1803).unwrap();
+    assert!(
+        c.observe_starvation(
+            &request,
+            &again,
+            NOW + 1803,
+            &|| NOW + 1803,
+            Some(&BTreeSet::new())
+        )
+        .unwrap()
+        .changed
+    );
+    let mature = c.snapshot(NOW + 3603).unwrap();
+    let again = c
+        .observe_starvation(
+            &request,
+            &mature,
+            NOW + 3603,
+            &|| NOW + 3603,
+            Some(&BTreeSet::new()),
+        )
+        .unwrap();
+    assert_eq!(mature.starving_tickets.len(), 2);
+    let notice = again.notice.unwrap();
+    assert_eq!(notice.starving.unmatched_since, NOW + 1803);
+    assert!(notice.sequence > first_sequence);
+}
+
+#[test]
+fn hs2_jxqjkr_only_live_authority_tracks_current_unmatched_and_no_strict_pool_stays_identical() {
+    let (_root, c) = fixture();
+    let tickets = Tickets::new(&c);
+    let ticket = tickets.create("Ready", "task", Priority::Highest, &[]);
+    let request = starvation_authority(Role::Integrator, "integrator", "generation-1");
+    c.register(
+        Role::Integrator,
+        &request.id,
+        &request.generation,
+        NOW,
+        3600,
+        ReturnRoute::HumanRelay,
+    )
+    .unwrap();
+    let state_path = c.directory.join("state.json");
+    let ledger_path = c.directory.join(starvation::LEDGER_FILE);
+    let no_workers = c.snapshot(NOW).unwrap();
+    let before = fs::read(&state_path).unwrap();
+    assert!(
+        !c.observe_starvation(&request, &no_workers, NOW, &|| NOW, Some(&BTreeSet::new()))
+            .unwrap()
+            .changed
+    );
+    assert_eq!(fs::read(&state_path).unwrap(), before);
+    assert!(!ledger_path.exists());
+    long_worker(&c, NOW, stated(&["tag:glance"], &[], &[], None));
+    let soft = c.snapshot(NOW).unwrap();
+    assert!(
+        !c.observe_starvation(&request, &soft, NOW, &|| NOW, Some(&BTreeSet::new()))
+            .unwrap()
+            .changed
+    );
+    assert!(!ledger_path.exists());
+    long_worker(&c, NOW, stated(&[], &["tag:glance"], &[], None));
+    let unmatched = c.snapshot(NOW).unwrap();
+    assert_eq!(unmatched.unmatched_tickets, [ticket.slug]);
+    let worker = starvation_authority(Role::Worker, "strict", "generation-1");
+    let stale = starvation_authority(Role::Integrator, "integrator", "old-generation");
+    let other = starvation_authority(Role::Dispatcher, "dispatcher", "generation-1");
+    for wrong in [&worker, &stale, &other] {
+        assert!(
+            !c.observe_starvation(wrong, &unmatched, NOW, &|| NOW, Some(&BTreeSet::new()))
+                .unwrap()
+                .changed
+        );
+    }
+    assert!(
+        !c.observe_starvation(
+            &request,
+            &unmatched,
+            NOW,
+            &|| NOW + 3600,
+            Some(&BTreeSet::new())
+        )
+        .unwrap()
+        .changed
+    );
+    c.set_authority(
+        &request.id,
+        &request.generation,
+        NOW,
+        Authority::Dispatcher,
+        true,
+    )
+    .unwrap();
+    c.register(
+        Role::Dispatcher,
+        &other.id,
+        &other.generation,
+        NOW,
+        3600,
+        ReturnRoute::HumanRelay,
+    )
+    .unwrap();
+    assert!(
+        !c.observe_starvation(&request, &unmatched, NOW, &|| NOW, Some(&BTreeSet::new()))
+            .unwrap()
+            .changed
+    );
+    assert!(!ledger_path.exists());
+    let fresh = c.snapshot(NOW).unwrap();
+    assert!(
+        c.observe_starvation(&other, &fresh, NOW, &|| NOW, Some(&BTreeSet::new()))
+            .unwrap()
+            .changed
+    );
+    let tracked = c.snapshot(NOW).unwrap();
+    assert_eq!(
+        wait::starvation_deadline(Role::Integrator, &tracked, NOW),
+        None
+    );
+    assert_eq!(
+        wait::starvation_deadline(Role::Dispatcher, &tracked, NOW),
+        Some(NOW + 1800)
+    );
+    let expired = c.snapshot(NOW + 3600).unwrap();
+    assert!(expired.unmatched_tickets.is_empty() && expired.starving_tickets.is_empty());
+    let bytes = fs::read(&ledger_path).unwrap();
+    assert!(
+        !c.observe_starvation(
+            &other,
+            &expired,
+            NOW + 3600,
+            &|| NOW + 3600,
+            Some(&BTreeSet::new())
+        )
+        .unwrap()
+        .changed
+    );
+    assert_eq!(fs::read(&ledger_path).unwrap(), bytes);
+}
+
+#[test]
+fn hs2_jxqjkr_delay_edit_and_corrupt_ledger_do_not_mutate_reads() {
+    let (_root, c) = fixture();
+    let tickets = Tickets::new(&c);
+    tickets.create("Ready", "task", Priority::Highest, &[]);
+    let request = starvation_authority(Role::Integrator, "integrator", "generation-1");
+    c.register(
+        Role::Integrator,
+        &request.id,
+        &request.generation,
+        NOW,
+        3600,
+        ReturnRoute::HumanRelay,
+    )
+    .unwrap();
+    long_worker(&c, NOW, stated(&[], &[], &["priority:highest"], None));
+    let unmatched = c.snapshot(NOW).unwrap();
+    c.observe_starvation(&request, &unmatched, NOW, &|| NOW, Some(&BTreeSet::new()))
+        .unwrap();
+    let path = c.directory.join(starvation::LEDGER_FILE);
+    let bytes = fs::read(&path).unwrap();
+    let settings = hotsheet_ticketing::Settings::for_project_with_global_home(
+        c.project.clone(),
+        c.registry_home.clone(),
+    );
+    let key = hotsheet_ticketing::settings::STARVATION_DELAY_SETTING;
+    use hotsheet_ticketing::Scope;
+    for invalid in [
+        serde_json::json!(0),
+        serde_json::json!(-1),
+        serde_json::json!(1.5),
+        serde_json::json!("2"),
+    ] {
+        assert!(settings.set(key, invalid, Scope::Shared).is_err());
+    }
+    assert!(
+        settings
+            .set(key, serde_json::json!(2), Scope::Local)
+            .is_err()
+    );
+    assert!(
+        settings
+            .set(key, serde_json::json!(2), Scope::Global)
+            .is_err()
+    );
+    settings
+        .set(key, serde_json::json!(2), Scope::Shared)
+        .unwrap();
+    let pending = c.snapshot(NOW + 1).unwrap();
+    assert_eq!(pending.starvation_deadline, Some(NOW + 2));
+    let mature = c.snapshot(NOW + 2).unwrap();
+    assert_eq!(mature.starving_tickets.len(), 1);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    settings
+        .set(key, serde_json::json!(5), Scope::Shared)
+        .unwrap();
+    let held = c.snapshot(NOW + 2).unwrap();
+    assert!(held.starving_tickets.is_empty());
+    assert_eq!(held.starvation_deadline, Some(NOW + 5));
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    let too_new = br#"{"version":2,"sequence":0,"active":{}}"#;
+    fs::write(&path, too_new).unwrap();
+    assert_eq!(c.snapshot(NOW).unwrap_err().code(), "unsupported_version");
+    assert_eq!(fs::read(&path).unwrap(), too_new);
+    fs::write(&path, b"invalid").unwrap();
+    assert_eq!(c.snapshot(NOW).unwrap_err().code(), "corrupt");
+    assert_eq!(fs::read(&path).unwrap(), b"invalid");
+}
+
+#[test]
+fn hs2_jxqjkr_notification_outcome_retry_and_uncertainty_are_durable() {
+    use starvation::{NoticeOutcome, NotificationState};
+    let (_root, c) = fixture();
+    let tickets = Tickets::new(&c);
+    let first = tickets.create("Safe retry", "task", Priority::Highest, &[]);
+    let second = tickets.create("Uncertain delivery", "task", Priority::High, &[]);
+    let third = tickets.create("Never attempted", "task", Priority::Default, &[]);
+    let request = starvation_authority(Role::Integrator, "integrator", "generation-1");
+    c.register(
+        Role::Integrator,
+        &request.id,
+        &request.generation,
+        NOW,
+        3600,
+        ReturnRoute::HumanRelay,
+    )
+    .unwrap();
+    long_worker(&c, NOW, stated(&[], &["tag:glance"], &[], None));
+    let start = c.snapshot(NOW).unwrap();
+    let mut attempted = BTreeSet::new();
+    c.observe_starvation(&request, &start, NOW, &|| NOW, Some(&attempted))
+        .unwrap();
+    let at = NOW + 1800;
+    let mature = c.snapshot(at).unwrap();
+    let retry = c
+        .observe_starvation(&request, &mature, at, &|| at, Some(&attempted))
+        .unwrap()
+        .notice
+        .unwrap();
+    assert_eq!(retry.starving.slug, first.slug);
+    assert!(
+        c.claim_starvation_notice(&request, &retry, &mature, at, &|| at)
+            .unwrap()
+    );
+    attempted.insert(retry.sequence);
+    c.finish_starvation_notice(
+        &request,
+        &retry,
+        NoticeOutcome::RetryableBeforeDispatch,
+        &|| at,
+    )
+    .unwrap();
+    let after_retry = c.snapshot(at).unwrap();
+    let uncertain = c
+        .observe_starvation(&request, &after_retry, at, &|| at, Some(&attempted))
+        .unwrap()
+        .notice
+        .unwrap();
+    assert_eq!(uncertain.starving.slug, second.slug);
+    assert!(
+        c.claim_starvation_notice(&request, &uncertain, &after_retry, at, &|| at)
+            .unwrap()
+    );
+    attempted.insert(uncertain.sequence);
+    let before = c.snapshot(at).unwrap();
+    assert_eq!(
+        before.starving_tickets[0].notification_state,
+        NotificationState::Retryable
+    );
+    assert_eq!(
+        before.starving_tickets[1].notification_state,
+        NotificationState::Attempting
+    );
+    assert_eq!(
+        before.starving_tickets[2].notification_state,
+        NotificationState::Pending
+    );
+    // A watcher wake from this wait's own durable write is not another attempt of
+    // either notice. A third discovered but never claimed episode is still pending.
+    let same_wait = c
+        .observe_starvation(&request, &before, at, &|| at, Some(&attempted))
+        .unwrap();
+    assert!(!same_wait.changed);
+    assert_eq!(same_wait.notice.unwrap().starving.slug, third.slug);
+    let restarted =
+        Coordinator::open_with_registry_home(&c.project, &c.source, c.registry_home.clone())
+            .unwrap();
+    let mut later_attempt = BTreeSet::new();
+    let next_at = at + 1;
+    let next = restarted
+        .observe_starvation(
+            &request,
+            &before,
+            next_at,
+            &|| next_at,
+            Some(&later_attempt),
+        )
+        .unwrap()
+        .notice
+        .unwrap();
+    assert_eq!(
+        next.sequence, retry.sequence,
+        "safe retry retains the episode identity"
+    );
+    assert_eq!(next.ticket, retry.ticket);
+    let in_flight = restarted.snapshot(next_at).unwrap();
+    assert_eq!(
+        in_flight.starving_tickets[1].notification_state,
+        NotificationState::Uncertain
+    );
+    assert!(
+        restarted
+            .claim_starvation_notice(&request, &next, &in_flight, next_at, &|| next_at)
+            .unwrap()
+    );
+    later_attempt.insert(next.sequence);
+    restarted
+        .finish_starvation_notice(&request, &next, NoticeOutcome::DeliveryFailed, &|| next_at)
+        .unwrap();
+    let after_failure = restarted.snapshot(next_at).unwrap();
+    let untouched = restarted
+        .observe_starvation(
+            &request,
+            &after_failure,
+            next_at,
+            &|| next_at,
+            Some(&later_attempt),
+        )
+        .unwrap()
+        .notice
+        .unwrap();
+    assert_eq!(untouched.starving.slug, third.slug);
+    assert!(
+        restarted
+            .claim_starvation_notice(&request, &untouched, &after_failure, next_at, &|| next_at)
+            .unwrap()
+    );
+    restarted
+        .finish_starvation_notice(&request, &untouched, NoticeOutcome::NoRoute, &|| next_at)
+        .unwrap();
+    // A late prior result cannot rewrite the explicit uncertainty.
+    restarted
+        .finish_starvation_notice(&request, &uncertain, NoticeOutcome::Routed, &|| next_at)
+        .unwrap();
+    let finished = restarted.snapshot(next_at).unwrap();
+    assert_eq!(
+        finished.starving_tickets[0].notification_state,
+        NotificationState::DeliveryFailed
+    );
+    assert_eq!(
+        finished.starving_tickets[1].notification_state,
+        NotificationState::Uncertain
+    );
+    assert_eq!(
+        finished.starving_tickets[2].notification_state,
+        NotificationState::NoRoute
+    );
+    let repeat = restarted
+        .observe_starvation(
+            &request,
+            &finished,
+            next_at,
+            &|| next_at,
+            Some(&BTreeSet::new()),
+        )
+        .unwrap();
+    assert!(!repeat.changed && repeat.notice.is_none());
+}
+
+#[test]
+fn hs2_jxqjkr_reobserves_between_notices_after_worker_reregistration() {
+    let (_root, c) = fixture();
+    let tickets = Tickets::new(&c);
+    let first = tickets.create("First warning", "task", Priority::Highest, &[]);
+    let second = tickets.create(
+        "Second becomes admitted",
+        "task",
+        Priority::High,
+        &["admit-second"],
+    );
+    let at = time::OffsetDateTime::now_utc().unix_timestamp() - 10;
+    let settings = hotsheet_ticketing::Settings::for_project_with_global_home(
+        c.project.clone(),
+        c.registry_home.clone(),
+    );
+    settings
+        .set(
+            hotsheet_ticketing::settings::STARVATION_DELAY_SETTING,
+            serde_json::json!(1),
+            hotsheet_ticketing::Scope::Shared,
+        )
+        .unwrap();
+    let request = starvation_authority(Role::Integrator, "integrator", "generation-1");
+    c.register(
+        Role::Integrator,
+        &request.id,
+        &request.generation,
+        at,
+        3600,
+        ReturnRoute::HumanRelay,
+    )
+    .unwrap();
+    long_worker(&c, at, stated(&[], &["tag:initial"], &[], None));
+    let start = c.snapshot(at).unwrap();
+    c.observe_starvation(&request, &start, at, &|| at, None)
+        .unwrap();
+    let mut sent = Vec::new();
+    let after = c
+        .next_with_starvation_notices(&request, &mut |notice| {
+            sent.push(notice.starving.slug.clone());
+            // A notifier is allowed to trigger a real durable state write. This change
+            // happens after the first claim, before the next episode may be claimed.
+            long_worker(
+                &c,
+                time::OffsetDateTime::now_utc().unix_timestamp(),
+                stated(&[], &["tag:admit-second"], &[], None),
+            );
+            starvation::NoticeOutcome::Routed
+        })
+        .unwrap();
+    assert_eq!(sent.as_slice(), std::slice::from_ref(&first.slug));
+    assert_eq!(after.unmatched_tickets, [first.slug]);
+    assert_eq!(after.starving_tickets.len(), 1);
+    assert_eq!(
+        after.starving_tickets[0].notification_state,
+        starvation::NotificationState::Routed
+    );
+    assert_eq!(
+        after.worker_matches["strict"].candidates[0].slug,
+        second.slug
+    );
 }

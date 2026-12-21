@@ -2361,6 +2361,14 @@ hotsheet settings list [--scope global|shared|local]
 applies again; it is the headless twin of the settings view's Reset and refuses a scope a
 registered key does not allow. Repeating it changes nothing.
 
+Worker coordination's fairness delay is a Shared-only positive integer in seconds
+(HS2-JXQJKR), defaulting to 1800. Run `hotsheet-cli settings set
+coordination.starvation_delay_seconds 1800 --scope shared` from the linked project to
+set it; Reset restores the default. The current assignment authority observes the
+unmatched set through `coordination next`, and `next --after` wakes at the next pending
+threshold. `coordination status` and `coordination workers` read current starvation
+without recording episodes ([05](05-ai-tool-plugins.md), Worker preferences).
+
 Terminal history isolation is the default. The explicit opt-out is local-only:
 `hotsheet-cli settings set terminal.inherit_global_shell_history true --scope local`.
 The browser's Project Settings → Terminals control writes the same key.

@@ -55,6 +55,39 @@ async function routeTicketsChannel(page: Page, apiPath: string, server: Server) 
   };
 }
 
+/** Pipe the real checkout API and record only the worker transport requests. */
+async function openWorkerTransport(page: Page, server: Server) {
+  const apiPath = `/__hotsheet/project-api/${server.checkoutId}`,
+    workersPath = `/checkouts/${server.checkoutId}/workers`;
+  const workerReads: URL[] = [];
+  const channelPolls: string[] = [];
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+    route.fulfill({
+      status: 201,
+      json: { id: server.checkoutId, root: server.root, name: 'Synthetic Workers', stores: [server.store], apiPath },
+    }),
+  );
+  await page.route(`**${apiPath}/**`, async (route) => {
+    const incoming = new URL(route.request().url());
+    const path = incoming.pathname.slice(apiPath.length);
+    if (path === workersPath) workerReads.push(incoming);
+    if (path === '/rt/tickets/poll') channelPolls.push(incoming.search);
+    try {
+      const response = await proxyFetch(route, {
+        url: `${server.url}${path}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      await route.fulfill({ response });
+    } catch {
+      await route.abort().catch(() => undefined);
+    }
+  });
+  await routeProjectChangeSocket(page, server, server.checkoutId);
+  const tickets = await routeTicketsChannel(page, apiPath, server);
+  return { workerReads, channelPolls, tickets };
+}
+
 test('HS2-RK9DY5 the Workers view follows worker views on the tickets channel without a long poll, across a reconnect', async ({
   page,
 }) => {
@@ -109,34 +142,7 @@ test('HS2-RK9DY5 the Workers view follows worker views on the tickets channel wi
       { cwd: server.root, env: withoutGitRepositoryEnv(server.env) },
     );
   try {
-    const apiPath = `/__hotsheet/project-api/${server.checkoutId}`,
-      workersPath = `/checkouts/${server.checkoutId}/workers`;
-    const workerReads: URL[] = [];
-    const channelPolls: string[] = [];
-    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
-      route.fulfill({
-        status: 201,
-        json: { id: server.checkoutId, root: server.root, name: 'Synthetic Workers', stores: [server.store], apiPath },
-      }),
-    );
-    await page.route(`**${apiPath}/**`, async (route) => {
-      const incoming = new URL(route.request().url());
-      const path = incoming.pathname.slice(apiPath.length);
-      if (path === workersPath) workerReads.push(incoming);
-      if (path === '/rt/tickets/poll') channelPolls.push(incoming.search);
-      try {
-        const response = await proxyFetch(route, {
-          url: `${server.url}${path}${incoming.search}`,
-          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
-          timeout: 60_000,
-        });
-        await route.fulfill({ response });
-      } catch {
-        await route.abort().catch(() => undefined);
-      }
-    });
-    await routeProjectChangeSocket(page, server, server.checkoutId);
-    const tickets = await routeTicketsChannel(page, apiPath, server);
+    const { workerReads, channelPolls, tickets } = await openWorkerTransport(page, server);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
@@ -165,6 +171,140 @@ test('HS2-RK9DY5 the Workers view follows worker views on the tickets channel wi
     expect(workerReads).toHaveLength(1);
     expect(workerReads.filter((url) => url.searchParams.has('after')).map((url) => url.search)).toEqual([]);
     expect(workerReads.every((url) => url.searchParams.get('wait_ms') === '0')).toBe(true);
+    expect(channelPolls).toEqual([]);
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-JXQJKR the Workers view shows starvation at the fairness deadline and clears it after a matching registration', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer({
+    features: 'all',
+    seed: async ({ store, root, env, cli }) => {
+      const cleanEnv = {
+        ...withoutGitRepositoryEnv(env),
+        HOTSHEET_WORKER_ID: undefined,
+        HOTSHEET_ACTOR_ID: undefined,
+        HOTSHEET_ACTOR_ROLE: undefined,
+      };
+      const git = (...args: string[]) => execute('git', args, { cwd: root, env: cleanEnv });
+      const hs = (...args: string[]) => execute(cli, ['-C', store, ...args], { cwd: root, env: cleanEnv });
+      await git('init', '-q', '-b', 'main');
+      await git('commit', '-q', '--allow-empty', '-m', 'Synthetic base');
+      await hs('coordination', '--project', root, 'setup');
+      await hs('settings', 'set', 'coordination.starvation_delay_seconds', '4', '--scope', 'shared');
+    },
+  });
+  const hs = async (...args: string[]) =>
+    (
+      await execute(server.cli, ['-C', server.store, ...args], {
+        cwd: server.root,
+        env: {
+          ...withoutGitRepositoryEnv(server.env),
+          HOTSHEET_WORKER_ID: undefined,
+          HOTSHEET_ACTOR_ID: undefined,
+          HOTSHEET_ACTOR_ROLE: undefined,
+        },
+        timeout: 45_000,
+      })
+    ).stdout;
+  const pool = (...args: string[]) => hs('coordination', '--project', server.root, ...args);
+  const identity = (role: 'integrator' | 'worker') => [
+    '--role',
+    role,
+    '--id',
+    `starvation-${role}`,
+    '--session',
+    `${role}-generation`,
+    '--route',
+    'human',
+    '--lease-seconds',
+    '3600',
+    '--all-participants-upgraded',
+  ];
+  type StarvingSnapshot = {
+    cursor: string;
+    starving_tickets?: Array<{ slug: string; unmatched_since: number; age_seconds: number }>;
+  };
+  const authority = async (after?: string): Promise<StarvingSnapshot> =>
+    JSON.parse(await pool('next', ...identity('integrator'), ...(after ? ['--after', after] : [])));
+  const strict = () => pool('register', ...identity('worker'), '--only', 'tag:glance');
+  // Events may wake `next` before the fairness deadline. Feed each returned cursor back in.
+  const waitForStarvation = async (initial: StarvingSnapshot) => {
+    let state = initial;
+    const deadline = Date.now() + 30_000;
+    while (!state.starving_tickets?.length && Date.now() < deadline) state = await authority(state.cursor);
+    expect(state.starving_tickets?.length).toBeGreaterThan(0);
+    return state.starving_tickets!;
+  };
+  try {
+    await pool('register', ...identity('integrator'));
+    await strict();
+    const { workerReads, channelPolls, tickets } = await openWorkerTransport(page, server);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.locator('[data-segment-value="workers"]').first().click();
+    await expect(page.locator('[data-worker-column="starvation-worker"]')).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => tickets.opened()).toBeGreaterThan(0);
+    const banner = page.locator('[data-worker-starvation]');
+    await expect(banner).toHaveCount(0);
+    const slugs: string[] = [];
+    for (const title of ['Synthetic high priority defect', 'Another synthetic ready defect']) {
+      const created = await hs('new', '--title', title, '--category', 'bug', '--priority', 'high');
+      const slug = /Created (\S+)/.exec(created)?.[1];
+      if (!slug) throw new Error('No synthetic ticket slug');
+      await hs('edit', slug, '--up-next');
+      slugs.push(slug);
+    }
+    const before = await authority();
+    expect(before.starving_tickets ?? []).toEqual([]);
+    await expect(banner).toHaveCount(0);
+    const starving = await waitForStarvation(before);
+    expect(starving.map((ticket) => ticket.slug).sort()).toEqual([...slugs].sort());
+    expect(starving.every((ticket) => ticket.age_seconds >= 4)).toBe(true);
+    await expect(banner).toBeVisible({ timeout: 30_000 });
+    await expect(banner).toContainText('Starving Tickets');
+    for (const slug of slugs) await expect(banner).toContainText(`${slug} unmatched for`);
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const [label, width] of [
+        ['wide', 1440],
+        ['medium', 900],
+        ['phone', 390],
+        ['wide-return', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(banner).toBeVisible();
+        const box = await banner.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
+        await page.screenshot({ path: test.info().outputPath(`starvation-${colorScheme}-${label}.png`) });
+      }
+    }
+    // Admission changes the current truth. The same worker can take these tickets with no timeout override.
+    await pool('register', ...identity('worker'), '--clear-preferences');
+    expect((await authority()).starving_tickets ?? []).toEqual([]);
+    await expect(banner).toHaveCount(0, { timeout: 30_000 });
+    // A second exclusion episode starts at zero and is replayed after a real channel reconnect.
+    const opened = tickets.opened();
+    tickets.drop();
+    await expect.poll(() => tickets.opened(), { timeout: 30_000 }).toBeGreaterThan(opened);
+    await strict();
+    const restarted = await authority();
+    expect(restarted.starving_tickets ?? []).toEqual([]);
+    const second = await waitForStarvation(restarted);
+    expect(second.map((ticket) => ticket.slug).sort()).toEqual([...slugs].sort());
+    expect(second.every((ticket) => ticket.unmatched_since > starving[0]!.unmatched_since)).toBe(true);
+    await expect(banner).toBeVisible({ timeout: 30_000 });
+    expect(workerReads).toHaveLength(1);
+    expect(workerReads.every((url) => !url.searchParams.has('after') && url.searchParams.get('wait_ms') === '0')).toBe(
+      true,
+    );
     expect(channelPolls).toEqual([]);
   } finally {
     await server.stop(page);

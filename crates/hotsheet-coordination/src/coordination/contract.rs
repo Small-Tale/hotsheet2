@@ -442,6 +442,14 @@ pub struct Snapshot {
     /// (HS2-6WFCZR). Empty without a live idle worker.
     #[serde(default)]
     pub unmatched_tickets: Vec<String>,
+    /// Currently unmatched tickets whose durable episode reached the configured delay (HS2-JXQJKR).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub starving_tickets: Vec<super::starvation::StarvingTicket>,
+    /// Local one-shot wake, deliberately not part of the public status wire format.
+    #[serde(skip)]
+    pub(crate) starvation_deadline: Option<i64>,
+    #[serde(skip)]
+    pub(crate) starvation_delay_seconds: u32,
     /// Batch ledger facts once any batch was opened (HS2-9G0M3V): effective strategy,
     /// circuit breaker and unfinished batches. Absent for every serial-only pool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
