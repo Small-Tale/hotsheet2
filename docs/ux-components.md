@@ -2009,6 +2009,10 @@ icons; structural separators do not require icons.
   Changes; Apply is absent when the proposal cannot be applied (HS2-5E8Y9R, HS2-YP9WXV).
   The demo covers proposed, rewritten-text, cannot-apply, no-proposal, and ticket-changed
   states, and the `AIConversation` demo's Note Repair Question state shows it in place.
+  HS2-TTYCWS Design v2 is available in the AIConversation catalog as two mock-only
+  states (Note Repair Problem Prompt and Note Repair Highlighted Preview). The
+  proposed problem prompt and fixed highlighted fixture await maintainer sign-off.
+
 - `NoteMetadataDialog` — **demo built** for explicit stored-note type, timeline
   summary, and confidence correction (HS2-Q0GWXT).
   In reader mode, regular/status notes remain directly editable, while feedback-needed

@@ -9824,6 +9824,85 @@ async function openAIConversationStates(page: Page, viewport = { width: 1280, he
   return { conversationHost, dialog, transcript, close, show, openSettings };
 }
 
+test('HS2-TTYCWS mocks the note repair problem prompt and highlighted in-chat preview', async ({ page }, testInfo) => {
+  const { dialog, openSettings } = await openAIConversationStates(page, { width: 1440, height: 900 });
+  await openSettings();
+  const scenario = page.locator('[data-settings="ai-conversation"] [name="scenario"]');
+  const problem = page.getByRole('dialog', { name: 'AI Fix This Note' });
+  const preview = dialog.locator('[data-note-repair-highlight-design]');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    if ((await page.locator('html').getAttribute('data-theme')) !== scheme) {
+      const toggle = page.getByRole('button', {
+        name: `Use ${scheme === 'dark' ? 'Dark' : 'Light'} Theme`,
+        exact: true,
+      });
+      if (await toggle.isVisible()) await toggle.click();
+    }
+    if (scheme === 'dark') await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    for (const width of [1440, 900, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await scenario.evaluate((node: HTMLElement & { value: string }) => {
+        node.value = 'repair-problem-design';
+        node.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await expect(problem).toBeVisible();
+      await expect(problem.getByRole('button', { name: 'Continue' })).toBeDisabled();
+      if (width === 1440)
+        await page.screenshot({
+          path: testInfo.outputPath(`note-repair-problem-empty-${width}-${scheme}-v2.png`),
+          animations: 'disabled',
+        });
+      if (width === 1440 && scheme === 'light') {
+        const details = problem.getByRole('textbox', { name: 'Describe the Problem' });
+        await details.fill('A free-text-only problem.');
+        await expect(problem.getByRole('button', { name: 'Continue' })).toBeEnabled();
+        await details.fill('');
+        await expect(problem.getByRole('button', { name: 'Continue' })).toBeDisabled();
+        await problem.getByRole('radio', { name: 'Something else' }).check();
+        await expect(problem.getByRole('button', { name: 'Continue' })).toBeDisabled();
+        await problem.getByRole('button', { name: 'Cancel' }).click();
+        await expect(problem).toBeHidden();
+        await page.getByRole('button', { name: 'AI Fix This Note' }).click();
+        await expect(problem).toBeVisible();
+      }
+      const choose = problem.getByRole('radio', { name: 'Duplicated text' });
+      await choose.check();
+      await expect(choose).toBeChecked();
+      await problem.getByRole('textbox', { name: 'Describe the Problem' }).fill('Keep the original meaning.');
+      await expect(problem.getByRole('button', { name: 'Continue' })).toBeEnabled();
+      await page.screenshot({
+        path: testInfo.outputPath(`note-repair-problem-${width}-${scheme}-v2.png`),
+        animations: 'disabled',
+      });
+      await problem.getByRole('button', { name: 'Continue' }).click();
+      await expect(problem).toBeHidden();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('[data-key="ai-conversation-transcript"]')).toContainText(
+        'Duplicated text. Keep the original meaning.',
+      );
+      await expect(preview).toContainText('Proposed changes');
+      await expect(preview.locator('mark')).toHaveText(['the package', 'its signature']);
+      await expect(preview.getByRole('region', { name: 'Before', exact: true })).toContainText('Build package package');
+      const handle = dialog.getByRole('separator', { name: 'Resize sheet' });
+      await handle.focus();
+      await page.keyboard.press('End');
+      await waitForSettledMotion(page);
+      await preview.getByRole('button', { name: 'Apply Changes' }).scrollIntoViewIfNeeded();
+      await expect(preview.locator('mark').first()).toBeInViewport();
+      await expect(preview.getByRole('button', { name: 'Apply Changes' })).toBeInViewport();
+      await expect(preview.getByRole('button', { name: 'Discuss' })).toBeInViewport();
+      await expect(dialog.getByRole('textbox', { name: 'Message Codex' })).toHaveValue('');
+      await page.screenshot({
+        path: testInfo.outputPath(`note-repair-highlight-${width}-${scheme}-v2.png`),
+        animations: 'disabled',
+      });
+      await preview.getByRole('button', { name: 'Close Without Applying' }).click();
+      await expect(dialog).toBeHidden();
+    }
+  }
+});
+
 test('previews the AIConversation streaming public state at wide size', async ({ page }) => {
   const { conversationHost, dialog, transcript, close } = await openAIConversationStates(page);
   // The running turn's timed progress sits above the composer (HS2-XV1VCR).
