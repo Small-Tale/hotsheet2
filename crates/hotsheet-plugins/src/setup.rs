@@ -5723,6 +5723,7 @@ mod tests {
     fn bundled_guidance_notice_only_reports_preserved_older_custom_sections() {
         let section = &GUIDANCE_SECTIONS[0];
         let current = section.current.trim();
+        let current_version = guidance_section_version(current, section.name).unwrap();
         let old = format!(
             "<!-- hotsheet:begin section={} v=1 -->\n\nLocal wording\n\n<!-- hotsheet:end section={} -->",
             section.name, section.name
@@ -5735,17 +5736,23 @@ mod tests {
                 path,
                 section,
                 installed_version: 1,
-                bundled_version: 9,
+                bundled_version,
             } if path == "AGENTS.md" && section == "ticket-driven-work"
+                && *bundled_version == current_version
         ));
         assert!(render_guidance_sections(&old, true, &[]).contains(&old));
         assert!(blocked_bundled_guidance(current, "AGENTS.md", &[]).is_empty());
         assert!(blocked_bundled_guidance(section.legacy[0], "AGENTS.md", &[]).is_empty());
         let equal_version_edit = current.replace("Ticket-Driven Work", "Local title");
         assert!(blocked_bundled_guidance(&equal_version_edit, "AGENTS.md", &[]).is_empty());
-        let newer = current.replace(
-            "section=ticket-driven-work v=6",
-            "section=ticket-driven-work v=7",
+        let newer = current.replacen(
+            &format!("section={} v={current_version}", section.name),
+            &format!("section={} v={}", section.name, current_version + 1),
+            1,
+        );
+        assert_eq!(
+            guidance_section_version(&newer, section.name),
+            Some(current_version + 1)
         );
         assert!(blocked_bundled_guidance(&newer, "AGENTS.md", &[]).is_empty());
         // HS2-0CE1A1: a section the project turned off is never reported as blocked.
@@ -7050,8 +7057,8 @@ args = ["--path", "{{store}}"]
         }
         assert_eq!(claude.matches("@AGENTS.md").count(), 1);
         for rule in [
-            "Record `activity` at meaningful subtask start/finish",
-            "repeated/reversed transitions",
+            "Record `activity` at meaningful subtask starts/finishes",
+            "including repeats/reversals",
             "regular Markdown notes",
             "`note_summary`",
             "`--note-file <path>`",

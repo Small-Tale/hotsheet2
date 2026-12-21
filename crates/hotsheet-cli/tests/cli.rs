@@ -5902,7 +5902,7 @@ fn setup_refresh_migrates_agents_md_sharers_into_one_shared_section() {
         expected("antigravity, codex, opencode")
     );
     let migrated_text = String::from_utf8_lossy(&migrated);
-    assert!(migrated_text.contains("Record `activity` at meaningful subtask start/finish"));
+    assert!(migrated_text.contains("Record `activity` at meaningful subtask starts/finishes"));
     assert!(migrated_text.contains("`note_summary`"));
     assert!(migrated_text.contains("`--note-file <path>`"));
     assert!(migrated_text.contains("repository-relative locations"));
