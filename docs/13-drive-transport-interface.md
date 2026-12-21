@@ -223,6 +223,16 @@ turns, torn down at loop end — live-verified 2026-08-22). Still open: folding
 `ensure_codex_daemon` behind a `Drive::service()` accessor, and a _stable_ per-project home if
 cross-invocation reuse is ever wanted.
 
+**Long configured machine homes (HS2-5A5SKV).** A persistent client drive keeps its durable
+Codex home and thread state within the configured Hot Sheet machine home. Current Codex daemons
+can expose their own short private Unix socket through a control alias in that home. When the
+alias's literal pathname exceeds the platform's Unix address byte limit, `UdsWsTransport`
+resolves a usable socket pathname, verifies ownership and socket type, and checks its length
+before connecting. A missing, stale, unsafe or still-too-long endpoint surfaces a connection
+failure. The ordinary literal-path connection and direct stdio transport remain available.
+Daemon lifecycle uses the existing persistent home identity, with the same uncertain-turn
+failure and replay rules.
+
 ## 13.6 Why this isn't Claude-shaped (the acceptance test)
 
 > **Claude channel drive built (HS2-116).** `ClaudeChannelDrive` + `ClaudeChannel`

@@ -1214,6 +1214,183 @@ pub struct UdsWsTransport {
     in_rx: std::sync::mpsc::Receiver<String>,
 }
 
+/// Codex can expose its private control socket through a long alias in `CODEX_HOME`
+/// (HS2-5A5SKV). The kernel needs a pathname that fits the Unix address itself;
+/// resolving the alias after daemon startup avoids moving any durable home or credentials.
+#[cfg(unix)]
+fn control_socket_connect_path(socket_path: &Path, owner: u32) -> std::io::Result<PathBuf> {
+    use std::io::{Error, ErrorKind};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    use std::os::unix::net::SocketAddr;
+
+    // Keep literal valid addresses and let the existing connector handle non-pathname
+    // addresses (including Linux abstract sockets) as before.
+    if SocketAddr::from_pathname(socket_path).is_ok()
+        || socket_path.as_os_str().as_bytes().contains(&0)
+    {
+        return Ok(socket_path.to_path_buf());
+    }
+
+    let resolving = |error: Error| {
+        Error::new(
+            error.kind(),
+            format!(
+                "Codex control socket path exceeds the Unix address limit; resolving its target: {error}"
+            ),
+        )
+    };
+    let alias = std::fs::symlink_metadata(socket_path).map_err(resolving)?;
+    // Prefer a usable absolute link spelling (e.g. /tmp rather than /private/tmp on
+    // macOS). Canonicalization also handles relative links and aliased parent directories.
+    let target = std::fs::read_link(socket_path)
+        .ok()
+        .filter(|target| target.is_absolute() && SocketAddr::from_pathname(target).is_ok())
+        .map_or_else(|| hotsheet_sync::paths::canonicalize(socket_path), Ok)
+        .map_err(resolving)?;
+    let metadata = std::fs::metadata(&target).map_err(resolving)?;
+    if !metadata.file_type().is_socket() {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "resolved Codex control socket target is not a Unix socket",
+        ));
+    }
+    if alias.uid() != owner || metadata.uid() != owner {
+        return Err(Error::new(
+            ErrorKind::PermissionDenied,
+            "Codex control socket alias and target must be owned by this user",
+        ));
+    }
+    SocketAddr::from_pathname(&target).map_err(|error| {
+        Error::new(
+            error.kind(),
+            format!(
+                "resolved Codex control socket path still exceeds the Unix address limit: {error}"
+            ),
+        )
+    })?;
+    Ok(target)
+}
+
+#[cfg(all(test, unix))]
+mod control_socket_tests {
+    use super::*;
+    use std::io::ErrorKind;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::symlink;
+    use std::os::unix::net::{SocketAddr, UnixListener};
+
+    fn address_capacity() -> usize {
+        std::mem::size_of::<libc::sockaddr_un>() - std::mem::offset_of!(libc::sockaddr_un, sun_path)
+    }
+
+    fn path_with_bytes(root: &Path, length: usize, prefix: &str) -> PathBuf {
+        let remaining = length - root.as_os_str().as_bytes().len() - 1 - prefix.len();
+        root.join(format!(
+            "{prefix}{}{}",
+            "é".repeat(remaining / 2),
+            "x".repeat(remaining % 2)
+        ))
+    }
+
+    fn owner() -> u32 {
+        // SAFETY: geteuid has no preconditions.
+        unsafe { libc::geteuid() }
+    }
+
+    #[test]
+    fn hs2_5a5skv_control_socket_boundary_counts_bytes_and_keeps_short_spelling() {
+        let root = tempfile::tempdir_in("/tmp").unwrap();
+        let capacity = address_capacity();
+        // An absolute /tmp spelling at the boundary can be usable even though
+        // canonicalization expands that directory to /private/tmp on macOS.
+        let target = path_with_bytes(root.path(), capacity - 1, "target-");
+        let _listener = UnixListener::bind(&target).unwrap();
+        for length in [capacity - 1, capacity, capacity + 2] {
+            let alias = path_with_bytes(root.path(), length, "alias-");
+            assert_eq!(alias.as_os_str().as_bytes().len(), length);
+            symlink(&target, &alias).unwrap();
+            assert_eq!(SocketAddr::from_pathname(&alias).is_ok(), length < capacity);
+            let selected = control_socket_connect_path(&alias, owner()).unwrap();
+            if length < capacity {
+                assert_eq!(selected, alias, "keep a valid literal alias");
+            } else {
+                assert_eq!(selected, target, "use the short absolute socket spelling");
+            }
+        }
+    }
+
+    #[test]
+    fn hs2_5a5skv_resolves_a_socket_through_a_long_parent_alias() {
+        let root = tempfile::tempdir_in("/tmp").unwrap();
+        let actual = root.path().join("actual");
+        std::fs::create_dir(&actual).unwrap();
+        let target = actual.join("control.sock");
+        let _listener = UnixListener::bind(&target).unwrap();
+        let parent = root.path().join("long-".repeat(30));
+        symlink(&actual, &parent).unwrap();
+        let socket = parent.join("control.sock");
+        assert!(SocketAddr::from_pathname(&socket).is_err());
+        assert_eq!(
+            control_socket_connect_path(&socket, owner()).unwrap(),
+            hotsheet_sync::paths::canonicalize(&target).unwrap()
+        );
+        symlink("control.sock", actual.join("alias.sock")).unwrap();
+        assert_eq!(
+            control_socket_connect_path(&parent.join("alias.sock"), owner()).unwrap(),
+            hotsheet_sync::paths::canonicalize(&target).unwrap()
+        );
+    }
+
+    #[test]
+    fn hs2_5a5skv_rejects_missing_unsafe_and_unconnectable_targets() {
+        let root = tempfile::tempdir_in("/tmp").unwrap();
+        let alias = path_with_bytes(root.path(), address_capacity(), "alias-");
+        assert_eq!(
+            control_socket_connect_path(&alias, owner())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::NotFound
+        );
+        let target = root.path().join("target.sock");
+        symlink(&target, &alias).unwrap();
+        assert_eq!(
+            control_socket_connect_path(&alias, owner())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::NotFound
+        );
+        std::fs::write(&target, b"synthetic non-socket").unwrap();
+        let error = control_socket_connect_path(&alias, owner()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("not a Unix socket"));
+        std::fs::remove_file(&target).unwrap();
+        let listener = UnixListener::bind(&target).unwrap();
+        let error = control_socket_connect_path(&alias, owner().wrapping_add(1)).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("owned by this user"));
+        drop(listener);
+        // A stale alias to an owned socket is still a failed connection, not a
+        // reason to find a different socket or try starting another session.
+        let error = UdsWsTransport::connect(&alias).err().expect("no listener");
+        assert_eq!(error.kind(), ErrorKind::ConnectionRefused);
+
+        let long_parent = root.path().join("long-".repeat(30));
+        std::fs::create_dir(&long_parent).unwrap();
+        let short_parent = root.path().join("short");
+        symlink(&long_parent, &short_parent).unwrap();
+        let _listener = UnixListener::bind(short_parent.join("control.sock")).unwrap();
+        let error =
+            control_socket_connect_path(&long_parent.join("control.sock"), owner()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidInput);
+        assert!(
+            error
+                .to_string()
+                .contains("still exceeds the Unix address limit")
+        );
+    }
+}
+
 impl UdsWsTransport {
     /// Connect to the daemon control socket at `socket_path`, performing the WebSocket
     /// upgrade before returning so a bad socket / failed handshake surfaces here (not as a
@@ -1232,7 +1409,8 @@ impl UdsWsTransport {
         let (in_tx, in_rx) = std_channel::<String>();
         // Reports the handshake result back to this call before the loop takes over.
         let (ready_tx, ready_rx) = std_channel::<std::io::Result<()>>();
-        let path = socket_path.to_path_buf();
+        // SAFETY: geteuid has no preconditions and returns this process's effective user.
+        let path = control_socket_connect_path(socket_path, unsafe { libc::geteuid() })?;
 
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread()
@@ -1372,8 +1550,8 @@ impl RpcReader for WsReader {
 
 /// The shared daemon's control-socket path for a given `CODEX_HOME`, mirroring codex's own
 /// `app_server_control_socket_path`: `<codex_home>/app-server-control/app-server-control.sock`.
-/// (Note: codex binds it directly there, so a very long `CODEX_HOME` can exceed the
-/// platform's `sun_path` limit — keep the home short for the daemon.)
+/// Newer daemons may expose this as an alias to a shorter private socket. The Unix transport
+/// resolves that alias when its literal pathname exceeds the address limit (HS2-5A5SKV).
 pub fn codex_control_socket_path(codex_home: &Path) -> PathBuf {
     codex_home
         .join("app-server-control")

@@ -1389,11 +1389,21 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let storage = root
             .path()
+            .join("long-configured-machine-home-".repeat(5))
             .join("drive/store/homes/a-very-long-machine-local-drive-home");
         std::fs::create_dir_all(&storage).unwrap();
         std::fs::write(storage.join("thread-state.json"), "state").unwrap();
         let runtime = persistent_runtime_path(&storage, true).unwrap();
         assert!(runtime.to_string_lossy().len() < storage.to_string_lossy().len());
+        // HS2-5A5SKV: the relatively shorter durable home can still exceed the
+        // control-socket address limit. Its state and identity survive reuse while
+        // UdsWsTransport handles the daemon's short socket alias.
+        assert!(
+            std::os::unix::net::SocketAddr::from_pathname(crate::codex_control_socket_path(
+                &runtime
+            ))
+            .is_err()
+        );
         assert_eq!(
             hotsheet_sync::paths::canonicalize(&runtime).unwrap(),
             hotsheet_sync::paths::canonicalize(&storage).unwrap()
@@ -1408,6 +1418,12 @@ mod tests {
                 .file_type()
                 .is_symlink(),
             "the historical long home remains as a compatibility alias"
+        );
+        let reused = persistent_runtime_path(&storage, true).unwrap();
+        assert_eq!(reused, runtime);
+        assert_eq!(
+            std::fs::read_to_string(reused.join("thread-state.json")).unwrap(),
+            "state"
         );
     }
     // `mcp_command` now lives in `hotsheet-plugins` (its resolver is tested there, HS2-91).

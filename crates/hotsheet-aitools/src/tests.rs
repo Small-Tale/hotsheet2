@@ -848,6 +848,68 @@ fn codex_client_drives_a_turn_over_a_websocket_uds() {
     assert_eq!(turn.wait(), AppServerOutcome::Completed);
 }
 
+/// HS2-5A5SKV: the real transport follows a daemon-generated long control alias and
+/// performs the ordinary initialize/thread-open handshake on the actual short socket.
+#[test]
+#[cfg(unix)]
+fn hs2_5a5skv_codex_client_connects_over_a_long_control_alias() {
+    use crate::codex::{UdsWsTransport, codex_control_socket_path};
+    use std::os::unix::fs::symlink;
+    use std::os::unix::net::SocketAddr;
+
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = root.path().join("control.sock");
+    let home = root.path().join("configured-home-".repeat(10));
+    let alias = codex_control_socket_path(&home);
+    std::fs::create_dir_all(alias.parent().unwrap()).unwrap();
+    let ready = spawn_scripted_ws_daemon(socket.clone());
+    ready.recv().expect("daemon bound its short socket");
+    symlink(&socket, &alias).unwrap();
+    assert!(SocketAddr::from_pathname(&alias).is_err());
+
+    let transport = UdsWsTransport::connect(&alias).expect("connect using the long control alias");
+    let cx = CodexAppServer::connect(transport).expect("initialize over websocket");
+    let thread = cx
+        .open_thread(None, root.path())
+        .expect("thread/start over websocket");
+    assert_eq!(thread, "thread-1");
+}
+
+/// LIVE no-inference control (HS2-5A5SKV): the caller starts and stops an isolated,
+/// unauthenticated Codex daemon whose long CODEX_HOME alias points at its own short socket.
+/// This deliberately does not send a model turn or use the ambient provider home.
+#[test]
+#[cfg(unix)]
+#[ignore = "requires an explicitly prepared isolated no-auth Codex daemon"]
+fn hs2_5a5skv_real_daemon_long_alias_opens_a_thread_without_inference() {
+    use crate::codex::{UdsWsTransport, codex_control_socket_path};
+    use std::os::unix::net::SocketAddr;
+
+    let home = std::path::PathBuf::from(
+        std::env::var_os("HOTSHEET_CODEX_LONG_SOCKET_FIXTURE")
+            .expect("explicit isolated no-auth daemon home"),
+    );
+    assert!(
+        !home.join("auth.json").exists(),
+        "fixture must have no auth copy"
+    );
+    let alias = codex_control_socket_path(&home);
+    assert!(SocketAddr::from_pathname(&alias).is_err());
+    assert!(
+        std::fs::symlink_metadata(&alias)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    let workspace = tempfile::tempdir().unwrap();
+    let transport = UdsWsTransport::connect(&alias).expect("connect through the actual long alias");
+    let cx = CodexAppServer::connect(transport).expect("initialize over the actual daemon");
+    let thread = cx
+        .open_thread(None, workspace.path())
+        .expect("open an isolated thread");
+    assert!(!thread.is_empty());
+}
+
 /// Connecting to a socket path that no daemon is serving fails at connect time (a clean
 /// error), not as a later `initialize` timeout.
 #[test]

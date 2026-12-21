@@ -2656,12 +2656,25 @@ HS2-Z7XQ28 covers the live drive wiring through its real entry points with fixtu
 stand-in (new, `--resume` with `session/load`, and an unknown stop reason that fails the turn),
 a transport this build cannot drive, missing app-server and Claude channel programs with an
 explicit `--mcp-config`, and a `--shared-daemon` whose daemon will not start.
+
 `crates/hotsheet-server/tests/dist_work_live_drive.rs` runs `work_pass` with the production
 `live_drive` against a bare-remote store: an unknown tool, a missing program, a typed usage limit
 (tool capacity limited), a Codex stand-in that continues with recorded usage and resumes its
 thread once the lease lapses, and a spawn tool that completes its ticket.
 `crates/hotsheet-server/tests/sync_ai.rs` adds a `session` ask pushed into a running
 push-capable terminal and a started repair drive that ends at a usage limit.
+
+HS2-5A5SKV covers long configured machine homes at the shared Unix transport boundary:
+`crates/hotsheet-aitools/src/codex.rs # hs2_5a5skv_control_socket_boundary_counts_bytes_and_keeps_short_spelling`
+pins the exact byte limit with multibyte names, the short absolute spelling and the literal
+valid path. The parent-alias and missing/unsafe/unconnectable-target cases cover a real socket,
+missing and dangling aliases, wrong ownership, regular files, stale sockets and a target still
+past the limit. `crates/hotsheet-aitools/src/tests.rs # hs2_5a5skv_codex_client_connects_over_a_long_control_alias`
+opens a thread through a scripted WebSocket daemon at the actual short endpoint, while
+`launch_safety.rs # persistent_daemon_home_uses_a_short_alias_to_durable_storage` checks that
+repeated durable path resolution preserves identity and thread state. The opt-in
+`hs2_5a5skv_real_daemon_long_alias_opens_a_thread_without_inference` accepts a separately
+prepared isolated no-auth Codex home and opens a thread through its actual long alias.
 
 HS2-2JEWJE covers Git admin files that Git reads while Hot Sheet writes them. In
 `crates/hotsheet-ticketing/src/worklist.rs`,
