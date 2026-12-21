@@ -90,6 +90,19 @@ describe('HS2-KDVHN5 launched-session isolation', () => {
     expect(isolateLaunchedSession(env)).toEqual({ PATH: '/usr/bin', HOTSHEET_HOME: '/run/home' });
   });
 
+  it('HS2-62M866 isolates the named native launch proof and profile context from fixtures', () => {
+    const cargo = readFileSync(new URL('../../../.cargo/config.toml', import.meta.url), 'utf8');
+    for (const name of [
+      'HOTSHEET_NATIVE_PROFILE_ALIAS',
+      'HOTSHEET_NATIVE_PROFILE_GENERATION',
+      'HOTSHEET_NATIVE_PROFILE_TOKEN',
+      'HOTSHEET_NATIVE_PROFILE_DIRECTORY',
+    ]) {
+      expect(LAUNCHED_SESSION_ENV).toContain(name);
+      expect(cargo).toContain(`${name} = { value = "", force = true }`);
+    }
+  });
+
   it('is applied by both runner configs and the local gate before anything starts', () => {
     const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
     for (const config of ['../vitest.config.ts', '../playwright.config.ts'])

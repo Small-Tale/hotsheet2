@@ -854,3 +854,277 @@ async fn hs2_b93v1h_terminal_route_binds_the_exact_session_and_ignores_delayed_u
         );
     }
 }
+
+#[tokio::test]
+async fn hs2_62m866_named_claude_pty_proof_isolates_profiles_and_never_relabels_latest_session() {
+    use hotsheet_terminals::native_profile::{
+        PROFILE_ALIAS_ENV, PROFILE_GENERATION_ENV, PROFILE_TOKEN_ENV,
+    };
+    use hotsheet_terminals::{TermSpec, TerminalKind};
+    use hotsheet_ticketing::provider_auth_profiles::{
+        NativeAuthProfileRegistry, NativeAuthProvider,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let store = FsStore::init(tmp.path().join("tickets"), &StoreMetadata::new("HS")).unwrap();
+    let state = AppState::new(store, "synthetic-secret".into())
+        .unwrap()
+        .with_machine_home(tmp.path().join("machine"));
+    let registry = NativeAuthProfileRegistry::new(
+        state.machine_home(),
+        hotsheet_plugins::native_auth_profile::effective_defaults(),
+    );
+    let first = tmp.path().join("private-native-first");
+    let second = tmp.path().join("private-native-second");
+    let replacement = tmp.path().join("private-native-replacement");
+    for directory in [&first, &second, &replacement] {
+        std::fs::create_dir(directory).unwrap();
+    }
+    registry
+        .register(NativeAuthProvider::Claude, "team", &first)
+        .unwrap();
+    registry
+        .register(NativeAuthProvider::Claude, "session", &second)
+        .unwrap();
+    let router = crate::app(state.clone());
+    let spawn = |id: &str, alias: Option<&str>, token: &str| {
+        let mut spec = TermSpec::new("cat");
+        spec.kind = TerminalKind::Ai;
+        if let Some(alias) = alias {
+            let profile = registry
+                .resolve(NativeAuthProvider::Claude, alias)
+                .unwrap()
+                .unwrap();
+            spec.env = vec![
+                (PROFILE_ALIAS_ENV.into(), alias.into()),
+                (
+                    PROFILE_GENERATION_ENV.into(),
+                    profile.generation.to_string(),
+                ),
+                (PROFILE_TOKEN_ENV.into(), token.into()),
+            ];
+        }
+        state
+            .terminals
+            .get_or_spawn_with_status(term_key(&state, id), spec)
+            .unwrap()
+    };
+    let bind = |id: String, session: String| {
+        let router = router.clone();
+        let state = state.clone();
+        async move {
+            assert_eq!(
+                request(
+                    &router,
+                    "POST",
+                    &format!("/terminals/{id}/ai-connection"),
+                    json!({"agent":"claude","session_id":session}),
+                    true
+                )
+                .await
+                .status(),
+                StatusCode::NO_CONTENT
+            );
+            state
+                .terminal_ai_connections
+                .lock_or_recover()
+                .get_mut(&id)
+                .unwrap()
+                .at = (OffsetDateTime::now_utc() - time::Duration::seconds(10))
+                .format(&Rfc3339)
+                .unwrap();
+        }
+    };
+    let submit = |id: String, session: String, used: u64, at: u64, token: Option<&'static str>| {
+        let router = router.clone();
+        async move {
+            let mut builder = Request::post(format!("/terminals/{id}/provider-usage"))
+                .header("content-type", "application/json")
+                .header("x-hotsheet-secret", "synthetic-secret");
+            if let Some(token) = token {
+                builder = builder.header(PROFILE_TOKEN_HEADER, token);
+            }
+            router
+                .oneshot(
+                    builder
+                        .body(Body::from(report(&session, used, at).to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    let host = || {
+        let router = router.clone();
+        async move {
+            json_body(
+                request(
+                    &router,
+                    "GET",
+                    "/host-health/provider-usage",
+                    Value::Null,
+                    true,
+                )
+                .await,
+            )
+            .await
+        }
+    };
+    let account = |host: &Value, alias: &str, session: bool| -> Value {
+        host["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|account| {
+                account["provider"] == "claude"
+                    && account["account"] == alias
+                    && (account["scope"] == "session") == session
+            })
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    let percent = |account: &Value| {
+        account["subscription"]["buckets"]["claude_code"]["windows"]["five_hour"]["percent_remaining"].as_f64()
+    };
+
+    let (old, created) = spawn("a", Some("team"), "proof-a");
+    assert!(created);
+    let old_proof = old.native_profile().unwrap().clone();
+    let (_, created) = spawn("a", Some("session"), "other-launch");
+    assert!(
+        !created,
+        "reattachment never replaces immutable PTY provenance"
+    );
+    assert_eq!(old.native_profile().unwrap(), &old_proof);
+    spawn("b", Some("session"), "proof-b");
+    spawn("generic", None, "");
+    for (id, session) in [
+        ("a", "native-a"),
+        ("b", "native-b"),
+        ("generic", "native-generic"),
+    ] {
+        bind(id.into(), session.into()).await;
+    }
+    let at = time_ms(OffsetDateTime::now_utc()) - 1000;
+    for (id, session, used, token) in [
+        ("a", "native-a", 20, Some("proof-a")),
+        ("b", "native-b", 40, Some("proof-b")),
+        ("generic", "native-generic", 10, None),
+    ] {
+        assert_eq!(
+            submit(id.into(), session.into(), used, at, token).await,
+            StatusCode::NO_CONTENT
+        );
+    }
+    let initial = host().await;
+    assert_eq!(percent(&account(&initial, "team", false)), Some(80.0));
+    assert_eq!(percent(&account(&initial, "session", false)), Some(60.0));
+    assert_eq!(percent(&account(&initial, "session", true)), Some(90.0));
+    let encoded = initial.to_string();
+    for private in [
+        "private-native",
+        "proof-a",
+        "proof-b",
+        "native-a",
+        "native-b",
+        "synthetic-account",
+    ] {
+        assert!(!encoded.contains(private));
+    }
+    let terminal_list = json_body(request(&router, "GET", "/terminals", Value::Null, true).await)
+        .await
+        .to_string();
+    assert!(!terminal_list.contains("proof_digest"));
+    assert!(!terminal_list.contains("proof-a"));
+    assert_eq!(
+        submit(
+            "a".into(),
+            "native-a".into(),
+            99,
+            at + 1,
+            Some("other-launch")
+        )
+        .await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(percent(&account(&host().await, "team", false)), Some(80.0));
+    assert_eq!(
+        submit(
+            "a".into(),
+            "native-a".into(),
+            98,
+            at + 2,
+            Some("unverified")
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    let unverified = host().await;
+    assert_eq!(
+        account(&unverified, "team", false)["availability"],
+        "unavailable"
+    );
+    assert_eq!(percent(&account(&unverified, "session", true)), Some(90.0));
+    assert_eq!(
+        submit("a".into(), "native-a".into(), 25, at + 3, Some("proof-a")).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(percent(&account(&host().await, "team", false)), Some(75.0));
+
+    // Revocation masks old profile data even if a live PTY keeps reporting that session.
+    registry
+        .register(NativeAuthProvider::Claude, "team", &replacement)
+        .unwrap();
+    assert_eq!(
+        submit("a".into(), "native-a".into(), 5, at + 4, Some("proof-a")).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        account(&host().await, "team", false)["availability"],
+        "unavailable"
+    );
+    assert!(
+        request(&router, "DELETE", "/terminals/a", Value::Null, true)
+            .await
+            .status()
+            .is_success()
+    );
+    spawn("a", Some("team"), "proof-replacement");
+    bind("a".into(), "native-replacement".into()).await;
+    assert_eq!(
+        submit(
+            "a".into(),
+            "native-replacement".into(),
+            65,
+            at + 5,
+            Some("proof-replacement")
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    forget_native_launch(&state, "a", Some(&old_proof));
+    assert_eq!(percent(&account(&host().await, "team", false)), Some(35.0));
+    assert!(
+        registry
+            .unbind(NativeAuthProvider::Claude, "session")
+            .unwrap()
+    );
+    let after = host().await;
+    assert!(account(&after, "session", false).is_null());
+    assert_eq!(percent(&account(&after, "session", true)), Some(90.0));
+    for id in ["a", "b", "generic"] {
+        assert!(
+            request(
+                &router,
+                "DELETE",
+                &format!("/terminals/{id}"),
+                Value::Null,
+                true
+            )
+            .await
+            .status()
+            .is_success()
+        );
+    }
+}

@@ -543,7 +543,7 @@ describe('Claude Code session allowances on Host Stats (HS2-6Q98HJ)', () => {
   it('names the newest session reading apart from any account and reads its windows with resets', () => {
     const rows = allowanceProviders(sessionAllowances(NOW), NOW, 'en-US');
     expect(rows.map((row) => [row.key, row.name, row.detail])).toEqual([
-      ['["claude","session"]', 'Claude Code · latest session', undefined],
+      ['["claude","session","session"]', 'Claude Code · latest session', undefined],
       ['["codex","default"]', 'Codex', undefined],
     ]);
     expect(rows[0]?.windows.map((window) => [window.key, window.name, window.when, window.valueText])).toEqual([
@@ -554,10 +554,20 @@ describe('Claude Code session allowances on Host Stats (HS2-6Q98HJ)', () => {
     expect(unsupportedProviders(sessionAllowances(NOW))).toEqual([]);
   });
 
+  it('HS2-62M866 distinguishes a literal session alias from the passive latest-session row', () => {
+    const snapshot = sessionAllowances(NOW);
+    const named = { ...defined(snapshot.accounts[0]), account: 'session', scope: 'account' as const };
+    const rows = allowanceProviders({ ...snapshot, accounts: [defined(snapshot.accounts[0]), named] }, NOW);
+    expect(rows.map((row) => [row.key, row.name])).toEqual([
+      ['["claude","session","session"]', 'Claude Code · latest session'],
+      ['["claude","session"]', 'Claude Code · session'],
+    ]);
+  });
+
   it('reads "Not reported" while no bound session has reported, never zero or unavailable', () => {
     const [claude] = allowanceProviders(sessionAllowances(NOW, false), NOW, 'en-US');
     expect(claude).toEqual({
-      key: '["claude","session"]',
+      key: '["claude","session","session"]',
       name: 'Claude Code · latest session',
       windows: [],
       detail: 'Not reported',

@@ -100,3 +100,8 @@ HOTSHEET_WORKER_ID = { value = "", force = true }
 HOTSHEET_ACTOR_ROLE = { value = "", force = true }
 HOTSHEET_ACTOR_ID = { value = "", force = true }
 HOTSHEET_AGENT = { value = "", force = true }
+# HS2-62M866: the named profile launch proof and native path belong only to the original PTY.
+HOTSHEET_NATIVE_PROFILE_ALIAS = { value = "", force = true }
+HOTSHEET_NATIVE_PROFILE_GENERATION = { value = "", force = true }
+HOTSHEET_NATIVE_PROFILE_TOKEN = { value = "", force = true }
+HOTSHEET_NATIVE_PROFILE_DIRECTORY = { value = "", force = true }

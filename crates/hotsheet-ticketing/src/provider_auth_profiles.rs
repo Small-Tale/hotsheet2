@@ -31,6 +31,10 @@ pub enum NativeAuthProvider {
 /// Ambient defaults supplied by the built-in tool plugins (HS2-6HQ3TJ).
 pub type NativeAuthDefaults = BTreeMap<NativeAuthProvider, PathBuf>;
 
+/// The configured aliases and their currently resolvable native contexts.
+pub type ResolvedNativeAuthBindings =
+    BTreeMap<(NativeAuthProvider, String), Option<ResolvedNativeAuthProfile>>;
+
 fn is_default_directory(
     defaults: &NativeAuthDefaults,
     provider: NativeAuthProvider,
@@ -187,6 +191,26 @@ impl NativeAuthProfileRegistry {
                 provider: binding.provider,
                 directory_available: binding.available(&self.defaults),
                 alias: binding.alias,
+            })
+            .collect())
+    }
+
+    /// A single registry read supplies every explicit alias and its verified generation.
+    /// An unavailable directory keeps its alias but supplies no context. These contexts
+    /// remain internal to the native observer; only the aliases may enter a host snapshot.
+    pub fn resolved_bindings(&self) -> Result<ResolvedNativeAuthBindings, ProfileRegistryError> {
+        Ok(self
+            .read()?
+            .into_iter()
+            .map(|binding| {
+                let resolved =
+                    binding
+                        .available(&self.defaults)
+                        .then_some(ResolvedNativeAuthProfile {
+                            directory: binding.directory,
+                            generation: binding.generation,
+                        });
+                ((binding.provider, binding.alias), resolved)
             })
             .collect())
     }

@@ -1374,6 +1374,24 @@ pub fn run_setup_in(
     setup_plugins(store_path, project_dir, plugins, None)
 }
 
+/// Explicit terminal setup for a named, already resolved native profile (HS2-62M866).
+/// Use the selected Claude local MCP layer rather than touching the ambient profile's file.
+/// All project artifacts keep the normal explicit-setup semantics.
+pub fn run_setup_for_native_profile(
+    store_path: &Path,
+    project_dir: &Path,
+    plugin: Plugin,
+    profile_dir: &Path,
+) -> Result<Vec<SetupReport>, SetupError> {
+    let mut fs = PlanFs::for_setup();
+    if plugin.manifest.native_auth_profile
+        == Some(hotsheet_ticketing::provider_auth_profiles::NativeAuthProvider::Claude)
+    {
+        fs.claude_user_config = Some(profile_dir.join(".claude.json"));
+    }
+    setup_plugins_using(fs, store_path, project_dir, vec![plugin], None)
+}
+
 /// Refresh every tool that is currently detected or already has a Hot Sheet managed
 /// instruction block. This is the idempotent project-open/startup path: it repairs partial
 /// setup and updates bundled assets without requiring the client to know tool-specific files.
@@ -2555,7 +2573,22 @@ fn setup_plugins(
     plugins: Vec<Plugin>,
     refresh_targets: Option<&[String]>,
 ) -> Result<Vec<SetupReport>, SetupError> {
-    let mut fs = PlanFs::for_setup();
+    setup_plugins_using(
+        PlanFs::for_setup(),
+        store_path,
+        project_dir,
+        plugins,
+        refresh_targets,
+    )
+}
+
+fn setup_plugins_using(
+    mut fs: PlanFs,
+    store_path: &Path,
+    project_dir: &Path,
+    plugins: Vec<Plugin>,
+    refresh_targets: Option<&[String]>,
+) -> Result<Vec<SetupReport>, SetupError> {
     let result = setup_plugins_with_fs(
         &mut fs,
         store_path,
@@ -10443,6 +10476,54 @@ args = []
     }
 
     const SHARED_CLAUDE_MCP: &str = "{\n  \"mcpServers\": {\n    \"other\": {\n      \"command\": \"other-mcp\"\n    }\n  }\n}\n";
+
+    #[test]
+    fn hs2_62m866_named_claude_setup_edits_only_the_selected_local_mcp_layer() {
+        let fixture = Sharing::new();
+        let ambient = LocalLayer::new(&fake_mcp("/opt/a/hotsheet-mcp"));
+        let profile = tempfile::tempdir().unwrap();
+        fixture.write(".mcp.json", SHARED_CLAUDE_MCP);
+        let ambient_contents = r#"{"numStartups":4,"projects":{}}"#;
+        std::fs::write(ambient.path(), ambient_contents).unwrap();
+        let selected = profile.path().join(".claude.json");
+        std::fs::write(&selected, r#"{"numStartups":8,"projects":{}}"#).unwrap();
+        let reports = run_setup_for_native_profile(
+            fixture.store.path(),
+            fixture.project.path(),
+            fixture.plugin("claude"),
+            profile.path(),
+        )
+        .unwrap();
+        assert!(
+            reports.iter().all(|report| report.notices.is_empty()),
+            "{reports:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(ambient.path()).unwrap(),
+            ambient_contents
+        );
+        let user: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&selected).unwrap()).unwrap();
+        assert_eq!(user["numStartups"], 8);
+        let project = hotsheet_sync::paths::canonicalize(fixture.project.path()).unwrap();
+        assert_eq!(
+            user["projects"][project.to_str().unwrap()]["mcpServers"]["hotsheet"]["command"],
+            fake_mcp("/opt/a/hotsheet-mcp")
+        );
+        let bytes = std::fs::read(&selected).unwrap();
+        run_setup_for_native_profile(
+            fixture.store.path(),
+            fixture.project.path(),
+            fixture.plugin("claude"),
+            profile.path(),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&selected).unwrap(), bytes);
+        assert_eq!(
+            std::fs::read_to_string(ambient.path()).unwrap(),
+            ambient_contents
+        );
+    }
 
     #[test]
     fn hs2_pn848f_shared_claude_config_gets_an_absolute_local_override() {

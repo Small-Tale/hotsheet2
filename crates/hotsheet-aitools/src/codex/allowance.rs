@@ -12,7 +12,8 @@ use hotsheet_ticketing::provider_usage::{SubscriptionAllowance, UsageAvailabilit
 use serde_json::{Value, json};
 
 use super::{
-    CodexAppServer, Inner, RpcReply, StdioTransport, UdsWsTransport, codex_control_socket_path,
+    CodexAppServer, Inner, RpcReply, RpcTransport, StdioTransport, UdsWsTransport,
+    codex_control_socket_path,
 };
 use crate::provider_usage::{
     CodexAllowanceAuth, CodexAllowanceUpdate, codex_allowance_auth, codex_allowance_read,
@@ -127,6 +128,46 @@ impl CodexAppServer {
             UdsWsTransport::connect_before(&codex_control_socket_path(profile), REQUEST_LIMIT)
                 .ok()?;
         Self::connect_probe(transport, REQUEST_LIMIT).ok()
+    }
+
+    /// Initialize a provided transport and require its reported native home to match the
+    /// canonical registered directory. No account request can precede this proof.
+    pub fn connect_verified_profile(
+        transport: Box<dyn RpcTransport>,
+        profile: &Path,
+    ) -> Result<Self, super::AppServerError> {
+        Self::connect_with(transport, REQUEST_LIMIT, true, Some(profile))
+    }
+
+    /// HS2-62M866: a named native profile must prove its home during initialization,
+    /// before the first account request. The caller also fences the registry generation.
+    pub fn connect_verified_allowance(profile: &Path) -> Option<Self> {
+        if !crate::model_catalog::ai_tool_probes_enabled() {
+            return None;
+        }
+        let transport =
+            UdsWsTransport::connect_before(&codex_control_socket_path(profile), REQUEST_LIMIT)
+                .ok()?;
+        Self::connect_verified_profile(transport, profile).ok()
+    }
+
+    /// Read a named, explicitly bound native profile without starting a model turn or daemon.
+    pub fn probe_verified_account_readings(
+        program: &str,
+        identity_policy: Option<&str>,
+        profile: &Path,
+    ) -> Option<CodexAccountReadings> {
+        if !crate::model_catalog::ai_tool_probes_enabled() {
+            return None;
+        }
+        let program = crate::model_catalog::trusted_program(program, identity_policy).ok()?;
+        let workspace = crate::probe::probe_workspace().ok()?;
+        let env = [("CODEX_HOME".into(), profile.to_str()?.to_owned())];
+        let (transport, _guard) =
+            StdioTransport::spawn_probe(program.to_str()?, workspace.path(), &env, PROBE_LIMIT)
+                .ok()?;
+        let app = Self::connect_verified_profile(transport, profile).ok()?;
+        Some(app.read_account_readings())
     }
 
     /// An idle read from the configured default profile using the standard bounded probe
@@ -343,6 +384,35 @@ mod tests {
             read.allowance.buckets["codex"].windows["primary"].percent_remaining,
             Some(75.0)
         );
+    }
+
+    #[test]
+    fn hs2_62m866_named_profile_requires_positive_initialize_home_proof() {
+        let directory = tempfile::tempdir().unwrap();
+        let profile = hotsheet_sync::paths::canonicalize(directory.path()).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        for unproved in [
+            None,
+            Some("relative".into()),
+            Some(other.path().to_str().unwrap().into()),
+        ] {
+            let (daemon, requests) = ScriptedDaemon::recording_home(unproved);
+            assert!(CodexAppServer::connect_verified_profile(daemon, &profile).is_err());
+            let methods: Vec<_> = requests
+                .lock_or_recover()
+                .iter()
+                .map(|request| request["method"].as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(methods, ["initialize"]);
+        }
+        let (daemon, requests) =
+            ScriptedDaemon::recording_home(Some(profile.to_str().unwrap().into()));
+        let app = CodexAppServer::connect_verified_profile(daemon, &profile).unwrap();
+        let reading = app.read_subscription_allowance();
+        assert_eq!(reading.availability, UsageAvailability::Available);
+        let requests = requests.lock_or_recover();
+        assert_eq!(requests[2]["method"], "account/read");
+        assert_eq!(requests[2]["params"]["refreshToken"], false);
     }
 
     #[test]

@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use axum::{Extension, Json, extract::State, http::StatusCode};
 use hotsheet_aitools::api_throughput::{self, ApiProvider};
-use hotsheet_aitools::codex::{CodexAccountReadings, CodexAllowanceEventKind, CodexAppServer};
+use hotsheet_aitools::codex::{
+    CodexAccountReadings, CodexAllowanceEventKind, CodexAllowanceReading, CodexAppServer,
+};
 use hotsheet_aitools::provider_usage::{antigravity_allowance, merge_codex_allowance_update};
 use hotsheet_plugins::{Plugin, SubscriptionAllowanceSource};
 use hotsheet_sync::LockExt;
@@ -24,9 +26,11 @@ use hotsheet_ticketing::provider_usage::{
 
 use crate::{AppState, ChangeEvent, api_error::ApiError, routes::auth::Caller};
 
-// This process only opens the established default provider credential context. An
-// orchestration account label alone does not select a separate native auth profile.
+// Ambient observations use the default account. Named profiles come from the separate
+// machine registry, never from orchestration's scheduler account labels.
 const DEFAULT_ACCOUNT: &str = "default";
+
+mod named_profiles;
 const MAX_API_ACCOUNTS: usize = 64;
 // A native allowance event can refresh account totals, at most once in this window.
 // An idle daemon sends no event and triggers no activity request.
@@ -35,6 +39,7 @@ const ACTIVITY_REFRESH_INTERVAL: Duration = Duration::from_secs(5 * 60);
 #[derive(Default)]
 pub(crate) struct ProviderUsage {
     accounts: Mutex<BTreeMap<String, ProviderAccountUsage>>,
+    named_profiles: named_profiles::NamedProfiles,
     api_accounts: Mutex<BTreeMap<(ApiProvider, String), ApiThroughput>>,
     /// HS2-CAJY7Q: billing for configured shares, refreshed only at startup or on request.
     pub(crate) billing: crate::provider_billing::ProviderBilling,
@@ -43,17 +48,32 @@ pub(crate) struct ProviderUsage {
 pub(crate) async fn snapshot(State(state): State<AppState>) -> Json<ProviderUsageSnapshot> {
     let now = now_ms();
     let mut accounts = state.provider_usage.accounts.lock_or_recover().clone();
-    fold_session_allowances(
-        &mut accounts,
-        state.terminal_provider_usage.newest_session_allowances(),
-    );
-    let accounts = accounts
+    let session_allowances = state.terminal_provider_usage.host_allowances();
+    fold_session_allowances(&mut accounts, session_allowances.session);
+    let named_state = state.clone();
+    let named = tokio::task::spawn_blocking(move || {
+        named_state
+            .provider_usage
+            .named_profiles
+            .snapshot(&named_state, &session_allowances.native_claude)
+    })
+    .await
+    .unwrap_or_default();
+    let mut accounts: Vec<_> = accounts
         .into_values()
+        .chain(named)
         .map(|mut reading| {
             reading.refresh_availability(now);
             reading
         })
         .collect();
+    accounts.sort_by(|a, b| {
+        (&a.provider, a.account != DEFAULT_ACCOUNT, &a.account).cmp(&(
+            &b.provider,
+            b.account != DEFAULT_ACCOUNT,
+            &b.account,
+        ))
+    });
     let api_accounts = state
         .provider_usage
         .api_accounts
@@ -200,6 +220,7 @@ impl AppState {
     pub fn spawn_provider_usage(&self) {
         let state = self.clone();
         tokio::task::spawn_blocking(move || {
+            let mut named_codex = None;
             for plugin in hotsheet_plugins::detected_drivable_plugins(&state.plugin_dirs) {
                 if state.is_stopping() {
                     return;
@@ -230,9 +251,18 @@ impl AppState {
                         .then(|| AccountTokenActivity::empty(UsageAvailability::Unavailable)),
                 );
                 if hotsheet_aitools::ai_tool_probes_enabled() {
+                    if source == SubscriptionAllowanceSource::CodexAppServer {
+                        named_codex = plugin.manifest.drive.as_ref().map(|drive| {
+                            named_profiles::CodexProbe {
+                                program: drive.program.clone(),
+                                identity: drive.model_catalog_identity.clone(),
+                            }
+                        });
+                    }
                     observe(&state, &plugin, source);
                 }
             }
+            named_profiles::monitor(&state, named_codex);
         });
     }
 }
@@ -297,7 +327,10 @@ fn observe_codex<C: Send + 'static>(
     let provider = provider.to_owned();
     tokio::task::spawn_blocking(move || {
         while !state.is_stopping() {
-            let Some(app) = next.take().or_else(|| reconnect_codex(&state, &connect)) else {
+            let Some(app) = next
+                .take()
+                .or_else(|| reconnect_codex(&state, &connect, || !state.is_stopping()))
+            else {
                 return;
             };
             watch(&state, &provider, app);
@@ -305,16 +338,20 @@ fn observe_codex<C: Send + 'static>(
     })
 }
 
-fn reconnect_codex<C>(state: &AppState, connect: &impl Fn() -> Option<C>) -> Option<C> {
+fn reconnect_codex<C>(
+    state: &AppState,
+    connect: &impl Fn() -> Option<C>,
+    active: impl Fn() -> bool,
+) -> Option<C> {
     let mut delay = Duration::from_millis(500);
-    while !state.is_stopping() {
+    while active() {
         let continuing = tokio::runtime::Handle::current().block_on(async {
             tokio::select! {
                 _ = state.stopping() => false,
                 _ = tokio::time::sleep(delay) => true,
             }
         });
-        if !continuing {
+        if !continuing || !active() {
             break;
         }
         if let Some(app) = connect() {
@@ -326,30 +363,44 @@ fn reconnect_codex<C>(state: &AppState, connect: &impl Fn() -> Option<C>) -> Opt
 }
 
 fn watch_codex(state: &AppState, provider: &str, app: CodexAppServer) {
+    watch_codex_readings(
+        &app,
+        || !state.is_stopping(),
+        |snapshot| {
+            record_codex(state, provider, snapshot);
+        },
+    );
+}
+
+fn watch_codex_readings(
+    app: &CodexAppServer,
+    active: impl Fn() -> bool,
+    mut publish: impl FnMut(&CodexAccountReadings),
+) {
     let updates = app.subscribe_allowance_updates();
     let mut snapshot = app.read_account_readings();
     let mut last_read = Instant::now();
-    record_codex(state, provider, &snapshot);
-    while !state.is_stopping() {
+    publish(&snapshot);
+    while active() {
         let event = match updates.events.recv_timeout(Duration::from_secs(1)) {
             Ok(event) => event,
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break,
         };
+        if !active() {
+            break;
+        }
         if updates.take_loss()
             || (event.sequence > snapshot.subscription.sequence
                 && event.kind == CodexAllowanceEventKind::AccountChanged)
         {
-            record_with_activity(
-                state,
-                provider,
-                UsageAvailability::Unavailable,
-                SubscriptionAllowance::default(),
-                Some(AccountTokenActivity::empty(UsageAvailability::Unavailable)),
-            );
+            publish(&unavailable_codex(event.sequence));
+            if !active() {
+                break;
+            }
             snapshot = app.read_account_readings();
             last_read = Instant::now();
-            record_codex(state, provider, &snapshot);
+            publish(&snapshot);
             continue;
         }
         if event.sequence <= snapshot.subscription.sequence
@@ -366,14 +417,14 @@ fn watch_codex(state: &AppState, provider: &str, app: CodexAppServer) {
         snapshot.subscription.availability =
             snapshot.subscription.allowance.availability_at(now_ms());
         if allowance_changed {
-            record_codex(state, provider, &snapshot);
+            publish(&snapshot);
         }
         if snapshot.activity.availability != UsageAvailability::Unsupported
             && last_read.elapsed() >= ACTIVITY_REFRESH_INTERVAL
         {
             if let Some(activity) = app.refresh_account_token_activity(event.sequence) {
                 snapshot.activity = activity;
-                record_codex(state, provider, &snapshot);
+                publish(&snapshot);
             }
             last_read = Instant::now();
         }
@@ -384,7 +435,19 @@ fn watch_codex(state: &AppState, provider: &str, app: CodexAppServer) {
     if snapshot.activity.availability == UsageAvailability::Available {
         snapshot.activity.availability = UsageAvailability::Stale;
     }
-    record_codex(state, provider, &snapshot);
+    publish(&snapshot);
+}
+
+fn unavailable_codex(sequence: u64) -> CodexAccountReadings {
+    CodexAccountReadings {
+        subscription: CodexAllowanceReading {
+            availability: UsageAvailability::Unavailable,
+            allowance: SubscriptionAllowance::default(),
+            chatgpt_authenticated: false,
+            sequence,
+        },
+        activity: AccountTokenActivity::empty(UsageAvailability::Unavailable),
+    }
 }
 
 fn record_codex(state: &AppState, provider: &str, snapshot: &CodexAccountReadings) {

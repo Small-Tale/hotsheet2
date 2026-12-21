@@ -860,7 +860,7 @@ local server resolves its host through one helper, `external_launch::discover_lo
 - Host-wide commands (`remote sessions status|approve|reject|update|revoke|revoke-all`,
   `lifecycle status|restart`) use the machine host first, then a host started on the
   selected store with `hotsheet-cli serve`.
-- Project commands (`live-state`, `commands`, `terminal message`, `terminal feedback-primary`, `ci report`, `ci clear`,
+- Project commands (`live-state`, `commands`, `terminal open`, `terminal message`, `terminal feedback-primary`, `ci report`, `ci clear`,
   `notifications`, `ticket-flow`, `activity`, and the sync kick after a write) use a host anchored on the selected store
   first, then the machine host. `ticket-flow` and `activity` name the selected store in a
   store-scoped route, so the machine host reads the project rather than its bootstrap store
@@ -1208,8 +1208,27 @@ registering the replacement or unbinding and registering again gives it a new ge
 Filesystems that cannot provide stable directory identity cannot be used for named bindings.
 
 The command stores the association under the Hot Sheet machine home and returns the provider,
-alias and directory availability. That availability describes directory resolution. The parent
-HS2-62M866 tracks native authentication and collecting readings for the bound profile.
+alias and directory availability. Directory availability describes filesystem identity, while
+`provider-usage` reads the independently observed native profile's measurements (HS2-62M866).
+A profile with no verified reading is unavailable. Bindings and generations are revalidated at
+snapshot time, including immediately after unbind or a physical directory replacement.
+
+Open an AI terminal in an explicitly selected named profile from its registered checkout:
+
+```sh
+hotsheet-cli terminal open --tool claude --native-auth-profile team
+hotsheet-cli terminal open --tool codex --native-auth-profile work
+```
+
+`--cwd` selects a different launch directory. This uses `POST /terminals` with
+`connect` and `native_auth_profile` and requires host access. An alias selects the verified
+native directory for that tool, independent of orchestration's account labels. Claude requires
+a compatible `auth status` home proof and enabled tool probes before a named launch. Setup for a
+shared MCP configuration uses that selected profile's local MCP scope, keeping the project entry
+portable. Its optional
+status-line wrapper can then report the exact launched profile, as described in
+[Host health](host-health.md#provider-allowances). Codex profile observation uses its own App
+Server home proof. Neither command exports native directory paths or credentials.
 
 Two families of commands:
 

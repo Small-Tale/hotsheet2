@@ -21,6 +21,8 @@ Provider subscription readings are defined in `crates/hotsheet-ticketing/src/pro
 `crates/hotsheet-aitools/src/provider_usage.rs` maps sanitized provider values, and
 `codex/allowance.rs` handles the read/update RPC sequence. The server cache and live
 invalidation are in `crates/hotsheet-server/src/provider_usage.rs` (HS2-81BSTR).
+`provider_usage/named_profiles.rs` reconciles the machine registry and owns each generation-fenced
+Codex observer and the verified named-account snapshot (HS2-62M866).
 `crates/hotsheet-ticketing/src/provider_usage/account_activity.rs` defines account token totals
 and daily buckets. `crates/hotsheet-aitools/src/codex/allowance/activity.rs` parses the Codex
 account activity RPC under the observer's auth scope (HS2-R9N7D0).
@@ -28,7 +30,10 @@ Session context and gateway spend types are in `provider_usage/session.rs` besid
 contract. The Claude parser lives in `crates/hotsheet-aitools/src/claude_status_line.rs`. The CLI
 wrapper is in `crates/hotsheet-cli/src/dispatch/claude_status_line.rs`, and terminal session
 reads and ingestion share `crates/hotsheet-server/src/routes/terminals/provider_usage.rs`
-(HS2-B93V1H).
+(HS2-B93V1H). `routes/terminals/native_profile_launch.rs` resolves explicit native aliases before spawn.
+`crates/hotsheet-terminals/src/native_profile.rs` retains immutable launch proof in the PTY owner
+and protected broker protocol. The status-line route attributes only matching proof to a registered
+native profile (HS2-62M866).
 A driven Codex connection's conversation context is parsed in
 `crates/hotsheet-aitools/src/codex.rs` (`conversation_context`) and kept per connection by
 `crates/hotsheet-server/src/routes/drive_provider_usage.rs` (HS2-6ZBZ9V).

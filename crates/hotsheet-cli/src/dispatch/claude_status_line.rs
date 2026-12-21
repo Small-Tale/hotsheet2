@@ -9,6 +9,9 @@ use std::time::Duration;
 use anyhow::Result;
 use hotsheet_aitools::claude_status_line::{ClaudeStatusLineReport, parse_status_line};
 use hotsheet_cli::launched_env;
+use hotsheet_terminals::native_profile::{
+    PROFILE_DIRECTORY_ENV, PROFILE_TOKEN_ENV, PROFILE_TOKEN_HEADER,
+};
 use ureq::http::Uri;
 
 use crate::urlencoding_component;
@@ -76,12 +79,44 @@ fn report(reading: &ClaudeStatusLineReport) {
     // report out of output so telemetry never changes the displayed status line.
     if let Ok(body) = serde_json::to_vec(reading) {
         // A delivery failure affects this sample only. Each invocation reports independently.
-        let _ = client
+        let mut request = client
             .post(url)
             .header("X-Hotsheet-Secret", &secret)
-            .header("Content-Type", "application/json")
-            .send(body.as_slice());
+            .header("Content-Type", "application/json");
+        if let Some(token) = profile_token_for_report() {
+            request = request.header(PROFILE_TOKEN_HEADER, &token);
+        }
+        let _ = request.send(body.as_slice()); // Best-effort delivery must never change the user status line.
     }
+}
+
+/// A named launch's proof is usable only while the status-line process still inherits
+/// the selected native directory. An unverified marker keeps a report session-local
+/// even if the host has restarted or the original PTY owner is too old to retain proof.
+fn profile_token_for_report() -> Option<String> {
+    let token = launched_env::value(PROFILE_TOKEN_ENV)?;
+    let expected = launched_env::value(PROFILE_DIRECTORY_ENV);
+    let actual = launched_env::value("CLAUDE_CONFIG_DIR");
+    Some(
+        if profile_directory_matches(expected.as_deref(), actual.as_deref()) {
+            token
+        } else {
+            "unverified".into()
+        },
+    )
+}
+
+fn profile_directory_matches(expected: Option<&str>, actual: Option<&str>) -> bool {
+    let canonical = |directory: &str| {
+        let path = std::path::Path::new(directory);
+        path.is_absolute()
+            .then(|| hotsheet_sync::paths::canonicalize(path).ok())
+            .flatten()
+    };
+    expected
+        .and_then(canonical)
+        .zip(actual.and_then(canonical))
+        .is_some_and(|(expected, actual)| expected == actual && actual.is_dir())
 }
 
 fn local_endpoint(origin: &str, terminal: &str) -> Option<String> {
@@ -110,6 +145,24 @@ fn local_endpoint(origin: &str, terminal: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_62m866_status_line_proof_requires_the_selected_canonical_profile() {
+        let fixture = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let expected = fixture.path().to_str().unwrap();
+        assert!(profile_directory_matches(Some(expected), Some(expected)));
+        assert!(!profile_directory_matches(
+            Some(expected),
+            Some(other.path().to_str().unwrap())
+        ));
+        assert!(!profile_directory_matches(Some(expected), None));
+        assert!(!profile_directory_matches(None, Some(expected)));
+        assert!(!profile_directory_matches(
+            Some("relative"),
+            Some("relative")
+        ));
+    }
 
     #[test]
     fn hs2_b93v1h_status_line_credential_routes_only_to_a_literal_loopback_origin() {

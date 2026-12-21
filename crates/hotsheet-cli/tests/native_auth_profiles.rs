@@ -200,3 +200,79 @@ args = []
     }
     assert!(!root.join("machine/native-auth-profiles.json").exists());
 }
+
+#[test]
+fn hs2_62m866_terminal_open_sends_only_the_explicit_local_profile_alias() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("machine");
+    let store = root.path().join("tickets");
+    hotsheet_ticketing::FsStore::init_git(&store, &hotsheet_ticketing::StoreMetadata::new("HS"))
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let instance = hotsheet_cli::external_launch::instance_path(&home, &store);
+    fs::create_dir_all(instance.parent().unwrap()).unwrap();
+    fs::write(instance, json!({
+        "pid": std::process::id(), "url": format!("http://{}", listener.local_addr().unwrap()),
+        "secret": "synthetic-secret", "store_path": hotsheet_sync::paths::canonicalize(&store).unwrap(),
+    }).to_string()).unwrap();
+    let expected_cwd = root.path().to_path_buf();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert_eq!(line.trim_end(), "POST /terminals HTTP/1.1");
+        let mut length = 0;
+        let mut authorized = false;
+        loop {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            if line == "\r\n" {
+                break;
+            }
+            let lower = line.to_ascii_lowercase();
+            if let Some(value) = lower.strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+            if let Some(value) = lower.strip_prefix("x-hotsheet-secret:") {
+                authorized = value.trim() == "synthetic-secret";
+            }
+        }
+        assert!(authorized);
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({"connect":"claude","native_auth_profile":"team","cwd":expected_cwd})
+        );
+        let response = r#"{"id":"synthetic-terminal","alive":true}"#;
+        write!(reader.get_mut(), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+    });
+    let output = Command::new(workspace_bin::path("hotsheet-cli"))
+        .current_dir(root.path())
+        .env("HOTSHEET_HOME", &home)
+        .args([
+            "-C",
+            store.to_str().unwrap(),
+            "terminal",
+            "open",
+            "--tool",
+            "claude",
+            "--native-auth-profile",
+            "team",
+            "--cwd",
+            root.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        successful_json(output),
+        json!({"id":"synthetic-terminal","alive":true})
+    );
+    server.join().unwrap();
+}

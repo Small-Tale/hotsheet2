@@ -525,6 +525,17 @@ pub(crate) fn cmd_commands(store: &Path, cmd: CommandsCmd) -> Result<()> {
 
 pub(crate) fn cmd_terminal(store: &Path, cmd: TerminalCmd) -> Result<()> {
     match cmd {
+        TerminalCmd::Open {
+            tool,
+            native_auth_profile,
+            cwd,
+        } => {
+            let cwd = cwd.map(Ok).unwrap_or_else(std::env::current_dir)?;
+            let body = serde_json::json!({ "connect": tool, "native_auth_profile": native_auth_profile, "cwd": cwd });
+            let result = local_server_json_with_body(store, "POST", "terminals", Some(&body))?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+            Ok(())
+        }
         TerminalCmd::Message { id, text } => {
             if text.trim().is_empty() {
                 bail!("message text must not be empty");
@@ -766,6 +777,15 @@ pub(crate) enum CiCmd {
 
 #[derive(Subcommand)]
 pub(crate) enum TerminalCmd {
+    /// Open an AI terminal using an explicitly registered native authentication profile.
+    Open {
+        #[arg(long)]
+        tool: String,
+        #[arg(long)]
+        native_auth_profile: String,
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+    },
     /// Deliver a prompt to a live terminal AI session.
     Message {
         /// Terminal connection id.

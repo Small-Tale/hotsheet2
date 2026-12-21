@@ -234,6 +234,12 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         Verdict::Resolved,
     ),
     (
+        // HS2-62M866: the isolated auth-status probe resolves the program before changing cwd.
+        "hotsheet-aitools/src/claude_status_line.rs",
+        "cwd=1",
+        Verdict::Resolved,
+    ),
+    (
         "hotsheet-aitools/src/launch_safety.rs",
         "cwd=1",
         Verdict::Safe("bare `git` without a PATH change"),

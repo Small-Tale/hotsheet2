@@ -1736,7 +1736,9 @@ The optional **`native_auth_profile`** field names the local profile directory c
 bundled plugin supports (HS2-6HQ3TJ). Codex and Claude declare their existing context names.
 The host resolves the exact plugin ID and asks the built-in capability for the effective
 default before registering a named profile. It uses bundled declarations for local profile
-selection. See [the headless profile commands](04-core-server-cli.md#44-the-cli-hotsheet-cli).
+selection. An explicit terminal launch can choose that registered profile (HS2-62M866),
+while the observation source must establish the profile's actual native context before attributing
+readings. See [the headless profile commands](04-core-server-cli.md#44-the-cli-hotsheet-cli).
 
 The optional **`[provider_usage]`** declaration selects a read-only subscription observation
 source (HS2-81BSTR). `subscription = "codex_app_server"` requires an App Server drive and
@@ -1745,7 +1747,8 @@ uses the current profile's authenticated `account/rateLimits/read` snapshot and 
 the typed `usage_query_args` and reads the compatible quota buckets once.
 `subscription = "session_status_line"` needs no drive: the host reads nothing itself, and a
 bound session's status-line reports (HS2-B93V1H) supply the windows as a session-scoped
-reading (HS2-6Q98HJ, [host health](host-health.md)). Claude Code declares it. Undeclared tools
+reading (HS2-6Q98HJ) or an explicitly verified named-profile observation (HS2-62M866,
+[host health](host-health.md)). Claude Code declares it. Undeclared tools
 report unsupported subscription observations. These readings leave scheduling, limit
 signals, and recovery decisions in `[capacity]`.
 

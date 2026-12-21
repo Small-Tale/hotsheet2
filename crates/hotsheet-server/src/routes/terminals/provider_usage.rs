@@ -1,15 +1,16 @@
 //! Passive provider measurements on one live Hot Sheet terminal (HS2-B93V1H).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use axum::{
     Extension, Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use hotsheet_aitools::claude_status_line::ClaudeStatusLineReport;
 use hotsheet_sync::LockExt;
+use hotsheet_terminals::native_profile::{NativeProfileLaunch, PROFILE_TOKEN_HEADER};
 use hotsheet_ticketing::provider_usage::session::{SessionUsageObservation, SessionUsageSnapshot};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -18,7 +19,7 @@ use crate::{AppState, ChangeEvent, api_error::ApiError, routes::auth::Caller};
 
 #[derive(Default)]
 pub(crate) struct TerminalProviderUsage {
-    observations: Mutex<HashMap<String, SessionReading>>,
+    observations: Mutex<BTreeMap<String, SessionReading>>,
 }
 
 /// One terminal's latest observation and the provider of the session that reported it.
@@ -26,33 +27,106 @@ pub(crate) struct TerminalProviderUsage {
 struct SessionReading {
     provider: String,
     observation: SessionUsageObservation,
+    scope: AllowanceScope,
+}
+
+/// Only an exact proof from the actual named PTY launch may turn a session reading
+/// into a profile observation. Old brokers, reattachments and invalid proof keep
+/// per-terminal context available without attributing it to any host account.
+#[derive(Clone)]
+enum AllowanceScope {
+    Session,
+    Native(NativeProfileLaunch),
+    UnverifiedNative,
+}
+
+impl AllowanceScope {
+    fn claude(launch: Option<&NativeProfileLaunch>, token: Option<&str>) -> Option<Self> {
+        match (launch, token) {
+            (None, None) => Some(Self::Session),
+            (Some(launch), Some(token)) if launch.matches(token) => {
+                Some(Self::Native(launch.clone()))
+            }
+            // A token from a replaced PTY cannot erase its successor's allowance.
+            (Some(_), Some(token)) if token != "unverified" => None,
+            _ => Some(Self::UnverifiedNative),
+        }
+    }
 }
 
 impl SessionReading {
     /// HS2-6Q98HJ: whether this reading takes part in the host snapshot's session allowances.
     fn has_allowance(&self) -> bool {
         !self.observation.subscription.is_empty()
+            && !matches!(self.scope, AllowanceScope::UnverifiedNative)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct HostSessionAllowances {
+    pub(crate) session: BTreeMap<String, SessionUsageObservation>,
+    pub(crate) native_claude: BTreeMap<(String, String), SessionUsageObservation>,
+}
+
+fn keep_newest<K: Ord>(
+    readings: &mut BTreeMap<K, SessionUsageObservation>,
+    key: K,
+    observation: &SessionUsageObservation,
+) {
+    if readings
+        .get(&key)
+        .is_none_or(|current| current.observed_at_ms < observation.observed_at_ms)
+    {
+        readings.insert(key, observation.clone());
     }
 }
 
 impl TerminalProviderUsage {
-    /// HS2-6Q98HJ: per provider, the newest bound session observation that carries allowance
-    /// windows. Every stored reading belongs to the terminal's current registered session:
-    /// a binding change or the terminal's end forgets it first.
-    pub(crate) fn newest_session_allowances(&self) -> BTreeMap<String, SessionUsageObservation> {
-        let mut newest = BTreeMap::<String, SessionUsageObservation>::new();
+    /// Collect anonymous and named session readings from one coherent cache view.
+    /// Both select the newest live observation carrying allowance windows. A registry
+    /// generation is verified independently by the native snapshot boundary.
+    pub(crate) fn host_allowances(&self) -> HostSessionAllowances {
+        let mut newest = HostSessionAllowances::default();
         for reading in self.observations.lock_or_recover().values() {
             if !reading.has_allowance() {
                 continue;
             }
-            if newest
-                .get(&reading.provider)
-                .is_none_or(|current| current.observed_at_ms < reading.observation.observed_at_ms)
-            {
-                newest.insert(reading.provider.clone(), reading.observation.clone());
+            match &reading.scope {
+                AllowanceScope::Session => keep_newest(
+                    &mut newest.session,
+                    reading.provider.clone(),
+                    &reading.observation,
+                ),
+                AllowanceScope::Native(launch) => keep_newest(
+                    &mut newest.native_claude,
+                    (launch.alias.clone(), launch.generation.clone()),
+                    &reading.observation,
+                ),
+                _ => {}
             }
         }
         newest
+    }
+}
+
+/// A PTY exit or unreachable broker can retire only its own named observation. A
+/// replacement terminal with the same id and profile generation has a new launch proof.
+pub(crate) fn forget_native_launch(
+    state: &AppState,
+    terminal_id: &str,
+    launch: Option<&NativeProfileLaunch>,
+) {
+    let Some(launch) = launch else { return };
+    let mut observations = state.terminal_provider_usage.observations.lock_or_recover();
+    let matches = observations.get(terminal_id).is_some_and(
+        |reading| matches!(&reading.scope, AllowanceScope::Native(current) if current == launch),
+    );
+    if matches {
+        let removed = observations.remove(terminal_id);
+        drop(observations);
+        if let Some(reading) = removed.filter(SessionReading::has_allowance) {
+            crate::provider_usage::emit(state, &reading.provider);
+        }
     }
 }
 
@@ -109,6 +183,7 @@ pub(crate) async fn report_claude_status_line(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Extension(caller): Extension<Caller>,
+    headers: HeaderMap,
     Json(report): Json<ClaudeStatusLineReport>,
 ) -> Result<StatusCode, ApiError> {
     if caller != Caller::LocalBearer {
@@ -117,16 +192,21 @@ pub(crate) async fn report_claude_status_line(
             "status-line reports need the local host bearer",
         ));
     }
-    if !terminal_live(&state, &id).await {
+    let Some(launch) = terminal_native_profile(&state, &id).await else {
         return Err(ApiError::not_found(&id));
-    }
+    };
+    let token = headers
+        .get(PROFILE_TOKEN_HEADER)
+        .map(|value| value.to_str().unwrap_or("unverified"));
+    let scope = AllowanceScope::claude(launch.as_ref(), token).ok_or_else(session_unavailable)?;
     let session_id = report.session_id.clone();
-    if !record_session_usage(
+    if !record_session_usage_with_scope(
         &state,
         &id,
         "claude",
         &session_id,
         report.into_observation(),
+        scope,
     ) {
         return Err(session_unavailable());
     }
@@ -143,6 +223,24 @@ pub(crate) fn record_session_usage(
     provider: &str,
     native_session_id: &str,
     observation: SessionUsageObservation,
+) -> bool {
+    record_session_usage_with_scope(
+        state,
+        terminal_id,
+        provider,
+        native_session_id,
+        observation,
+        AllowanceScope::Session,
+    )
+}
+
+fn record_session_usage_with_scope(
+    state: &AppState,
+    terminal_id: &str,
+    provider: &str,
+    native_session_id: &str,
+    observation: SessionUsageObservation,
+    scope: AllowanceScope,
 ) -> bool {
     let now = time_ms(OffsetDateTime::now_utc());
     if observation.observed_at_ms > now || observation.observed_at_ms == 0 {
@@ -188,6 +286,7 @@ pub(crate) fn record_session_usage(
         let reading = SessionReading {
             provider: provider.to_owned(),
             observation,
+            scope,
         };
         // HS2-6Q98HJ: an allowance reported or replaced can change the host snapshot.
         allowance_changed = reading.has_allowance()
@@ -216,16 +315,29 @@ pub(crate) fn record_session_usage(
 }
 
 async fn terminal_live(state: &AppState, id: &str) -> bool {
+    terminal_native_profile(state, id).await.is_some()
+}
+
+/// Outer `None` means no live PTY, inner `None` is an ordinary or legacy launch.
+/// The detached broker retains the original launch proof, not a reattachment request.
+async fn terminal_native_profile(
+    state: &AppState,
+    id: &str,
+) -> Option<Option<NativeProfileLaunch>> {
     if let Some(broker) = &state.terminal_broker {
         return broker
             .info(id)
             .await
-            .is_ok_and(|info| info.is_some_and(|info| info.alive));
+            .ok()
+            .flatten()
+            .filter(|info| info.alive)
+            .map(|info| info.native_profile);
     }
     state
         .terminals
         .get(&term_key(state, id))
-        .is_some_and(|term| term.is_alive())
+        .filter(|term| term.is_alive())
+        .map(|term| term.native_profile().cloned())
 }
 
 fn session_unavailable() -> ApiError {

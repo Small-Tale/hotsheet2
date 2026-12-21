@@ -65,6 +65,24 @@ pub fn run_setup_in(
     )?)
 }
 
+/// Explicit native-profile terminal setup uses the same project migration and setup core,
+/// while the selected profile owns its per-checkout MCP override (HS2-62M866).
+pub fn run_setup_for_native_profile(
+    store_path: &Path,
+    project_dir: &Path,
+    plugin: hotsheet_plugins::Plugin,
+    profile_dir: &Path,
+) -> Result<Vec<SetupReport>> {
+    hotsheet_ticketing::Settings::with_legacy_stores(project_dir, [store_path])
+        .migrate_existing()?;
+    Ok(hotsheet_plugins::setup::run_setup_for_native_profile(
+        store_path,
+        project_dir,
+        plugin,
+        profile_dir,
+    )?)
+}
+
 /// Migrate existing settings and refresh every detected or previously managed tool using
 /// the same core writers as explicit setup and bootstrap. The report also lists what was
 /// removed from tools the project disabled (HS2-CAM9J5).

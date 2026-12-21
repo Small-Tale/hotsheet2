@@ -24,6 +24,9 @@ export function AiAllowanceSummaryDemo() {
       >
         <AiAllowanceSummary {...demoAllowances('session')} />
       </CatalogExample>
+      <CatalogExample label="Named Native Profiles" viewport={{ width: 'sidebar' }}>
+        <AiAllowanceSummary {...demoAllowances('named-profiles')} />
+      </CatalogExample>
       <CatalogExample label="No Claude Code Session Reported" viewport={{ width: 'sidebar' }}>
         <AiAllowanceSummary {...demoAllowances('session-unreported')} />
       </CatalogExample>

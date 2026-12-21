@@ -143,7 +143,8 @@ args = []
         serde_json::json!({"connect":"fake", "model":"unavailable", "id":"slow"}),
     )
     .unwrap();
-    let launch = tokio::spawn(async move { open_terminal(State(launch_state), Json(req)).await });
+    let launch =
+        tokio::spawn(async move { open_terminal_impl(State(launch_state), Json(req)).await });
     tokio::task::yield_now().await;
     let detail = tokio::time::timeout(
         Duration::from_secs(2),

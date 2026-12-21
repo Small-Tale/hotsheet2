@@ -610,18 +610,37 @@ can refresh activity at most once every five minutes. An idle connection sends n
 requests and the last observation ages to stale after 15 minutes. Fields keep their reported tokens,
 seconds, days and dates. A null metric is unavailable, while a reported zero is a reading.
 
-The host snapshot covers the default native credential binding. API-key throughput and billing
-are separate optional sections (HS2-CAJY7Q, [above](#api-billing-on-the-host)); independently
-bound profiles (HS2-62M866) remain tracked under HS2-YF1NRT.
+The host snapshot also covers explicitly registered native profile aliases (HS2-62M866),
+independent of the orchestration scheduler's account labels. Codex requires its App Server
+`initialize` response to identify the registered canonical home before reading any account
+measurement. Each profile gets its own bounded initial observation, existing-daemon connection,
+account-change invalidation and reconnect backoff. Registry changes retire the prior generation's
+sample, and every host read checks that the binding still resolves to the same physical directory.
+A configured profile without verified readings is unavailable. An unbound alias disappears from
+the snapshot. A disappeared or replaced directory is unavailable until the registry proves it
+again. A disconnected Codex observer's last verified measurements are stale until a new connection
+establishes the account context. Profile aliases represent native credential slots, and the
+provider's typed account-change events and freshness expiry cover changes in those slots.
+The snapshot carries aliases and sanitized numeric measurements only.
+
+API-key throughput and billing are separate optional sections (HS2-CAJY7Q,
+[above](#api-billing-on-the-host)).
 
 A tool whose manifest declares `subscription = "session_status_line"` (Claude Code) has a
 **session-scoped** reading instead (HS2-6Q98HJ). Its windows come from the newest status-line
 observation, by observation time, of any live terminal bound to that tool's session
 (HS2-B93V1H); a report without `rate_limits`, such as one before Claude's first response,
 leaves another session's windows in place. The reading carries `scope: "session"` and the
-account label `session`. No verified binding says which account the session used, so it is
-never presented as the default or any bound account (HS2-YF1NRT, HS2-62M866). It never replaces
-an account reading of the same tool. Only the allowance windows are carried: context, spend,
+account label `session` for an ordinary session without verified profile provenance. It never
+replaces an account reading of the same tool. An explicitly launched named Claude profile is
+separate (HS2-62M866). A bounded `claude auth status` check must establish the named canonical
+configuration directory before launch. The PTY owner retains a digest of the launch proof and
+binding generation, surviving server reattachment, and the opt-in status-line wrapper supplies
+the proof only for that directory. A matching live terminal/session can contribute its newest
+subscription windows to the named profile's host reading. The current registry generation is
+rechecked at snapshot time. Missing or unverified native launch proof leaves the report
+terminal-local. A report from a different launch is refused. A replacement or unbound profile
+cannot inherit its earlier terminal's readings. Only the allowance windows are carried: context, spend,
 terminal and native session identifiers stay with the terminal. With no bound session that has
 reported, the reading is `unavailable` with no windows, never zero. A session reporting
 windows, and a rebind, unbind or terminal end that forgets them, each emit `provider_usage`
@@ -671,9 +690,9 @@ A remote tab reads its own server's snapshot.
   "No AI allowance readings", and after a failed first read "AI allowances unavailable".
 
 The client reads the snapshot once per server, then again only for a `provider_usage` event or a
-stream resync, as it does host health. Resizing and the passing time read nothing. Claude Code's
-windows reach this readout through the host snapshot's session-scoped reading, never through a
-per-terminal read (HS2-6Q98HJ).
+stream resync, as it does host health. Resizing and the passing time read nothing. Claude Code's windows reach this readout through the host snapshot's session-scoped or verified
+named-profile reading (HS2-6Q98HJ, HS2-62M866). The client uses the same host resource for every
+alias.
 
 ### Claude Code session usage
 
@@ -704,10 +723,16 @@ Hot Sheet has no reading.
 latest numeric observation, initially null. The wrapper uses the terminal's existing
 machine-local route and bearer, without redirecting the request. The server accepts a report
 only from the local bearer and only for the exact registered native session. The native
-session ID is used for binding and stays out of the snapshot and live event. The change
-stream's `terminal_provider_usage` event carries the Hot Sheet terminal ID so a reader can
-refresh that resource. Context does not appear on the host-wide route; the newest bound
-session's allowance windows do, as a session-scoped reading without identifiers (HS2-6Q98HJ).
+session ID is used for binding and stays out of the snapshot and live event. The change stream's `terminal_provider_usage` event carries the Hot Sheet terminal ID so a reader
+can refresh that resource. Context stays with the terminal. The newest ordinary bound session's
+allowance windows reach the host-wide route as a session-scoped reading (HS2-6Q98HJ). A terminal
+opened with `hotsheet-cli terminal open --tool claude --native-auth-profile <alias>` may instead
+report to its verified native profile (HS2-62M866). After a host restart, a still-live terminal's
+session must report its binding again before reports are accepted. The profile's opted-in status
+line must be configured in the effective Claude settings. Hot Sheet does not read credential files
+or install the wrapper automatically. An undetected same-mode sign-in change is bounded by the
+native session lifecycle and measurement freshness. Profile aliases identify native credential slots.
+See the [Claude CLI reference](https://code.claude.com/docs/en/cli-reference).
 
 A driven Codex App Server connection reports its conversation context through the typed
 `thread/tokenUsage/updated` notification (HS2-6ZBZ9V): `last.totalTokens` is the current

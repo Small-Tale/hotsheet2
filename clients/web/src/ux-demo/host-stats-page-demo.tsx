@@ -11,11 +11,17 @@ import {
   unsupportedMemoryBandwidthDemoReadings,
 } from './host-gauge-fixtures';
 import { DEMO_HOST_CALLOUTS, DemoFrame, projectSidebarLiveSummary } from './project-sidebar-demo';
-import { edgeAllowances, normalAllowances, sessionAllowances } from './provider-allowance-fixtures';
+import {
+  edgeAllowances,
+  namedProfileAllowances,
+  normalAllowances,
+  sessionAllowances,
+} from './provider-allowance-fixtures';
 
 const DEMO_SNAPSHOTS = {
   normal: normalAllowances,
   edge: edgeAllowances,
+  'named-profiles': namedProfileAllowances,
   // HS2-6Q98HJ: Claude Code's newest bound session reading, and before any session has reported.
   session: (now: number) => sessionAllowances(now),
   'session-unreported': (now: number) => sessionAllowances(now, false),
@@ -161,6 +167,9 @@ export function HostStatsPageDemo() {
             [12, 71, 40, 3].map((percent) => ({ name: 'Synthetic Pro W6800X', percent, vram: SHARED })),
           )}
         />
+      </CatalogExample>
+      <CatalogExample label="Named Native Profiles" viewport={{ width: 'sidebar' }}>
+        <HostStatsPage readings={hostGaugeDemoReadings} allowances={demoAllowances('named-profiles')} />
       </CatalogExample>
       <CatalogExample label="Remote Host With Callouts" viewport={{ width: 'sidebar' }}>
         <HostStatsPage

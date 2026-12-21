@@ -1734,6 +1734,21 @@ reported". With two Claude terminals, the card follows whichever reported last. 
 account's figures into tickets or captures. This stays manual because a real status line needs
 a signed-in Claude Code session and a model turn.
 
+### Named native profiles on Host Stats (HS2-62M866)
+
+On a machine with distinct authorized native profiles, register two aliases of the same provider
+using `native-auth-profile register`. Open the Host Stats page in a synthetic project and check that
+each alias has its own card and that an unavailable profile shows Unavailable. For Codex, observe
+one existing App Server per profile and compare the windows against its native usage read. For
+Claude, configure the optional status-line wrapper in the profile's effective settings, then use
+`terminal open --tool claude --native-auth-profile <alias>` for each alias and send a short prompt
+where approved. Verify the named reading appears independently of the ordinary latest-session
+card. Close or reattach one terminal, unbind one alias, and re-register a replacement directory.
+The other profile continues independently, and the revoked or rebound profile does not retain the
+old data. Check the same labels and controls at wide, medium, narrow and restored wide widths in
+both schemes. Record only pass/fail, counts and synthetic aliases.
+Live named-profile acceptance is tracked in HS2-BJDRJV.
+
 ### Largest growing directory on a real host (HS2-KK02QB)
 
 Run a packaged or release server with the host health sampler on and a registered checkout that

@@ -429,7 +429,7 @@ impl Drop for CodexAppServer {
 impl CodexAppServer {
     /// Connect over `transport` and perform the `initialize` → `initialized` handshake.
     pub fn connect(transport: Box<dyn RpcTransport>) -> Result<Self, AppServerError> {
-        Self::connect_with(transport, REQUEST_TIMEOUT, false)
+        Self::connect_with(transport, REQUEST_TIMEOUT, false, None)
     }
 
     /// Connect a short-lived capability probe with a bounded per-request timeout. Its
@@ -438,20 +438,21 @@ impl CodexAppServer {
         transport: Box<dyn RpcTransport>,
         request_timeout: Duration,
     ) -> Result<Self, AppServerError> {
-        Self::connect_with(transport, request_timeout, true)
+        Self::connect_with(transport, request_timeout, true, None)
     }
 
     fn connect_with(
         transport: Box<dyn RpcTransport>,
         request_timeout: Duration,
         fail_pending_on_close: bool,
+        expected_home: Option<&Path>,
     ) -> Result<Self, AppServerError> {
         let client = Self {
             inner: CodexRpc::start(transport, request_timeout, fail_pending_on_close),
             last_thread: Mutex::new(None),
             approval_policy: Mutex::new("never"),
         };
-        client.inner.request(
+        let initialized = client.inner.request(
             "initialize",
             json!({
                 "clientInfo": {
@@ -462,6 +463,19 @@ impl CodexAppServer {
                 "capabilities": null,
             }),
         )?;
+        if let Some(expected) = expected_home {
+            let reported = initialized.get("codexHome").and_then(Value::as_str);
+            let verified = reported
+                .map(Path::new)
+                .filter(|path| path.is_absolute())
+                .and_then(|path| hotsheet_sync::paths::canonicalize(path).ok())
+                .is_some_and(|path| path == expected && path.is_dir());
+            if !verified {
+                return Err(AppServerError::Protocol(
+                    "native Codex profile home could not be verified".into(),
+                ));
+            }
+        }
         client.inner.notify("initialized", json!(null))?;
         Ok(client)
     }
@@ -1710,6 +1724,7 @@ pub(crate) mod scripted {
         mode: TurnMode,
         log: Option<Arc<Mutex<Vec<Value>>>>,
         allowance_mode: AllowanceMode,
+        initialize_home: Option<String>,
     }
 
     #[derive(Clone, Copy, Default)]
@@ -1729,6 +1744,7 @@ pub(crate) mod scripted {
                 mode,
                 log: None,
                 allowance_mode: AllowanceMode::ChatGpt,
+                initialize_home: Some("/tmp/codex".into()),
             })
         }
 
@@ -1741,9 +1757,16 @@ pub(crate) mod scripted {
                     mode,
                     log: Some(log.clone()),
                     allowance_mode: AllowanceMode::ChatGpt,
+                    initialize_home: Some("/tmp/codex".into()),
                 }),
                 log,
             )
+        }
+
+        pub fn recording_home(home: Option<String>) -> (Box<Self>, Arc<Mutex<Vec<Value>>>) {
+            let (mut transport, log) = Self::recording(TurnMode::AutoComplete);
+            transport.initialize_home = home;
+            (transport, log)
         }
 
         pub fn recording_allowance(mode: AllowanceMode) -> (Box<Self>, Arc<Mutex<Vec<Value>>>) {
@@ -1762,6 +1785,7 @@ pub(crate) mod scripted {
                     mode: self.mode,
                     log: self.log,
                     allowance_mode: self.allowance_mode,
+                    initialize_home: self.initialize_home,
                 }),
                 Box::new(ScriptReader { inbox: rx }),
             )
@@ -1774,6 +1798,7 @@ pub(crate) mod scripted {
         mode: TurnMode,
         log: Option<Arc<Mutex<Vec<Value>>>>,
         allowance_mode: AllowanceMode,
+        initialize_home: Option<String>,
     }
 
     impl ScriptWriter {
@@ -1801,7 +1826,7 @@ pub(crate) mod scripted {
             match method {
                 "initialize" => respond(
                     self,
-                    json!({ "userAgent": "codex/test", "codexHome": "/tmp/codex",
+                    json!({ "userAgent": "codex/test", "codexHome": self.initialize_home,
                             "platformFamily": "unix", "platformOs": "macos" }),
                 ),
                 "initialized" => {} // client notification; nothing to answer

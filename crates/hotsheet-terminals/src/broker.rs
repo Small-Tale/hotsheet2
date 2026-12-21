@@ -32,6 +32,7 @@ pub use crate::broker_socket::SocketCleanup;
 pub struct SocketCleanup;
 #[cfg(unix)]
 use crate::manager::TerminalManager;
+use crate::native_profile::NativeProfileLaunch;
 #[cfg(unix)]
 use crate::sizing::{SizeClaimOwner, ViewportClaim};
 #[cfg(unix)]
@@ -370,6 +371,9 @@ pub struct BrokerTermInfo {
     /// The session worker id from the terminal's launch environment. Older brokers omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<String>,
+    /// HS2-62M866: internal immutable profile proof, omitted by older brokers and ordinary launches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_profile: Option<NativeProfileLaunch>,
     /// Whether a command the user started holds the PTY foreground; absent where unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreground_command: Option<bool>,
@@ -395,6 +399,7 @@ fn info_of(term: &crate::terminal::Terminal, id: &str) -> BrokerTermInfo {
         link: osc.link,
         progress: osc.progress,
         worker: term.worker_id().map(str::to_string),
+        native_profile: term.native_profile().cloned(),
         foreground_command: term.foreground_command_running(),
         idle_since_ms: term.idle_since_ms(),
     }
@@ -1384,6 +1389,48 @@ mod tests {
         let error = client.request(&Request::Ping).await.unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
         broker.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn hs2_62m866_broker_preserves_the_actual_native_profile_launch_across_reattachment() {
+        use crate::native_profile::{PROFILE_ALIAS_ENV, PROFILE_GENERATION_ENV, PROFILE_TOKEN_ENV};
+        let manager = Arc::new(TerminalManager::new());
+        let pushes = Arc::new(Mutex::new(std::collections::HashMap::new()));
+        let open = |alias: &str, token: &str| Request::Open {
+            id: "ai".into(),
+            kind: TerminalKind::Ai,
+            command: "cat".into(),
+            args: vec![],
+            cwd: None,
+            env: vec![
+                (PROFILE_ALIAS_ENV.into(), alias.into()),
+                (PROFILE_GENERATION_ENV.into(), "generation".into()),
+                (PROFILE_TOKEN_ENV.into(), token.into()),
+            ],
+            replay_bytes: None,
+            push: None,
+        };
+        for (alias, token, spawned) in [
+            ("team", "first-proof", true),
+            ("another", "second-proof", false),
+        ] {
+            let response = handle_request("p", &manager, &pushes, open(alias, token)).await;
+            let wire = serde_json::to_string(&response).unwrap();
+            assert!(!wire.contains("first-proof"));
+            assert!(!wire.contains("second-proof"));
+            let Response::Terminal { info } = serde_json::from_str(&wire).unwrap() else {
+                panic!("expected terminal response")
+            };
+            assert_eq!(info.spawned, Some(spawned));
+            let profile = info.native_profile.unwrap();
+            assert_eq!(profile.alias, "team");
+            assert!(profile.matches("first-proof"));
+            assert!(!profile.matches("second-proof"));
+        }
+        manager.kill(&("p".into(), "ai".into())).unwrap();
+        let legacy: BrokerTermInfo =
+            serde_json::from_str(r#"{"id":"old","alive":true,"busy":false}"#).unwrap();
+        assert!(legacy.native_profile.is_none());
     }
 
     #[tokio::test]

@@ -190,13 +190,14 @@ pub(crate) async fn start_ai_terminal_for_ticket(
             cwd: Some(checkout.root.clone()),
             id: Some(terminal_id.clone()),
             connect: Some(provider.tool.clone()),
+            native_auth_profile: None,
             model: provider.model.clone(),
             effort: provider.effort.clone(),
             session_role: None,
             initial_prompt: at_launch.then(|| start.prompt.to_owned()),
             launch_within_ms: None,
         };
-        if crate::open_terminal(State(state.clone()), Json(request))
+        if crate::open_terminal_impl(State(state.clone()), Json(request))
             .await
             .is_err()
         {

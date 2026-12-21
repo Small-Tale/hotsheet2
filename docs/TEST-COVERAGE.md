@@ -5493,6 +5493,40 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
   reported" after the session ends. Chromium and WebKit.
 - Manual: `docs/manual-test-plan.md # Claude Code session allowances on Host Stats (HS2-6Q98HJ)`.
 
+### Named native provider profiles (HS2-62M866)
+
+- The native transport and parser unit tests verify positive canonical home proof before account
+  RPCs (`crates/hotsheet-aitools/src/codex/allowance.rs # hs2_62m866_named_profile_requires_positive_initialize_home_proof`,
+  `claude_status_line.rs # hs2_62m866_claude_auth_status_proves_only_the_expected_native_directory`).
+  The status-line wrapper requires the selected canonical directory
+  (`crates/hotsheet-cli/src/dispatch/claude_status_line.rs # hs2_62m866_status_line_proof_requires_the_selected_canonical_profile`).
+- `crates/hotsheet-server/src/provider_usage/named_profiles_tests.rs # hs2_62m866_*` exercises two
+  actual Unix WebSocket connections to scripted native daemons, independent limits and account
+  activity, same-mode account change, stale disconnect, reconnect, generation and observer-epoch
+  fencing, physical directory replacement, registry invalidation with probes off and immediate
+  unbind masking.
+- `crates/hotsheet-plugins/src/setup.rs # hs2_62m866_named_claude_setup_edits_only_the_selected_local_mcp_layer`
+  verifies portable project setup, the selected profile's MCP override and ambient configuration
+  preservation. `crates/hotsheet-server/src/routes/terminals/native_profile_launch_tests.rs # hs2_62m866_profile_launch_is_explicit_and_fenced_before_pty_spawn`
+  covers explicit alias selection and launch fencing. The PTY owner and broker proof tests
+  (`crates/hotsheet-terminals/src/native_profile.rs # hs2_62m866_native_profile_launch_records_only_explicit_proof_digest`
+  and `broker.rs # hs2_62m866_broker_preserves_the_actual_native_profile_launch_across_reattachment`)
+  preserve the immutable binding. The authenticated route exercises actual synthetic PTYs,
+  two named contexts and an anonymous session, late or invalid proof, rebind, unbind and
+  reattachment (`crates/hotsheet-server/src/routes/terminals/provider_usage_tests.rs # hs2_62m866_named_claude_pty_proof_isolates_profiles_and_never_relabels_latest_session`).
+  `crates/hotsheet-cli/tests/native_auth_profiles.rs # hs2_62m866_terminal_open_sends_only_the_explicit_local_profile_alias`
+  checks the authenticated CLI boundary. The existing test-runner isolation policy covers all
+  named launch proof variables (`clients/web/scripts/test-ai-tool-isolation.test.mjs # HS2-62M866 isolates the named native launch proof and profile context from fixtures`).
+- The web view model distinguishes a literal session alias from the passive latest-session row
+  (`clients/web/src/provider-allowances.test.ts # HS2-62M866 distinguishes a literal session alias from the passive latest-session row`).
+  `clients/web/tests/providers.spec.ts # HS2-62M866 Host Stats distinguishes native profile aliases and passive sessions through live updates`
+  checks distinct profile cards, available and unavailable readings, event-driven removal,
+  wide, medium, narrow and restored wide widths, and both schemes.
+- The manual named-profile procedure is in
+  `docs/manual-test-plan.md # Named native profiles on Host Stats (HS2-62M866)`.
+  Automated fixtures use synthetic accounts and perform zero model turns. HS2-BJDRJV tracks
+  real named-profile provider acceptance.
+
 ### Active Codex Work usage (HS2-NFQ1NK)
 
 - Behavior: exact-session CLI refresh and CLI/MCP renewal capture numeric usage before release; opening the Timeline refetches it. Response checkpoints preserve idempotence across refresh, release, and restart, while ambiguous or expired claim windows fail closed.

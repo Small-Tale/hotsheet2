@@ -125,3 +125,23 @@ export function sessionAllowances(now: number, reported = true): ProviderUsageSn
     ],
   };
 }
+
+/** HS2-62M866: independent named native profiles, a passive session, and an unavailable binding. */
+export function namedProfileAllowances(now: number): ProviderUsageSnapshot {
+  const snapshot = sessionAllowances(now);
+  return {
+    ...snapshot,
+    accounts: [
+      ...snapshot.accounts.slice(0, 1),
+      {
+        provider: 'claude',
+        account: 'session',
+        availability: 'available',
+        subscription: { buckets: { claude_code: { windows: { five_hour: window(now, 56, 300, 4) }, credits: null } } },
+      },
+      ...snapshot.accounts.slice(1),
+      account('codex', 'personal', {}, 'unavailable'),
+      account('codex', 'work', { primary: window(now, 34, 300, 2) }),
+    ],
+  };
+}

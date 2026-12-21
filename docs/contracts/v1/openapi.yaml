@@ -16571,6 +16571,14 @@ paths:
         - HotsheetSecret: []
       description:
         Accept sanitized Claude Code status-line metrics from the trusted local bearer for the exact live session.
+      parameters:
+        - name: x-hotsheet-native-profile-token
+          in: header
+          required: false
+          description:
+            Internal proof supplied by a status-line wrapper in an explicitly launched native profile (HS2-62M866).
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -43280,6 +43288,13 @@ components:
             Register the terminal as a live AI-tool connection for this plugin id. `default` (HS2-3NE8RA) opens the
             first available provider of the project's saved order, each with its own saved model and effort; it cannot
             be combined with `command` or `shell_command`.
+          anyOf:
+            - type: string
+            - type: 'null'
+        native_auth_profile:
+          description: >-
+            Explicit machine-local native profile alias for a supported AI tool (HS2-62M866). Requires host access, an
+            explicit `connect` plugin id, and a current registered binding. Absent for an ambient launch.
           anyOf:
             - type: string
             - type: 'null'

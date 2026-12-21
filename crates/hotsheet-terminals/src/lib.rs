@@ -26,6 +26,7 @@ pub mod launch_agent;
 pub mod launch_relay;
 pub mod limits;
 pub mod manager;
+pub mod native_profile;
 pub mod osc;
 #[cfg(unix)]
 mod pty_io;

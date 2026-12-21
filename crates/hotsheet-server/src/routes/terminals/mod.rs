@@ -9,6 +9,7 @@ pub(crate) mod claude_usage;
 pub(crate) mod codex_watch;
 pub(crate) mod hook_turns;
 pub(crate) mod launch;
+mod native_profile_launch;
 pub(crate) mod provider_usage;
 mod replay;
 mod signals;
@@ -21,8 +22,8 @@ pub(crate) use claude_usage::{report_claude_activity, report_claude_turn};
 pub use claude_usage::{resume_claude_usage_follows, stop_claude_usage_follows};
 pub use codex_watch::resume_codex_session_watches;
 pub(crate) use launch::{
-    INHERIT_GLOBAL_SHELL_HISTORY_SETTING, open_terminal, release_session_claims,
-    release_session_claims_blocking,
+    INHERIT_GLOBAL_SHELL_HISTORY_SETTING, open_terminal, open_terminal_impl,
+    release_session_claims, release_session_claims_blocking,
 };
 pub use launch::{
     prune_orphaned_terminal_names, release_orphaned_drive_sessions,
@@ -67,6 +68,9 @@ pub(crate) struct OpenTerminalReq {
     /// OSC-133 / spinner inference (HS2-4M67VN). Omit for a plain shell terminal.
     #[serde(default)]
     pub(crate) connect: Option<String>,
+    /// HS2-62M866: an explicit machine-local alias, never the scheduler's account label.
+    #[serde(default)]
+    pub(crate) native_auth_profile: Option<String>,
     #[serde(default)]
     pub(crate) model: Option<String>,
     #[serde(default)]

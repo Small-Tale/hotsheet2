@@ -564,14 +564,17 @@ Codex account token activity (HS2-R9N7D0). Claude Code can opt in to terminal-sc
 allowance, gateway spend, and context observations while preserving its existing status line
 (HS2-B93V1H, [Claude Code session usage](host-health.md#claude-code-session-usage)).
 The host snapshot and Host Stats carry the newest bound Claude Code session's 5-hour and weekly
-windows as a session-scoped reading, never as an account reading (HS2-6Q98HJ, shipped).
-The machine-local CLI can register native Codex and Claude profile aliases
-(HS2-AA5F0F, [CLI](04-core-server-cli.md#44-the-cli-hotsheet-cli)). OpenAI API billing has
+windows as a session-scoped reading for ordinary sessions (HS2-6Q98HJ, shipped).
+Explicitly registered native Codex and Claude profile aliases have separate verified readings and
+an explicit headless terminal launch path (HS2-AA5F0F, HS2-62M866,
+[CLI](04-core-server-cli.md#44-the-cli-hotsheet-cli)). Live named-profile acceptance is HS2-BJDRJV
+(Future Work). OpenAI API billing has
 an explicit local Admin read for usage, costs and the configured hard spend limit (HS2-GBRC9J,
 [CLI reference](04-core-server-cli.md#read-openai-api-billing-hs2-gbrc9j)). Anthropic API billing
 has the same explicit read for API-product usage, exact costs and spend caps (HS2-1JGQBW,
 [CLI reference](04-core-server-cli.md#read-anthropic-api-billing-hs2-1jgqbw)). Codex conversation
-context, shared billing observations and observations for bound profiles remain in scope for HS2-YF1NRT.
+context and shared billing observations are covered by their shipped slices, with remaining
+provider-coverage and live acceptance tracked under HS2-YF1NRT.
 
 Local callers can publish documented API response rate limits to the shared headless host
 snapshot (HS2-CAJY7Q, [API throughput observations](host-health.md#api-throughput-observations)).

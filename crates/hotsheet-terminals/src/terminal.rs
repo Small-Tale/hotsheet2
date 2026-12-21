@@ -19,6 +19,7 @@ use tokio::sync::broadcast;
 use crate::busy::{Activity, BusyDetector};
 use crate::env::scrub_env;
 use crate::input_queue::InputQueue;
+use crate::native_profile::NativeProfileLaunch;
 use crate::osc::{OscScanner, TermState};
 use crate::sizing::{Decision, SizeArbiter, SizeClaimOwner, ViewportClaim};
 
@@ -488,6 +489,7 @@ pub struct Terminal {
     size_tx: broadcast::Sender<Decision>,
     /// The session worker id its launcher assigned through [`WORKER_ID_ENV`], if any.
     worker_id: Option<String>,
+    native_profile: Option<NativeProfileLaunch>,
     /// A trailing re-decide is scheduled for a size change the min-interval deferred.
     trailing_resize: Arc<std::sync::atomic::AtomicBool>,
     exit_hint: Option<Arc<std::sync::atomic::AtomicBool>>,
@@ -702,6 +704,9 @@ impl Terminal {
             .rev()
             .find(|(key, _)| key == WORKER_ID_ENV)
             .map(|(_, value)| value.clone());
+        let native_profile = (spec.kind == TerminalKind::Ai)
+            .then(|| NativeProfileLaunch::from_env(&spec.env))
+            .flatten();
         let initial_cwd = spec
             .cwd
             .as_ref()
@@ -887,6 +892,7 @@ impl Terminal {
             sizer: Arc::new(Mutex::new(sizer)),
             size_tx: broadcast::channel(OUTPUT_CHANNEL_CAP).0,
             worker_id,
+            native_profile,
             trailing_resize: Arc::default(),
             exit_hint,
             #[cfg(windows)]
@@ -897,6 +903,11 @@ impl Terminal {
     /// The session worker id the launcher assigned in the spawn environment, if any.
     pub fn worker_id(&self) -> Option<&str> {
         self.worker_id.as_deref()
+    }
+
+    /// Profile provenance retained at actual spawn, never replaced by reattachment.
+    pub fn native_profile(&self) -> Option<&NativeProfileLaunch> {
+        self.native_profile.as_ref()
     }
 
     /// The immutable creation kind, independent of the process's output or current command.

@@ -314,7 +314,13 @@ export function allowanceProviders(
     .filter((account) => account.availability !== 'unsupported')
     .map((account) => {
       const name = accountName(account);
-      const key = JSON.stringify([account.provider, account.account]);
+      // A registered alias can literally be "session". The passive latest-session row
+      // must keep its own identity even beside that account (HS2-62M866).
+      const key = JSON.stringify(
+        account.scope === 'session'
+          ? [account.provider, account.account, 'session']
+          : [account.provider, account.account],
+      );
       if (account.availability === 'unavailable')
         return { key, name, windows: [], detail: account.scope === 'session' ? 'Not reported' : 'Unavailable' };
       const buckets = Object.entries(account.subscription.buckets);

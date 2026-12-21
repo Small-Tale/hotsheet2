@@ -57,6 +57,7 @@ impl SessionHost for ServerSessions {
             cwd: Some(checkout.root.clone()),
             id: Some(launch.session_id.clone()),
             connect: Some(launch.tool.clone()),
+            native_auth_profile: None,
             model: launch.model.clone(),
             effort: launch.effort.clone(),
             session_role: Some(launch.role.code().to_owned()),
@@ -65,7 +66,7 @@ impl SessionHost for ServerSessions {
             launch_within_ms: None,
         };
         self.runtime
-            .block_on(crate::open_terminal(
+            .block_on(crate::open_terminal_impl(
                 State(self.state.clone()),
                 Json(request),
             ))

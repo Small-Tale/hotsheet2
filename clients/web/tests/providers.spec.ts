@@ -38,7 +38,12 @@ import { defined } from '../src/test-defined';
 import { TOAST_MIN_MS } from '../src/toast-lifetime';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
-import { edgeAllowances, normalAllowances, sessionAllowances } from '../src/ux-demo/provider-allowance-fixtures';
+import {
+  edgeAllowances,
+  namedProfileAllowances,
+  normalAllowances,
+  sessionAllowances,
+} from '../src/ux-demo/provider-allowance-fixtures';
 import { appRequests } from './app-requests';
 import { clearClipboardText, grantClipboardAccess, readClipboardText } from './clipboard-text';
 import { captureDialogAcrossWidths } from './dialog-surface-captures';
@@ -32005,6 +32010,59 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
   await expect.poll(() => reads).toBe(baseline + 3);
   await expect(bar('claude_code/five_hour')).toHaveCount(0);
   await section.screenshot({ path: 'target/visual-captures/hs2-6q98hj-not-reported-light-1440.png' });
+});
+
+test('HS2-62M866 Host Stats distinguishes native profile aliases and passive sessions through live updates', async ({
+  page,
+  browserName,
+}) => {
+  let usage = namedProfileAllowances(Date.now());
+  await mockProject(page);
+  await page.route('**/host-health', (route) => route.fulfill({ json: hostHealthFixture('normal') }));
+  await page.route('**/host-health/provider-usage', (route) => route.fulfill({ json: usage }));
+  const channels = projectChannels();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const pager = page.locator('#project-sidebar-pages');
+  await pager.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
+  const section = pager.locator('[data-host-allowances]');
+  const summary = section.locator('[data-ai-allowance-summary=""]');
+  const latest = summary.getByRole('region', { name: 'Claude Code · latest session' });
+  const named = summary.getByRole('region', { name: 'Claude Code · session', exact: true });
+  const work = summary.getByRole('region', { name: 'Codex · work' });
+  await expect(
+    latest.locator('[data-allowance-window="claude_code/five_hour"]').getByRole('progressbar'),
+  ).toHaveJSProperty('value', 73);
+  await expect(named.getByRole('progressbar')).toHaveJSProperty('value', 56);
+  await expect(work.getByRole('progressbar')).toHaveJSProperty('value', 34);
+  await expect(summary.getByLabel('Codex · personal: Unavailable')).toBeVisible();
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [1440, 1024, 390, 1440]) {
+      await showProjectSidebarAt(page, width);
+      await section.scrollIntoViewIfNeeded();
+      await expect(named).toBeVisible();
+      expect(await section.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+      await expectAllowanceWindowLayout(summary);
+      await expectProviderCards(summary);
+      await section.screenshot({
+        path: `target/visual-captures/hs2-62m866-named-${browserName}-${scheme}-${width}.png`,
+      });
+      await page.screenshot({ path: `target/visual-captures/hs2-62m866-page-${browserName}-${scheme}-${width}.png` });
+    }
+  }
+  await expect.poll(() => channels.followers('host', 'provider_usage:')).toBeGreaterThan(0);
+  usage = {
+    ...usage,
+    accounts: usage.accounts.filter(
+      (account) => !(account.provider === 'claude' && account.account === 'session' && account.scope !== 'session'),
+    ),
+  };
+  channels.publish({ store: '', kind: 'provider_usage', id: 'claude', slug: '' });
+  await expect(named).toHaveCount(0);
+  await expect(latest).toBeVisible();
+  await expect(work.getByRole('progressbar')).toHaveJSProperty('value', 34);
 });
 
 /**

@@ -54,6 +54,45 @@ impl ClaudeStatusLineReport {
     }
 }
 
+/// HS2-62M866: a non-turn authentication status check proves that Claude recognizes
+/// the selected native directory. It does not export authentication method, email,
+/// raw output or provider errors. A logged-out profile can still be opened for login.
+pub fn verify_native_profile(program: &std::path::Path, expected: &std::path::Path) -> bool {
+    if !crate::ai_tool_probes_enabled() {
+        return false;
+    }
+    let Ok(workspace) = crate::probe::probe_workspace() else {
+        return false;
+    };
+    let mut command = hotsheet_ticketing::git::launch_resolved(
+        program,
+        std::env::var_os("PATH").as_deref(),
+        Some(workspace.path()),
+    );
+    command
+        .args(["auth", "status"])
+        .env("CLAUDE_CONFIG_DIR", expected)
+        .current_dir(workspace.path());
+    let Ok(output) = crate::probe::run_probe(&mut command) else {
+        return false;
+    };
+    matches!(output.status.code(), Some(0 | 1)) && profile_home_matches(&output.stdout, expected)
+}
+
+fn profile_home_matches(input: &[u8], expected: &std::path::Path) -> bool {
+    serde_json::from_slice::<Value>(input)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("configDirectory")?
+                .as_str()
+                .map(std::path::PathBuf::from)
+        })
+        .filter(|directory| directory.is_absolute())
+        .and_then(|directory| hotsheet_sync::paths::canonicalize(directory).ok())
+        .is_some_and(|directory| directory == expected && directory.is_dir())
+}
+
 pub fn parse_status_line(input: &[u8], observed_at_ms: u64) -> Option<ClaudeStatusLineReport> {
     let input: Value = serde_json::from_slice(input).ok()?;
     let session_id = input["session_id"].as_str().filter(|id| {
@@ -176,6 +215,28 @@ fn nonnegative(value: &Value) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_62m866_claude_auth_status_proves_only_the_expected_native_directory() {
+        let fixture = tempfile::tempdir().unwrap();
+        let expected = hotsheet_sync::paths::canonicalize(fixture.path()).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        for value in [
+            serde_json::json!({"loggedIn":true}),
+            serde_json::json!({"configDirectory":"relative"}),
+            serde_json::json!({"configDirectory":other.path()}),
+        ] {
+            assert!(!profile_home_matches(
+                value.to_string().as_bytes(),
+                &expected
+            ));
+        }
+        let response = serde_json::json!({"configDirectory":expected,"loggedIn":false,"email":"synthetic@example.invalid"});
+        assert!(profile_home_matches(
+            response.to_string().as_bytes(),
+            &expected
+        ));
+    }
 
     fn parse(value: Value) -> ClaudeStatusLineReport {
         parse_status_line(&serde_json::to_vec(&value).unwrap(), 10_000).unwrap()

@@ -28,5 +28,9 @@ export declare const LAUNCHED_SESSION_ENV: readonly [
   'HOTSHEET_ACTOR_ROLE',
   'HOTSHEET_ACTOR_ID',
   'HOTSHEET_AGENT',
+  'HOTSHEET_NATIVE_PROFILE_ALIAS',
+  'HOTSHEET_NATIVE_PROFILE_GENERATION',
+  'HOTSHEET_NATIVE_PROFILE_TOKEN',
+  'HOTSHEET_NATIVE_PROFILE_DIRECTORY',
 ];
 export declare function isolateLaunchedSession<T extends Record<string, string | undefined>>(env?: T): T;

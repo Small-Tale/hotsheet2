@@ -255,9 +255,9 @@ pub(crate) use routes::terminals::{
     clear_feedback_primary, clear_terminal, clear_terminal_halt, connect_terminal_ai,
     disconnect_terminal_ai, get_checkout_terminal_settings, get_checkout_trash_settings,
     get_terminal_limits, get_terminal_settings, halt_terminal, kill_terminal,
-    list_permission_rules, list_terminals, open_terminal, poll_terminal_question_answer,
-    put_checkout_terminal_settings, put_checkout_trash_settings, put_terminal_limits,
-    put_terminal_settings, read_terminal, reconcile_terminal_limits,
+    list_permission_rules, list_terminals, open_terminal, open_terminal_impl,
+    poll_terminal_question_answer, put_checkout_terminal_settings, put_checkout_trash_settings,
+    put_terminal_limits, put_terminal_settings, read_terminal, reconcile_terminal_limits,
     remember_permission_after_allow, rename_terminal, report_claude_activity, report_claude_turn,
     resolve_permission, resolve_terminal_question, revoke_permission_rule, update_permission_rule,
     write_terminal,
@@ -1264,6 +1264,16 @@ impl AppState {
     /// The machine-local home this state reads and writes under.
     pub fn machine_home(&self) -> &std::path::Path {
         &self.machine_home
+    }
+
+    /// Native account selection and observation share the same machine-local registry and defaults.
+    pub(crate) fn native_auth_profile_registry(
+        &self,
+    ) -> hotsheet_ticketing::provider_auth_profiles::NativeAuthProfileRegistry {
+        hotsheet_ticketing::provider_auth_profiles::NativeAuthProfileRegistry::new(
+            self.machine_home(),
+            hotsheet_plugins::native_auth_profile::effective_defaults(),
+        )
     }
 
     /// The followers of reported CI runs (HS2-CC7TCB).
@@ -3750,6 +3760,7 @@ mod terminal_permission_route_tests {
             cwd,
             id: None,
             connect: None,
+            native_auth_profile: None,
             model: None,
             effort: None,
             session_role: None,

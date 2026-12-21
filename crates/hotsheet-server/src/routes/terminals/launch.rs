@@ -1,5 +1,6 @@
 //! Terminal launch, shell history, session registration, and session cleanup.
 
+use super::native_profile_launch::{native_profile_env, revalidate_native_profile};
 use crate::api_error::ApiError;
 use crate::routes::launch_provider_order::{self, DEFAULT_LAUNCH_TOOL};
 use crate::routes::permissions::{discovered_ai_tools, now_ms};
@@ -9,22 +10,54 @@ use crate::routes::terminals::{
     term_key, terminal_replay_bytes,
 };
 use crate::{AppState, multistore, now, terminal_broker, terminal_names};
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;
+use hotsheet_terminals::native_profile::PROFILE_DIRECTORY_ENV;
 use hotsheet_ticketing::{FsStore, Settings, ops};
 use std::path::Path as FsPath;
+
+/// Named native credential contexts require the same host trust as other machine-local
+/// paths. The normal terminal launch remains available under its existing access rules.
+pub(crate) async fn open_terminal(
+    State(state): State<AppState>,
+    Extension(caller): Extension<crate::routes::auth::Caller>,
+    Json(req): Json<OpenTerminalReq>,
+) -> Result<Json<TerminalInfo>, ApiError> {
+    if req.native_auth_profile.is_some()
+        && !crate::routes::auth::Caller::host_trusted(Some(&caller))
+    {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "native authentication profiles require host access",
+        ));
+    }
+    open_terminal_impl(State(state), Json(req)).await
+}
 
 /// `POST /terminals` `{command?, shell_command?, args?, cwd?, id?, connect?}` — open (or
 /// reattach to) a PTY. `shell_command` runs text through the user's default shell and then keeps the
 /// terminal open interactively so its output stays visible (HS2-2BKPGK); with no launch field, that
 /// shell is opened interactively.
-pub(crate) async fn open_terminal(
+pub(crate) async fn open_terminal_impl(
     State(state): State<AppState>,
     Json(req): Json<OpenTerminalReq>,
 ) -> Result<Json<TerminalInfo>, ApiError> {
+    if req.native_auth_profile.is_some()
+        && (req
+            .connect
+            .as_deref()
+            .is_none_or(|tool| tool == DEFAULT_LAUNCH_TOOL)
+            || req.command.is_some()
+            || req.shell_command.is_some())
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "a native authentication profile requires an explicit AI tool",
+        ));
+    }
     if req.connect.as_deref() == Some(DEFAULT_LAUNCH_TOOL) {
         return open_default_terminal(state, req).await.map(Json);
     }
@@ -88,6 +121,7 @@ async fn open_terminal_with(
     // lock. Keep the entire synchronous preparation off Tokio workers (HS2-Y7W3Z4).
     let (launch, req, replay_bytes) = tokio::task::spawn_blocking(move || {
         let launch = terminal_launch(&launch_state, &req, &launch_id)?;
+        revalidate_native_profile(&launch_state, &req, &launch.env)?;
         // New terminals retain the configured replay so a reconnect restores about what the
         // client keeps (HS2-Y5DYC0); a reattach keeps the size it was spawned with.
         let replay_bytes = terminal_replay_bytes(&launch_state);
@@ -153,6 +187,7 @@ async fn open_terminal_with(
                         tool,
                         &connection_project,
                         tb.clone(),
+                        info.native_profile.clone(),
                     );
                     if let Some(push) = push {
                         session_messages::register(&state, &id, push);
@@ -179,7 +214,14 @@ async fn open_terminal_with(
             if let Some(tool) = original_tool {
                 if state.drive_registry.lock_or_recover().get(&id).is_none() {
                     let project = terminal_project_for_cwd(&state, info.cwd.as_deref());
-                    register_broker_terminal_connection(&state, &id, tool, &project, tb.clone());
+                    register_broker_terminal_connection(
+                        &state,
+                        &id,
+                        tool,
+                        &project,
+                        tb.clone(),
+                        info.native_profile.clone(),
+                    );
                 }
                 if session_messages::adapter(&state, &id).is_none() {
                     restore_broker_push(&state, &id, tb, BROKER_RESUME_CALL_LIMIT).await;
@@ -314,6 +356,30 @@ fn terminal_launch(
             codex_bootstrap: false,
         });
     };
+    let plugin = hotsheet_plugins::find_in(tool, &state.plugin_dirs)
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, format!("unknown tool '{tool}'")))?;
+    let launch = plugin.manifest.launch.as_ref().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            format!("plugin '{tool}' does not declare an interactive launch"),
+        )
+    })?;
+    let program = hotsheet_aitools::launch_safety::resolve_program(&launch.program)
+        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let native_env = match &req.native_auth_profile {
+        Some(alias) => native_profile_env(
+            state,
+            &plugin,
+            alias,
+            &program,
+            hotsheet_aitools::claude_status_line::verify_native_profile,
+        )?,
+        None => Vec::new(),
+    };
+    let native_dir = native_env
+        .iter()
+        .find(|(key, _)| key == PROFILE_DIRECTORY_ENV)
+        .map(|(_, directory)| FsPath::new(directory));
     let root = state.store.root();
     // HS2-MBDKWQ: an AI terminal opened in a registered checkout (from the drawer, or by an
     // orchestrator) starts with that checkout's own MCP, instruction and hook
@@ -336,30 +402,47 @@ fn terminal_launch(
                         "the checkout has no Git ticket store to set the tool up against",
                     )
                 })?;
-            hotsheet_launch::setup::run_setup_in(
-                &store,
-                project,
-                Some(tool),
-                false,
-                &state.plugin_dirs,
-            )
+            if let Some(directory) = native_dir {
+                hotsheet_launch::setup::run_setup_for_native_profile(
+                    &store,
+                    project,
+                    plugin.clone(),
+                    directory,
+                )
+            } else {
+                hotsheet_launch::setup::run_setup_in(
+                    &store,
+                    project,
+                    Some(tool),
+                    false,
+                    &state.plugin_dirs,
+                )
+            }
             .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
         }
         None => {
             hotsheet_aitools::launch_safety::assert_no_hs1(root)
                 .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
-            hotsheet_plugins::run_setup_in(root, root, Some(tool), false, None, &state.plugin_dirs)
-                .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
+            if let Some(directory) = native_dir {
+                hotsheet_plugins::setup::run_setup_for_native_profile(
+                    root,
+                    root,
+                    plugin.clone(),
+                    directory,
+                )
+            } else {
+                hotsheet_plugins::run_setup_in(
+                    root,
+                    root,
+                    Some(tool),
+                    false,
+                    None,
+                    &state.plugin_dirs,
+                )
+            }
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
         }
     }
-    let plugin = hotsheet_plugins::find_in(tool, &state.plugin_dirs)
-        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, format!("unknown tool '{tool}'")))?;
-    let launch = plugin.manifest.launch.as_ref().ok_or_else(|| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            format!("plugin '{tool}' does not declare an interactive launch"),
-        )
-    })?;
     if req.model.is_some() || req.effort.is_some() {
         hotsheet_plugins::validate_ai_defaults(
             &discovered_ai_tools(state, false),
@@ -372,8 +455,6 @@ fn terminal_launch(
         )
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
     }
-    let program = hotsheet_aitools::launch_safety::resolve_program(&launch.program)
-        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
     let opencode_v2 = plugin
         .manifest
         .session_push
@@ -471,6 +552,7 @@ fn terminal_launch(
     } else {
         program.to_string_lossy().into_owned()
     };
+    env.extend(native_env);
     Ok(PreparedTerminalLaunch {
         command,
         args,
@@ -859,6 +941,11 @@ fn register_terminal_connection(
                     r.unregister_if_generation(&conn_id, generation)
                 };
                 if removed {
+                    super::provider_usage::forget_native_launch(
+                        &events,
+                        &conn_id,
+                        term.native_profile(),
+                    );
                     if session_messages::unregister(&pushes, &conn_id) {
                         // The project's primary may move to another session (HS2-DB2FQ2).
                         super::announce_session_push_gone(&events, &conn_id);
@@ -992,6 +1079,7 @@ fn register_broker_terminal_connection(
     tool: &str,
     project: &str,
     broker: terminal_broker::TerminalBroker,
+    native_profile: Option<hotsheet_terminals::native_profile::NativeProfileLaunch>,
 ) {
     let registry = state.drive_registry();
     let generation = {
@@ -1032,8 +1120,15 @@ fn register_broker_terminal_connection(
                         let mut r = registry.lock_or_recover();
                         r.unregister_if_generation(&conn_id, generation)
                     };
-                    if removed && session_messages::unregister(&pushes, &conn_id) {
-                        super::announce_session_push_gone(&events, &conn_id);
+                    if removed {
+                        super::provider_usage::forget_native_launch(
+                            &events,
+                            &conn_id,
+                            native_profile.as_ref(),
+                        );
+                        if session_messages::unregister(&pushes, &conn_id) {
+                            super::announce_session_push_gone(&events, &conn_id);
+                        }
                     }
                     crate::routes::orchestration_sessions::note_session_change(&events, &conn_id);
                     break;
@@ -1065,6 +1160,11 @@ fn register_broker_terminal_connection(
                         r.unregister_if_generation(&conn_id, generation)
                     };
                     if removed {
+                        super::provider_usage::forget_native_launch(
+                            &events,
+                            &conn_id,
+                            native_profile.as_ref(),
+                        );
                         if session_messages::unregister(&pushes, &conn_id) {
                             // The project's primary may move to another session (HS2-DB2FQ2).
                             super::announce_session_push_gone(&events, &conn_id);
@@ -1394,6 +1494,7 @@ pub async fn resume_broker_terminal_sessions_within(state: &AppState, limit: std
                     tool,
                     &project,
                     broker.clone(),
+                    info.native_profile.clone(),
                 );
                 restore_broker_push(state, &info.id, &broker, limit).await;
             }
