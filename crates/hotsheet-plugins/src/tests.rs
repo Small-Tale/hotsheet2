@@ -575,7 +575,8 @@ fn hs2_ney1qh_role_skills_select_and_read_the_integration_strategy() {
     ] {
         assert!(dispatcher.contains(phrase), "dispatcher missing {phrase}");
     }
-    assert!(dispatcher.contains("<!-- hotsheet-skill-version: 12 -->")); // HS2-2SJPCH, HS2-5P112Z, HS2-SHA5NM
+    // HS2-JGFX4J: HS2-JXQJKR advanced the dispatcher guidance to version 13.
+    assert!(dispatcher.contains("<!-- hotsheet-skill-version: 13 -->")); // HS2-2SJPCH, HS2-5P112Z, HS2-SHA5NM
     assert!(dispatcher.contains("development-strategy-resolve"));
     assert!(dispatcher.contains("A policy change does not rewrite an accepted assignment"));
 }
