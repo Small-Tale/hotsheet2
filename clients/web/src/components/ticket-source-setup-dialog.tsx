@@ -43,6 +43,7 @@ const previewScenarioChoices: readonly SelectChoice[] = [
   { value: 'editing', label: "Editing This Project's Source" },
   { value: 'editing-shared', label: 'Editing a Shared Source' },
   { value: 'editing-git', label: 'Editing a Git Source' },
+  { value: 'editing-designated', label: 'Editing a Designated Store' },
   { value: 'removing', label: 'Confirm Removal' },
   { value: 'busy', label: 'Saving Connection' },
   { value: 'remote', label: 'Back Up Repository' },
@@ -331,8 +332,15 @@ export function TicketSourceSetupDialog({
               value={editingGit.locator}
               required
               disabled={relinkDisabled}
-              hint={relinkReason ?? 'If the ticket repository moved, enter its new folder path.'}
+              hint={
+                relinkReason ??
+                'If the ticket repository moved, enter its new folder path. Relinking registers the local ticket and roster merge drivers.'
+              }
             />
+            <Text tone="quiet" size="compact" flush>
+              For a store tracked by its enclosing code repository, review the repository’s entire outgoing history and
+              publish through its normal branch workflow. A standalone ticket repository can be backed up independently.
+            </Text>
             {editingGit.identityMismatch ? (
               <Text tone="danger" role="alert" wrap="anywhere" flush>
                 This path contains a different Git store. Restore the original, or remove this source and add the

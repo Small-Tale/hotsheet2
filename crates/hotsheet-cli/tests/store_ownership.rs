@@ -148,7 +148,11 @@ fn hs2_v6jebr_init_on_a_born_designated_root_never_nests_a_repository() {
             .arg("init")
             .assert()
             .success()
-            .stdout(predicate::str::contains("designated root"));
+            .stdout(predicate::str::contains("designated root"))
+            .stdout(predicate::str::contains("entire outgoing history"))
+            .stdout(predicate::str::contains(
+                "merge.hotsheet-ticket.driver and merge.hotsheet-roster.driver",
+            ));
         assert!(!fixture.store.join(".git").exists());
         assert!(matches!(
             owner(&fixture.store),
@@ -160,7 +164,135 @@ fn hs2_v6jebr_init_on_a_born_designated_root_never_nests_a_repository() {
     hs(&fixture.home, &fixture.store)
         .arg("doctor")
         .assert()
-        .stdout(predicate::str::contains("does not track it").not());
+        .stdout(predicate::str::contains("does not track it").not())
+        .stdout(predicate::str::contains("entire outgoing history"))
+        .stdout(predicate::str::contains(
+            "merge.hotsheet-ticket.driver and merge.hotsheet-roster.driver",
+        ));
+}
+
+#[test]
+fn hs2_x76tfb_designated_link_registers_shared_local_driver_keys_and_explains_publication() {
+    let fixture = designated(true);
+    let project = fixture._dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    git(&project, &["init", "-q", "-b", "main"]);
+    let existing_driver =
+        hotsheet_ticketing::merge_driver::driver_command(&workspace_bin::path("hotsheet-cli"))
+            .replace(" merge-driver", "  merge-driver");
+    git(
+        &fixture.repo,
+        &["config", "merge.hotsheet-ticket.driver", &existing_driver],
+    );
+    git(
+        &fixture.repo,
+        &[
+            "config",
+            "merge.hotsheet-ticket.name",
+            "Existing ticket merge",
+        ],
+    );
+    git(&fixture.repo, &["config", "test.keep", "unchanged"]);
+    let before = head(&fixture.repo);
+    let before_index = git(&fixture.repo, &["diff", "--cached"]);
+    let link = || {
+        let mut command = cli(&fixture.home);
+        command
+            .current_dir(&project)
+            .arg("link")
+            .arg(&fixture.store);
+        command
+    };
+    for _ in 0..2 {
+        link()
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("entire outgoing history"))
+            .stdout(predicate::str::contains("normal branch workflow"))
+            .stdout(predicate::str::contains(
+                "merge.hotsheet-ticket.driver and merge.hotsheet-roster.driver",
+            ))
+            .stdout(predicate::str::contains(
+                "Linked worktrees share these settings",
+            ));
+        assert_eq!(
+            git(
+                &fixture.repo,
+                &["config", "--get", "merge.hotsheet-ticket.driver"]
+            ),
+            existing_driver
+        );
+        assert_eq!(
+            git(
+                &fixture.repo,
+                &["config", "--get", "merge.hotsheet-ticket.name"]
+            ),
+            "Existing ticket merge"
+        );
+        assert_eq!(
+            git(&fixture.repo, &["config", "--get", "test.keep"]),
+            "unchanged"
+        );
+        assert!(
+            git(
+                &fixture.repo,
+                &["config", "--get", "merge.hotsheet-roster.driver"]
+            )
+            .contains("merge-driver --roster")
+        );
+        assert_eq!(
+            git(
+                &fixture.repo,
+                &["check-attr", "merge", "--", "tickets/tickets/example.md"]
+            ),
+            "tickets/tickets/example.md: merge: hotsheet-ticket"
+        );
+        assert_eq!(
+            git(
+                &fixture.repo,
+                &["check-attr", "merge", "--", "tickets/people.json"]
+            ),
+            "tickets/people.json: merge: hotsheet-roster"
+        );
+        assert_eq!(
+            git(&fixture.repo, &["check-attr", "merge", "--", "code.txt"]),
+            "code.txt: merge: unspecified"
+        );
+        assert_eq!(head(&fixture.repo), before);
+        assert_eq!(git(&fixture.repo, &["diff", "--cached"]), before_index);
+        assert_eq!(git(&fixture.repo, &["remote"]), "");
+        assert!(!fixture.store.join(".git").exists());
+    }
+    let linked = fixture._dir.path().join("linked");
+    git(
+        &fixture.repo,
+        &["worktree", "add", "-b", "linked", linked.to_str().unwrap()],
+    );
+    assert_eq!(
+        git(
+            &linked,
+            &["config", "--get", "merge.hotsheet-ticket.driver"]
+        ),
+        existing_driver
+    );
+    assert_eq!(
+        git(
+            &linked,
+            &["config", "--get", "merge.hotsheet-roster.driver"]
+        ),
+        git(
+            &fixture.repo,
+            &["config", "--get", "merge.hotsheet-roster.driver"]
+        )
+    );
+    assert_eq!(
+        git(
+            &linked,
+            &["check-attr", "merge", "--", "tickets/people.json"]
+        ),
+        "tickets/people.json: merge: hotsheet-roster"
+    );
+    assert_user_paths_untouched(&fixture.repo);
 }
 
 #[test]
@@ -350,6 +482,10 @@ fn hs2_v6jebr_bootstrap_on_an_unborn_designated_root_commits_only_the_store() {
         ))
         .stdout(predicate::str::contains(
             "managed by the enclosing repository",
+        ))
+        .stdout(predicate::str::contains("entire outgoing history"))
+        .stdout(predicate::str::contains(
+            "merge.hotsheet-ticket.driver and merge.hotsheet-roster.driver",
         ));
     let first = head(&fixture.repo).expect("the scoped initial commit");
     assert_commits_only_store_paths(&fixture.repo, None);

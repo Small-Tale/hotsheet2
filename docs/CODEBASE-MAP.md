@@ -2130,6 +2130,9 @@ checkout link and durable recovery; CLI `github-connect` and `github-recover`, p
 authenticated provider routes, use it. Provider-aware checkout add/default/locator
 and whole register/open operations guard affected records under one provider owner.
 HTTP project open validates without maintenance, admits links, then hosts Git stores.
+CLI `link_store` in `hotsheet-cli/src/lib.rs` registers repository-local ticket and
+roster merge drivers for an admitted Git store. `dispatch/store.rs` explains
+designated-root publication through the enclosing repository (HS2-X76TFB).
 The web fresh sign-in marks derived endpoint intent as inferred. HS2-P5SZGV tracks
 non-GitHub rename compatibility separately.
 

@@ -48,6 +48,7 @@ export type TicketSourceScenario =
   | 'editing'
   | 'editing-shared'
   | 'editing-git'
+  | 'editing-designated'
   | 'removing'
   | 'busy'
   | 'remote';
@@ -75,20 +76,20 @@ export function resetTicketSourceSetupDemo(root?: ParentNode): void {
 export function TicketSourceSetupDialogDemo() {
   const scenario = ticketSourceScenario.value,
     editing = ['editing', 'editing-shared', 'removing', 'busy'].includes(scenario),
-    // HS2-8QJ6W3: a Git source's editor, with its ticket prefix.
-    gitSource =
-      scenario === 'editing-git'
-        ? {
-            connectionId: 'git-demo',
-            name: 'HS2 git tickets',
-            provider: 'git',
-            capabilities: { native_store: true },
-            locator: '/work/demo.hs2',
-            default: true,
-            color: '#3b82f6',
-            ticketPrefix: 'HS2',
-          }
-        : undefined,
+    // HS2-8QJ6W3, HS2-X76TFB: standalone and designated Git source locations.
+    editingGit = scenario === 'editing-git' || scenario === 'editing-designated',
+    gitSource = editingGit
+      ? {
+          connectionId: 'git-demo',
+          name: 'HS2 git tickets',
+          provider: 'git',
+          capabilities: { native_store: true },
+          locator: scenario === 'editing-designated' ? '/work/demo/tickets' : '/work/demo.hs2',
+          default: true,
+          color: '#3b82f6',
+          ticketPrefix: 'HS2',
+        }
+      : undefined,
     connection = {
       id: 'github-main',
       provider: 'github',
@@ -114,7 +115,7 @@ export function TicketSourceSetupDialogDemo() {
         <TicketSourceSetupDialog
           project={{ id: 'demo', root: '/work/demo', name: 'Demo project', stores: [], needsTicketSetup: true }}
           providerKind={
-            scenario === 'root' || scenario === 'remote' || scenario === 'editing-git'
+            scenario === 'root' || scenario === 'remote' || editingGit
               ? undefined
               : scenario === 'jira-account'
                 ? 'jira'

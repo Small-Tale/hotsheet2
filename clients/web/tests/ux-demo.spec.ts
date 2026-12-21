@@ -347,6 +347,8 @@ test('previews every ticket-source dialog state at wide and narrow widths (HS2-7
       ['authorized-existing-default', 'Signed in to GitHub.'],
       ['editing', 'Save changes'],
       ['editing-shared', 'Also used by marketing-site.'],
+      ['editing-git', 'entire outgoing history'],
+      ['editing-designated', 'entire outgoing history'],
       ['removing', 'Remove Product issues from Demo project?'],
       ['busy', 'Saving…'],
       ['remote', 'Back up this ticket repository'],
@@ -357,6 +359,11 @@ test('previews every ticket-source dialog state at wide and narrow widths (HS2-7
       }, value);
       await expect(dialog).toHaveAttribute('data-preview-scenario', value);
       await expect(dialog).toContainText(expected);
+      if (value === 'editing-git' || value === 'editing-designated') {
+        await expect(dialog.getByRole('textbox', { name: 'Location' })).toHaveValue(
+          value === 'editing-designated' ? '/work/demo/tickets' : '/work/demo.hs2',
+        );
+      }
       if (value === 'editing') {
         await expect(dialog.locator('input[name="attachment-repo"]')).toHaveJSProperty(
           'value',

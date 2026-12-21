@@ -109,7 +109,10 @@ A project references multiple stores because (per the ticket):
   of `<store>/.git`: re-running `init` on a designated root never nests a repository, and
   every commit Hot Sheet makes there stages and records only the store's own paths,
   leaving the user's other staged changes, branch, and remotes alone (HS2-V6JEBR,
-  docs/04 "Git ownership on init and recovery").
+  docs/04 "Git ownership on init and recovery"). A designated root is published through
+  its enclosing repository’s normal branch workflow after reviewing the entire outgoing
+  history. A standalone ticket repository is the option for independent publication
+  (HS2-X76TFB).
 - Only an owned or designated store is admitted as a ticket source: linking, checkout
   sources, server hosting, the MCP backend, and Git providers all refuse any other layout
   with the same recovery step. The machine bootstrap anchor
@@ -810,7 +813,13 @@ conflict's next step names the registration.
 A command invoking `hotsheet-migrate` reports `merge_driver: missing` in text
 and JSON. A sync or `doctor` repairs that registration with `hotsheet-cli`
 (HS2-TGPE3J). A store can configure another valid merge command, and Git invokes
-it when a merge needs it.
+it when a merge needs it. Store init, link and repair describe the repository-local
+`merge.hotsheet-ticket.name`, `merge.hotsheet-ticket.driver`,
+`merge.hotsheet-roster.name`, and `merge.hotsheet-roster.driver` settings. Linked
+worktrees share these settings. Registration preserves unrelated Git configuration
+and an existing valid driver command. Publishing a designated root belongs to the
+enclosing repository’s normal branch workflow, which reviews the entire outgoing
+history. Publishing never registers the drivers (HS2-X76TFB).
 
 **The people roster has its own driver (HS2-WWH6Q3).** The committed `people.json`
 ([10](10-assignment-and-collaboration.md) §10.2) is registered the same two ways as

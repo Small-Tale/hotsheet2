@@ -640,6 +640,30 @@ describe('ticket source surfaces', () => {
     expect(recovered).toContain('The former repository identity could not be verified.');
   });
 
+  it('HS2-X76TFB explains the enclosing repository publication and local relink drivers in the Git editor', () => {
+    const source = {
+      connectionId: 'git-local',
+      name: 'HS2 git tickets',
+      provider: 'git',
+      locator: '/work/demo/tickets',
+      default: true,
+    };
+    const markup = String(
+      TicketSourceSetupDialog({
+        project: { root: '/work/demo', name: 'Demo', stores: [source.locator] },
+        providerConnections: [],
+        editingProviderId: source.connectionId,
+        editingGitSource: source,
+        navigation: 'none',
+      }),
+    );
+    expect(markup).toContain('entire outgoing history');
+    expect(markup).toContain('publish through its normal branch workflow');
+    expect(markup).toContain('standalone ticket repository can be backed up independently');
+    expect(markup).toContain('Relinking registers the local ticket and roster merge drivers');
+    expect(markup).toContain('name="git-store-path"');
+  });
+
   it('edits a git source ticket prefix that saves on commit, only for a readable store (HS2-8QJ6W3)', () => {
     const source = {
       connectionId: 'git-local',
