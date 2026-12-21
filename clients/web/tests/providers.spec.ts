@@ -32173,30 +32173,31 @@ test('HS2-MW1QXE aligns AI Allowances card text with the Storage cards on Host S
   const storage = pager.locator('[data-host-hardware="disk"]');
   await expect(allowances.locator('[data-allowance-provider]').first()).toBeVisible();
   await expect(storage.locator('[data-storage-name]').first()).toBeVisible();
-  const edges = async () => {
-    const storageEdges = await storage.locator('[data-storage-name]').evaluateAll((names) =>
-      names.map((name) => {
+  // HS2-JW3MQW: both card groups share the sliding sidebar; measure their text edges in one frame.
+  const edges = () =>
+    pager.evaluate((node) => {
+      const storageEdges = [...node.querySelectorAll('[data-host-hardware="disk"] [data-storage-name]')].map((name) => {
         const card = name.closest('[role="region"]')!;
         const free = card.querySelector('.host-stats-page__capacity > :last-child')!;
         return { left: name.getBoundingClientRect().left, right: free.getBoundingClientRect().right };
-      }),
-    );
-    const allowanceEdges = await allowances.locator('[data-allowance-provider]').evaluateAll((cards) =>
-      cards.map((card) => {
-        const name = card.querySelector('strong')!.getBoundingClientRect();
-        const values = [...card.querySelectorAll('[data-allowance-value], [data-allowance-when]')].map(
-          (element) => element.getBoundingClientRect().right,
-        );
-        return { left: name.left, right: Math.max(...values) };
-      }),
-    );
-    return { storageEdges, allowanceEdges };
-  };
+      });
+      const allowanceEdges = [...node.querySelectorAll('[data-host-allowances] [data-allowance-provider]')].map(
+        (card) => {
+          const name = card.querySelector('strong')!.getBoundingClientRect();
+          const values = [...card.querySelectorAll('[data-allowance-value], [data-allowance-when]')].map(
+            (element) => element.getBoundingClientRect().right,
+          );
+          return { left: name.left, right: Math.max(...values) };
+        },
+      );
+      return { storageEdges, allowanceEdges };
+    });
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const [step, width] of [1440, 1024, 390, 1440].entries()) {
       // Tall enough that the allowance and storage cards show together in each capture.
       await showProjectSidebarAt(page, width, 1500);
+      await expectProjectSidebarLayout(page, true);
       await allowances.scrollIntoViewIfNeeded();
       await expect(storage.locator('[data-storage-name]').first()).toBeInViewport();
       const { storageEdges, allowanceEdges } = await edges();
