@@ -6,6 +6,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { ClaimBackendList } from '../src/claim-backends-response-schema';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { resizeToLayout } from './viewport-layout';
 
 /**
  * HS2-VXGJTD: Project Settings › Claim backends on a real isolated server. Add Backend… writes the
@@ -55,9 +56,24 @@ async function openProject(page: Page, server: Server) {
  * both bordered edges share one column at every width.
  */
 async function expectBindButtonsOnCardEdge(region: Locator) {
-  const card = await region.getByRole('group', { name: 'Claim Bindings' }).boundingBox();
-  const bind = await region.getByRole('button', { name: 'Bind Namespace…' }).boundingBox();
-  const source = await region.getByRole('button', { name: 'Bind Source…' }).boundingBox();
+  await expect(region.getByRole('group', { name: 'Claim Bindings', exact: true })).toBeVisible();
+  await expect(region.getByRole('button', { name: 'Bind Namespace…', exact: true })).toBeVisible();
+  await expect(region.getByRole('button', { name: 'Bind Source…', exact: true })).toBeVisible();
+  // HS2-04NBK0: on desktop return the rails can restore a frame after data-mobile changes,
+  // moving all three edges 32px together. Sample their geometry in the same layout frame.
+  const { card, bind, source } = await region.evaluate((node) => {
+    const box = (selector: string) => {
+      const elements = node.querySelectorAll(selector);
+      if (elements.length !== 1) return null;
+      const rect = elements[0]!.getBoundingClientRect();
+      return rect.width && rect.height ? { x: rect.x, width: rect.width } : null;
+    };
+    return {
+      card: box('[role="group"][aria-label="Claim Bindings"]'),
+      bind: box('button[data-action="bind-claim-namespace"]'),
+      source: box('button[data-action="bind-claim-source"]'),
+    };
+  });
   expect(card && bind && source).toBeTruthy();
   if (!card || !bind || !source) return;
   expect(Math.abs(bind.x - card.x)).toBeLessThanOrEqual(0.5);
@@ -182,10 +198,12 @@ test('HS2-VXGJTD Settings › Claim backends adds, binds, tests, refuses and rem
     await shot('bound-1440');
     await test.step('HS2-HYFS7V Bind buttons sit on the Claim Bindings card edge, wide → narrow → wide', async () => {
       await expectBindButtonsOnCardEdge(region);
-      await page.setViewportSize({ width: 390, height: 844 });
+      await resizeToLayout(page, { width: 390, height: 844 });
       await expectBindButtonsOnCardEdge(region);
-      await page.setViewportSize({ width: 1440, height: 1000 });
+      await shot('bound-390');
+      await resizeToLayout(page, { width: 1440, height: 1000 });
       await expectBindButtonsOnCardEdge(region);
+      await shot('bound-return-1440');
     });
 
     const menu = async (name: string, item: string) => {
