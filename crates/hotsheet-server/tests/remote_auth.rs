@@ -1424,6 +1424,18 @@ async fn next_event(socket: &mut SyncSocket) -> Value {
     }
 }
 
+/// HS2-7ZX3AC: the `latest` messages a socket sends until `done` holds for all read so far.
+/// Each read keeps [`next_event`]'s bound.
+async fn latest_until(socket: &mut SyncSocket, done: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+    let mut messages = Vec::new();
+    while !done(&messages) {
+        let message = next_event(socket).await;
+        assert_eq!(message["type"], "latest", "{message}");
+        messages.push(message);
+    }
+    messages
+}
+
 /// The host channel's latest values one remote session's poll returns for `topics`.
 async fn host_latest_as(router: &axum::Router, cookie: &str, topics: &[&str]) -> Vec<Value> {
     let query = topics
@@ -1516,42 +1528,96 @@ async fn hs2_c47c43_host_latest_values_name_the_ring_and_withhold_pairing_reques
     );
     assert_eq!(status(&router, patched).await, StatusCode::OK);
 
-    // Each socket reads until the grants change made after the pairing request.
-    let mut seen = Vec::new();
-    for socket in &mut sockets {
-        let mut messages = Vec::new();
-        loop {
-            let message = next_event(socket).await;
-            assert_eq!(message["type"], "latest", "{message}");
-            let fresh = message["data"]["cursor"].as_u64().unwrap() > before;
-            let grants = message["data"]["kind"] == "browser_grants";
-            messages.push(message);
-            if fresh && grants {
-                break;
-            }
-        }
-        seen.push(messages);
-    }
+    // HS2-7ZX3AC: latest values are per topic. One wake sends every changed topic in topic
+    // order, so a slow socket can get `browser_grants` before the earlier pairing request.
+    // The manager reads until it has both fresh kinds, in either order.
+    let after = |message: &Value, kind: &str, cursor: u64| {
+        message["data"]["kind"] == kind && message["data"]["cursor"].as_u64().unwrap() > cursor
+    };
+    let mut reader_socket = sockets.pop().unwrap();
+    let mut admin_socket = sockets.pop().unwrap();
+    let admin_seen = latest_until(&mut admin_socket, |messages| {
+        ["pairing_requests", "browser_grants"]
+            .iter()
+            .all(|kind| messages.iter().any(|message| after(message, kind, before)))
+    })
+    .await;
+    // The read-only session reads to the fresh grants. A grants change made after it was
+    // seen comes in a later delta, so anything the first delta carried (a leaked pairing
+    // request sorts after the grants) arrives before it.
+    let mut reader_seen = latest_until(&mut reader_socket, |messages| {
+        messages
+            .iter()
+            .any(|message| after(message, "browser_grants", before))
+    })
+    .await;
+    let first_grants = reader_seen.last().unwrap()["data"]["cursor"]
+        .as_u64()
+        .unwrap();
+    // A third device, paired (one more pairing request) and then regranted: a grants change
+    // that touches neither session watched here.
+    let (_, _, laptop) = paired(&router, "Synthetic laptop", json!({"role": "read_only"})).await;
+    let laptop_path = format!(
+        "/remote-auth/owner/devices/{}",
+        laptop["id"].as_str().unwrap()
+    );
+    let regranted = request(
+        "PATCH",
+        &laptop_path,
+        Some(json!({"role": "read_write"})),
+        None,
+        None,
+        true,
+    );
+    assert_eq!(status(&router, regranted).await, StatusCode::OK);
+    reader_seen.extend(
+        latest_until(&mut reader_socket, |messages| {
+            messages
+                .iter()
+                .any(|message| after(message, "browser_grants", first_grants))
+        })
+        .await,
+    );
     let kinds = |messages: &[Value]| {
         messages
             .iter()
             .map(|message| message["data"]["kind"].as_str().unwrap().to_owned())
             .collect::<Vec<_>>()
     };
-    let admin_pairing = seen[0]
+    let admin_pairing = admin_seen
         .iter()
-        .find(|message| {
-            message["data"]["kind"] == "pairing_requests"
-                && message["data"]["cursor"].as_u64().unwrap() > before
-        })
+        .find(|message| after(message, "pairing_requests", before))
         .expect("the manager follows pairing requests");
     assert_eq!(admin_pairing["topic"], "pairing_requests:");
     assert_eq!(admin_pairing["data"]["epoch"], epoch, "the ring's epoch");
-    assert_eq!(seen[1].last().unwrap()["data"]["epoch"], epoch);
+    assert_eq!(reader_seen.last().unwrap()["data"]["epoch"], epoch);
     assert!(
-        !kinds(&seen[1]).contains(&"pairing_requests".to_owned()),
-        "a read-only session never sees pairing requests: {:?}",
-        seen[1]
+        !kinds(&reader_seen).contains(&"pairing_requests".to_owned()),
+        "a read-only session never sees pairing requests: {reader_seen:?}"
+    );
+
+    // HS2-7ZX3AC: the reordering, deterministically: a new manager socket's first delta
+    // carries the current values in topic order, grants before pairing requests, and the
+    // manager still finds its pairing request.
+    let mut late = remote_socket(addr, "/rt/host/ws", &admin, &admin_csrf).await;
+    late.send(tokio_tungstenite::tungstenite::Message::Text(
+        json!({"type": "hello", "protocol": 1, "topics": topics})
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(next_event(&mut late).await["type"], "welcome");
+    let current = latest_until(&mut late, |messages| {
+        ["pairing_requests", "browser_grants"]
+            .iter()
+            .all(|kind| messages.iter().any(|message| after(message, kind, before)))
+    })
+    .await;
+    assert_eq!(
+        kinds(&current),
+        vec!["browser_grants".to_owned(), "pairing_requests".to_owned()],
+        "one delta lists latest values in topic order, not publish order"
     );
 
     // The long poll withholds them the same way.

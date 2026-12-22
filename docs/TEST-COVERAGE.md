@@ -539,7 +539,7 @@ waiting poll woken by a gated event.
 HS2-SY7XST: the legacy socket withheld private pairing events while advancing its cursor.
 HS2-WFNQKA removed that socket. `remote_auth.rs`
 `hs2_c47c43_host_latest_values_name_the_ring_and_withhold_pairing_requests` checks host-channel
-manager and reader WebSocket and poll values, with matching change-ring cursors for permitted values. `remote-change-cursor.spec.ts` pairs
+manager and reader WebSocket and poll values, with matching change-ring cursors for permitted values. It reads each socket by topic, not arrival order, since one delta lists latest values in topic order, and pins that order on a fresh socket (HS2-7ZX3AC). `remote-change-cursor.spec.ts` pairs
 a browser with a real Rust server and verifies two ticket changes arrive on one
 socket without replay or placeholder delivery. `change-stream-worker.test.ts`
 checked that a following genuine gap still reconnects and replays, until HS2-S17XGB removed the
