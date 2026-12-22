@@ -1331,10 +1331,22 @@ pub(crate) enum ObservedRegistry {
     Milestones,
 }
 
+/// One registry's last observed listing.
+#[derive(Debug)]
+struct ObservedListing {
+    listing: RegistryFingerprint,
+    /// HS2-F8SHC8: a starting monitor's prime took this listing and nobody announced it. A
+    /// hosted write can land between the monitor's registration and its prime, which runs on
+    /// the monitor's thread after a first Git-status read; the prime then absorbs the write, and
+    /// its route, comparing afterwards, found no move. A hosted write therefore still announces
+    /// a primed listing once.
+    primed: bool,
+}
+
 #[derive(Debug, Default)]
 struct RegistryBaselines {
-    groups: Option<RegistryFingerprint>,
-    milestones: Option<RegistryFingerprint>,
+    groups: Option<ObservedListing>,
+    milestones: Option<ObservedListing>,
 }
 
 /// HS2-D4QM8V: one registry observation per checkout, shared by this server's registry writes
@@ -1342,7 +1354,8 @@ struct RegistryBaselines {
 /// reads the listing and compares it with the last observed one under the same lock and
 /// announces only a move, so a hosted write is announced once: by its route, or by the
 /// monitor when it handled the file event first. Edits by other processes and pulls still
-/// move the listing and are announced by the monitor.
+/// move the listing and are announced by the monitor. A listing only a monitor's prime
+/// observed is still announced by the next hosted write (HS2-F8SHC8).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RegistryObservation(Arc<Mutex<RegistryBaselines>>);
 
@@ -1353,15 +1366,22 @@ impl RegistryObservation {
     fn prime(&self, root: &FsPath) {
         let mut baselines = self.0.lock_or_recover();
         if baselines.groups.is_none() {
-            baselines.groups = Some(group_registry_fingerprint(root));
+            baselines.groups = Some(ObservedListing {
+                listing: group_registry_fingerprint(root),
+                primed: true,
+            });
         }
         if baselines.milestones.is_none() {
-            baselines.milestones = Some(milestone_registry_fingerprint(root));
+            baselines.milestones = Some(ObservedListing {
+                listing: milestone_registry_fingerprint(root),
+                primed: true,
+            });
         }
     }
 
-    /// Announce `registry`'s change event for `checkout_id` when its listing at `root` moved
-    /// since the last observation (or none was taken yet). Returns whether it announced.
+    /// The monitor's comparison: announce `registry`'s change event for `checkout_id` when its
+    /// listing at `root` moved since the last observation (or none was taken yet). Returns
+    /// whether it announced.
     pub(crate) fn announce_if_moved(
         &self,
         registry: ObservedRegistry,
@@ -1369,6 +1389,32 @@ impl RegistryObservation {
         checkout_id: &str,
         events: &broadcast::Sender<ChangeEvent>,
         event_log: &Arc<Mutex<EventLog>>,
+    ) -> bool {
+        self.announce(registry, root, checkout_id, events, event_log, false)
+    }
+
+    /// A hosted write's comparison, after the write: like [`Self::announce_if_moved`], and also
+    /// announces a listing that only a monitor's prime observed, which may hold this very write
+    /// (HS2-F8SHC8). Returns whether it announced.
+    pub(crate) fn announce_hosted_write(
+        &self,
+        registry: ObservedRegistry,
+        root: &FsPath,
+        checkout_id: &str,
+        events: &broadcast::Sender<ChangeEvent>,
+        event_log: &Arc<Mutex<EventLog>>,
+    ) -> bool {
+        self.announce(registry, root, checkout_id, events, event_log, true)
+    }
+
+    fn announce(
+        &self,
+        registry: ObservedRegistry,
+        root: &FsPath,
+        checkout_id: &str,
+        events: &broadcast::Sender<ChangeEvent>,
+        event_log: &Arc<Mutex<EventLog>>,
+        hosted: bool,
     ) -> bool {
         let mut baselines = self.0.lock_or_recover();
         let (seen, next, event) = match registry {
@@ -1383,10 +1429,16 @@ impl RegistryObservation {
                 milestones_change_event(checkout_id),
             ),
         };
-        if seen.as_ref() == Some(&next) {
+        if seen
+            .as_ref()
+            .is_some_and(|seen| seen.listing == next && !(hosted && seen.primed))
+        {
             return false;
         }
-        *seen = Some(next);
+        *seen = Some(ObservedListing {
+            listing: next,
+            primed: false,
+        });
         // Still under the lock: whichever observer stored the listing is the one announcing it.
         emit_change(event_log, events, event);
         true
@@ -4657,7 +4709,7 @@ mod watcher_tests {
         );
 
         let hosted = |which: super::ObservedRegistry| {
-            registries.announce_if_moved(which, root, "checkout-d4qm8v", &events, &event_log)
+            registries.announce_hosted_write(which, root, "checkout-d4qm8v", &events, &event_log)
         };
         for (which, path, kind) in [
             (
@@ -4701,6 +4753,68 @@ mod watcher_tests {
                 [[""; 0]; 2],
                 "staging removed"
             );
+        }
+    }
+
+    /// HS2-F8SHC8: a monitor primes its registry observation on its own thread, after its first
+    /// Git-status read, so a hosted write can land between the monitor's registration and its
+    /// prime. The prime then absorbs the write; the route, comparing afterwards, must still
+    /// announce it, once, and the monitor stays silent for it. Later writes announce as before.
+    #[test]
+    fn hs2_f8shc8_a_write_absorbed_by_a_monitors_prime_is_announced_by_its_route() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (events, mut client) = tokio::sync::broadcast::channel(64);
+        let event_log = Arc::new(Mutex::new(EventLog::default()));
+        for (which, registry_dir, kind) in [
+            (
+                super::ObservedRegistry::Groups,
+                hotsheet_ticketing::groups::GROUP_REGISTRY_DIR,
+                "group_registry_changed",
+            ),
+            (
+                super::ObservedRegistry::Milestones,
+                hotsheet_ticketing::milestones::MILESTONE_REGISTRY_DIR,
+                "milestones_changed",
+            ),
+        ] {
+            let registry_dir = root.join(registry_dir);
+            std::fs::create_dir_all(&registry_dir).unwrap();
+            let entry = registry_dir.join("01ENTRYAAAAAAAAAAAAAAAAAAA.json");
+            let observation = super::RegistryObservation::default();
+            let monitor = || {
+                observation.announce_if_moved(which, root, "checkout-f8shc8", &events, &event_log)
+            };
+            let route = || {
+                observation.announce_hosted_write(
+                    which,
+                    root,
+                    "checkout-f8shc8",
+                    &events,
+                    &event_log,
+                )
+            };
+            // The route writes, the starting monitor primes, then the route compares.
+            std::fs::write(&entry, r#"{"name":"Synthetic before prime"}"#).unwrap();
+            observation.prime(root);
+            assert!(!monitor(), "{kind}: the monitor saw nothing new");
+            assert!(route(), "{kind}: the route announced its absorbed write");
+            assert!(!route(), "{kind}: once");
+            assert!(!monitor(), "{kind}: the monitor stays silent for it");
+
+            // A primed listing that already holds no hosted write still costs one announcement
+            // at most, and a later write announces as before.
+            std::fs::write(&entry, r#"{"name":"Synthetic after prime, longer"}"#).unwrap();
+            assert!(route(), "{kind}: a later hosted write");
+            assert!(!monitor(), "{kind}: its file event");
+            std::fs::write(&entry, r#"{"name":"Synthetic external edit, longest"}"#).unwrap();
+            assert!(monitor(), "{kind}: another process's edit");
+            assert!(!route(), "{kind}: already announced");
+
+            let announced = std::iter::from_fn(|| client.try_recv().ok())
+                .filter(|event| event.kind == kind && event.id == "checkout-f8shc8")
+                .count();
+            assert_eq!(announced, 3, "{kind}");
         }
     }
 

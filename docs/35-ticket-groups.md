@@ -543,6 +543,8 @@ registry count as registry-only commits for the push below.
   native watcher runs, and announces only a change. The routes and the watcher share one
   observation of that listing per checkout, so a write through the server is announced once:
   by its route, or by the watcher when it handled the file event first (HS2-D4QM8V). A
+  write that lands while a starting watcher primes the observation is still announced by
+  its route (HS2-F8SHC8). A
   checkout without a Git repository has no repository watcher, so only edits through the
   server reach its other clients. The web client rereads the group list on this event
   exactly as on `group_registry_sync`.

@@ -31,6 +31,8 @@ type Socket =
 struct Fixture {
     _dir: tempfile::TempDir,
     home: PathBuf,
+    /// The served state, for waiting on channel demand instead of sleeping.
+    state: AppState,
     router: axum::Router,
     addr: std::net::SocketAddr,
     /// Checkout A links the server's own store, checkout B a second store.
@@ -84,7 +86,7 @@ async fn fixture() -> Fixture {
     let router = app(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let served = app(state);
+    let served = app(state.clone());
     tokio::spawn(async move {
         axum::serve(
             listener,
@@ -96,6 +98,7 @@ async fn fixture() -> Fixture {
     Fixture {
         _dir: dir,
         home,
+        state,
         router,
         addr,
         a,
@@ -922,7 +925,8 @@ async fn rename_group(router: &axum::Router, checkout: &str, group: &str, to: &s
 /// HS2-TRRA7H: a group registry write reaches a checkout-scoped tickets long poll over real TCP,
 /// both ways the client can learn of it. A rename between the project's group read and the
 /// channel's handshake is inside the handshake's change-ring watermark, so only the ring replay
-/// carries it; a rename after the handshake wakes the waiting poll.
+/// carries it; a rename after the handshake reaches the client polling from the handshake's
+/// sequence, possibly after a `repository_changed` wake (HS2-F8SHC8).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hs2_trra7h_a_group_registry_write_reaches_the_scoped_long_poll_on_replay_and_live() {
     let fixture = fixture().await;
@@ -977,22 +981,68 @@ async fn hs2_trra7h_a_group_registry_write_reaches_the_scoped_long_poll_on_repla
     let cursor = replayed["cursor"].as_u64().unwrap();
     assert!(cursor > stamp && cursor <= watermark, "{gap}");
 
-    // A rename after the handshake wakes a scoped poll waiting from its sequence.
-    let waiting = format!(
-        "/rt/tickets/poll?protocol=1&topic=store:*&epoch={}&after={}&wait_ms=20000&{scope}",
-        handshake["epoch"].as_str().unwrap(),
-        handshake["seq"].as_u64().unwrap(),
-    );
-    let started = std::time::Instant::now();
-    let (live, ()) = tokio::join!(tcp_get(&fixture, &waiting), async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        rename_group(router, &fixture.a, &group, "Synthetic polish again").await;
-    });
-    assert!(started.elapsed() < Duration::from_secs(15), "{live}");
-    let changes = registry_changes(&live, &fixture.a);
-    assert_eq!(changes.len(), 1, "{live}");
+    // A rename after the handshake reaches a scoped poll waiting from its sequence. The
+    // fixture's checkouts ignore nothing, so the group file's writes also change Git status, and
+    // the scoped repository monitor may announce `repository_changed` after the handshake. That
+    // event legitimately ends a wait first (HS2-F8SHC8), so the client keeps polling from each
+    // reply's sequence until the rename arrives, as the web client does.
+    let epoch = handshake["epoch"].as_str().unwrap().to_owned();
+    let mut after = handshake["seq"].as_u64().unwrap();
+    let mut demand = fixture
+        .state
+        .realtime()
+        .subscribe_demand(hotsheet_server::realtime::ChannelName::Tickets);
+    demand.mark_unchanged();
+    let deadline = tokio::time::Instant::now() + BOUND;
+    let mut renamed = false;
+    let mut seen = Vec::new();
+    let changes = loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        assert!(
+            !left.is_zero(),
+            "no registry change after {after}: {seen:?}"
+        );
+        let waiting = format!(
+            "/rt/tickets/poll?protocol=1&topic=store:*&epoch={epoch}&after={after}&wait_ms={}&{scope}",
+            left.as_millis()
+        );
+        let live = if renamed {
+            tcp_get(&fixture, &waiting).await
+        } else {
+            // The poll touches the channel's demand before it reads its delta, so a rename after
+            // that touch either wakes the waiting poll or is in its first read.
+            let (live, ()) = tokio::join!(tcp_get(&fixture, &waiting), async {
+                tokio::time::timeout(BOUND, demand.changed())
+                    .await
+                    .expect("the poll reached the channel")
+                    .unwrap();
+                rename_group(router, &fixture.a, &group, "Synthetic polish again").await;
+            });
+            renamed = true;
+            live
+        };
+        assert_eq!(live["reset"], false, "{live}");
+        for event in live["events"].as_array().unwrap() {
+            let data = &event["data"];
+            assert!(
+                data["kind"] == "group_registry_changed"
+                    || (data["kind"] == "repository_changed" && data["id"] == fixture.a.as_str()),
+                "only checkout A's repository change may precede the rename: {live}"
+            );
+        }
+        let changes: Vec<Value> = registry_changes(&live, &fixture.a)
+            .into_iter()
+            .cloned()
+            .collect();
+        after = live["seq"].as_u64().unwrap();
+        seen.push(live);
+        if !changes.is_empty() {
+            break changes;
+        }
+    };
+    assert_eq!(changes.len(), 1, "{seen:?}");
     assert!(
         changes[0]["data"]["cursor"].as_u64().unwrap() > watermark,
-        "{live}"
+        "{seen:?}"
     );
 }

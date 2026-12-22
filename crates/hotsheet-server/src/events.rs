@@ -537,7 +537,7 @@ impl AppState {
                     .map(|watch| watch.registries.clone())
             });
             if let Some(observed) = observed {
-                observed.announce_if_moved(
+                observed.announce_hosted_write(
                     registry,
                     checkout_root,
                     &checkout.id,
