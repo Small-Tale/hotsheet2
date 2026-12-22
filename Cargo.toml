@@ -26,6 +26,8 @@ members = [
     "crates/hotsheet-plugin-host",
     "crates/hotsheet-ticket-source-sdk",
 ]
+# HS2-C9PNCK: patched third-party crates are dependencies, not workspace members.
+exclude = ["third_party/libdav1d-sys"]
 
 [workspace.package]
 edition = "2024"
@@ -147,3 +149,12 @@ hotsheet-plugin-host = { path = "crates/hotsheet-plugin-host" }
 # HS2-ST2AT9 also relies on this: exact package approval hashes whole installed binaries.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# HS2-C9PNCK: the published libdav1d-sys 0.7.1 crate (dav1d 1.4.3) with upstream dav1d a34e0685
+# applied to `vendor/include/compat/msvc/stdatomic.h`. MSVC 14.52 rejects `__has_include_next`
+# in an #if even after a false `defined(__clang__) &&` (C7780), so every local and CI x64 Windows
+# build of the vendored dav1d needs that fallback. No libdav1d-sys release vendors dav1d 1.5.5,
+# the first tag with the fix (0.8.0 vendors 1.5.4). Everything else is byte-identical to the
+# crates.io tarball. Drop this patch once libavif-sys depends on a release that carries it.
+[patch.crates-io]
+libdav1d-sys = { path = "third_party/libdav1d-sys" }

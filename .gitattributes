@@ -3,3 +3,6 @@
 # HS2-GY4938: vendored upstream patches keep their diff context lines byte-exact (a blank
 # context line is a single space), so the staged whitespace check must not reject them.
 .github/vcpkg-ports/**/*.patch -whitespace
+# HS2-C9PNCK: the patched libdav1d-sys crate keeps the published tarball byte-exact, upstream
+# trailing whitespace included, so the staged whitespace check must not reject it.
+third_party/** -whitespace

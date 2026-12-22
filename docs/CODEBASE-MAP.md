@@ -874,6 +874,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/components/*.css     #   Production styles exercised unchanged by /ux-demo and the real app
     tests/ux-demo.spec.ts    #   Real-browser catalog/component contracts
   clients/macos-screensaver/ # macOS screen saver bundle (HS2-MZM988, docs/34 §34.12): Sources/HotSheetSaverView.swift (snapshot watcher, WebKit page and native presentation), Sources/SaverPresentation.swift (lifecycle and capture coalescing, HS2-5MV3PJ), Resources/standby/index.html, Info.plist, build.sh (universal ad hoc signed `HotSheet.saver`), Harness/ and check.sh (headless and hosted checks)
+  third_party/libdav1d-sys/ # `[patch.crates-io]` copy of the published libdav1d-sys 0.7.1 crate (vendored dav1d 1.4.3) with upstream dav1d a34e0685 applied to `vendor/include/compat/msvc/stdatomic.h`, so local and CI MSVC 14.52 builds avoid C7780; excluded from the workspace (HS2-C9PNCK, HS2-ZW0PVE; tests: platform-matrix.test.mjs)
   crates/
     test-support/first_launch.rs # not a crate: integration tests include it by #[path]; launches a fresh or copied binary once before any timed window (macOS first-launch assessment, HS2-04D6DW); Node twin is clients/web/scripts/first-launch.mjs
     test-support/workspace_bin.rs # not a crate: the only way integration tests locate workspace binaries; per-build snapshot of private copies (APFS clones) of the profile's executables, built by exactly one process under test-bin-snapshots/.lock so a concurrent Cargo command's uplift cannot remove them mid-test (HS2-4TCTEW; pinned by hotsheet-cli/tests/workspace_bin_policy.rs)
@@ -1375,7 +1376,6 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   .github/scripts/with-secret-service.sh # Disposable headless Linux Secret Service and smoke probe around CI Rust/browser test commands (HS2-1S4QEX)
   .github/fontconfig/fonts.conf # browser-full shards pin system-ui/sans-serif to Liberation Sans (HS2-6H4M85)
   .github/playwright-shard-timings.json # Generated median first-attempt ms per Playwright test ID that balances the six browser-full shards; refresh per docs/29 (HS2-ZZ17V8)
-  .github/msvc/has-include-next-fallback.h # Forced-include C fallback for MSVC 14.52's C7780 on the vendored libdav1d-sys dav1d in x64 Windows Platforms jobs (HS2-ZW0PVE; tests: platform-matrix.test.mjs)
   .github/vcpkg-ports/dav1d/ # Overlay of vcpkg's fixed dav1d port (MSVC 14.52 compat-header patch vendored) for every Windows Platforms job's AVIF decoder install (HS2-GY4938; tests: platform-matrix.test.mjs)
   .github/workflows/ci-quick.yml # `CI quick` (HS2-WKEN4X): per-push cheap jobs on main via `ci.yml` `workflow_call` `quick: true`; cadence job (`scripts/ci-cadence.mjs`) dispatches full `CI` at most every 2h; 2-hourly schedule; never a gate
   .github/workflows/platforms.yml # `Platforms`: daily/manual/workflow_call full suite per target (Linux x86_64/arm64, Windows x86_64/arm64, macOS arm64) + `tauri-<target>` desktop shell fmt, `cargo lint-desktop` clippy (HS2-H37V5P), tests and unsigned build; never per commit, never a ci-gate run (HS2-31RGRK)

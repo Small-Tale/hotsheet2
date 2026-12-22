@@ -427,21 +427,30 @@ test('HS2-GY4938 installs dav1d from the pinned overlay port with the MSVC 14.52
   assert.match(patch, /\+#ifndef __has_include_next\n\+#define __has_include_next\(x\) 0\n\+#endif/);
 });
 
-test('HS2-ZW0PVE force-includes the __has_include_next fallback into x64 Windows C builds', ROOT_TEST_OPTIONS, () => {
+test('HS2-C9PNCK every build gets the patched libdav1d-sys, so Windows CI forces no include', ROOT_TEST_OPTIONS, () => {
+  // HS2-ZW0PVE: MSVC 14.52 rejects the vendored dav1d 1.4.3 compat stdatomic.h (C7780). The fix
+  // lives in the patched crate every local and CI build uses, not in a CI-only CFLAGS step.
   for (const job of [
     workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:')),
     workflow.slice(workflow.indexOf('\n  tauri:')),
   ]) {
     const avif = job.indexOf('Install the AVIF decoder for the native build (Windows)');
+    assert.ok(avif > 0);
     const step = job.slice(avif, job.indexOf('- name:', avif + 1));
-    assert.match(step, /if \(\$env:TRIPLET -like 'x64-\*'\) \{/);
-    // MSYS path conversion in the Git Bash steps mangles a leading `/` and a `:/` (run 44549602429).
-    assert.match(step, /'\.github\\msvc\\has-include-next-fallback\.h'/);
-    assert.match(step, /"CFLAGS=-FI\$fallback" >> \$env:GITHUB_ENV/);
-    assert.doesNotMatch(step, /CFLAGS=\/FI|has-include-next-fallback\.h'\) -replace/);
+    assert.doesNotMatch(step, /CFLAGS|has-include-next-fallback/);
   }
-  const header = readFileSync(new URL('../.github/msvc/has-include-next-fallback.h', import.meta.url), 'utf8');
-  assert.match(header, /#ifndef __has_include_next\n#define __has_include_next\(x\) 0\n#endif/);
+  assert.doesNotMatch(workflow, /has-include-next-fallback|CFLAGS=-FI/);
+  assert.equal(existsSync(new URL('../.github/msvc/has-include-next-fallback.h', import.meta.url)), false);
+  const manifest = readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8');
+  assert.match(manifest, /\n\[patch\.crates-io\]\nlibdav1d-sys = \{ path = "third_party\/libdav1d-sys" \}\n/);
+  assert.match(manifest, /\nexclude = \["third_party\/libdav1d-sys"\]\n/);
+  const patched = new URL('../third_party/libdav1d-sys/', import.meta.url);
+  assert.match(readFileSync(new URL('Cargo.toml', patched), 'utf8'), /\nversion = "0\.7\.1\+libdav1d\.1\.4\.3"\n/);
+  // Upstream dav1d a34e0685, which first ships in dav1d 1.5.5, before the guarded include_next.
+  assert.match(
+    readFileSync(new URL('vendor/include/compat/msvc/stdatomic.h', patched), 'utf8'),
+    /#ifndef __has_include_next\n#define __has_include_next\(x\) 0\n#endif\n\n#if defined\(__clang__\) && __has_include_next\(<stdatomic\.h>\)/,
+  );
 });
 
 test('HS2-XW91TJ selects a verified ARM64 assembler for aws-lc-sys', ROOT_TEST_OPTIONS, () => {

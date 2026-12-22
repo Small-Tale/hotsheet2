@@ -658,6 +658,9 @@ test('HS2-FXF07C Rust lint suppressions carry a reason with a ticket slug and st
   const unreasoned = [];
   const overCap = [];
   for (const file of trackedFiles('*.rs')) {
+    // HS2-C9PNCK: a patched crates.io crate under third_party/ stays byte-identical to its
+    // published tarball (one upstream fix aside), so its own lint attributes are upstream's.
+    if (file.startsWith('third_party/')) continue;
     const text = trackedText(file);
     if (text === null) continue;
     const suppressions = rustSuppressions(text);

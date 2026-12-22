@@ -209,15 +209,9 @@ jobs:
           "PKG_CONFIG=$pkgconf" >> $env:GITHUB_ENV
           "PKG_CONFIG_PATH=$pkgconfig" >> $env:GITHUB_ENV
           "CC=cl" >> $env:GITHUB_ENV
-          # HS2-ZW0PVE: MSVC 14.52 rejects the compat stdatomic.h of the dav1d that libdav1d-sys
-          # vendors and builds with cl here; force-include upstream's fallback. ARM64 builds it
-          # with clang-cl (HS2-HK3RMC), which never uses that header. Git Bash runs the Rust steps
-          # and its MSYS conversion rewrites a value with a leading `/` or a `:/` (run 44549602429),
-          # so use cl's `-FI` spelling and a backslash path, which it leaves alone.
-          if ($env:TRIPLET -like 'x64-*') {
-            $fallback = [System.IO.Path]::GetFullPath((Join-Path $env:GITHUB_WORKSPACE '.github\msvc\has-include-next-fallback.h'))
-            "CFLAGS=-FI$fallback" >> $env:GITHUB_ENV
-          }
+          # HS2-C9PNCK: the vendored dav1d that libdav1d-sys builds with cl here carries upstream's
+          # MSVC 14.52 compat-header fix in the patched crate (`third_party/libdav1d-sys`), so no
+          # forced include is needed; local Windows builds get the same source.
 
       - name: Install gas-preprocessor for MSVC ARM assembly (Windows arm64)
         if: matrix.os == 'windows' && matrix.arch == 'arm64'
@@ -755,15 +749,9 @@ jobs:
           "PKG_CONFIG=$(Join-Path $installed "$env:HOST_TRIPLET/tools/pkgconf/pkgconf.exe")" >> $env:GITHUB_ENV
           "PKG_CONFIG_PATH=$(Join-Path $installed "$env:TRIPLET/lib/pkgconfig")" >> $env:GITHUB_ENV
           "CC=cl" >> $env:GITHUB_ENV
-          # HS2-ZW0PVE: MSVC 14.52 rejects the compat stdatomic.h of the dav1d that libdav1d-sys
-          # vendors and builds with cl here; force-include upstream's fallback. ARM64 builds it
-          # with clang-cl (HS2-HK3RMC), which never uses that header. Git Bash runs the Rust steps
-          # and its MSYS conversion rewrites a value with a leading `/` or a `:/` (run 44549602429),
-          # so use cl's `-FI` spelling and a backslash path, which it leaves alone.
-          if ($env:TRIPLET -like 'x64-*') {
-            $fallback = [System.IO.Path]::GetFullPath((Join-Path $env:GITHUB_WORKSPACE '.github\msvc\has-include-next-fallback.h'))
-            "CFLAGS=-FI$fallback" >> $env:GITHUB_ENV
-          }
+          # HS2-C9PNCK: the vendored dav1d that libdav1d-sys builds with cl here carries upstream's
+          # MSVC 14.52 compat-header fix in the patched crate (`third_party/libdav1d-sys`), so no
+          # forced include is needed; local Windows builds get the same source.
 
       - name: Install gas-preprocessor for MSVC ARM assembly (Windows arm64)
         if: matrix.os == 'windows' && matrix.arch == 'arm64'

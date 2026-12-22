@@ -2382,8 +2382,6 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 [[package]]
 name = "libdav1d-sys"
 version = "0.7.1+libdav1d.1.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d875e9669d116a603412a126de599b7bf47789a365b79fcf461fbf9c18d141f"
 dependencies = [
  "libc",
 ]

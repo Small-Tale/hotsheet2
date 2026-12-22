@@ -14,7 +14,6 @@
     ".github/actions/install-linux-avif-build-dependencies/action.yml": ["platform-matrix"],
     ".github/actions/install-platforms-playwright/action.yml": ["platform-matrix"],
     ".github/actions/pin-linux-browser-font/action.yml": ["platform-matrix"],
-    ".github/msvc/has-include-next-fallback.h": ["platform-matrix"],
     ".github/scripts/apt-install-retry.sh": ["platform-matrix"],
     ".github/scripts/free-runner-disk.sh": ["platform-matrix"],
     ".github/scripts/free-rust-test-output.sh": ["platform-matrix"],
@@ -28,7 +27,7 @@
     ".github/workflows/platforms.yml": ["browser-engines", "platform-failure-report", "platform-matrix", "windows-crt-directives", "windows-crt-link-correlation"],
     ".github/workflows/release.yml": ["platform-matrix", "release-workflow"],
     "Cargo.lock": ["release-version"],
-    "Cargo.toml": ["release-version"],
+    "Cargo.toml": ["platform-matrix", "release-version"],
     "clients/web/package-lock.json": ["release-version"],
     "clients/web/package.json": ["browser-engines", "installed-dependencies", "platform-matrix", "release-version"],
     "clients/web/playwright.config.ts": ["browser-engines"],
@@ -78,6 +77,8 @@
     "scripts/ci-failure-parse.test.mjs": ["ci-failure-parse", "script-test-temp-cleanup"],
     "scripts/fixtures/ci-failure-attribution/attempt-1.log": ["ci-failure-attribution", "ci-failure-parse"],
     "scripts/fixtures/ci-failure-attribution/attempt-2.log": ["ci-failure-attribution", "ci-failure-parse"],
-    "scripts/fixtures/ci-failure-attribution/e2e.log": ["ci-failure-attribution"]
+    "scripts/fixtures/ci-failure-attribution/e2e.log": ["ci-failure-attribution"],
+    "third_party/libdav1d-sys/Cargo.toml": ["platform-matrix"],
+    "third_party/libdav1d-sys/vendor/include/compat/msvc/stdatomic.h": ["platform-matrix"]
   }
 }
