@@ -924,16 +924,19 @@ mod tests {
         );
         let moved = dir.path().join("moved");
         std::fs::rename(&clone, &moved).expect("a followed checkout can be renamed");
+        // The old watch still spells events with the old path; only the moved one counts.
+        drop(watches);
+        // `recorded` counts the checkout id "checkout", so the moved checkout keeps it.
         let moved_watches = CodeRefWatches::default();
-        moved_watches.follow("moved", &moved, &log, &events);
+        moved_watches.follow("checkout", &moved, &log, &events);
         wait_within(
             Duration::from_secs(120),
             "the moved checkout's watch",
-            || moved_watches.live("moved"),
+            || moved_watches.live("checkout"),
         );
         let before = recorded(&log);
         git(&moved, &["push", "-q", "origin", "main:refs/heads/handoff"]);
-        moved_watches.follow("moved", &moved, &log, &events);
+        moved_watches.follow("checkout", &moved, &log, &events);
         until(&log, before + 1, "the push from the moved checkout");
         std::fs::rename(&moved, &clone).expect("and renamed back");
     }
