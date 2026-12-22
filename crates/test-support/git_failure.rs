@@ -70,6 +70,12 @@ mod tests {
         assert!(report.contains("definitely-not-a-git-command"), "{report}");
         assert!(report.contains("directory exists: true"), "{report}");
         assert!(report.contains(".git exists: false"), "{report}");
+        // HS2-0KW12M: the status is the platform's own rendering (`exit status: 1` on Unix,
+        // `exit code: 1` on Windows) of git's exit code 1.
+        let status = failed.as_ref().unwrap().status;
+        assert_eq!(status.code(), Some(1), "{report}");
+        assert!(report.contains(&format!("status: {status}\n")), "{report}");
+        #[cfg(unix)]
         assert!(report.contains("status: exit status: 1"), "{report}");
         // git's own complaint, verbatim, reaches the report.
         let stderr = String::from_utf8_lossy(&failed.as_ref().unwrap().stderr).into_owned();
@@ -83,8 +89,25 @@ mod tests {
             .output();
         let report = describe(&["status"], &missing, &unstartable);
         assert!(report.contains("directory exists: false"), "{report}");
-        assert!(report.contains("kind: NotFound"), "{report}");
-        assert!(report.contains("errno: Some(2)"), "{report}");
+        // The operating system's reason reaches the report on every platform; Windows names
+        // a missing working directory with its own error code (HS2-0KW12M).
+        let error = unstartable
+            .as_ref()
+            .expect_err("git cannot start in a missing directory");
+        assert!(error.raw_os_error().is_some(), "{report}");
+        assert!(
+            report.contains(&format!(
+                "(kind: {:?}, errno: {:?})",
+                error.kind(),
+                error.raw_os_error()
+            )),
+            "{report}"
+        );
+        #[cfg(unix)]
+        {
+            assert!(report.contains("kind: NotFound"), "{report}");
+            assert!(report.contains("errno: Some(2)"), "{report}");
+        }
 
         let ok = hotsheet_ticketing::git::command()
             .arg("--version")
