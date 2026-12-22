@@ -201,6 +201,7 @@ mod tests {
     use crate::store::StoreMetadata;
     use hotsheet_model::{Ticket, derive_slug};
     use std::fs;
+    use std::io::Write as _;
 
     fn temp_store() -> (tempfile::TempDir, FsStore) {
         let dir = tempfile::tempdir().unwrap();
@@ -252,6 +253,25 @@ mod tests {
         corrupt.iter().map(|c| c.path.clone()).collect()
     }
 
+    /// Run `write`, an in-place rewrite of `path` that a zero-window cache must notice, and
+    /// require it to change the file's size (HS2-SXT5C6). [`Duration::ZERO`] trusts a file
+    /// as soon as it is written, so only a changed [`FileStamp`] reveals the rewrite. On
+    /// Windows a stamp is just size and modification time, and two writes inside one coarse
+    /// timestamp tick share an mtime. A same-size rewrite is the racy window's job:
+    /// `recently_modified_files_are_re_read_until_they_settle` covers it with the default
+    /// window and an unchanged mtime.
+    fn resized(path: &Path, write: impl FnOnce()) {
+        let before = fs::metadata(path).map(|metadata| metadata.len()).ok();
+        write();
+        let after = fs::metadata(path).unwrap().len();
+        assert_ne!(
+            before,
+            Some(after),
+            "a zero-window rewrite of {} must change its size",
+            path.display()
+        );
+    }
+
     #[test]
     fn a_file_becomes_corrupt_is_repaired_deleted_and_corrupt_again() {
         let (_dir, store) = temp_store();
@@ -269,7 +289,9 @@ mod tests {
         assert_eq!(cache.last_reads(), 0, "unchanged files are not re-read");
 
         // Healthy → corrupt: only the changed file is re-read.
-        plant(&store, &target.id, &broken(&target.id, &target.slug, 0));
+        resized(&target_path, || {
+            plant(&store, &target.id, &broken(&target.id, &target.slug, 1));
+        });
         let corrupt = scan(&mut cache, &store);
         assert_eq!(paths(&corrupt), std::slice::from_ref(&target_path));
         assert_eq!(corrupt[0].slug.as_deref(), Some(target.slug.as_str()));
@@ -282,12 +304,16 @@ mod tests {
         assert_eq!(cache.last_reads(), 0);
 
         // Corrupt → repaired.
-        store.write_ticket(&target).unwrap();
+        resized(&target_path, || {
+            store.write_ticket(&target).unwrap();
+        });
         assert!(scan(&mut cache, &store).is_empty());
         assert_eq!(cache.last_reads(), 1);
 
         // Corrupt again, then deleted, then corrupt again at the same path.
-        plant(&store, &target.id, &broken(&target.id, &target.slug, 3));
+        resized(&target_path, || {
+            plant(&store, &target.id, &broken(&target.id, &target.slug, 3));
+        });
         assert_eq!(
             paths(&scan(&mut cache, &store)),
             std::slice::from_ref(&target_path)
@@ -308,7 +334,7 @@ mod tests {
         let b = sample(ulid("3ZARZ3NDEKTSV4RRFFQ69G5FAV"));
         let c = ulid("7ZARZ3NDEKTSV4RRFFQ69G5FAV");
         store.write_ticket(&a).unwrap();
-        let b_path = plant(&store, &b.id, &broken(&b.id, &b.slug, 0));
+        let b_path = plant(&store, &b.id, &broken(&b.id, &b.slug, 2));
         assert_eq!(
             paths(&scan(&mut cache, &store)),
             std::slice::from_ref(&b_path)
@@ -316,8 +342,13 @@ mod tests {
 
         // A new corrupt file appears while another is repaired and a healthy one breaks.
         let c_path = plant(&store, &c, "not a ticket");
-        store.write_ticket(&b).unwrap();
-        let a_path = plant(&store, &a.id, &broken(&a.id, &a.slug, 1));
+        resized(&b_path, || {
+            store.write_ticket(&b).unwrap();
+        });
+        let a_path = store.ticket_path(&a.id);
+        resized(&a_path, || {
+            plant(&store, &a.id, &broken(&a.id, &a.slug, 1));
+        });
         assert_eq!(paths(&scan(&mut cache, &store)), [a_path, c_path.clone()]);
         assert_eq!(cache.last_reads(), 3);
 
@@ -341,13 +372,24 @@ mod tests {
         assert!(scan(&mut cache, &store).is_empty());
         assert_eq!(cache.last_reads(), 1);
 
-        // A same-size in-place rewrite inside the window is still detected.
+        // A same-size in-place rewrite inside the window is still detected, even when it
+        // keeps the modification time: on Windows the stamp is then identical, and only
+        // the racy window re-reads the file (HS2-SXT5C6).
         let path = store.ticket_path(&ticket.id);
         let original = fs::read_to_string(&path).unwrap();
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
         // Same bytes except the opening frontmatter fence, which no longer parses.
         let same_size = original.replacen("---", "+++", 1);
         assert_eq!(same_size.len(), original.len());
-        fs::write(&path, same_size).unwrap();
+        let file = fs::File::options()
+            .write(true)
+            .truncate(true)
+            .open(&path)
+            .unwrap();
+        (&file).write_all(same_size.as_bytes()).unwrap();
+        file.set_modified(modified).unwrap();
+        drop(file);
+        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
         assert_eq!(paths(&scan(&mut cache, &store)), [path]);
     }
 
