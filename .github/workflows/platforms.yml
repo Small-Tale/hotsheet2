@@ -290,8 +290,9 @@ jobs:
 
       # HS2-P9S2VT: the later suites never read clippy output, incremental caches or test
       # executables; the server and CLI rebuild reuses the dependency artifacts that stay.
-      - name: Reclaim Rust test build output (Linux)
-        if: ${{ !cancelled() && matrix.os == 'linux' }}
+      # HS2-M784BD: the Windows x64 runner otherwise fills its disk relinking the fixtures.
+      - name: Reclaim Rust test build output (Linux and Windows)
+        if: ${{ !cancelled() && (matrix.os == 'linux' || matrix.os == 'windows') }}
         run: bash .github/scripts/free-rust-test-output.sh
 
       # HS2-SFVWN5: the real Credential Manager round trip is ignored in unattended suites; the

@@ -561,7 +561,7 @@ test(
     assert.match(diagnostic, /tail -n \d+/, 'the diagnostic output stays bounded');
     // It must run before the reclaim step deletes the evidence.
     assert.ok(index('Rust tests') < index('Disk usage at failure'));
-    assert.ok(index('Disk usage at failure') < index('Reclaim Rust test build output (Linux)'));
+    assert.ok(index('Disk usage at failure') < index('Reclaim Rust test build output (Linux and Windows)'));
   },
 );
 
@@ -951,7 +951,7 @@ test(
     );
     assert.ok(free < at('- name: Cache cargo + target'), 'free disk before the cache restore');
     const reclaim = at(
-      "- name: Reclaim Rust test build output (Linux)\n        if: ${{ !cancelled() && matrix.os == 'linux' }}\n        run: bash .github/scripts/free-rust-test-output.sh",
+      "- name: Reclaim Rust test build output (Linux and Windows)\n        if: ${{ !cancelled() && (matrix.os == 'linux' || matrix.os == 'windows') }}\n        run: bash .github/scripts/free-rust-test-output.sh",
     );
     // The profile reads the nextest JUnit report first; every web, fixture and browser step follows.
     assert.ok(at('- name: Slowest Rust tests') < reclaim);
@@ -969,6 +969,9 @@ test(
     assert.match(script, /for path in target\/clippy target\/debug\/incremental; do/);
     // Only extensionless test executables go; dependency libraries stay for the binary rebuild.
     assert.match(script, /find target\/debug\/deps -maxdepth 1 -type f ! -name '\*\.\*' -delete/);
+    // HS2-M784BD: Windows hashed test executables go with their same-stem debug file.
+    assert.match(script, /rm -f "\$executable" "\$\{executable%\.exe\}\.pdb"/);
+    assert.match(script, /^df -h \.$/m, 'the checkout filesystem (D: on Windows) is logged');
     assert.doesNotMatch(script, /rm -rf target(\/debug)?(\/deps)?\s*$/m, 'never removes the whole target or deps');
     assert.doesNotMatch(script, /rm -rf[^\n]*target\/nextest/, 'the JUnit report stays for the upload step');
   },
@@ -1003,13 +1006,26 @@ test(
 );
 
 test(
-  'HS2-V1EKWV reclaim keeps named binaries, linker inputs, and JUnit',
+  'HS2-V1EKWV reclaim keeps named binaries, linker inputs, and JUnit; HS2-M784BD removes Windows test executables',
   { ...ROOT_TEST_OPTIONS, skip: process.platform === 'win32' },
   (t) => {
     const root = mkdtempSync(join(tmpdir(), 'hs2-reclaim-test-output-'));
     t.after(() => rmSync(root, { force: true, recursive: true }));
-    const retired = ['target/clippy/check', 'target/debug/incremental/cache', 'target/debug/deps/test-abc'];
+    const retired = [
+      'target/clippy/check',
+      'target/debug/incremental/cache',
+      'target/debug/deps/test-abc',
+      // HS2-M784BD: a Windows test executable and its debug file.
+      'target/debug/deps/http-0123456789abcdef.exe',
+      'target/debug/deps/http-0123456789abcdef.pdb',
+    ];
     const kept = [
+      // HS2-M784BD: a Windows proc-macro and its linker and debug outputs stay.
+      'target/debug/deps/peer_derive-0123456789abcdef.dll',
+      'target/debug/deps/peer_derive-0123456789abcdef.dll.lib',
+      'target/debug/deps/peer_derive-0123456789abcdef.dll.exp',
+      'target/debug/deps/peer_derive-0123456789abcdef.pdb',
+      'target/debug/deps/peer-0123456789abcdef.d',
       'target/debug/deps/libpeer.rlib',
       'target/debug/deps/libpeer.rmeta',
       'target/debug/deps/libpeer.so',
