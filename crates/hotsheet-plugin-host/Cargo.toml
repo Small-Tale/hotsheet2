@@ -32,12 +32,12 @@ toml.workspace = true
 tempfile.workspace = true
 tracing.workspace = true
 
+# The Unix group kill that also ends members being started (HS2-THBS8K); the
+# kill-on-close job object that holds a plugin's process tree on Windows (HS2-CYDK9Z).
+hotsheet-process-journal.workspace = true
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-
-# The kill-on-close job object that holds a plugin's process tree (HS2-CYDK9Z).
-[target.'cfg(windows)'.dependencies]
-hotsheet-process-journal.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

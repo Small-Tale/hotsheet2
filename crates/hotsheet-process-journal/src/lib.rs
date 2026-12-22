@@ -10,6 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub mod process_liveness;
 
+/// HS2-THBS8K: SIGKILL a whole Unix process group, including members being started.
+pub mod group_kill;
+
 /// HS2-CYDK9Z: the Windows job object that holds a process tree (validation steps, claim
 /// plugins).
 pub mod tree_job;

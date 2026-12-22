@@ -367,13 +367,74 @@ impl ProcessTree {
 }
 
 /// Kill the process group `child` leads, made by `process_group(0)` at spawn. The caller
-/// has not reaped `child`, so the group id cannot name another group.
+/// has not reaped `child`, so the group id cannot name another group. HS2-THBS8K: a member
+/// that one of the group is starting at this moment ends too.
 #[cfg(unix)]
 fn kill_group(child: &std::process::Child) {
     if let Ok(group) = libc::pid_t::try_from(child.id()) {
-        // SAFETY: `killpg` takes plain integers and touches no memory.
-        unsafe {
-            libc::killpg(group, libc::SIGKILL);
+        hotsheet_process_journal::group_kill::kill_group(group);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::{CommandRunner, LiveRunner, RunError};
+    use crate::cancel::WaitCancel;
+    use hotsheet_process_journal::group_kill::{group_drains, kill_group, spawning_leader_script};
+    use std::time::{Duration, Instant};
+
+    /// HS2-THBS8K: cancelling a plugin run while the plugin is starting processes ends
+    /// every member of its tree. Each round's plugin records its pid between two spawns of
+    /// 41 s holders; the run is cancelled as soon as the pid appears, and once the run has
+    /// returned (the plugin reaped) its group must drain. With one `killpg` pass macOS
+    /// left holders running.
+    #[test]
+    fn hs2_thbs8k_a_cancelled_run_ends_members_its_plugin_is_starting() {
+        let dir = tempfile::tempdir().unwrap();
+        for round in 0..12 {
+            let pid_file = dir.path().join(format!("leader-{round}"));
+            let script = spawning_leader_script(400, "echo $$ > \"$0\"");
+            let args = vec![
+                "-c".to_owned(),
+                script,
+                pid_file.to_string_lossy().into_owned(),
+            ];
+            let cancel = WaitCancel::new();
+            let canceller = cancel.clone();
+            let watched = pid_file.clone();
+            let watcher = std::thread::spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let mut leader = None;
+                while leader.is_none() && Instant::now() < deadline {
+                    leader = std::fs::read_to_string(&watched)
+                        .ok()
+                        .and_then(|text| text.trim().parse::<libc::pid_t>().ok());
+                    if leader.is_none() {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                }
+                canceller.cancel();
+                leader
+            });
+            let result =
+                LiveRunner.run_cancellable("/bin/sh", &args, b"", Duration::from_secs(30), &cancel);
+            let group = watcher
+                .join()
+                .unwrap()
+                .expect("the plugin recorded its pid");
+            assert!(
+                matches!(result, Err(RunError::Cancelled { .. })),
+                "round {round}: {result:?}"
+            );
+            let drained = group_drains(group, Duration::from_secs(5));
+            if !drained {
+                // Leave nothing running even when the regression fails.
+                kill_group(group);
+            }
+            assert!(
+                drained,
+                "round {round}: a member started during the stop outlived it"
+            );
         }
     }
 }

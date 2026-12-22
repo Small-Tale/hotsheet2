@@ -543,11 +543,9 @@ fn kill_group(pid: u32) {
     let Ok(pid) = i32::try_from(pid) else {
         return;
     };
-    // SAFETY: `pid` leads the process group this module created for one probe; signalling
-    // the negative id reaches that group only.
-    unsafe {
-        libc::kill(-pid, libc::SIGKILL);
-    }
+    // `pid` leads the process group this module created for one probe and is unreaped.
+    // HS2-THBS8K: a member the probe is starting at this moment ends too.
+    hotsheet_process_journal::group_kill::kill_group(pid);
 }
 
 /// Destructive probe tests need their own process: the stop flag is permanent, and
@@ -723,6 +721,43 @@ mod tests {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", script]);
         command
+    }
+
+    /// HS2-THBS8K: stopping a probe while it is starting processes ends every member of
+    /// its group. Each round's probe writes one byte between two spawns of 41 s holders;
+    /// its guard is cleaned up as soon as the byte arrives (the group killed and the
+    /// leader reaped), and the group must drain. With one group kill macOS left holders
+    /// running.
+    #[test]
+    fn hs2_thbs8k_a_probe_stop_ends_members_the_probe_is_starting() {
+        use hotsheet_process_journal::group_kill::{group_drains, spawning_leader_script};
+        use std::os::unix::process::CommandExt;
+        for round in 0..12 {
+            let mut leader = sh(&spawning_leader_script(64, "printf s"))
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let mut stdout = leader.stdout.take().unwrap();
+            let pid = leader.id();
+            // This module reaps the leader; the `Child` is only its pipe's owner.
+            drop(leader);
+            let guard = ProbeGroup::track(pid, Duration::from_secs(60));
+            let mut first = [0u8; 1];
+            stdout.read_exact(&mut first).unwrap();
+            assert!(guard.cleanup(), "round {round}: the leader was not reaped");
+            let group = libc::pid_t::try_from(pid).unwrap();
+            let drained = group_drains(group, Duration::from_secs(5));
+            if !drained {
+                // Leave nothing running even when the regression fails.
+                hotsheet_process_journal::group_kill::kill_group(group);
+            }
+            assert!(
+                drained,
+                "round {round}: a member started during the stop outlived it"
+            );
+        }
     }
 
     #[test]

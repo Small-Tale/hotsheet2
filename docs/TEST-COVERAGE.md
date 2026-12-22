@@ -1864,6 +1864,18 @@ enter records. Existing Codex queue/daemon, CLI launch/setup, server configured
 command, code-review, broker, guidance, and Rulesync suites exercise the adapted
 launch paths; manual inspection compares a detached record with its supervisor.
 
+HS2-THBS8K covers the shared Unix group kill
+(`hotsheet_process_journal::group_kill::kill_group`), which on macOS signals a group
+again until no live member answers so a member being spawned during the stop ends too.
+Each user has a regression that stops a synthetic `/bin/sh` leader while it is starting
+`sleep 41` holders, reaps it and requires the group to drain:
+`hotsheet-process-journal # hs2_thbs8k_a_group_kill_ends_members_its_leader_is_starting`,
+`hotsheet-plugin-host # hs2_thbs8k_a_tree_kill_ends_members_its_root_is_starting`,
+`hotsheet-resource-claims # hs2_thbs8k_a_cancelled_run_ends_members_its_plugin_is_starting`
+and `hotsheet-aitools # hs2_thbs8k_a_probe_stop_ends_members_the_probe_is_starting`.
+All four fail in the first rounds with a single pass. A failing round kills the group
+again, so no holder outlives the test.
+
 HS2-Y4VDBK covers the macOS detached launch in
 `hotsheet-process-journal # hs2_y4vdbk_detached_launches_spawn_with_attributes_and_never_fork`.
 The test registers a pthread_atfork child handler and checks:

@@ -86,7 +86,8 @@ impl ProcessTree {
         signal_group(pid, libc::SIGTERM);
     }
 
-    /// Ends the whole tree.
+    /// Ends the whole tree. HS2-THBS8K: on Unix a member that the tree is starting at
+    /// this moment ends too.
     #[cfg_attr(not(unix), allow(unused_variables))] // `pid` is only used on Unix (HS2-XY0VTN)
     pub(crate) fn kill(&self, pid: u32) {
         #[cfg(windows)]
@@ -94,10 +95,16 @@ impl ProcessTree {
             job.terminate();
         }
         #[cfg(unix)]
-        signal_group(pid, libc::SIGKILL);
+        if let Ok(group) = libc::pid_t::try_from(pid) {
+            // The group is the plugin's own, made by `process_group(0)` at spawn; callers
+            // only signal while the root is unreaped, so the id cannot name another group.
+            hotsheet_process_journal::group_kill::kill_group(group);
+        }
     }
 }
 
+/// One pass of `signal` to the plugin's group. Only SIGTERM uses it: a polite request
+/// needs no second pass, and [`ProcessTree::kill`] follows after the grace period.
 #[cfg(unix)]
 fn signal_group(pid: u32, signal: libc::c_int) {
     if let Ok(group) = libc::pid_t::try_from(pid) {
@@ -106,6 +113,47 @@ fn signal_group(pid: u32, signal: libc::c_int) {
         // the root is unreaped, so the id cannot name another group.
         unsafe {
             libc::killpg(group, signal);
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::ProcessTree;
+    use hotsheet_process_journal::group_kill::{group_drains, kill_group, spawning_leader_script};
+    use std::io::Read;
+    use std::time::Duration;
+
+    /// HS2-THBS8K: killing a plugin's tree while its root is starting processes ends every
+    /// member. Each round kills a root just as it is spawning holders (its first output
+    /// byte comes between two spawns), reaps it as the connection's reaping thread does,
+    /// and requires the group to drain. With one `killpg` pass macOS left holders running.
+    #[test]
+    fn hs2_thbs8k_a_tree_kill_ends_members_its_root_is_starting() {
+        for round in 0..12 {
+            let mut command = std::process::Command::new("/bin/sh");
+            command
+                .args(["-c", &spawning_leader_script(64, "printf s")])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null());
+            let tree = ProcessTree::prepare(&mut command);
+            let mut child = command.spawn().unwrap();
+            let tree = tree.started(&mut child).unwrap();
+            let mut first = [0u8; 1];
+            child.stdout.take().unwrap().read_exact(&mut first).unwrap();
+            let pid = child.id();
+            tree.kill(pid);
+            child.wait().unwrap();
+            let group = libc::pid_t::try_from(pid).unwrap();
+            let drained = group_drains(group, Duration::from_secs(5));
+            if !drained {
+                // Leave nothing running even when the regression fails.
+                kill_group(group);
+            }
+            assert!(
+                drained,
+                "round {round}: a member started during the kill outlived it"
+            );
         }
     }
 }

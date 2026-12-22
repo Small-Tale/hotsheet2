@@ -28,12 +28,12 @@ hotsheet-ticketing.workspace = true
 # HS2-GSAA65: provider ticket status and priority for claim-next eligibility.
 hotsheet-model.workspace = true
 
+# HS2-CYDK9Z: a plugin runs in the shared Windows job object that holds its process tree;
+# HS2-THBS8K: on Unix its group kill also ends members being started.
+hotsheet-process-journal.workspace = true
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-
-# HS2-CYDK9Z: a plugin runs in the shared Windows job object that holds its process tree.
-[target.'cfg(windows)'.dependencies]
-hotsheet-process-journal.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
