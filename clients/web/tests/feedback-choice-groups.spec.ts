@@ -3,8 +3,15 @@ import { expect, type Page, test } from '@playwright/test';
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
-import { backOnPhone, openTicketOnPhone, phoneReaderViews, ticketReader } from './phone-stack';
+import {
+  backOnPhone,
+  expectPhoneLayoutSettled,
+  openTicketOnPhone,
+  phoneReaderViews,
+  ticketReader,
+} from './phone-stack';
 import { mockProjectChannels } from './project-channels-fixture';
+import { waitForSettledMotion } from './settled-motion';
 import { ticketsJson } from './ticket-page-fixture';
 
 // HS2-83YCDP: a FEEDBACK NEEDED prompt with several CHOICE groups renders every group as its own
@@ -293,7 +300,13 @@ test('renders multi-line and lettered choices with details under their labels (H
   await expect(options(1).nth(1)).toHaveAttribute('aria-selected', 'true');
   await note.screenshot({ path: 'target/visual-captures/hs2-ewf0ft-detailed-choices-1280.png' });
   await page.setViewportSize({ width: 390, height: 844 });
+  // HS2-4HP6J6: the reader locator can still match the outgoing modal after the viewport changes.
+  await expectPhoneLayoutSettled(page);
+  await expect(page.locator('dialog[data-reader-dialog]')).toHaveCount(0);
   await expect(options(1).nth(2)).toBeVisible();
+  await expect(options(0).nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(options(1).nth(1)).toHaveAttribute('aria-selected', 'true');
+  await waitForSettledMotion(page);
   // The whole note is taller than a phone viewport; capture each group where it scrolls into view.
   for (const index of [0, 1]) {
     await grids.nth(index).scrollIntoViewIfNeeded();
@@ -302,6 +315,12 @@ test('renders multi-line and lettered choices with details under their labels (H
       .screenshot({ path: `target/visual-captures/hs2-ewf0ft-detailed-choices-${index + 1}-390.png` });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(phoneReaderViews(page)).toHaveCount(0);
+  await expect(page.locator('dialog[data-reader-dialog]:modal')).toHaveCount(1);
+  await expect(options(0).nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(options(1).nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(note.getByRole('button', { name: 'Respond' })).toBeVisible();
+  await waitForSettledMotion(page);
   await note.getByRole('button', { name: 'Respond' }).click();
   await expect
     .poll(() => writes.find((write) => write.note_kind === 'regular')?.note)
