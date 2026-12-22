@@ -55,6 +55,12 @@ describe('HS2-8Z9VHH orchestration refusals', () => {
     expect(admissionRefusalText({ reason: 'brand_new' })).toBe(ORCHESTRATION_REFUSALS.session_admission_refused);
   });
 
+  it('HS2-T5E0XX explains a work focus refusal and how to resolve it', () => {
+    expect(describeRefusal(new ApiHttpError('raw', 409, 'outside_focused_milestones'))).toBe(
+      'The ticket is outside the project’s focused milestones. Choose a ticket in a focused milestone, or update the project’s work focus. (outside_focused_milestones)',
+    );
+  });
+
   it('HS2-HDF2RF explains a requester mismatch using the typed refusal', () => {
     const refused = new ApiHttpError('raw server detail', 403, 'session_orchestrator_mismatch');
     expect(describeRefusal(refused)).toBe(

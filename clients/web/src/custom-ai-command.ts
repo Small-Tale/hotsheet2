@@ -35,6 +35,7 @@ const RUN_FAILURE_REASONS: Record<string, string> = {
   ticket_claim_failed: 'the ticket could not be claimed',
   ticket_source_unavailable: 'the ticket source is unavailable',
   ticket_unavailable: 'the ticket is unavailable',
+  outside_focused_milestones: 'the ticket is outside the project’s focused milestones',
 };
 
 export const HOTSHEET_SKILL_SIGNAL = '$hotsheet';

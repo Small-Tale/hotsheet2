@@ -226,6 +226,10 @@ export const ORCHESTRATION_REFUSALS: Readonly<Record<string, RefusalText>> = {
   // ReadinessError and planning
   readiness_step_not_found: { message: 'That plan step no longer exists.', next: READ_AGAIN },
   readiness_blocked: { message: 'That plan step waits for its prerequisites.' },
+  outside_focused_milestones: {
+    message: 'The ticket is outside the project’s focused milestones.',
+    next: 'Choose a ticket in a focused milestone, or update the project’s work focus.',
+  },
   readiness_stale: { message: 'That plan step changed meanwhile.', next: READ_AGAIN },
   readiness_cyclic: { message: 'The plan’s prerequisites form a cycle.', next: 'Update the plan.' },
   readiness_provisional: { message: 'That plan step builds on unconfirmed work.' },
