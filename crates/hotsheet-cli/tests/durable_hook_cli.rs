@@ -330,7 +330,8 @@ fn hs2_3zbfxx_setup_records_its_hook_config_and_prunes_unreferenced_old_entries(
     assert_eq!(configs.len(), 1, "{references}");
     let (config, record) = configs.iter().next().unwrap();
     assert!(Path::new(config).is_absolute());
-    assert!(config.ends_with(".codex/hooks.json"), "{config}");
+    // HS2-W485AT: compare path components, so a Windows backslash separator matches.
+    assert!(Path::new(config).ends_with(".codex/hooks.json"), "{config}");
     assert_eq!(record["digests"], serde_json::json!([key]));
 
     // Two older builds this home published, both unreferenced since well before the grace

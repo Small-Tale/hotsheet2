@@ -37,8 +37,12 @@ impl Fixture {
 
     fn hs(&self) -> Command {
         let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
+        command.env_clear();
+        // HS2-W485AT: Winsock cannot load its providers without `SystemRoot` (os error 10106).
+        if let Some(system_root) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", system_root);
+        }
         command
-            .env_clear()
             .env(
                 coverage_profile::ENV,
                 coverage_profile::child_path(self.home.path().join("cert-p12-%p-%m.profraw")),
