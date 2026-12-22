@@ -15,6 +15,7 @@ import { expectDroppedPhoneInspector } from './phone-stack';
 import { mockProjectChannels } from './project-channels-fixture';
 import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
 import { waitForSettledMotion } from './settled-motion';
+import { resizeToLayout } from './viewport-layout';
 
 /** The pixel size a PNG capture records in its IHDR header. */
 const pngSize = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
@@ -188,14 +189,34 @@ test('mobile floating controls stay inside the dynamic viewport and safe area (H
 /** Scroll the production workspace to its end and compare the last target with the actual floating toolbar. */
 async function expectWorkspaceEndClearsRestore(page: Page, target: Locator) {
   const workspace = page.getByRole('region', { name: 'Ticket Workspace' }),
-    restore = page.getByRole('toolbar', { name: 'Terminal Drawer Controls' });
+    restore = page.getByRole('toolbar', { name: 'Terminal Drawer Controls' }),
+    restoreSelector = '[role="toolbar"][aria-label="Terminal Drawer Controls"]';
   await expect(restore).toBeVisible();
+  // HS2-MEA101: the toolbar mounts before Workbench's next measured clearance. A scroll
+  // to the old end stays there when the padding grows (the workspace has overflow-anchor:none).
+  // Wait for the actual overlap to be reserved before making the one scroll to the end.
+  await expect
+    .poll(() =>
+      workspace.evaluate((node, selector) => {
+        if (node.getAttribute('data-bottom-edge') !== 'true') return true;
+        const toolbar = document.querySelector(selector)?.getBoundingClientRect();
+        if (!toolbar?.width || !toolbar.height) return false;
+        const overlap = Math.ceil(node.getBoundingClientRect().bottom - toolbar.top);
+        return overlap <= 0 || parseFloat(getComputedStyle(node).scrollPaddingBottom) >= overlap;
+      }, restoreSelector),
+    )
+    .toBe(true);
   await workspace.evaluate((node) => (node.scrollTop = node.scrollHeight));
   await expect
-    .poll(async () => {
-      const [targetBox, restoreBox] = await Promise.all([target.boundingBox(), restore.boundingBox()]);
-      return targetBox && restoreBox ? restoreBox.y - (targetBox.y + targetBox.height) : -Infinity;
-    })
+    .poll(() =>
+      target.evaluate((node, selector) => {
+        const targetBox = node.getBoundingClientRect(),
+          restoreBox = document.querySelector(selector)?.getBoundingClientRect();
+        return targetBox.width && targetBox.height && restoreBox?.width && restoreBox.height
+          ? restoreBox.top - targetBox.bottom
+          : -Infinity;
+      }, restoreSelector),
+    )
     .toBeGreaterThanOrEqual(0);
 }
 
@@ -232,7 +253,7 @@ test('HS2-FW9CJT clears the terminal restore corner when the phone list just fit
 
   await page.emulateMedia({ colorScheme: 'dark' });
   for (const width of [1100, 1440, 390]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await resizeToLayout(page, { width, height: width === 390 ? 844 : 900 });
     await expectWorkspaceEndClearsRestore(page, lastRow);
     await page.screenshot({
       path: test.info().outputPath(`hs2-fw9cjt-${browserName}-list-dark-${width}.png`),
