@@ -1410,8 +1410,16 @@ mod tests {
             }
             _ => {}
         }
+        // HS2-RWMDGE: this test is the launcher's well-behaved caller. On Windows the
+        // launcher inherits every inheritable handle of this process, including the test
+        // runner's output pipes this process holds as its own standard handles; they would
+        // reach the launcher as ordinary inherited handles, pass on to the detached sleeper,
+        // and keep the runner's pipes open for 20 s. Only the launcher's own pipes are
+        // under test, so this process hands it none of its standard handles.
+        let mut launcher = role_command("launcher");
+        close_inherited_descriptors(&mut launcher);
         let started = std::time::Instant::now();
-        let output = role_command("launcher")
+        let output = launcher
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
