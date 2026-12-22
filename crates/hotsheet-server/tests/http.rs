@@ -32604,6 +32604,35 @@ async fn replaced_linked_git_store_is_rejected_on_checkout_reads_after_restart()
     );
 }
 
+/// HS2-0KW12M: move a store directory the way a person would while the server runs. On
+/// Windows a handle that does not share deletion, such as a scanner inspecting files a write
+/// just created, refuses a directory rename with os error 5 or 32 for a moment. Retry only
+/// that transient refusal, with a doubling delay, until a bounded deadline, as
+/// `hotsheet_sync::files::replace` does for published files; any other error, or a refusal
+/// past the deadline, fails the test. Off Windows this is one `rename`.
+fn move_store_dir(from: &std::path::Path, to: &std::path::Path) {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut delay = Duration::from_millis(1);
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return,
+            Err(error)
+                if hotsheet_sync::files::is_transient_sharing_error(&error)
+                    && Instant::now() < deadline =>
+            {
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(Duration::from_millis(100));
+            }
+            Err(error) => panic!(
+                "moving {} to {} failed: {error}",
+                from.display(),
+                to.display()
+            ),
+        }
+    }
+}
+
 #[tokio::test]
 async fn primary_store_replacement_conflicts_on_unscoped_routes_and_preserves_other_stores() {
     let root = tempfile::tempdir().unwrap();
@@ -32620,7 +32649,8 @@ async fn primary_store_replacement_conflicts_on_unscoped_routes_and_preserves_ot
         format!("{}\n", serde_json::to_string_pretty(&legacy).unwrap()),
     )
     .unwrap();
-    let router = app(AppState::new(primary.clone(), SECRET.into()).unwrap());
+    let state = AppState::new(primary.clone(), SECRET.into()).unwrap();
+    let router = app(state.clone());
     let pinned = primary.metadata().unwrap().instance_id;
     assert!(
         pinned.is_some(),
@@ -32654,7 +32684,9 @@ async fn primary_store_replacement_conflicts_on_unscoped_routes_and_preserves_ot
             .status(),
         StatusCode::CREATED
     );
-    std::fs::rename(&primary_path, &original_path).unwrap();
+    // The write's debounced worklist refresh must not still be reading the store.
+    assert!(state.wait_for_worklists(std::time::Duration::from_secs(10)));
+    move_store_dir(&primary_path, &original_path);
     let replacement = FsStore::init_git(&primary_path, &StoreMetadata::new("PR")).unwrap();
     assert_ne!(replacement.metadata().unwrap().instance_id, pinned);
 
@@ -32725,8 +32757,8 @@ async fn primary_store_replacement_conflicts_on_unscoped_routes_and_preserves_ot
         StatusCode::OK,
         "restart intentionally selects the replacement"
     );
-    std::fs::rename(&primary_path, root.path().join("replacement")).unwrap();
-    std::fs::rename(&original_path, &primary_path).unwrap();
+    move_store_dir(&primary_path, &root.path().join("replacement"));
+    move_store_dir(&original_path, &primary_path);
     let recovered = router
         .oneshot(authed("GET", "/tickets", None))
         .await
