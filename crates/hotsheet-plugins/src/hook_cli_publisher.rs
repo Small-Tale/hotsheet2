@@ -239,9 +239,7 @@ fn stage_entry(stage: &Path, source: &Path, digest: &str) -> Result<(), PublishE
     )
     .map_err(io_error)?;
     for path in [&staged, &receipt_path] {
-        File::open(path)
-            .and_then(|file| file.sync_all())
-            .map_err(io_error)?;
+        sync_file(path).map_err(io_error)?;
     }
     sync_dir(stage).map_err(io_error)
 }
@@ -577,13 +575,19 @@ fn save_references(ns: &Path, before: &References, after: &References) -> io::Re
     let temp = ns.join(format!(".prune-references-{}", unique_suffix()));
     let bytes = serde_json::to_vec_pretty(after).expect("references serialize");
     let written = fs::write(&temp, bytes)
-        .and_then(|()| File::open(&temp)?.sync_all())
+        .and_then(|()| sync_file(&temp))
         .and_then(|()| fs::rename(&temp, ns.join(REFERENCES)))
         .and_then(|()| sync_dir(ns));
     if written.is_err() {
         let _ = fs::remove_file(&temp); // the write error is the one to report
     }
     written
+}
+
+/// Flush a file's contents to disk. HS2-W485AT: the handle is opened for writing because
+/// Windows `FlushFileBuffers` refuses a read-only handle with ERROR_ACCESS_DENIED.
+fn sync_file(path: &Path) -> io::Result<()> {
+    OpenOptions::new().write(true).open(path)?.sync_all()
 }
 
 #[cfg(unix)]

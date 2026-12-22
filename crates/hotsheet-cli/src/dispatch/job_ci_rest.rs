@@ -301,7 +301,12 @@ fn send_once(
             .header("Content-Type", "application/json")
             .body(body.to_string().into_bytes())
             .map(|request| agent.run(request)),
-        None => builder.body(()).map(|request| agent.run(request)),
+        // HS2-W485AT: an empty write is framed as `content-length: 0`. A `()` body goes out
+        // chunked, and a controller that never reads the chunk terminator resets the
+        // connection on close, which on Windows discards the answer.
+        None => builder
+            .body(Vec::<u8>::new())
+            .map(|request| agent.run(request)),
     };
     let mut response = result
         .map_err(|error| error.to_string())?
@@ -333,7 +338,7 @@ mod tests {
         answers: usize,
     ) -> (
         String,
-        std::sync::mpsc::Receiver<(String, bool)>,
+        std::sync::mpsc::Receiver<(String, bool, bool)>,
         std::thread::JoinHandle<()>,
     ) {
         use std::io::{BufRead, BufReader, Write};
@@ -346,7 +351,7 @@ mod tests {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
-                let (mut authorized, mut length) = (false, 0usize);
+                let (mut authorized, mut chunked, mut length) = (false, false, 0usize);
                 loop {
                     let mut header = String::new();
                     reader.read_line(&mut header).unwrap();
@@ -356,6 +361,7 @@ mod tests {
                     }
                     let lower = header.to_ascii_lowercase();
                     authorized |= lower.starts_with("authorization: basic ");
+                    chunked |= lower.starts_with("transfer-encoding:");
                     if let Some(value) = lower.strip_prefix("content-length: ") {
                         length = value.trim().parse().unwrap();
                     }
@@ -373,7 +379,7 @@ mod tests {
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
                         .to_owned()
                 };
-                seen.send((request, authorized)).unwrap();
+                seen.send((request, authorized, chunked)).unwrap();
                 stream.write_all(reply.as_bytes()).unwrap();
             }
         });
@@ -397,7 +403,8 @@ mod tests {
         assert_eq!(answer.status, 302);
         assert_eq!(
             requests.recv().unwrap(),
-            ("POST /job/widgets/81/stop HTTP/1.1".to_owned(), true)
+            ("POST /job/widgets/81/stop HTTP/1.1".to_owned(), true, false),
+            "HS2-W485AT: the bodiless write is framed by its length, never chunked"
         );
         // A read still goes through the shared transport with its credentials.
         let read = ApiRequest {
@@ -410,7 +417,7 @@ mod tests {
         assert_eq!(answer.status, 200);
         assert_eq!(
             requests.recv().unwrap(),
-            ("GET /job/widgets/api/json HTTP/1.1".to_owned(), true)
+            ("GET /job/widgets/api/json HTTP/1.1".to_owned(), true, false)
         );
         server.join().unwrap();
         // Nothing followed the redirect.
