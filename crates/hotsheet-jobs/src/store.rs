@@ -13,14 +13,17 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::checkout_storage::{
+    bound_checkout_storage_dir, checkout_ids, checkout_storage_dir, prepare_checkout_storage_dir,
+};
 use crate::clock::{Clock, IdSource, SystemClock, UlidSource};
 use crate::error::JobError;
 use crate::feed::{self, FeedLine, FeedPage, FeedWrite, MAX_FEED_BATCH, MAX_FEED_REPORT_BYTES};
 use crate::lock::DirLock;
 use crate::model::{
     self, ActiveStatus, Capabilities, ExternalRef, FeedState, FinalStatus, Job, JobKind, Lease,
-    LeaseToken, MAX_KEY, MAX_LATEST, MAX_SUMMARY, MAX_TITLE, MAX_URL, MAX_VALUE, Outcome,
-    ProducerFamily, RECORD_VERSION, Status, TicketLink,
+    LeaseToken, MAX_JOB_BYTES, MAX_KEY, MAX_LATEST, MAX_SUMMARY, MAX_TITLE, MAX_URL, MAX_VALUE,
+    Outcome, ProducerFamily, RECORD_VERSION, Status, TicketLink,
 };
 use crate::probe::{OwnerProbe, OwnerState};
 use crate::state::check_transition;
@@ -34,7 +37,6 @@ pub use results::{
     ResultSummary, StepCounts, duration_text,
 };
 
-const MAX_JOB_BYTES: u64 = 1024 * 1024;
 const MAX_HISTORY_BYTES: u64 = 256 * 1024;
 const HISTORY_SAMPLES: usize = 16;
 const HISTORY_KEYS: usize = 128;
@@ -243,8 +245,16 @@ impl JobStore {
 
     /// The directory holding one checkout's Jobs. A caller may watch it for changes.
     pub fn checkout_dir(&self, checkout_id: &str) -> Result<PathBuf, JobError> {
-        model::checkout_token(checkout_id)?;
-        Ok(self.root.join(checkout_id))
+        checkout_storage_dir(&self.root, checkout_id)
+    }
+
+    fn bound_checkout_dir(&self, checkout_id: &str) -> Result<Option<PathBuf>, JobError> {
+        bound_checkout_storage_dir(&self.root, checkout_id)
+    }
+
+    /// Bind long identities before a caller creates or watches their data directory.
+    pub(crate) fn prepare_checkout_dir(&self, checkout_id: &str) -> Result<PathBuf, JobError> {
+        prepare_checkout_storage_dir(&self.root, checkout_id)
     }
 
     /// Create a `queued` Job. Retention runs first; when the checkout is at its cap the
@@ -261,7 +271,7 @@ impl JobStore {
         new: NewJob,
         same: impl Fn(&Job) -> bool,
     ) -> Result<(Job, bool), JobError> {
-        model::checkout_token(&new.checkout_id)?;
+        model::validate_checkout_identity(&new.checkout_id)?;
         model::token("kind.name", &new.kind.name)?;
         model::text("job_key", &new.job_key, MAX_KEY)?;
         model::text("title", &new.title, MAX_TITLE)?;
@@ -289,7 +299,7 @@ impl JobStore {
         }
         self.make_room(&checkout)?;
 
-        let dir = self.root.join(&checkout);
+        let dir = self.checkout_dir(&checkout)?;
         let mut id = self.ids.next_id(now);
         let mut attempts = 0;
         while dir.join(&id).exists() {
@@ -337,14 +347,14 @@ impl JobStore {
 
     /// One Job's snapshot.
     pub fn get(&self, checkout_id: &str, job_id: &str) -> Result<Job, JobError> {
-        model::checkout_token(checkout_id)?;
+        model::validate_checkout_identity(checkout_id)?;
         model::job_id(job_id)?;
         self.load(checkout_id, job_id)
     }
 
     /// Every Job of a checkout, oldest first. Never writes.
     pub fn list(&self, checkout_id: &str) -> Result<Listing, JobError> {
-        model::checkout_token(checkout_id)?;
+        model::validate_checkout_identity(checkout_id)?;
         let mut listing = Listing::default();
         for id in self.job_ids(checkout_id)? {
             match self.load(checkout_id, &id) {
@@ -369,27 +379,15 @@ impl JobStore {
 
     /// Checkout ids that have a Job directory on this machine.
     pub fn checkouts(&self) -> Result<Vec<String>, JobError> {
-        let entries = match fs::read_dir(&self.root) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(error.into()),
-        };
-        let mut ids = Vec::new();
-        for entry in entries {
-            let entry = entry?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if model::checkout_token(&name).is_ok() && entry.file_type()?.is_dir() {
-                ids.push(name);
-            }
-        }
-        ids.sort();
-        Ok(ids)
+        checkout_ids(&self.root)
     }
 
     /// A counter that grows with every change in the checkout. Zero before the first.
     pub fn revision(&self, checkout_id: &str) -> Result<u64, JobError> {
-        model::checkout_token(checkout_id)?;
-        Ok(read_revision(&self.root.join(checkout_id)))
+        Ok(self
+            .bound_checkout_dir(checkout_id)?
+            .as_deref()
+            .map_or(0, read_revision))
     }
 
     /// Take a lease. Valid for a `queued` Job, for a `lost` watch Job (reattach), and for
@@ -866,8 +864,10 @@ impl JobStore {
         checkout_id: &str,
         probe: &dyn OwnerProbe,
     ) -> Result<Reconciled, JobError> {
-        model::checkout_token(checkout_id)?;
-        if !self.root.join(checkout_id).is_dir() {
+        if !self
+            .bound_checkout_dir(checkout_id)?
+            .is_some_and(|dir| dir.is_dir())
+        {
             return Ok(Reconciled::default());
         }
         let _lock = self.lock(checkout_id)?;
@@ -909,11 +909,12 @@ impl JobStore {
     /// The checkout lock if no producer holds it. A checkout without a directory or
     /// lock file has nothing to guard and yields an unheld guard.
     fn try_lock(&self, checkout_id: &str) -> Result<Option<Option<DirLock>>, JobError> {
-        model::checkout_token(checkout_id)?;
-        let dir = self.root.join(checkout_id);
-        if !dir.is_dir() {
+        let Some(dir) = self
+            .bound_checkout_dir(checkout_id)?
+            .filter(|dir| dir.is_dir())
+        else {
             return Ok(Some(None));
-        }
+        };
         let file = match crate::lock::open_lock_file(&dir.join(".lock")) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Some(None)),
@@ -991,9 +992,12 @@ impl JobStore {
 
     /// Remove a finished Job before its retention window ends.
     pub fn dismiss(&self, checkout_id: &str, job_id: &str) -> Result<(), JobError> {
-        model::checkout_token(checkout_id)?;
+        model::validate_checkout_identity(checkout_id)?;
         model::job_id(job_id)?;
-        if !self.root.join(checkout_id).is_dir() {
+        if !self
+            .bound_checkout_dir(checkout_id)?
+            .is_some_and(|dir| dir.is_dir())
+        {
             return Err(JobError::NotFound);
         }
         let _lock = self.lock(checkout_id)?;
@@ -1003,7 +1007,7 @@ impl JobStore {
         }
         // HS2-BDH12X: the result outlives the dismissed Job.
         self.capture_result(&job, true)?;
-        fs::remove_dir_all(self.root.join(checkout_id).join(job_id))?;
+        fs::remove_dir_all(self.checkout_dir(checkout_id)?.join(job_id))?;
         self.bump(checkout_id)?;
         Ok(())
     }
@@ -1046,7 +1050,8 @@ impl JobStore {
     /// Median duration of recent successful Jobs with this key, when at least
     /// [`MIN_HISTORY_SAMPLES`] exist.
     pub fn history_estimate(&self, checkout_id: &str, job_key: &str) -> Option<u64> {
-        let history = read_history(&self.root.join(checkout_id))?;
+        let dir = self.bound_checkout_dir(checkout_id).ok()??;
+        let history = read_history(&dir)?;
         let mut samples = history.keys.get(job_key)?.durations_ms.clone();
         if samples.len() < MIN_HISTORY_SAMPLES {
             return None;
@@ -1066,9 +1071,12 @@ impl JobStore {
         job_id: &str,
         apply: impl FnOnce(&mut Job, u64) -> Result<Saved, JobError>,
     ) -> Result<Job, JobError> {
-        model::checkout_token(checkout_id)?;
+        model::validate_checkout_identity(checkout_id)?;
         model::job_id(job_id)?;
-        if !self.root.join(checkout_id).is_dir() {
+        if !self
+            .bound_checkout_dir(checkout_id)?
+            .is_some_and(|dir| dir.is_dir())
+        {
             return Err(JobError::NotFound);
         }
         let _lock = self.lock(checkout_id)?;
@@ -1087,7 +1095,7 @@ impl JobStore {
     }
 
     fn lock(&self, checkout_id: &str) -> Result<DirLock, JobError> {
-        let dir = self.root.join(checkout_id);
+        let dir = self.prepare_checkout_dir(checkout_id)?;
         // Only a new directory is touched: taking the lock on an existing one must not
         // change anything a directory watcher would report.
         if !dir.is_dir() {
@@ -1106,13 +1114,19 @@ impl JobStore {
     }
 
     fn feed_path(&self, checkout_id: &str, job_id: &str) -> Result<PathBuf, JobError> {
-        model::checkout_token(checkout_id)?;
+        model::validate_checkout_identity(checkout_id)?;
         model::job_id(job_id)?;
-        Ok(self.root.join(checkout_id).join(job_id).join("feed.jsonl"))
+        let dir = self
+            .bound_checkout_dir(checkout_id)?
+            .ok_or(JobError::NotFound)?;
+        Ok(dir.join(job_id).join("feed.jsonl"))
     }
 
     fn job_ids(&self, checkout_id: &str) -> Result<Vec<String>, JobError> {
-        let entries = match fs::read_dir(self.root.join(checkout_id)) {
+        let Some(dir) = self.bound_checkout_dir(checkout_id)? else {
+            return Ok(Vec::new());
+        };
+        let entries = match fs::read_dir(dir) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.into()),
@@ -1130,7 +1144,10 @@ impl JobStore {
     }
 
     fn load(&self, checkout_id: &str, job_id: &str) -> Result<Job, JobError> {
-        let path = self.root.join(checkout_id).join(job_id).join("job.json");
+        let dir = self
+            .bound_checkout_dir(checkout_id)?
+            .ok_or(JobError::NotFound)?;
+        let path = dir.join(job_id).join("job.json");
         let bytes = match read_bounded(&path, MAX_JOB_BYTES) {
             Ok(Some(bytes)) => bytes,
             Ok(None) => return Err(JobError::Corrupt),
@@ -1166,7 +1183,7 @@ impl JobStore {
         if bytes.len() as u64 > MAX_JOB_BYTES {
             return Err(JobError::Invalid("record_size"));
         }
-        let dir = self.root.join(&job.checkout_id).join(&job.id);
+        let dir = self.checkout_dir(&job.checkout_id)?.join(&job.id);
         write_atomic(&dir, "job.json", &bytes, true)?;
         // HS2-BDH12X: the snapshot is durable, so a failed capture must not fail the
         // write; retention and `prepare_results` capture it again before it is lost.
@@ -1175,7 +1192,7 @@ impl JobStore {
     }
 
     fn bump(&self, checkout_id: &str) -> Result<(), JobError> {
-        let dir = self.root.join(checkout_id);
+        let dir = self.checkout_dir(checkout_id)?;
         let next = read_revision(&dir) + 1;
         write_atomic(&dir, "revision", next.to_string().as_bytes(), false)?;
         Ok(())
@@ -1185,7 +1202,7 @@ impl JobStore {
     /// in flight: any temporary file is abandoned and a directory without a snapshot is
     /// a create that never finished.
     fn prune_locked(&self, checkout_id: &str, now: u64) -> Result<Vec<String>, JobError> {
-        let dir = self.root.join(checkout_id);
+        let dir = self.checkout_dir(checkout_id)?;
         remove_temp_files(&dir)?;
         let mut removed = Vec::new();
         for id in self.job_ids(checkout_id)? {
@@ -1233,7 +1250,7 @@ impl JobStore {
             if let Ok(job) = self.load(checkout_id, &id) {
                 let _ = self.capture_result(&job, true); // best-effort: eviction proceeds regardless
             }
-            fs::remove_dir_all(self.root.join(checkout_id).join(id))?;
+            fs::remove_dir_all(self.checkout_dir(checkout_id)?.join(id))?;
         }
         Ok(())
     }
@@ -1246,7 +1263,7 @@ impl JobStore {
         now: u64,
     ) -> Result<(), JobError> {
         let _lock = self.lock(checkout_id)?;
-        let dir = self.root.join(checkout_id);
+        let dir = self.checkout_dir(checkout_id)?;
         let mut history = match read_history_file(&dir) {
             HistoryFile::Missing | HistoryFile::Damaged => History::default(),
             HistoryFile::Current(history) => history,

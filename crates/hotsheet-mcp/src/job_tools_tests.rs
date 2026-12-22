@@ -10,8 +10,12 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_name("code")
+    }
+
+    fn with_name(name: &str) -> Self {
         let root = tempfile::tempdir().unwrap();
-        let code = root.path().join("code");
+        let code = root.path().join(name);
         std::fs::create_dir(&code).unwrap();
         let store =
             FsStore::init_git(root.path().join("tickets"), &StoreMetadata::new("SYN")).unwrap();
@@ -75,6 +79,28 @@ fn hs2_b2pavj_serverless_reports_preserve_steps_fence_tokens_and_read_feed() {
         1
     );
     assert!(dispatch("hotsheet_job_feed", &json!({"checkout":fx.checkout,"id":id,"producer_token":token,"text":"late","stream":"info"}), &fx.backend).is_err());
+}
+
+#[test]
+fn hs2_v9jf3z_mcp_preserves_long_registered_checkout_identity() {
+    let fx = Fixture::with_name(&"x".repeat(116));
+    assert_eq!(fx.checkout.len(), 129);
+    let job = fx.call(
+        "start",
+        json!({"title":"Synthetic report","job_key":"synthetic"}),
+    );
+    let (id, token) = (&job["id"], &job["producer_token"]);
+    assert_eq!(job["checkout_id"], fx.checkout);
+    let finished = fx.call(
+        "finish",
+        json!({"id":id,"producer_token":token,"status":"succeeded"}),
+    );
+    assert_eq!(finished["checkout_id"], fx.checkout);
+    assert_eq!(fx.call("get", json!({"id":id}))["checkout_id"], fx.checkout);
+    assert_eq!(
+        fx.call("list", json!({}))["jobs"][0]["checkout_id"],
+        fx.checkout
+    );
 }
 
 /// HS2-3HV327: the tool's 1 MiB contract holds past the store's 256-line update batch, and an

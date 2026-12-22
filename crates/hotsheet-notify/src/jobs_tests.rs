@@ -183,6 +183,35 @@ fn hs2_n60fgt_an_outcome_is_claimed_once_and_forgotten_with_its_job() {
     assert!(claim_outcome(home.path(), &other).unwrap());
 }
 
+#[test]
+fn hs2_v9jf3z_long_checkout_claims_are_independent_and_cleanup_keeps_binding() {
+    let home = tempfile::tempdir().unwrap();
+    let store = JobStore::at(home.path());
+    let first = format!("{}-0123456789ab", "x".repeat(116));
+    let second = format!("{}-9876543210ab", "x".repeat(116));
+    let root = home.path().join(CLAIMS);
+    let (a, lease) = new_job(&store, &first, "First");
+    let a = finish(&store, &a, &lease, FinalStatus::Failed);
+    let (b, lease) = new_job(&store, &second, "Second");
+    let b = finish(&store, &b, &lease, FinalStatus::Failed);
+    let dir = hotsheet_jobs::checkout_storage_dir(&root, &first).unwrap();
+    assert!(claim_outcome(home.path(), &a).unwrap());
+    assert!(claim_outcome(home.path(), &b).unwrap());
+    assert!(!claim_outcome(home.path(), &a).unwrap());
+    forget_claims(home.path(), &first, &HashSet::new());
+    let marker = dir.with_extension("checkout-id");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), first);
+    assert!(claim_outcome(home.path(), &a).unwrap());
+    assert!(!claim_outcome(home.path(), &b).unwrap());
+
+    // A conflicting marker must neither release another checkout's claims nor announce again.
+    std::fs::write(&marker, &second).unwrap();
+    forget_claims(home.path(), &first, &HashSet::new());
+    assert!(!claim_outcome(home.path(), &a).unwrap());
+    assert!(dir.join(format!("{}.failed", a.id)).exists());
+    assert!(!claim_outcome(home.path(), &b).unwrap());
+}
+
 fn write_config(home: &Path, events: &[&str], enabled: bool) {
     std::fs::create_dir_all(home).unwrap();
     std::fs::write(

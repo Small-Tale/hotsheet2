@@ -21,6 +21,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_name("project")
+    }
+
+    fn with_name(name: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let primary =
             FsStore::init_git(directory.path().join("store"), &StoreMetadata::new("HS")).unwrap();
@@ -32,7 +36,7 @@ impl Fixture {
             .with_checkout_registry(home.join("checkouts.json"));
         let source =
             FsStore::init_git(directory.path().join("source"), &StoreMetadata::new("HS")).unwrap();
-        let project = directory.path().join("project");
+        let project = directory.path().join(name);
         std::fs::create_dir(&project).unwrap();
         let checkout = CheckoutRegistry::new(home.join("checkouts.json"))
             .register(&project, Some("project"), None, vec![source.root().into()])
@@ -133,7 +137,17 @@ impl Fixture {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn hs2_bdh12x_server_catches_up_at_startup_and_delivers_on_job_changes() {
-    let fx = Fixture::new();
+    verify_qualified_delivery(Fixture::new()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hs2_v9jf3z_long_registered_checkout_routes_qualified_results() {
+    let fx = Fixture::with_name(&"x".repeat(116));
+    assert_eq!(fx.checkout.len(), 129);
+    verify_qualified_delivery(fx).await;
+}
+
+async fn verify_qualified_delivery(fx: Fixture) {
     // A result left pending before this server started.
     let before = fx.finish();
     let _worker = spawn_job_results(fx.state.clone());

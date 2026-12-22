@@ -616,7 +616,8 @@ bridges use it for every open project whose tab names itself (§40.16, HS2-44YMZ
 channel keeps its unscoped behavior.
 
 - **Request.** `scope=checkout`, exactly one `checkout` (a plain id registered under exactly that
-  id) and exactly one `client` (the tab's plain id, at most 128 characters), with the channel's
+  id, including long registered checkout identities, HS2-V9JF3Z) and exactly one `client`
+  (the tab's plain id, at most 128 characters), with the channel's
   usual authentication: the machine secret, a device certificate, a paired bearer or a browser
   session. A `scope` on another channel, another `scope` value, a missing or repeated `checkout`,
   `client` or `scope`, or a malformed value is refused with 400 `invalid_checkout_scope`; a checkout

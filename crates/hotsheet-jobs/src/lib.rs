@@ -28,6 +28,7 @@ mod ancestry;
 mod azure;
 mod bitbucket;
 mod buildkite;
+mod checkout_storage;
 mod ci;
 mod circleci;
 mod clock;
@@ -75,6 +76,9 @@ pub use ancestry::{HostRepository, RepositoryHosts, remote_host_path};
 pub use azure::AzurePipelinesSource;
 pub use bitbucket::BitbucketPipelinesSource;
 pub use buildkite::BuildkiteSource;
+pub use checkout_storage::{
+    bound_checkout_storage_dir, checkout_storage_dir, prepare_checkout_storage_dir,
+};
 pub use ci::{
     CiArtifact, CiOutcome, CiRun, CiWatchOptions, GateReading, GateState, ci_outcome,
     ensure_ci_watch, find_ci_watch, gate_of, gate_state, retry_ci_watch, rewatch_ci,
@@ -99,7 +103,7 @@ pub use jenkins::{JenkinsHistoryMode, JenkinsSource};
 pub use model::{
     ActiveStatus, Capabilities, Eta, EtaSource, ExternalRef, FeedState, FinalStatus, Job, JobKind,
     JobView, Lease, LeaseToken, Liveness, Outcome, ProducerFamily, RECORD_VERSION, Status,
-    TicketLink,
+    TicketLink, validate_checkout_identity,
 };
 pub use monitor::{
     CURRENT_STEP_KEY, CancelReply, GIVE_UP_AFTER_MS, GIVE_UP_AFTER_POLLS, Monitor, MonitorConfig,

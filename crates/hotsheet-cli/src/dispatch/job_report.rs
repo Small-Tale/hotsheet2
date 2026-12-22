@@ -365,6 +365,9 @@ pub(super) fn tail(home: &Path, args: TailArgs) -> Result<()> {
     let store = JobStore::at(home);
     let directory = store.checkout_dir(&checkout)?;
     let waiter = if args.follow {
+        // HS2-V9JF3Z: a waiter creates missing directories. Require an existing Job
+        // before it can watch a hashed checkout path whose identity may be unbound.
+        store.get(&checkout, &args.job.id)?;
         Some(ChangeWaiter::starting(&[&directory])?)
     } else {
         None

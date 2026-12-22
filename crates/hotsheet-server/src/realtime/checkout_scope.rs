@@ -66,7 +66,7 @@ pub(crate) fn requested(
         ));
     }
     let checkout = single(params, "checkout")?;
-    if valid_identifier(checkout).is_err() {
+    if hotsheet_jobs::validate_checkout_identity(checkout).is_err() {
         return Err(Refusal::Invalid("invalid checkout"));
     }
     let client = single(params, "client")?;

@@ -16,13 +16,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hotsheet_jobs::{Job, JobStore, Status};
+use hotsheet_jobs::{
+    Job, JobStore, Status, bound_checkout_storage_dir, prepare_checkout_storage_dir,
+};
 use hotsheet_ticketing::checkouts::CheckoutRegistry;
 use hotsheet_ticketing::{KeyRegistry, OsKeychain};
 
 use crate::{Dispatcher, EventKind, Message, NotificationConfig, Outcome, Registry, Severity};
 
-/// Where claimed outcomes are recorded: `<home>/notification-job-outcomes/<checkout>/<job>.<status>`.
+/// Where claimed outcomes are recorded: `<home>/notification-job-outcomes/<checkout-component>/<job>.<status>`.
 const CLAIMS: &str = "notification-job-outcomes";
 
 /// The last status an observer saw for each Job, by `(checkout id, job id)`.
@@ -163,14 +165,19 @@ pub fn wants_job_events(config: &NotificationConfig) -> bool {
     })
 }
 
-fn claim_dir(home: &Path, checkout: &str) -> PathBuf {
-    home.join(CLAIMS).join(checkout)
-}
-
 /// Claim the right to announce `job`'s current outcome. `Ok(true)` for the first caller on
-/// this machine; `Ok(false)` when another observer already announced it.
+/// this machine; `Ok(false)` when another observer already announced it or the checkout
+/// identity cannot safely be bound to its storage directory.
 pub fn claim_outcome(home: &Path, job: &Job) -> io::Result<bool> {
-    let dir = claim_dir(home, &job.checkout_id);
+    let dir = match prepare_checkout_storage_dir(&home.join(CLAIMS), &job.checkout_id) {
+        Ok(dir) => dir,
+        Err(error) => {
+            // HS2-V9JF3Z: never send an outcome under an ambiguous long-ID binding.
+            // Ordinary claim-file I/O retains the existing best-effort caller policy.
+            tracing::warn!(code = "job_outcome_checkout_binding", %error, "could not bind Job outcome checkout");
+            return Ok(false);
+        }
+    };
     std::fs::create_dir_all(&dir)?;
     match std::fs::OpenOptions::new()
         .write(true)
@@ -185,7 +192,10 @@ pub fn claim_outcome(home: &Path, job: &Job) -> io::Result<bool> {
 
 /// Drop the claims of Jobs that left `checkout`'s store, so claims never outgrow it.
 pub fn forget_claims(home: &Path, checkout: &str, present: &HashSet<&str>) {
-    let Ok(entries) = std::fs::read_dir(claim_dir(home, checkout)) else {
+    let Ok(Some(dir)) = bound_checkout_storage_dir(&home.join(CLAIMS), checkout) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.filter_map(Result::ok) {

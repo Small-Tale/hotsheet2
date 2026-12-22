@@ -92,7 +92,7 @@ message from an earlier lease cannot overwrite a newer generation or outcome.
 
 ## 33.3 Local storage, recovery, and retention
 
-The CLI writes Jobs under `${HOTSHEET_HOME}/jobs/<checkout-id>/<ulid>/` without a
+The CLI writes Jobs under `${HOTSHEET_HOME}/jobs/<checkout-component>/<ulid>/` without a
 server. A Job directory contains an atomically replaced snapshot and a bounded
 append-only feed with enough cursor information to detect gaps after compaction.
 The directory is machine-local, outside the ticket store and source checkout; it
@@ -300,7 +300,7 @@ above.
 `crates/hotsheet-jobs` is a library with no server or ticket-store dependency. It
 reads time and mints ids only through injected `Clock` and `IdSource` values.
 
-**Files.** `${HOTSHEET_HOME}/jobs/<checkout-id>/` holds a `.lock` file, a `revision`
+**Files.** `${HOTSHEET_HOME}/jobs/<checkout-component>/` holds a `.lock` file, a `revision`
 counter that grows with every change in the checkout, a `history.json` of recent
 successful durations by job key, and one `<ulid>/` directory for each Job with
 `job.json` and `feed.jsonl`. On Unix, creating a checkout directory sets the Jobs
@@ -310,6 +310,20 @@ that private parent; existing checkout directories are not chmodded on each
 access. Windows uses inherited filesystem permissions (HS2-54WH8X).
 `job.json` carries `version: 1`; any other version is rejected and never
 rewritten or removed. Feed text is stored only in `feed.jsonl`.
+
+**Checkout identity (HS2-V9JF3Z).** Checkout IDs of at most 128 ASCII characters
+retain their existing directory names. A longer registered ID uses the component
+`~checkout-<sha256>` (the lowercase SHA-256 digest of the complete ID), with a
+sibling `~checkout-<sha256>.checkout-id` file containing the exact ID. The store
+publishes the complete identity atomically before creating the data directory,
+syncs the parent directory on Unix before first data creation, and checks the
+binding on reads and writes. A restart can reuse a published marker
+if data creation was interrupted. An orphan directory or invalid/conflicting
+marker cannot be adopted. Enumeration recovers the full ID from the verified
+binding. Job records, API/CLI/MCP responses, events and ticket routing retain the
+complete registered identity, including checkout-scoped socket and long-poll replay.
+The same mapping is used independently under
+`job-results` and `notification-job-outcomes`, with no migration of short paths.
 
 **Leases.** `acquire` moves a `queued` Job to `running` or `waiting` and returns a
 token of owner and generation. Every producer write presents the token and renews
@@ -1309,7 +1323,7 @@ for a watch Job, and the Job it retried. Never the title, feed lines, step label
 outcome text, refs other than a numeric watch run id, arguments, URLs or paths.
 
 **Capture.** When a linked Job reaches a final status the store queues the summary under
-`${HOTSHEET_HOME}/job-results/<checkout-id>/<job-id>.json` (owner-only on Unix). It is
+`${HOTSHEET_HOME}/job-results/<checkout-component>/<job-id>.json` (owner-only on Unix). It is
 queued again, if missing, before dismissal, retention expiry and cap eviction, so a
 removed Job never loses an undelivered result. A lost **watch** Job is queued only when
 it is discarded, because a monitor may still reattach it; a reattached watch reports its

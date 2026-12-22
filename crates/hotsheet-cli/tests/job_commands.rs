@@ -17,6 +17,10 @@ impl Fixture {
     fn new() -> Self {
         let home = tempfile::tempdir().unwrap();
         let checkout = tempfile::tempdir().unwrap();
+        Self::with_dirs(home, checkout)
+    }
+
+    fn with_dirs(home: tempfile::TempDir, checkout: tempfile::TempDir) -> Self {
         Self {
             store: JobStore::at(home.path()),
             checkout_id: hotsheet_ticketing::checkouts::checkout_id(checkout.path()).unwrap(),
@@ -156,6 +160,37 @@ fn hs2_v4q2ma_report_steps_feed_and_finish_through_the_real_cli() {
     assert!(!fx.report(&job, "feed", &["late detail"]).status.success());
     assert_eq!(fx.json(&["jobs", "dismiss", id])["dismissed"], true);
     assert!(!fx.cli(&["jobs", "show", id]).status.success());
+}
+
+#[test]
+fn hs2_v9jf3z_cli_preserves_long_checkout_identity() {
+    let home = tempfile::tempdir().unwrap();
+    let checkout = tempfile::Builder::new()
+        .prefix(&"x".repeat(116))
+        .rand_bytes(0)
+        .tempdir_in(home.path())
+        .unwrap();
+    let fx = Fixture::with_dirs(home, checkout);
+    assert_eq!(fx.checkout_id.len(), 129);
+    let missing = ulid::Ulid::new().to_string();
+    assert!(
+        !fx.cli(&["jobs", "tail", &missing, "--follow"])
+            .status
+            .success()
+    );
+    assert!(!fx.store.checkout_dir(&fx.checkout_id).unwrap().exists());
+    let job = fx.start(&[]);
+    assert_eq!(job["checkout_id"], fx.checkout_id);
+    let done = fx.accepted(&job, "finish", &["--status", "succeeded"]);
+    assert_eq!(done["checkout_id"], fx.checkout_id);
+    assert_eq!(
+        fx.json(&["jobs", "ls"])["jobs"][0]["checkout_id"],
+        fx.checkout_id
+    );
+    assert_eq!(
+        fx.store.checkouts().unwrap(),
+        std::slice::from_ref(&fx.checkout_id)
+    );
 }
 
 /// HS2-3HV327: `job feed` appends a whole report past the store's 256-line update batch,

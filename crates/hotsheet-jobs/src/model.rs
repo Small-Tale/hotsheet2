@@ -13,6 +13,8 @@ use crate::steps::{Progress, Step, rollup};
 pub const RECORD_VERSION: u32 = 1;
 
 pub(crate) const MAX_TOKEN: usize = 128;
+/// The snapshot budget also bounds an on-disk checkout identity marker.
+pub(crate) const MAX_JOB_BYTES: u64 = 1024 * 1024;
 pub(crate) const MAX_TITLE: usize = 200;
 pub(crate) const MAX_KEY: usize = 200;
 pub(crate) const MAX_SUMMARY: usize = 1024;
@@ -392,10 +394,16 @@ pub(crate) fn token(field: &'static str, value: &str) -> Result<(), JobError> {
     }
 }
 
-/// A checkout id is also a directory name, so `:` is refused as well.
-pub(crate) fn checkout_token(value: &str) -> Result<(), JobError> {
-    token("checkout_id", value)?;
-    if value.contains(':') || value.starts_with('.') {
+/// A full registered checkout identity may exceed the generic token limit (HS2-V9JF3Z).
+/// Keep the same safe alphabet; long IDs are bound to a bounded storage component.
+pub fn validate_checkout_identity(value: &str) -> Result<(), JobError> {
+    if value.is_empty()
+        || value.len() as u64 > MAX_JOB_BYTES
+        || value.starts_with('.')
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    {
         return Err(JobError::Invalid("checkout_id"));
     }
     Ok(())

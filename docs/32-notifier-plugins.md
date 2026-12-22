@@ -378,7 +378,10 @@ identical. When no live server is registered in the machine home's `instances`:
   nor a newly added rule replays old outcomes.
 
 Every observer, the server included, first claims an outcome with an exclusive marker,
-`notification-job-outcomes/<checkout>/<job>.<status>` under the machine home. That way a
+`notification-job-outcomes/<checkout-component>/<job>.<status>` under the machine home.
+The component follows the exact identity binding in [Jobs §33.7](33-jobs.md#337-core-crate-as-shipped-hs2-gchx8v)
+(HS2-V9JF3Z). Claim cleanup leaves the long-ID binding intact, and a conflicting
+binding suppresses the ambiguous notification. That way a
 monitor and a `job finish`, or a server and a monitor, never both send it. Claims of Jobs
 that left the store are dropped. A delivery problem is reported on stderr and never
 fails the Job command. With neither a server nor a monitor running, a lease that expires

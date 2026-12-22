@@ -3,7 +3,7 @@
 //! A Job keeps little history, so the durable record of its result is one short note on
 //! the ticket that spawned it. When a linked Job reaches its final state the store
 //! captures a [`ResultSummary`] in a small pending queue under
-//! `${HOTSHEET_HOME}/job-results/<checkout-id>/<job-id>.json`. The queue outlives the
+//! `${HOTSHEET_HOME}/job-results/<checkout-component>/<job-id>.json`. The queue outlives the
 //! Job's own directory, so dismissal, retention and the per-checkout cap never lose an
 //! undelivered result. A summary holds identifiers, a fixed outcome, counts and timings
 //! only: never the title, feed, step labels, outcome text, arguments or URLs.
@@ -23,6 +23,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{JobStore, read_bounded, write_atomic};
+use crate::checkout_storage::{
+    bound_checkout_storage_dir, checkout_ids, prepare_checkout_storage_dir,
+};
 use crate::error::JobError;
 use crate::lock::{DirLock, open_lock_file};
 use crate::model::{self, Job, ProducerFamily, Status, TicketLink};
@@ -146,7 +149,7 @@ impl ResultSummary {
     }
 
     fn validate(&self, checkout: &str, id: &str) -> Result<(), JobError> {
-        model::checkout_token(&self.checkout_id)?;
+        model::validate_checkout_identity(&self.checkout_id)?;
         model::job_id(&self.job_id)?;
         model::validate_ticket(Some(&self.ticket))?;
         model::token("kind.name", &self.kind)?;
@@ -288,17 +291,15 @@ impl JobStore {
             .join("job-results"))
     }
 
-    fn result_dir(&self, checkout_id: &str) -> Result<PathBuf, JobError> {
-        model::checkout_token(checkout_id)?;
-        Ok(self.results_root()?.join(checkout_id))
+    fn bound_result_dir(&self, checkout_id: &str) -> Result<Option<PathBuf>, JobError> {
+        bound_checkout_storage_dir(&self.results_root()?, checkout_id)
     }
 
     fn result_acknowledged(&self, job: &Job) -> Result<bool, JobError> {
-        let path = self
-            .root
-            .join(&job.checkout_id)
-            .join(&job.id)
-            .join(ACK_FILE);
+        let Some(dir) = self.bound_checkout_dir(&job.checkout_id)? else {
+            return Ok(false);
+        };
+        let path = dir.join(&job.id).join(ACK_FILE);
         match fs::metadata(path) {
             Ok(meta) => Ok(meta.is_file()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -316,7 +317,7 @@ impl JobStore {
         if self.result_acknowledged(job)? {
             return Ok(true);
         }
-        let dir = self.result_dir(&job.checkout_id)?;
+        let dir = prepare_checkout_storage_dir(&self.results_root()?, &job.checkout_id)?;
         let name = format!("{}.json", job.id);
         if dir.join(&name).is_file() {
             return Ok(true);
@@ -336,8 +337,10 @@ impl JobStore {
     /// Queue the result of every finished Job of a checkout that has none yet, for a
     /// result whose capture a crash interrupted or that predates this version.
     pub fn prepare_results(&self, checkout_id: &str) -> Result<(), JobError> {
-        model::checkout_token(checkout_id)?;
-        if !self.root.join(checkout_id).is_dir() {
+        if !self
+            .bound_checkout_dir(checkout_id)?
+            .is_some_and(|dir| dir.is_dir())
+        {
             return Ok(());
         }
         let _lock = self.lock(checkout_id)?;
@@ -355,26 +358,14 @@ impl JobStore {
 
     /// Checkouts with a pending result queue, including ones whose Jobs are all gone.
     pub fn result_checkouts(&self) -> Result<Vec<String>, JobError> {
-        let entries = match fs::read_dir(self.results_root()?) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(error.into()),
-        };
-        let mut checkouts = Vec::new();
-        for entry in entries {
-            let entry = entry?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if entry.file_type()?.is_dir() && model::checkout_token(&name).is_ok() {
-                checkouts.push(name);
-            }
-        }
-        checkouts.sort();
-        Ok(checkouts)
+        checkout_ids(&self.results_root()?)
     }
 
     /// The Job ids with a pending result, in id order. Reads only a directory listing.
     pub fn pending_results(&self, checkout_id: &str) -> Result<Vec<String>, JobError> {
-        let dir = self.result_dir(checkout_id)?;
+        let Some(dir) = self.bound_result_dir(checkout_id)? else {
+            return Ok(Vec::new());
+        };
         match pending_ids(&dir) {
             Err(JobError::Io(error)) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
             other => other,
@@ -389,10 +380,12 @@ impl JobStore {
         checkout_id: &str,
         mut deliver: impl FnMut(&ResultSummary) -> Result<(), ResultFailure>,
     ) -> Result<ResultDelivery, JobError> {
-        let dir = self.result_dir(checkout_id)?;
-        if !dir.is_dir() {
+        let Some(dir) = self
+            .bound_result_dir(checkout_id)?
+            .filter(|dir| dir.is_dir())
+        else {
             return Ok(ResultDelivery::default());
-        }
+        };
         let Some(_delivery) = DirLock::try_acquire(open_lock_file(&dir.join(DELIVERY_LOCK))?)?
         else {
             return Ok(ResultDelivery {
@@ -446,7 +439,10 @@ impl JobStore {
     }
 
     fn acknowledge(&self, checkout_id: &str, job_id: &str) -> Result<(), JobError> {
-        let job_dir = self.root.join(checkout_id).join(job_id);
+        let Some(dir) = self.bound_checkout_dir(checkout_id)? else {
+            return Ok(());
+        };
+        let job_dir = dir.join(job_id);
         if !job_dir.is_dir() {
             return Ok(());
         }

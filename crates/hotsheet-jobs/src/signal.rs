@@ -294,7 +294,7 @@ impl JobStore {
         since: u64,
         timeout: Duration,
     ) -> Result<u64, JobError> {
-        let dir = self.checkout_dir(checkout_id)?;
+        let dir = self.prepare_checkout_dir(checkout_id)?;
         // HS2-6RQVFY: the wait reads before and after each wait, so the stream starts in
         // the background: a change made while it starts is found at the next re-check or
         // when it goes live, rather than after a start that took seconds under load.
@@ -316,7 +316,7 @@ impl JobStore {
         let Ok(mut slot) = kept.slot.try_lock() else {
             return self.wait_for_change(checkout_id, since, timeout);
         };
-        let dir = self.checkout_dir(checkout_id)?;
+        let dir = self.prepare_checkout_dir(checkout_id)?;
         fs::create_dir_all(&dir)?;
         let identity = DirIdentity::of(&dir);
         let reusable = slot

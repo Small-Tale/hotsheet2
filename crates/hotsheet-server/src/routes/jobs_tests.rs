@@ -40,9 +40,13 @@ impl Fixture {
 
     /// A fixture whose state `configure` adjusts before its Job watcher and router start.
     fn configured(configure: impl FnOnce(AppState) -> AppState) -> Self {
+        Self::configured_checkout("code", configure)
+    }
+
+    fn configured_checkout(name: &str, configure: impl FnOnce(AppState) -> AppState) -> Self {
         let root = tempfile::tempdir().unwrap();
         let home = root.path().join("home");
-        let code = root.path().join("code");
+        let code = root.path().join(name);
         std::fs::create_dir(&code).unwrap();
         let tickets =
             FsStore::init_git(root.path().join("tickets"), &StoreMetadata::new("SYN")).unwrap();
@@ -91,8 +95,13 @@ impl Fixture {
     }
     /// Report a Job store write for `checkout` the way the platform service would.
     fn job_written(&self, checkout: &str) {
-        self.stream
-            .changed(&self.home.join("jobs").join(checkout).join("revision"));
+        self.stream.changed(
+            &self
+                .store()
+                .checkout_dir(checkout)
+                .unwrap()
+                .join("revision"),
+        );
     }
     fn route(&self, suffix: &str) -> String {
         format!("/checkouts/{}/jobs{suffix}", self.checkout)
@@ -792,6 +801,65 @@ async fn http_get(url: String) -> Value {
     })
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn hs2_v9jf3z_rest_and_socket_use_the_full_registered_checkout_identity() {
+    use futures_util::{SinkExt, StreamExt};
+    let fx = Fixture::configured_checkout(&"x".repeat(148), |state| state);
+    assert_eq!(fx.checkout.len(), 161);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = fx.router.clone();
+    let _server = Serving(tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    }));
+    let (mut socket, welcome) = tickets_socket(address, &fx.checkout).await;
+    assert_eq!(welcome["checkout_scope"], fx.checkout);
+    let epoch = welcome["epoch"].as_str().unwrap();
+    let job = fx.create(true);
+    fx.job_written(&fx.checkout);
+    let (event, seq) = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let message = socket.next().await.unwrap().unwrap();
+            let frame: Value = message
+                .to_text()
+                .ok()
+                .and_then(|text| serde_json::from_str(text).ok())
+                .unwrap_or_default();
+            if frame["type"] == "event" && frame["data"]["kind"] == "jobs_changed" {
+                break (frame["data"].clone(), frame["seq"].as_u64().unwrap());
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(event["store"], fx.checkout);
+    let (status, listing) = fx.request("GET", &fx.route("")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(listing["jobs"][0]["checkout_id"], fx.checkout);
+    let (status, read) = fx.request("GET", &fx.route(&format!("/{}", job.id))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(read["checkout_id"], fx.checkout);
+
+    socket
+        .send(tokio_tungstenite::tungstenite::Message::Close(None))
+        .await
+        .unwrap();
+    fx.create(false);
+    fx.job_written(&fx.checkout);
+    // HS2-V9JF3Z: replay through the same registered checkout scope after reconnect.
+    let replay = http_get(format!(
+        "http://{address}/rt/tickets/poll?protocol=1&topic=store:*&scope=checkout&checkout={}&client=jobs-tab&epoch={epoch}&after={seq}&wait_ms=30000",
+        fx.checkout
+    ))
+    .await;
+    assert!(
+        replay["events"].as_array().unwrap().iter().any(|event| {
+            event["data"]["kind"] == "jobs_changed" && event["data"]["store"] == fx.checkout
+        }),
+        "{replay}"
+    );
 }
 
 #[tokio::test]

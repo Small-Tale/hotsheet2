@@ -1236,7 +1236,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/state.rs           #   The docs/33 §33.2 transition table; every unlisted edge is refused
       src/steps.rs           #   Step tree validation, parent-linked steps to tree, weighted rollup
       src/feed.rs            #   Bounded append-only `feed.jsonl`: seq cursor, compaction, explicit gap
-      src/store.rs           #   JobStore under `${HOTSHEET_HOME}/jobs/<checkout-id>/<ulid>/`: per-checkout file lock, atomic snapshot, leases, cancel, reconcile (stalled to lost), retention and cap, history ETA, revision counter
+      src/checkout_storage.rs #   Shared short/hashed checkout-component mapping with verified long-ID markers for Jobs, result queues and outcome claims (HS2-V9JF3Z)
+      src/store.rs           #   JobStore under `${HOTSHEET_HOME}/jobs/<checkout-component>/<ulid>/`: per-checkout file lock, atomic snapshot, leases, cancel, reconcile (stalled to lost), retention and cap, history ETA, revision counter
       src/results.rs         #   HS2-BDH12X ticket result summaries (docs/33 §33.17): content-free `ResultSummary` queue under `${HOTSHEET_HOME}/job-results/<checkout-id>/`, capture on finish/dismiss/retention/eviction, lost-watch deferral, per-checkout delivery lock, `result-delivered` acknowledgement, fixed `ResultFailure` codes; tests/results.rs
       src/probe.rs           #   OwnerProbe; JournalProbe reads process-journal launch ids (never PIDs); the production monitor reloads it per reconciliation pass (HS2-X6Q8ZJ)
       src/monitor.rs         #   Watch monitor (HS2-5TC1GQ): WatchSource trait, Monitor tick/run, attach/reattach/takeover, renew, conditional-poll and failure backoff, cancel and stop-watching
