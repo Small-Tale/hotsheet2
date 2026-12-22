@@ -64,13 +64,62 @@ struct Watch {
     asked: Instant,
 }
 
+/// Which directories a checkout's ref watch holds open (HS2-7MD6V3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RefWatchScope {
+    /// `refs/` recursively, the common directory itself (for `packed-refs` and the pool's
+    /// creation) and the pool's directory once it exists: macOS and Linux.
+    Common,
+    /// Windows: one recursive watch on the checkout root holding a `.git` common directory
+    /// (or on any other common directory itself). NTFS refuses to rename a directory while a
+    /// handle is open anywhere beneath it, and a watch on `<checkout>/.git` kept a followed
+    /// checkout from being moved; a handle on the directory itself does not block its move
+    /// (HS2-VN96J5's measurement). The handler already admits only remote-tracking and pool
+    /// paths, so working-tree events are dropped; a buffer overflow is a rescan notice,
+    /// which re-reads the local state.
+    Root,
+}
+
+impl RefWatchScope {
+    fn platform() -> Self {
+        if cfg!(windows) {
+            Self::Root
+        } else {
+            Self::Common
+        }
+    }
+
+    /// The directory a [`Self::Root`] watch holds for `common`: the checkout root when the
+    /// common directory is its `.git`, otherwise the common directory itself.
+    fn root_for(common: &Path) -> &Path {
+        match common.parent() {
+            Some(parent) if common.file_name() == Some(std::ffi::OsStr::new(".git")) => parent,
+            _ => common,
+        }
+    }
+}
+
 /// The ref watches of followed checkouts, by checkout id.
-#[derive(Default)]
 pub(crate) struct CodeRefWatches {
     watches: Mutex<HashMap<String, Watch>>,
+    scope: RefWatchScope,
+}
+
+impl Default for CodeRefWatches {
+    fn default() -> Self {
+        Self::scoped(RefWatchScope::platform())
+    }
 }
 
 impl CodeRefWatches {
+    /// Watches in `scope`; tests run the Windows [`RefWatchScope::Root`] on every platform.
+    fn scoped(scope: RefWatchScope) -> Self {
+        Self {
+            watches: Mutex::default(),
+            scope,
+        }
+    }
+
     /// Keep a watch on the git common directory of checkout `checkout_id` at `root`, only
     /// while feeds keep asking. A checkout that is not a git repository is not watched.
     /// Watches unasked for [`IDLE`] are dropped.
@@ -105,7 +154,9 @@ impl CodeRefWatches {
             if let Some(watch) = watches.get_mut(checkout_id) {
                 watch.asked = now;
                 let pool = watch.common.join(POOL_DIRECTORY);
-                if watch.pool.is_none() && pool.is_dir() {
+                // A root-scoped watch already covers the pool; a nested handle would block
+                // moving the checkout again (HS2-7MD6V3).
+                if self.scope == RefWatchScope::Common && watch.pool.is_none() && pool.is_dir() {
                     watch.watcher.add(&pool, RecursiveMode::NonRecursive);
                     watch.pool = Some(pool);
                 }
@@ -130,7 +181,7 @@ impl CodeRefWatches {
             reconcile,
             live,
             pending,
-        } = watch_refs(checkout_id, &common, event_log, events, start);
+        } = watch_refs(checkout_id, &common, self.scope, event_log, events, start);
         // A concurrent request may have started the same watch; keep the first.
         self.watches
             .lock_or_recover()
@@ -211,6 +262,7 @@ fn git_common_dir(root: &Path) -> Option<PathBuf> {
 fn watch_refs(
     checkout_id: &str,
     common: &Path,
+    scope: RefWatchScope,
     event_log: &Arc<Mutex<EventLog>>,
     events: &broadcast::Sender<ChangeEvent>,
     start: StartStream,
@@ -286,13 +338,20 @@ fn watch_refs(
     // HS2-ESVYQH: the pool's directory when it exists; the common directory's own
     // watch sees it created.
     let pool = common.join(POOL_DIRECTORY);
-    let mut paths = vec![
-        (refs.as_path(), RecursiveMode::Recursive),
-        (common, RecursiveMode::NonRecursive),
-    ];
-    if pool.is_dir() {
-        paths.push((pool.as_path(), RecursiveMode::NonRecursive));
-    }
+    let paths = match scope {
+        RefWatchScope::Common => {
+            let mut paths = vec![
+                (refs.as_path(), RecursiveMode::Recursive),
+                (common, RecursiveMode::NonRecursive),
+            ];
+            if pool.is_dir() {
+                paths.push((pool.as_path(), RecursiveMode::NonRecursive));
+            }
+            paths
+        }
+        // HS2-7MD6V3: no handle beneath the checkout root.
+        RefWatchScope::Root => vec![(RefWatchScope::root_for(common), RecursiveMode::Recursive)],
+    };
     let watcher = BackgroundWatcher::start_with(&paths, handler, status, start);
     let reconcile: Reconcile = Arc::new(read.clone());
     let watch_live = live.clone();
@@ -609,7 +668,7 @@ mod tests {
         let clone = repository(dir.path());
         let log = Arc::new(Mutex::new(EventLog::default()));
         let (events, _keep) = broadcast::channel(64);
-        let watches = CodeRefWatches::default();
+        let watches = CodeRefWatches::scoped(RefWatchScope::Common);
         let stream = InProcessStream::default();
         // Followed before the checkout has a pool: the common directory's own watch sees
         // it created, and the next request watches it too.
@@ -724,7 +783,7 @@ mod tests {
         git(&clone, &["push", "-q", "origin", "main"]);
         let log = Arc::new(Mutex::new(EventLog::default()));
         let (events, _keep) = broadcast::channel(64);
-        let watches = CodeRefWatches::default();
+        let watches = CodeRefWatches::scoped(RefWatchScope::Common);
         let stream = InProcessStream::default();
         follow_live(&watches, &stream, &clone, &log, &events);
         watches.follow_with("checkout", &clone, &log, &events, stream.start_stream());
@@ -765,6 +824,118 @@ mod tests {
         git(&clone, &["pack-refs", "--all"]);
         stream.changed(&common.join("packed-refs"));
         assert_eq!(recorded(&log), 2, "packed refs");
+    }
+
+    /// HS2-7MD6V3: the Windows scope holds one recursive watch on the checkout root and none
+    /// beneath it, so the followed checkout can be moved. Run on every platform with the
+    /// in-process stream: a push and a pool write are still recorded once each, working-tree
+    /// churn and a local commit are not, and a later request adds no nested pool watch. A
+    /// linked worktree's watch holds the main checkout's root, which owns the common
+    /// directory.
+    #[test]
+    fn hs2_7md6v3_the_windows_scope_watches_only_the_checkout_root() {
+        assert_eq!(
+            RefWatchScope::platform() == RefWatchScope::Root,
+            cfg!(windows)
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let clone = repository(dir.path());
+        git(&clone, &["push", "-q", "origin", "main"]);
+        let log = Arc::new(Mutex::new(EventLog::default()));
+        let (events, _keep) = broadcast::channel(64);
+        let watches = CodeRefWatches::scoped(RefWatchScope::Root);
+        let stream = InProcessStream::default();
+        follow_live(&watches, &stream, &clone, &log, &events);
+        let root = canonical(&clone);
+        let common = root.join(".git");
+        let only_root = [(root.clone(), RecursiveMode::Recursive)];
+        assert_eq!(stream.watched(), only_root);
+        assert_eq!(recorded(&log), 0, "starting the watch records nothing");
+
+        std::fs::write(root.join("work.txt"), b"synthetic").unwrap();
+        stream.changed(&root.join("work.txt"));
+        git(
+            &clone,
+            &["commit", "-q", "--allow-empty", "-m", "Synthetic local"],
+        );
+        stream.changed(&common.join("refs/heads/main"));
+        assert_eq!(recorded(&log), 0, "working-tree churn and a local commit");
+
+        git(&clone, &["push", "-q", "origin", "main:refs/heads/handoff"]);
+        stream.changed(&common.join("refs/remotes/origin/handoff"));
+        assert_eq!(recorded(&log), 1, "a push under the root watch");
+
+        let pool = common.join(POOL_DIRECTORY);
+        std::fs::create_dir_all(&pool).unwrap();
+        std::fs::write(pool.join("state.json"), b"{}").unwrap();
+        stream.changed(&pool.join("state.json"));
+        assert_eq!(pool_changes(&log), 1, "a pool write under the root watch");
+        watches.follow_with("checkout", &clone, &log, &events, stream.start_stream());
+        assert_eq!(stream.watched(), only_root, "no nested pool watch");
+        assert_eq!(recorded(&log), 1);
+
+        // A linked worktree shares the main checkout's common directory.
+        let linked = dir.path().join("linked");
+        git(
+            &clone,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                linked.to_str().unwrap(),
+                "-b",
+                "work",
+            ],
+        );
+        let linked_watches = CodeRefWatches::scoped(RefWatchScope::Root);
+        let linked_stream = InProcessStream::default();
+        linked_watches.follow_with(
+            "linked",
+            &linked,
+            &log,
+            &events,
+            linked_stream.start_stream(),
+        );
+        wait_within_bound("the linked worktree's watch to go live", || {
+            linked_watches.live("linked")
+        });
+        assert_eq!(linked_stream.watched(), only_root);
+        // Any other common directory is watched itself, never beneath it.
+        let bare = canonical(&dir.path().join("remote.git"));
+        assert_eq!(RefWatchScope::root_for(&bare), bare.as_path());
+    }
+
+    /// HS2-7MD6V3: on native Windows, a checkout followed through the platform's real
+    /// watcher can be renamed while its watch is live (os error 5 before), and a push from
+    /// the moved checkout's new path is then recorded by a fresh follow.
+    #[cfg(windows)]
+    #[test]
+    fn hs2_7md6v3_a_followed_checkout_can_be_renamed_on_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let clone = repository(dir.path());
+        let log = Arc::new(Mutex::new(EventLog::default()));
+        let (events, _keep) = broadcast::channel(64);
+        let watches = CodeRefWatches::default();
+        watches.follow("checkout", &clone, &log, &events);
+        wait_within(
+            Duration::from_secs(120),
+            "the native watch to go live",
+            || watches.live("checkout"),
+        );
+        let moved = dir.path().join("moved");
+        std::fs::rename(&clone, &moved).expect("a followed checkout can be renamed");
+        let moved_watches = CodeRefWatches::default();
+        moved_watches.follow("moved", &moved, &log, &events);
+        wait_within(
+            Duration::from_secs(120),
+            "the moved checkout's watch",
+            || moved_watches.live("moved"),
+        );
+        let before = recorded(&log);
+        git(&moved, &["push", "-q", "origin", "main:refs/heads/handoff"]);
+        moved_watches.follow("moved", &moved, &log, &events);
+        until(&log, before + 1, "the push from the moved checkout");
+        std::fs::rename(&moved, &clone).expect("and renamed back");
     }
 
     /// HS2-YRFW31: Git writes a remote-tracking ref through a lock file beside it (create

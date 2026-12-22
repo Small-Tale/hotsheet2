@@ -7746,7 +7746,10 @@ common directory, which its worktrees share. While followers ask a server's targ
 feed (§26.13) for a checkout, the server keeps one file watch on that directory
 (kernel events; until the watch is live, a local re-read every second, as for linked
 stores, HS2-R49D43) and records each remote-tracking change as a `code_refs_changed`
-change event naming the checkout only. Each later feed request for a live watch reads the
+change event naming the checkout only. On Windows the watch holds only the checkout root that
+contains the common directory (or the common directory itself), never a directory beneath it,
+because NTFS refuses to move a folder with a handle open inside it; the followed checkout can
+be moved or renamed while followed (HS2-7MD6V3). Each later feed request for a live watch reads the
 refs and the pool once more, so a stream that lags behind (an `fseventsd` backlog) delays a
 push by no more than the follower's next request; packing local branches is no push
 (HS2-BN9MMJ). The feed answer then carries

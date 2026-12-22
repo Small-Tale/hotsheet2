@@ -8293,6 +8293,9 @@ Consumer tests on it (no `fseventsd` timing):
   `hs2_268461_*`.
 - `hotsheet-server/src/code_ref_watch.rs`: `hs2_xa9dza_a_push_from_the_followed_checkout_is_recorded`
   (a push recorded once, a repeated report and a local commit not, `pack-refs` recorded),
+  `hs2_7md6v3_the_windows_scope_watches_only_the_checkout_root` (the Windows scope: one
+  recursive checkout-root watch; a push and a pool write recorded, working-tree churn not; no
+  nested pool watch; a linked worktree holds the main checkout root),
   `hs2_esvyqh_a_pool_write_in_the_followed_checkout_is_recorded` (the new pool, then three writes,
   temporary and lock files no change, never a push),
   `hs2_bn9mmj_a_lagging_ref_stream_is_caught_up_by_the_next_request` (held stream; the next request
