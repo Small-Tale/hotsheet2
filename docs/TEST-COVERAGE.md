@@ -1874,7 +1874,10 @@ Each user has a regression that stops a synthetic `/bin/sh` leader while it is s
 `hotsheet-resource-claims # hs2_thbs8k_a_cancelled_run_ends_members_its_plugin_is_starting`
 and `hotsheet-aitools # hs2_thbs8k_a_probe_stop_ends_members_the_probe_is_starting`.
 All four fail in the first rounds with a single pass. A failing round kills the group
-again, so no holder outlives the test.
+again, so no holder outlives the test. HS2-G7MVR5 moved orchestration's validation step
+stop and orphan stop onto the same helper, so
+`hotsheet-orchestration # hs2_drtt7e_a_group_stop_ends_members_its_leader_is_starting`
+now covers it as well.
 
 HS2-Y4VDBK covers the macOS detached launch in
 `hotsheet-process-journal # hs2_y4vdbk_detached_launches_spawn_with_attributes_and_never_fork`.

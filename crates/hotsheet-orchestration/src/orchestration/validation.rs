@@ -299,7 +299,7 @@ fn stop(child: &mut std::process::Child, job: Option<&StepJobHandle>) {
         // The group id is the child's own process group, created by `process_group(0)`
         // at spawn, and the child has not been reaped yet, so the id cannot name another
         // group. HS2-DRTT7E: a member being started at this moment is stopped too.
-        super::step_process::kill_group(group);
+        hotsheet_process_journal::group_kill::kill_group(group);
     }
     let _ = child.kill(); // best-effort: it may already have exited
 }

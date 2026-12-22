@@ -87,7 +87,7 @@ fn kill_step_group(pid: u32) -> bool {
     };
     // The group's leader is the recorded step process, checked by its start time by the
     // caller. HS2-DRTT7E: a member the leader is starting at this moment ends too.
-    crate::orchestration::step_process::kill_group(group)
+    hotsheet_process_journal::group_kill::kill_group(group)
 }
 
 /// HS2-652GYE: hosted validation steps run in Unix process groups only, so elsewhere

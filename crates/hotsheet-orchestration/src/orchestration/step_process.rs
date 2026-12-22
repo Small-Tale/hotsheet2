@@ -103,41 +103,6 @@ pub(super) fn record_step(
     });
 }
 
-/// HS2-DRTT7E: how long [`kill_group`] keeps signalling members that joined the group
-/// after its first pass. Only a fork already in flight when the leader was killed can add
-/// one, so the passes normally end within milliseconds.
-#[cfg(target_os = "macos")]
-const GROUP_KILL_BOUND: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// HS2-DRTT7E: SIGKILL the whole process group `group`. On macOS one `killpg` misses a
-/// process that a member is creating at that moment (a `posix_spawn` or `fork` in flight):
-/// it joins the group after the signal has walked it and runs on with the step's output
-/// streams. So on macOS it signals again until no live member is left; once every member
-/// is dead nothing more can join. There a group whose only members are unreaped zombies
-/// answers `EPERM` and an empty one `ESRCH`, and either ends the passes, so a caller that
-/// reaps the leader afterwards is never held up. Linux restarts a fork that a signal
-/// interrupts, so one pass ends every member there; it also lets a zombie-only group take
-/// signals, so repeating would spin for the whole bound before the caller reaps the leader.
-/// Returns whether the first pass reached a member. The caller has established that the
-/// group is the step's.
-#[cfg(unix)]
-pub(super) fn kill_group(group: libc::pid_t) -> bool {
-    // SAFETY: `killpg` takes plain integers and touches no memory.
-    let signal = || unsafe { libc::killpg(group, libc::SIGKILL) == 0 };
-    if !signal() {
-        return false;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let deadline = std::time::Instant::now() + GROUP_KILL_BOUND;
-        // A local check of this machine's own process table; no request is made.
-        while std::time::Instant::now() < deadline && signal() {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-    }
-    true
-}
-
 /// Whether the process that launched the step still runs.
 fn host_alive(process: &StepProcess) -> bool {
     process_started(process.host_pid) == Some(process.host_started)
@@ -164,7 +129,9 @@ pub(super) fn stop_orphan(process: &StepProcess) -> bool {
         if !ours {
             return false;
         }
-        kill_group(group)
+        // HS2-DRTT7E, HS2-G7MVR5: the shared group kill also ends a member the step is
+        // starting at this moment.
+        hotsheet_process_journal::group_kill::kill_group(group)
     }
     #[cfg(not(unix))]
     {

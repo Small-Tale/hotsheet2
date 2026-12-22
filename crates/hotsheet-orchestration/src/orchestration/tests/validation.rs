@@ -2751,11 +2751,11 @@ fn hs2_drtt7e_a_group_stop_ends_members_its_leader_is_starting() {
             .read_exact(&mut first)
             .unwrap();
         let group = libc::pid_t::try_from(leader.id()).unwrap();
-        assert!(crate::orchestration::step_process::kill_group(group));
+        assert!(hotsheet_process_journal::group_kill::kill_group(group));
         leader.wait().unwrap();
         let ended = group_ends(leader.id());
         if !ended {
-            crate::orchestration::step_process::kill_group(group);
+            hotsheet_process_journal::group_kill::kill_group(group);
         }
         assert!(
             ended,
