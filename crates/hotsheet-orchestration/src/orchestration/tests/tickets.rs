@@ -85,9 +85,9 @@ fn kill_step_group(pid: u32) -> bool {
     let Ok(group) = libc::pid_t::try_from(pid) else {
         return false;
     };
-    // SAFETY: plain integers; the group's leader is the recorded step process, checked by
-    // its start time by the caller.
-    unsafe { libc::killpg(group, libc::SIGKILL) == 0 }
+    // The group's leader is the recorded step process, checked by its start time by the
+    // caller. HS2-DRTT7E: a member the leader is starting at this moment ends too.
+    crate::orchestration::step_process::kill_group(group)
 }
 
 /// HS2-652GYE: hosted validation steps run in Unix process groups only, so elsewhere

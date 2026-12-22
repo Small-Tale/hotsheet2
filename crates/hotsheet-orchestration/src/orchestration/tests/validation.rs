@@ -2721,6 +2721,49 @@ fn group_ends(pid: u32) -> bool {
     false
 }
 
+/// HS2-DRTT7E: stopping a step's group while its leader is starting members still ends
+/// every member. On macOS one `killpg` missed a process whose `posix_spawn` was in flight
+/// and it held the group for its whole 30 s, so a dropped machine "left its step running".
+/// Each round stops a leader just as it begins spawning holders (its first output byte is
+/// written right before the first spawn), reaps it as a step's host does, and requires
+/// the group to drain. Unix only: it observes process groups.
+#[cfg(unix)]
+#[test]
+fn hs2_drtt7e_a_group_stop_ends_members_its_leader_is_starting() {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+    let spawns = " --spawn-hold-ms 30000".repeat(8);
+    for round in 0..12 {
+        let mut leader = std::process::Command::new(program())
+            .args(script(&format!(
+                "--print-template s{spawns} --wait-file never"
+            )))
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let mut first = [0u8; 1];
+        leader
+            .stdout
+            .take()
+            .unwrap()
+            .read_exact(&mut first)
+            .unwrap();
+        let group = libc::pid_t::try_from(leader.id()).unwrap();
+        assert!(crate::orchestration::step_process::kill_group(group));
+        leader.wait().unwrap();
+        let ended = group_ends(leader.id());
+        if !ended {
+            crate::orchestration::step_process::kill_group(group);
+        }
+        assert!(
+            ended,
+            "round {round}: a member started during the stop outlived it"
+        );
+    }
+}
+
 /// HS2-PJYNND: a test that ends before it releases a looping step, by a failed
 /// assertion or otherwise, still stops the step's whole group when its machine drops.
 /// Unix only (HS2-5E0D96): it observes the step's process group.

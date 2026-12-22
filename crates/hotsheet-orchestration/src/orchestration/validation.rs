@@ -296,12 +296,10 @@ fn stop(child: &mut std::process::Child, job: Option<&StepJobHandle>) {
     let _ = job;
     #[cfg(unix)]
     if let Ok(group) = libc::pid_t::try_from(child.id()) {
-        // SAFETY: `killpg` takes plain integers and touches no memory. The group id is
-        // the child's own process group, created by `process_group(0)` at spawn, and
-        // the child has not been reaped yet, so the id cannot name another group.
-        unsafe {
-            libc::killpg(group, libc::SIGKILL);
-        }
+        // The group id is the child's own process group, created by `process_group(0)`
+        // at spawn, and the child has not been reaped yet, so the id cannot name another
+        // group. HS2-DRTT7E: a member being started at this moment is stopped too.
+        super::step_process::kill_group(group);
     }
     let _ = child.kill(); // best-effort: it may already have exited
 }
