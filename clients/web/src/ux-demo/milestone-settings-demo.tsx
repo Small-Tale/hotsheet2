@@ -2,21 +2,22 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { reorderListItems } from '@kerfjs/ui/wire-list-reorder';
 import { signal } from 'kerfjs';
 
-import type { MilestoneSettingsListing, MilestoneSummary } from '../api';
+import type { MilestoneSettingsListing, MilestoneSummary, SettingProvenance } from '../api';
 import { MilestoneSettings, type MilestoneSettingsProps } from '../components/milestone-settings';
 import { createMilestoneSettings, milestoneSettingsKey } from '../features/milestone-settings';
+import { createMilestoneWorkFocus, WORK_FOCUS_KEY } from '../features/milestone-work-focus';
 import { wireMilestoneSettings } from '../interactions/milestone-settings';
 import type { DemoModule } from './demo-module';
 
 const project = { id: 'milestone-settings-demo', apiPath: '' };
 const initial: MilestoneSettingsListing = {
   milestones: [
-    { id: 'beta', title: 'Public Beta' },
-    { id: 'toolchain', title: 'Toolchain 2.0' },
-    { id: 'auth', title: 'Single Sign-On' },
-    { id: 'docs', title: 'Documentation Refresh' },
+    { id: '0000000001', title: 'Public Beta' },
+    { id: '0000000002', title: 'Toolchain 2.0' },
+    { id: '0000000003', title: 'Single Sign-On' },
+    { id: '0000000004', title: 'Documentation Refresh' },
   ],
-  pinned_ids: ['beta', 'toolchain'],
+  pinned_ids: ['0000000001', '0000000002'],
 };
 /** Registry summaries the shared milestone cards draw (HS2-0QGM8S). */
 function summary(
@@ -54,10 +55,10 @@ function summary(
   };
 }
 const summaries: MilestoneSummary[] = [
-  summary('beta', 'Public Beta', 12, 30, { due_on: '2026-12-18' }),
-  summary('toolchain', 'Toolchain 2.0', 4, 9),
-  summary('auth', 'Single Sign-On', 0, 6, { due_on: '2027-02-01' }),
-  summary('docs', 'Documentation Refresh', 8, 8, { state: 'closed' }),
+  summary('0000000001', 'Public Beta', 12, 30, { due_on: '2026-12-18' }),
+  summary('0000000002', 'Toolchain 2.0', 4, 9),
+  summary('0000000003', 'Single Sign-On', 0, 6, { due_on: '2027-02-01' }),
+  summary('0000000004', 'Documentation Refresh', 8, 8, { state: 'closed' }),
 ];
 const selectedId = signal<string | undefined>(undefined);
 let listing = initial;
@@ -81,6 +82,28 @@ const state = createMilestoneSettings(() => ({
     return Promise.resolve(listing);
   },
 }));
+// Use the real settings controller and valid synthetic registry IDs in the interactive specimen.
+let focused = ['0000000001', '0000000004'];
+const provenance = (): SettingProvenance => ({
+  key: WORK_FOCUS_KEY,
+  scopes: ['shared'],
+  default_scope: 'shared',
+  effective: focused,
+  source: 'shared',
+  layers: { global: null, shared: focused, local: null },
+  built_in: [],
+});
+const workFocus = createMilestoneWorkFocus(
+  () => ({
+    settingsProvenance: () => Promise.resolve([provenance()]),
+    saveSettingScope: (_checkout, _key, _scope, ids) => {
+      focused = [...(ids as string[])];
+      return Promise.resolve(provenance());
+    },
+  }),
+  () => undefined,
+);
+
 /** The shared order and pins, static, for the SettingsWorkspace demo's Milestones category (HS2-ECXFFG). */
 export function milestoneSettingsWorkspaceFixture(): MilestoneSettingsProps {
   return { listing: initial, summaries };
@@ -90,11 +113,12 @@ function MilestoneSettingsDemo() {
   const props = state.view(project);
   return (
     <>
-      <CatalogExample label="Shared Order and Personal Pins" viewport={{ width: 'medium' }}>
+      <CatalogExample label="Shared AI Work Focus Recovery, Order and Personal Pins" viewport={{ width: 'medium' }}>
         <MilestoneSettings
           {...props}
           listing={props.listing ?? initial}
           summaries={summaries}
+          workFocus={workFocus.view(project, summaries)}
           selectedId={selectedId.value}
           closedExpanded
         />
@@ -114,12 +138,16 @@ export const demoModule: DemoModule = {
       reset: () => {
         listing = initial;
         selectedId.value = undefined;
+        focused = ['0000000001', '0000000004'];
+        workFocus.discard(project);
+        void workFocus.refresh(project);
         void state.refresh(project);
       },
     },
   },
   wire: (root) => {
     void state.refresh(project);
+    void workFocus.refresh(project);
     return wireMilestoneSettings(root, {
       projectKey: () => milestoneSettingsKey(project),
       pin: (id, pinned) => {
@@ -130,6 +158,23 @@ export const demoModule: DemoModule = {
       },
       retry: () => {
         state.retry(project);
+      },
+      workFocus: {
+        edit: (ids) => {
+          workFocus.edit(project, ids);
+        },
+        apply: () => {
+          void workFocus.apply(project, summaries);
+        },
+        discard: () => {
+          workFocus.discard(project);
+        },
+        repair: () => {
+          workFocus.repair(project, summaries);
+        },
+        retry: () => {
+          void workFocus.refresh(project);
+        },
       },
       select: (id) => {
         selectedId.value = id;

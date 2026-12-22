@@ -12,6 +12,7 @@ import type { ProviderQueuePreviewProps } from '../components/provider-queue-pre
 import { type TicketEmptyStateProps } from '../components/ticket-empty-state';
 import { TicketPageMore } from '../components/ticket-page-more';
 import { type TicketRowProps } from '../components/ticket-row';
+import type { WorkerColumnsProps } from '../components/worker-columns';
 import { type WorkspaceSurfaceProps } from '../components/workspace-composition-surfaces';
 import {
   type WorkspaceSort,
@@ -87,6 +88,7 @@ export interface WorkspaceSurfaceDependencies {
   visibleTickets: () => WireTicketRow[];
   workspaceSearchActive: () => boolean;
   workerViews: Signal<Record<string, WorkerView>>;
+  workerFocusMilestones?: () => WorkerColumnsProps['focusMilestones'];
   workerDetails: Signal<WorkerTicketDetails>;
   /** The Workers view's sort, which orders tickets inside each worker group (HS2-YCYXQ3). */
   workerSort: () => { sort: WorkspaceSort; sortDirection: WorkspaceSortDirection };
@@ -242,6 +244,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
           kind: 'workers',
           workers: {
             views: Object.values(workerViews.value),
+            focusMilestones: dependencies.workerFocusMilestones?.(),
             details: workerDetails.value,
             ...workerSort(),
             searchMatches: workerColumnMatches(),

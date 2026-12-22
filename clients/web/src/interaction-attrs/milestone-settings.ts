@@ -6,4 +6,8 @@ export const MILESTONE_SETTINGS_ACTIONS = {
   select: action('select-settings-milestone'),
   move: action('move-milestone-order'),
   retry: action('retry-milestone-settings'),
+  focusApply: action('apply-milestone-work-focus'),
+  focusDiscard: action('discard-milestone-work-focus'),
+  focusRepair: action('repair-milestone-work-focus'),
+  focusRetry: action('retry-milestone-work-focus'),
 } as const;

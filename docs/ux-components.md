@@ -1224,6 +1224,11 @@ always retain native clipboard behavior.
   distinguish offered, working, planned, handoff, integration, and remote CI.
   Source-qualified row identity drives inspector activation. A coverage banner
   and unknown state prevent incomplete provider observations from looking empty.
+  The AI Work Focus specimens at wide and phone sizes use a source-qualified
+  `StateBanner` for the confirmed milestones and excluded queue count (HS2-6HP49D).
+  The existing Milestone Settings pane uses `List`, `ListHeader`, controlled multiple
+  `Select`, `StateBanner` and `Button` for the shared focus draft, application and recovery.
+  The shared control is independent of the milestone cards' personal pins and order.
   The Starving Tickets specimens at wide and phone sizes show the real per-source
   warning `StateBanner` with each ready ticket's age (HS2-JXQJKR).
   The Coverage Gaps specimen includes the separate **GitHub Up Next** preview

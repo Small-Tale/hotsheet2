@@ -67,6 +67,35 @@ const row = (ticket: WireTicketRow): TicketRowProps => ({
 });
 
 describe('HS2-E9SR7R Workers composition', () => {
+  it('HS2-6HP49D renders only confirmed source work focus and removes it when cleared or unavailable', () => {
+    const focused = { ...view, focused_milestones: ['0000000001', '0000000002'], excluded_queue_count: 7 };
+    const render = (values: Partial<Parameters<typeof WorkerColumns>[0]> = {}) =>
+      String(
+        WorkerColumns({
+          views: [focused],
+          details: {},
+          ticketRow: row,
+          loading: false,
+          layout: 'grid',
+          sourceErrors: [],
+          sources: [{ connectionId: 'one', name: 'Local tickets', capabilities: { native_store: true } }],
+          focusMilestones: [{ id: '0000000001', title: 'Public Beta' }],
+          ...values,
+        }),
+      );
+    const html = render();
+    expect(html).toContain('data-worker-work-focus="one"');
+    expect(html).toContain('AI Work Focus · Local tickets');
+    expect(html).toContain('Public Beta, Milestone 0000000002. 7 Up Next tickets are outside focus.');
+    expect(render({ views: [{ ...focused, focused_milestones: [], excluded_queue_count: 0 }] })).not.toContain(
+      'data-worker-work-focus',
+    );
+    expect(render({ views: [view] })).not.toContain('data-worker-work-focus');
+    expect(
+      render({ sourceErrors: [{ connectionId: 'one', name: 'Local tickets', message: 'Unavailable' }] }),
+    ).not.toContain('data-worker-work-focus');
+  });
+
   it('HS2-JXQJKR shows the source-qualified starvation list and age, clearing resolved and failed views', () => {
     const starving = { slug: 'HS2-READY1', unmatched_since: 1_800_000_000, age_seconds: 1800 };
     const sources = [

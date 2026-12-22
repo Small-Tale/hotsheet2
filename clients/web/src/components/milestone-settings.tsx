@@ -6,11 +6,14 @@ import { List } from '@kerfjs/ui/list';
 import { ListHeader } from '@kerfjs/ui/list-header';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu } from '@kerfjs/ui/popup-menu';
+import { Row } from '@kerfjs/ui/row';
+import { Select } from '@kerfjs/ui/select';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
 import { ArrowDown, ArrowUp, CloudAlert, Pencil, Pin, PinOff, Trash2 } from 'lucide';
 
 import type { MilestoneSettingsListing, MilestoneSummary } from '../api';
+import { WORK_FOCUS_FIELD, type WorkFocusView } from '../features/milestone-work-focus';
 import { MILESTONE_SETTINGS_ACTIONS } from '../interaction-attrs/milestone-settings';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { registrySyncNeedsAttention, registrySyncSentence } from '../registry-sync-display';
@@ -31,6 +34,8 @@ export interface MilestoneSettingsProps {
   operationError?: string;
   problem?: string;
   announcement?: string;
+  /** HS2-6HP49D: shared AI admission, independent of the personal pins. */
+  workFocus?: WorkFocusView;
 }
 
 type Neighbors = { before?: string; after?: string };
@@ -99,6 +104,126 @@ function cardMenu(milestone: MilestoneSummary, pinned: boolean, { before, after 
   );
 }
 
+/** HS2-6HP49D: a whole scope change is applied once, so choosing another milestone never
+ * publishes an intermediate unrestricted selection. Controls remain part of the existing pane. */
+function workFocusSection(view: WorkFocusView) {
+  const invalid = view.malformed || view.unavailable.length > 0;
+  const draftUnavailable = view.choices.some((choice) => choice.disabled && view.draft.includes(choice.value));
+  const disabled = view.saving || view.conflict || view.registryUnavailable || Boolean(view.readError);
+  return (
+    <List gap="s" rootAttributes={{ 'data-key': 'ai-work-focus', 'data-milestone-work-focus': '' }}>
+      <ListHeader label="AI Work Focus" />
+      {view.loading ? (
+        <Text tone="quiet" role="status">
+          Loading work focus…
+        </Text>
+      ) : null}
+      {Boolean(view.readError) && (
+        <StateBanner
+          title="AI Work Focus Unavailable"
+          tone="warning"
+          copyLayout="stacked"
+          detail={view.readError}
+          action={
+            <Button size="compact" shape="pill" action={MILESTONE_SETTINGS_ACTIONS.focusRetry.value}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {view.applied !== undefined && (
+        <>
+          {invalid && !view.registryUnavailable && !view.readError && (
+            <StateBanner
+              title="AI Work Focus Needs Attention"
+              tone="warning"
+              copyLayout="stacked"
+              detail={
+                view.malformed
+                  ? 'The shared setting contains invalid milestone values. AI work cannot start until it is repaired.'
+                  : `Unavailable milestones: ${view.unavailable.join(', ')}. AI work cannot start until the selection is repaired.`
+              }
+              action={
+                !disabled && (!view.dirty || draftUnavailable) ? (
+                  <Button size="compact" shape="pill" action={MILESTONE_SETTINGS_ACTIONS.focusRepair.value}>
+                    Repair Selection
+                  </Button>
+                ) : undefined
+              }
+              rootAttributes={{ 'data-key': 'work-focus-invalid' }}
+            />
+          )}
+          {view.registryUnavailable && !view.readError && (
+            <StateBanner
+              tone="warning"
+              copyLayout="stacked"
+              title="Milestones Unavailable"
+              detail="The work focus cannot be changed until the project’s milestones are available."
+              action={
+                <Button size="compact" shape="pill" action={MILESTONE_SETTINGS_ACTIONS.focusRetry.value}>
+                  Retry
+                </Button>
+              }
+              rootAttributes={{ 'data-key': 'work-focus-registry' }}
+            />
+          )}
+          {view.conflict && (
+            <StateBanner
+              tone="warning"
+              title="Work Focus Changed Elsewhere"
+              detail="Review the current focus before applying another change."
+              copyLayout="stacked"
+              rootAttributes={{ 'data-key': 'work-focus-conflict' }}
+            />
+          )}
+          <Select
+            ariaLabel="Focused Milestones"
+            name={WORK_FOCUS_FIELD}
+            choices={view.choices}
+            multiple
+            value={view.draft}
+            placeholderText={view.malformed && !view.dirty ? 'Unavailable' : 'Unrestricted'}
+            hint="Shared for this project. New AI work uses the selected milestones. An empty selection permits all tickets."
+            clearLabel="Clear Selection"
+            disabled={disabled}
+            error={draftUnavailable ? 'The selection contains unavailable milestones.' : undefined}
+          />
+          {(view.dirty || view.conflict || view.readError) && (
+            <Text size="compact" tone="quiet" flush>
+              {invalid
+                ? `${view.readError ? 'Last confirmed focus' : 'Current focus'}: unavailable`
+                : `${view.readError ? 'Last confirmed focus' : 'Current focus'}: ${view.appliedNames.join(', ') || 'Unrestricted'}`}
+            </Text>
+          )}
+          {view.writeError && (
+            <StateBanner
+              title="Work Focus Could Not Be Saved"
+              tone="danger"
+              detail={view.writeError}
+              copyLayout="stacked"
+              rootAttributes={{ 'data-key': 'work-focus-save-error' }}
+            />
+          )}
+          <Row gap="xs" wrap>
+            <Button action={MILESTONE_SETTINGS_ACTIONS.focusApply.value} disabled={!view.canApply}>
+              {view.saving ? 'Applying…' : 'Apply Focus'}
+            </Button>
+            {(view.dirty || view.conflict) && (
+              <Button
+                emphasis="secondary"
+                action={MILESTONE_SETTINGS_ACTIONS.focusDiscard.value}
+                disabled={view.saving}
+              >
+                Discard Changes
+              </Button>
+            )}
+          </Row>
+        </>
+      )}
+    </List>
+  );
+}
+
 /**
  * Project Settings › Milestones: milestone cards (`milestone-card.tsx`) in the shared project order,
  * each with a personal pin toggle, a context menu, and double-click to edit; the selected card fills the right
@@ -114,6 +239,7 @@ export function MilestoneSettings({
   operationError,
   problem,
   announcement,
+  workFocus,
 }: MilestoneSettingsProps) {
   const pins = new Set(listing?.pinned_ids),
     byId = new Map(summaries.map((summary) => [summary.id, summary])),
@@ -150,6 +276,7 @@ export function MilestoneSettings({
       data-milestone-settings-project={projectKey}
     >
       <List gap="m">
+        {workFocus && workFocusSection(workFocus)}
         <Text tone="quiet" size="compact" flush>
           Order is shared across the project. Pins are personal.
         </Text>

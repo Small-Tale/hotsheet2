@@ -191,6 +191,9 @@ describe('HS2-17Y2EC AI command run message', () => {
     expect(aiCommandRunMessage(result({ delivery: 'failed', reason: 'outside_focused_milestones' }), label)).toBe(
       'Queued HS2-RUN001; no AI session could start it (the ticket is outside the project’s focused milestones).',
     );
+    expect(aiCommandRunMessage(result({ delivery: 'failed', reason: 'milestone_focus_unavailable' }), label)).toBe(
+      'Queued HS2-RUN001; no AI session could start it (the project’s work focus is unavailable).',
+    );
     expect(aiCommandRunMessage(result({ delivery: 'failed', reason: 'new_code' }), label)).toBe(
       'Queued HS2-RUN001; no AI session could start it (new_code).',
     );

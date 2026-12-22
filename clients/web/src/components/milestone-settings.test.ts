@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MilestoneSummary } from '../api';
+import { workFocusView } from '../features/milestone-work-focus';
 import { parseMilestoneListing } from '../server-response-parsers';
 import { MilestoneSettings } from './milestone-settings';
 
@@ -50,6 +51,33 @@ const render = (props: Parameters<typeof MilestoneSettings>[0]) => String(Milest
 const cardIds = (html: string) => [...html.matchAll(/data-settings-card-id="([^"]+)"/gu)].map((match) => match[1]);
 
 describe('MilestoneSettings', () => {
+  it('HS2-6HP49D keeps the last confirmed scope and draft visible after a failed reread', () => {
+    const beta = summary('0000000001', 'Beta'),
+      future = summary('0000000002', 'Future');
+    const revision = JSON.stringify([beta.id]);
+    const focus = workFocusView(
+      {
+        confirmed: { ids: [beta.id], revision, malformed: false },
+        draft: { ids: [future.id], base: revision },
+        readError: 'Unavailable',
+      },
+      [beta, future],
+    );
+    const html = render({ workFocus: focus });
+    expect(html).toContain('AI Work Focus Unavailable');
+    expect(html).toContain('Last confirmed focus: Beta');
+    expect(html).toContain('Future');
+    expect(focus.canApply).toBe(false);
+  });
+
+  it('HS2-6HP49D does not label an unusable shared value unrestricted before repair', () => {
+    const confirmed = { ids: [], revision: 'invalid', malformed: true };
+    expect(render({ workFocus: workFocusView({ confirmed }, []) })).toContain('AI Work Focus Needs Attention');
+    expect(render({ workFocus: workFocusView({ confirmed }, []) })).not.toContain('Unrestricted');
+    const repaired = workFocusView({ confirmed, draft: { ids: [], base: 'invalid' } }, []);
+    expect(render({ workFocus: repaired })).toContain('Unrestricted');
+  });
+
   it('HS2-0QGM8S draws the shared cards in the shared order, open before closed, with the selection', () => {
     const collapsed = render({ projectKey: 'demo', listing, summaries, selectedId: 'beta' });
     expect(cardIds(collapsed)).toEqual(['docs', 'beta']);

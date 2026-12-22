@@ -2832,6 +2832,29 @@ that the order persists after reload (HS2-V89JFR). Reload and switch checkouts
 and confirm each project's values. While Settings remains open, change the shared order from a
 second session. Confirm both sessions see the order while their authenticated viewer pins stay private.
 
+### Shared AI Work Focus (HS2-6HP49D)
+
+In a synthetic Git-backed project, create two open milestones, a third to close, and Up Next
+tickets in each of the first two milestones and without a milestone. Pin a different milestone
+personally. In **Project Settings → Milestones**, select one or several milestones in
+**AI Work Focus**. Change the draft through zero choices and then restore another choice. Confirm
+that the shared setting changes only on **Apply Focus**, once per applied set. Discard an edit,
+reload, and verify shared selection and personal pins independently. Set the scope from a second
+session while the pane is open; verify live refresh or an explicit conflict with a retained draft.
+During a failed read/save, verify the confirmed value and draft are preserved and Apply refuses
+an unsafe change. Close a selected milestone and verify its ID remains visible, new work fails
+closed, and **Repair Selection** stages a change that takes effect only after Apply. Finally
+apply an empty set and verify unrestricted admission.
+
+Open Workers with a registered integrator and an outside-focus tentative plan. Confirm the
+source's focus names and excluded count match the authoritative worker snapshot, and that
+blocked work gives a readable reason. Change the shared focus from another session while
+connected, then during disconnect/reconnect; verify updates through the existing push stream
+without extra periodic worker reads. Try a refused AI claim and an eligible claim, then release
+it. Check that clearing focus removes the banner and a failed source never presents stale focus.
+Inspect the real settings and worker states at 1440, 900, 390, then 1440 px in both color schemes,
+including unavailable selection, popup/keyboard operation, readable wrapping and overflow.
+
 ### Milestone focus in ticket views (HS2-HC6CVE, HS2-FTX6RC)
 
 Use synthetic milestones with distinct due dates, one undated milestone, and one closed milestone

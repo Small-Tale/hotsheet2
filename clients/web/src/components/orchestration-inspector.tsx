@@ -408,7 +408,14 @@ function stateDetail(
                 <ValueTableRow
                   label={wait.slug ?? wait.native_id.slice(-6)}
                   value={sentence(
-                    wait.reason === 'prerequisite_speculation_held' ? readinessReasonText(wait.reason) : wait.reason,
+                    [
+                      'prerequisite_speculation_held',
+                      'outside_focused_milestones',
+                      'dependency_outside_focused_milestones',
+                      'milestone_focus_unavailable',
+                    ].includes(wait.reason)
+                      ? readinessReasonText(wait.reason)
+                      : wait.reason,
                   )}
                 />
               ))}

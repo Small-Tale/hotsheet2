@@ -648,3 +648,24 @@ describe('HS2-CPBSG9 past worker identity', () => {
     ).toBe(3);
   });
 });
+
+describe('HS2-6HP49D worker work focus', () => {
+  it('keeps paired authoritative source facts, including explicit unrestricted; older responses remain unknown', () => {
+    const scoped = { ...view('s', []), focused_milestones: ['0000000001', '0000000002'], excluded_queue_count: 7 };
+    expect(parseWorkerView(scoped)).toMatchObject({
+      focused_milestones: scoped.focused_milestones,
+      excluded_queue_count: 7,
+    });
+    expect(
+      parseWorkerView({ ...view('s', []), focused_milestones: [], excluded_queue_count: 0 }).focused_milestones,
+    ).toEqual([]);
+    expect(parseWorkerView(view('s', [])).focused_milestones).toBeUndefined();
+    for (const invalid of [
+      { focused_milestones: ['bad'] },
+      { focused_milestones: [], excluded_queue_count: 1 },
+      { focused_milestones: ['0000000001'], excluded_queue_count: -1 },
+      { focused_milestones: ['0000000001', '0000000001'], excluded_queue_count: 1 },
+    ])
+      expect(() => parseWorkerView({ ...view('s', []), ...invalid })).toThrow('worker milestone focus');
+  });
+});

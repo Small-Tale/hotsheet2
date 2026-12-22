@@ -2,6 +2,7 @@ import type { TicketRow } from './api';
 import type { WorkspaceSort, WorkspaceSortDirection } from './components/workspace-header';
 import { isNativeStoreSource, type NativeStoreSource } from './new-ticket-source';
 import { ServerResponseShapeError } from './server-response-parsers';
+import { isTicketGroupId } from './ticket-groups';
 import { parseWorkerBatches, type WorkerBatches } from './worker-batches';
 import { parseWorkerLocation, type WorkerLocation } from './worker-location';
 import { parseWorkerSpeculation, type WorkerSpeculation } from './worker-provisional';
@@ -127,6 +128,9 @@ export interface WorkerView {
   speculation?: WorkerSpeculation;
   /** HS2-S76HW1: batch integration state; absent until a batch was ever opened, or when malformed. */
   batches?: WorkerBatches;
+  /** HS2-6HP49D: both absent on older hosts; an explicit empty array is unrestricted. */
+  focused_milestones?: string[];
+  excluded_queue_count?: number;
   /** HS2-JXQJKR: omitted when no ticket has crossed the fairness delay. */
   starving_tickets?: StarvingTicket[];
   /**
@@ -418,13 +422,22 @@ export function workerPreferenceChips(preferences: WorkerPreferences | null | un
   ];
 }
 
+/** Human-facing work admission reasons, keeping unknown older/newer reason codes readable. */
+export function workerWorkReason(reason: string): string | undefined {
+  if (reason === 'outside_focused_milestones') return 'ticket is outside the project’s focused milestones';
+  if (reason === 'dependency_outside_focused_milestones')
+    return 'a prerequisite is outside the project’s focused milestones';
+  if (reason === 'milestone_focus_unavailable') return 'the project’s work focus is unavailable';
+  return undefined;
+}
+
 /** HS2-6WFCZR: the pending request line, including a recorded refusal and its detail. */
 export function workerRequestStatus(worker: WorkerRow): string | null {
   const request = worker.preferences?.request;
   if (!request) return null;
   const refusal = worker.preferences?.refusal;
   if (refusal && refusal.slug.toLowerCase() === request.toLowerCase())
-    return `Request ${request} refused: ${refusal.reason.replace(/_/g, ' ')}${refusal.detail ? ` (${refusal.detail})` : ''}`;
+    return `Request ${request} refused: ${workerWorkReason(refusal.reason) ?? refusal.reason.replace(/_/g, ' ')}${refusal.detail ? ` (${refusal.detail})` : ''}`;
   return `Requested ${request}`;
 }
 
@@ -474,6 +487,22 @@ function starvingTicket(value: unknown): StarvingTicket {
 /** A malformed 2xx response is an explicit unavailable state, never an empty worker list. */
 export function parseWorkerView(value: unknown): WorkerView {
   const item = record(value);
+  let focus: Pick<WorkerView, 'focused_milestones' | 'excluded_queue_count'> = {};
+  if (item.focused_milestones !== undefined || item.excluded_queue_count !== undefined) {
+    const ids = item.focused_milestones,
+      count = item.excluded_queue_count;
+    if (
+      !Array.isArray(ids) ||
+      !ids.every((id): id is string => typeof id === 'string' && isTicketGroupId(id)) ||
+      new Set(ids).size !== ids.length ||
+      typeof count !== 'number' ||
+      !Number.isSafeInteger(count) ||
+      count < 0 ||
+      (!ids.length && count !== 0)
+    )
+      throw new ServerResponseShapeError('worker milestone focus');
+    focus = { focused_milestones: ids, excluded_queue_count: count };
+  }
   return {
     cursor: string(item.cursor),
     project_id: string(item.project_id),
@@ -481,6 +510,7 @@ export function parseWorkerView(value: unknown): WorkerView {
     workers: array(item.workers, worker),
     uncovered_sources: array(item.uncovered_sources, string),
     ...(item.coverage_gaps === undefined ? {} : { coverage_gaps: array(item.coverage_gaps, coverageGap) }),
+    ...focus,
     connection_coverage:
       typeof item.connection_coverage === 'boolean'
         ? item.connection_coverage

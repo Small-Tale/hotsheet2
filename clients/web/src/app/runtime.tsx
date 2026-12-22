@@ -246,6 +246,7 @@ import { createLinkedReaderSubjects } from '../features/linked-reader-subject';
 import { createMilestoneMemberRows } from '../features/milestone-member-rows';
 import { createMilestoneRegistry } from '../features/milestone-registry';
 import { createMilestoneSettings, milestoneSettingsKey } from '../features/milestone-settings';
+import { createMilestoneWorkFocus } from '../features/milestone-work-focus';
 import { createMilestoneWorkspace } from '../features/milestone-workspace';
 import { createMinimizedComposer } from '../features/minimized-composer';
 import { createMinimizedDialogs } from '../features/minimized-dialogs';
@@ -3154,12 +3155,27 @@ export async function startHotSheetWebClient(
   const api = () => new Api(project()?.apiPath ?? '');
   const milestoneClient = (target: Project) => new Api(target.apiPath);
   const milestoneSettings = createMilestoneSettings((target) => new Api(target.apiPath));
+  const milestoneWorkFocus = createMilestoneWorkFocus(
+    (target) => new Api(target.apiPath),
+    () => {
+      showToast(SHARED_SETTING_WRITE_TOAST);
+    },
+  );
+  const workerFocusMilestoneProject = () =>
+    viewMode.value === 'workers' && Object.values(workerViews.value).some((view) => view.focused_milestones?.length)
+      ? project()
+      : undefined;
   const settingsMilestoneProject = () =>
     viewMode.value === 'settings' && settingsCategory() === 'milestones' ? project() : undefined;
   const milestoneRegistry = createMilestoneRegistry(milestoneClient);
+  const workFocusMilestones = (target: Project) =>
+    milestoneRegistry.error(target.id) ? undefined : milestoneRegistry.listing(target.id)?.milestones;
   effect(() => {
     const current = settingsMilestoneProject();
-    if (current) void milestoneSettings.refresh(current);
+    if (current) {
+      void milestoneSettings.refresh(current);
+      void milestoneWorkFocus.refresh(current);
+    }
     // Its rows open the shipped Edit Milestone dialog, which reads the full registry (HS2-ZVFBV6).
     if (current) void milestoneRegistry.refresh(current);
   });
@@ -3183,6 +3199,7 @@ export async function startHotSheetWebClient(
       isMilestoneWorkspaceOpen(target) ||
       settingsMilestoneProject()?.id === target.id ||
       milestoneSurfaceProject.peek()?.id === target.id ||
+      workerFocusMilestoneProject()?.id === target.id ||
       ticketSchedule.needsRegistry(target.id)
     )
       void milestoneRegistry.refresh(target);
@@ -3212,7 +3229,7 @@ export async function startHotSheetWebClient(
   });
   // The default set needs the registry even with nothing pinned (HS2-P7VXRC).
   const disposeMilestoneFocusRegistry = effect(() => {
-    const current = milestoneFocusProject.value;
+    const current = milestoneFocusProject.value ?? workerFocusMilestoneProject();
     if (current && !milestoneRegistry.listing(current.id) && !milestoneRegistry.error(current.id))
       requestAnimationFrame(() => {
         if (!milestoneRegistry.listing(current.id)) void milestoneRegistry.refresh(current);
@@ -6576,7 +6593,10 @@ export async function startHotSheetWebClient(
     milestonesChanged: (target) => {
       refreshMilestoneRegistry(target);
       const current = settingsMilestoneProject();
-      if (current?.id === target.id && current.apiPath === target.apiPath) void milestoneSettings.refresh(current);
+      if (current?.id === target.id && current.apiPath === target.apiPath) {
+        void milestoneSettings.refresh(current);
+        void milestoneWorkFocus.refresh(current);
+      }
       const focused = milestoneFocusProject.peek();
       if (focused?.id === target.id && focused.apiPath === target.apiPath) {
         void milestoneSettings.refresh(focused);
@@ -7626,6 +7646,7 @@ export async function startHotSheetWebClient(
     // The shared milestone cards draw registry summaries; the selected card fills the inspector (HS2-0QGM8S).
     milestoneSettings: (current) => ({
       ...milestoneSettings.view(current),
+      workFocus: milestoneWorkFocus.view(current, workFocusMilestones(current)),
       summaries: milestoneRegistry.listing(current.id)?.milestones,
       selectedId: milestoneWorkspace.selectedMilestone(current.id)?.id,
       closedExpanded: milestoneWorkspace.closedExpanded.value,
@@ -8762,6 +8783,10 @@ export async function startHotSheetWebClient(
     visibleTickets,
     workspaceSearchActive,
     workerViews,
+    workerFocusMilestones: () => {
+      const current = project();
+      return current ? workFocusMilestones(current) : undefined;
+    },
     workerDetails,
     workerSort: () => ({ sort: sort.value, sortDirection: sortDirection.value }),
     workerErrors,
@@ -9562,6 +9587,30 @@ export async function startHotSheetWebClient(
     retry: () => {
       const current = settingsMilestoneProject();
       if (current) milestoneSettings.retry(current);
+    },
+    workFocus: {
+      edit: (ids) => {
+        const current = settingsMilestoneProject();
+        if (current) milestoneWorkFocus.edit(current, ids);
+      },
+      apply: () => {
+        const current = settingsMilestoneProject();
+        if (current) void milestoneWorkFocus.apply(current, workFocusMilestones(current));
+      },
+      discard: () => {
+        const current = settingsMilestoneProject();
+        if (current) milestoneWorkFocus.discard(current);
+      },
+      repair: () => {
+        const current = settingsMilestoneProject();
+        if (current) milestoneWorkFocus.repair(current, workFocusMilestones(current));
+      },
+      retry: () => {
+        const current = settingsMilestoneProject();
+        if (!current) return;
+        void milestoneRegistry.refresh(current);
+        void milestoneWorkFocus.refresh(current);
+      },
     },
     select: (id) => {
       milestoneWorkspace.select(id);

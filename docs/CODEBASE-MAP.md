@@ -2256,6 +2256,11 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   applies the same transactional claim check to automatic commands. `hotsheet-orchestration/src/orchestration/{tickets,ticket_list,readiness,runs,auto_replan}.rs`
   reports and consumes target-host admission for planning and dispatch, and the server's
   existing milestone settings watcher wakes target followers on focus changes.
+  HS2-6HP49D projects focus and excluded count through `coordination/worker_view.rs` and
+  `clients/web/src/worker-view-model.ts`. The pure scoped draft controller
+  `clients/web/src/features/milestone-work-focus.ts`, the existing `MilestoneSettings`
+  pane and `WorkerColumns` display and edit the Shared setting through the existing
+  settings and milestone event contracts.
 - `crates/hotsheet-ticketing/src/milestones.rs` is the project milestone registry, one
   committed file per milestone under `<checkout>/.hotsheet2/milestones/<id>.json`: the fixed
   key order with unknown keys kept, `milestones.lock`, title normalization and uniqueness

@@ -6,6 +6,7 @@ import { createScope } from 'kerfjs/scope';
 
 import type { MilestoneOrderMove } from '../api';
 import { milestoneOrderMoves } from '../features/milestone-settings';
+import { WORK_FOCUS_FIELD } from '../features/milestone-work-focus';
 import { MILESTONE_SETTINGS_ACTIONS } from '../interaction-attrs/milestone-settings';
 import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 
@@ -14,6 +15,13 @@ interface Bindings {
   pin: (id: string, pinned: boolean) => void;
   move: (change: MilestoneOrderMove) => void;
   retry: () => void;
+  workFocus?: {
+    edit: (ids: readonly string[]) => void;
+    apply: () => void;
+    discard: () => void;
+    repair: () => void;
+    retry: () => void;
+  };
   /** Show this card's milestone in the right sidebar's inspector (HS2-0QGM8S). */
   select?: (id: string) => void;
   /** Open the Edit Milestone dialog for this card (HS2-FVA59D). */
@@ -110,6 +118,28 @@ export function wireMilestoneSettings(root: HTMLElement, bindings: Bindings): ()
       if (owns(target)) bindings.retry();
     }),
   );
+  if (bindings.workFocus) {
+    lifetime.add(
+      delegate(root, 'change', `kui-select[name="${WORK_FOCUS_FIELD}"]`, (_event, target) => {
+        if (!owns(target)) return;
+        const value = (target as HTMLElement & { value?: unknown }).value;
+        if (Array.isArray(value) && value.every((id): id is string => typeof id === 'string'))
+          bindings.workFocus?.edit(value);
+      }),
+    );
+    const actions = [
+      [MILESTONE_SETTINGS_ACTIONS.focusApply.selector, bindings.workFocus.apply],
+      [MILESTONE_SETTINGS_ACTIONS.focusDiscard.selector, bindings.workFocus.discard],
+      [MILESTONE_SETTINGS_ACTIONS.focusRepair.selector, bindings.workFocus.repair],
+      [MILESTONE_SETTINGS_ACTIONS.focusRetry.selector, bindings.workFocus.retry],
+    ] as const;
+    for (const [selector, action] of actions)
+      lifetime.add(
+        delegate(root, 'click', selector, (_event, target) => {
+          if (owns(target)) action();
+        }),
+      );
+  }
   // Cards reorder by drag and Alt+Shift+Arrow through Kerf's wireListReorder, armed on the panel by the
   // first drag or key so the on-demand settings pane needs no render hook (HS2-V89JFR). Each list
   // reorders its own cards; the moves edit the shared order.

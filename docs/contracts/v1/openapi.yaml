@@ -39530,6 +39530,15 @@ components:
             - type: 'null'
         cadence:
           $ref: '#/components/schemas/WorkerCadence'
+        focused_milestones:
+          description: The checkout's effective shared AI work focus (HS2-6HP49D). Empty permits ordinary admission.
+          type: array
+          items:
+            type: string
+        excluded_queue_count:
+          description: Up Next tickets from this source outside the effective work focus (HS2-T5E0XX).
+          type: integer
+          minimum: 0
         unmatched_tickets:
           description: Ready tickets no live idle worker's strict preferences admit (HS2-6WFCZR).
           type: array

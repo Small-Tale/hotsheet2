@@ -462,7 +462,7 @@ In the web client (HS2-SV5CM3) each is a chip:
   milestone's date. The deadline is the end of that day in the listing's `time_zone`. Without
   the listing a title matches nothing and the zone is UTC, as on the server.
 
-### Milestone focus for AI work (HS2-P3JFZW, HS2-T5E0XX)
+### Milestone focus for AI work (HS2-P3JFZW, HS2-T5E0XX, HS2-6HP49D)
 
 Projects can focus AI work on zero or more open milestone registry IDs. The shared
 setting `coordination.focused_milestones` defaults to `[]`, which allows the ordinary
@@ -470,6 +470,23 @@ queue. With one or more IDs selected, new AI work can start only on tickets whos
 milestone is one of the selected IDs. An unassigned ticket, unknown membership, and
 providers without registry membership are excluded. A selected milestone that is no
 longer open prevents new focused claims until the selection is updated.
+
+In **Project Settings → Milestones**, **AI Work Focus** presents the shared set of open
+milestones independently of personal pins, order and the ticket-view focus strip. Changes
+are staged as one set and **Apply Focus** saves the Shared setting once. Zero selected
+milestones permits the ordinary queue only after applying the empty set. Unknown or closed
+selected IDs stay visible. **Repair Selection** stages the remaining open selections for
+review and explicit application. An unreadable setting or missing registry prevents saving.
+A changed shared value while editing shows a conflict. Discard the draft and review the
+current selection before applying again. The screen refreshes on the existing milestone
+change stream and rereads the shared setting before writing through the existing settings
+API. Like other shared settings, the final write uses the API's last-write-wins semantics.
+
+The Workers view uses each source's authoritative worker snapshot to show the active set
+and the number of Up Next tickets outside it. A clear focus removes the banner; an unavailable
+source has the existing coverage/error state. An older host that omits the focus fields has
+no confirmed focus status. Worker plan and orchestration refusals name unavailable work
+focus and ticket or prerequisite exclusion where those reasons are returned.
 
 The CLI `claim`, `claim-next`, and `claim-run`, and the equivalent server and MCP
 claim routes use the project's focus. Assignment filters and dependencies still apply.

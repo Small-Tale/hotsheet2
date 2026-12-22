@@ -267,6 +267,7 @@ export function DemoWorkerColumns({
   showWorkers = true,
   batches = false,
   starvation = false,
+  workFocus = false,
   past = false,
   train,
 }: {
@@ -277,6 +278,7 @@ export function DemoWorkerColumns({
   batches?: boolean;
   /** HS2-JXQJKR: two ready tickets have crossed the strict preference fairness delay. */
   starvation?: boolean;
+  workFocus?: boolean;
   /** HS2-CPBSG9: two past workers behind the status strip's toggle. */
   past?: boolean;
   /** HS2-15VJSS: the Release Train block in one of its states. */
@@ -309,6 +311,7 @@ export function DemoWorkerColumns({
     ...(coverage === 'gaps' ? { coverage_gaps: DEMO_COVERAGE_GAPS } : {}),
     connection_coverage: true,
     ...(past ? { past_workers: 2 } : {}),
+    ...(workFocus ? { focused_milestones: ['0000000001', '0000000002'], excluded_queue_count: 7 } : {}),
     ...(starvation
       ? {
           starving_tickets: [
@@ -396,9 +399,14 @@ export function DemoWorkerColumns({
   return (
     <>
       {/* One dialog for every specimen: the default one renders it (HS2-F27PB6). */}
-      {layout === 'grid' && coverage === 'complete' && showWorkers && !batches && !starvation && !past && !train && (
-        <WorkerGitStatusDialog state={demoGitStatus.value} compact={demoGitStatusCompact.value} />
-      )}
+      {layout === 'grid' &&
+        coverage === 'complete' &&
+        showWorkers &&
+        !batches &&
+        !starvation &&
+        !workFocus &&
+        !past &&
+        !train && <WorkerGitStatusDialog state={demoGitStatus.value} compact={demoGitStatusCompact.value} />}
       <WorkerColumns
         systems={
           demoJobsProps()
@@ -420,6 +428,14 @@ export function DemoWorkerColumns({
             : []
         }
         views={showWorkers ? [view] : [{ ...view, workers: [] }]}
+        focusMilestones={
+          workFocus
+            ? [
+                { id: '0000000001', title: 'Public Beta' },
+                { id: '0000000002', title: 'Toolchain 2.0' },
+              ]
+            : undefined
+        }
         showPast={past && demoShowPast.value}
         details={details}
         ticketRow={(row) => originals.find((item) => item.slug === row.slug)!}

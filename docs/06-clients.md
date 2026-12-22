@@ -515,6 +515,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   in the first column. A supported, registered background agent gets an adjacent
   column that names its parent; the dispatcher has its own explicit identity when
   present. Do not infer either role or availability from another worker's activity.
+  For each source whose current worker snapshot confirms a shared AI Work Focus,
+  show the selected milestones and the excluded Up Next count (HS2-6HP49D). The
+  setting is edited in Project Settings → Milestones; the banner follows source
+  events, disappears when cleared and suppresses stale observations on failure.
   Within a worker column, distinguish offered reservations, live claims under
   **Working on**, and ordered tentative **Planned next** tickets. The integrator
   column shows **Integrating** work for its own source from the current pool, even

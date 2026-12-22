@@ -1,12 +1,18 @@
 import { execFile } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { expect, type Page, test } from '@playwright/test';
 import type { WebSocket } from 'ws';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import type { FullTicket, MilestoneWrite, SettingProvenance } from '../src/api';
+import { WORK_FOCUS_KEY } from '../src/features/milestone-work-focus';
+import { parseWorkerView } from '../src/worker-view-model';
 import { openMockedProject } from './open-mocked-project';
 import { openUpstreamSocket, proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+import { resizeToLayout } from './viewport-layout';
 
 const execute = promisify(execFile);
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
@@ -306,6 +312,242 @@ test('HS2-JXQJKR the Workers view shows starvation at the fairness deadline and 
       true,
     );
     expect(channelPolls).toEqual([]);
+  } finally {
+    await server.stop(page);
+  }
+});
+
+/** HS2-6HP49D: the actual setting and existing source cursor drive one scope across settings, the
+ * worker plan, HTTP admission and replay. No AI process/model is needed to exercise claim admission. */
+test('HS2-6HP49D shared milestone work focus applies atomically and updates Workers through real events', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer({
+    features: 'all',
+    seed: async ({ store, root, env, cli }) => {
+      const cleanEnv = {
+        ...withoutGitRepositoryEnv(env),
+        HOTSHEET_WORKER_ID: undefined,
+        HOTSHEET_ACTOR_ID: undefined,
+        HOTSHEET_ACTOR_ROLE: undefined,
+      };
+      await execute('git', ['init', '-q', '-b', 'main'], { cwd: root, env: cleanEnv });
+      await execute('git', ['commit', '-q', '--allow-empty', '-m', 'Synthetic base'], { cwd: root, env: cleanEnv });
+      await execute(cli, ['-C', store, 'coordination', '--project', root, 'setup'], { cwd: root, env: cleanEnv });
+    },
+  });
+  const checkout = `/checkouts/${server.checkoutId}`;
+  const settings = `${checkout}/settings/${WORK_FOCUS_KEY}`;
+  const readFocus = async () =>
+    (await server.request<{ settings: SettingProvenance[] }>(`${checkout}/settings?keys=${WORK_FOCUS_KEY}`)).settings[0]
+      ?.layers.shared;
+  const externalFocus = (ids: string[]) => server.request(settings, 'PUT', { scope: 'shared', value: ids });
+  const pool = (...args: string[]) =>
+    execute(server.cli, ['-C', server.store, 'coordination', '--project', server.root, ...args], {
+      cwd: server.root,
+      env: {
+        ...withoutGitRepositoryEnv(server.env),
+        HOTSHEET_WORKER_ID: undefined,
+        HOTSHEET_ACTOR_ID: undefined,
+        HOTSHEET_ACTOR_ROLE: undefined,
+      },
+      timeout: 45_000,
+    });
+  const register = (role: 'integrator' | 'worker') =>
+    pool(
+      'register',
+      '--role',
+      role,
+      '--id',
+      `focus-${role}`,
+      '--session',
+      `${role}-generation`,
+      '--route',
+      'human',
+      '--lease-seconds',
+      '3600',
+      '--all-participants-upgraded',
+    );
+  const seedMilestone = async (title: string) =>
+    (await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', { title })).milestone;
+  const seedTicket = (title: string, milestone?: string) =>
+    server.request<FullTicket>(`${checkout}/tickets`, 'POST', { title, milestone, up_next: true });
+  try {
+    const beta = await seedMilestone('Public Beta');
+    const future = await seedMilestone('Future Release');
+    const soonClosed = await seedMilestone('Temporary Milestone');
+    const inside = await seedTicket('Finish beta', beta.id);
+    const outside = await seedTicket('Future release work', future.id);
+    await seedTicket('Unassigned work');
+    await server.request(`${checkout}/milestone-settings/${future.id}/pin`, 'PUT', { pinned: true });
+    await register('integrator');
+    await register('worker');
+    const planFile = join(server.root, 'synthetic-plan.json');
+    await writeFile(
+      planFile,
+      JSON.stringify([
+        {
+          operation: 'focus-plan',
+          worker: 'focus-worker',
+          generation: 'worker-generation',
+          ticket: { connection_id: outside.connection_id, native_id: outside.id },
+          slug: outside.slug,
+          scope: [],
+        },
+      ]),
+    );
+    await pool(
+      'plan-replace',
+      '--id',
+      'focus-integrator',
+      '--session',
+      'integrator-generation',
+      '--expected-revision',
+      '0',
+      '--entries-file',
+      planFile,
+      '--all-participants-upgraded',
+    );
+    const { workerReads, channelPolls, tickets } = await openWorkerTransport(page, server);
+    const writes: unknown[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname.endsWith(settings))
+        writes.push(request.postDataJSON());
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    const openSettings = async () => {
+      const navigation = page.getByRole('navigation', { name: 'Project Settings' });
+      if (!(await navigation.isVisible())) await page.getByLabel('Settings View').click();
+      await navigation.getByRole('button', { name: 'Milestones', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Milestones Settings' })).toBeVisible();
+    };
+    const region = page.getByRole('region', { name: 'Milestones Settings' });
+    const focus = region.locator('[data-milestone-work-focus]');
+    const picker = focus.getByRole('combobox', { name: 'Focused Milestones', exact: true });
+    const select = focus.locator('kui-select[name="milestone-work-focus"]');
+    const selected = () =>
+      select.evaluate((element) => (element as HTMLElement & { value: string[] }).value.slice().sort());
+    const apply = focus.getByRole('button', { name: 'Apply Focus', exact: true });
+    const choose = async (...titles: string[]) => {
+      await picker.click();
+      for (const title of titles) await page.getByRole('option', { name: title, exact: true }).click();
+      await page.keyboard.press('Escape');
+    };
+    const capture = async (label: string, locator: import('@playwright/test').Locator) => {
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        for (const [step, width] of [1440, 900, 390, 1440].entries()) {
+          await resizeToLayout(page, { width, height: 900 });
+          await locator.scrollIntoViewIfNeeded();
+          await expect(locator).toBeInViewport();
+          await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+          await page.screenshot({
+            path: test.info().outputPath(`work-focus-${label}-${scheme}-${step}-${width}.png`),
+            animations: 'disabled',
+          });
+        }
+      }
+      await page.emulateMedia({ colorScheme: 'light' });
+    };
+    await openSettings();
+    await expect(picker).toBeEnabled();
+    await expect.poll(selected).toEqual([]);
+    await choose(beta.title, future.title);
+    await expect.poll(selected).toEqual([beta.id, future.id].sort());
+    expect(await readFocus()).toBeNull();
+    expect(writes).toEqual([]);
+    await apply.click();
+    await expect.poll(readFocus).toEqual([beta.id, future.id].sort());
+    expect(writes).toEqual([{ scope: 'shared', value: [beta.id, future.id].sort() }]);
+    await expect(apply).toBeDisabled();
+    await capture('settings', focus);
+    // Another viewer's real shared settings write reaches the open settings control.
+    await externalFocus([beta.id]);
+    await expect.poll(selected).toEqual([beta.id]);
+    // Switching the sole milestone can momentarily leave no draft choice, but never changes the applied scope.
+    await picker.click();
+    await page.getByRole('option', { name: beta.title, exact: true }).click();
+    await expect.poll(selected).toEqual([]);
+    expect(await readFocus()).toEqual([beta.id]);
+    await page.getByRole('option', { name: future.title, exact: true }).click();
+    await page.keyboard.press('Escape');
+    expect(await readFocus()).toEqual([beta.id]);
+    await focus.getByRole('button', { name: 'Discard Changes', exact: true }).click();
+    await expect.poll(selected).toEqual([beta.id]);
+    expect(writes).toHaveLength(1);
+    await expect(region.getByRole('button', { name: `Pin ${future.title}`, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await page.locator('[data-segment-value="workers"]').first().click();
+    const banner = page.locator('[data-worker-work-focus]');
+    await expect(banner).toContainText('Public Beta');
+    await expect(banner).toContainText('2 Up Next tickets are outside focus');
+    const confirmedView = parseWorkerView(await server.request(`${checkout}/workers?wait_ms=0`));
+    expect(confirmedView.focused_milestones).toEqual([beta.id]);
+    expect(confirmedView.excluded_queue_count).toBe(2);
+    await expect(page.getByText(/Cannot dispatch:.*ticket is outside the project’s focused milestones/u)).toBeVisible();
+    await capture('workers', banner);
+    const readsBeforeChange = workerReads.length;
+    await externalFocus([beta.id, future.id].sort());
+    await expect(banner).toContainText('Future Release');
+    await expect(banner).toContainText('1 Up Next ticket is outside focus');
+    expect(workerReads).toHaveLength(readsBeforeChange);
+    expect(channelPolls).toEqual([]);
+    // A disconnected latest-value channel catches up to the new shared scope on reconnect.
+    const opened = tickets.opened();
+    tickets.drop();
+    await externalFocus([beta.id]);
+    await expect.poll(() => tickets.opened()).toBeGreaterThan(opened);
+    await expect(banner).toContainText('2 Up Next tickets are outside focus');
+    await expect(page.getByText(/Cannot dispatch:.*ticket is outside the project’s focused milestones/u)).toBeVisible();
+    await expect(
+      server.request(`${checkout}/tickets/${outside.id}/claim`, 'POST', {
+        worker: 'focus-refused',
+        actor: { role: 'ai', id: 'focus-refused' },
+      }),
+    ).rejects.toThrow(/409.*outside focused milestones/u);
+    const claimed = await server.request<FullTicket>(`${checkout}/tickets/${inside.id}/claim`, 'POST', {
+      worker: 'focus-included',
+      actor: { role: 'ai', id: 'focus-included' },
+    });
+    expect(claimed.claimed_by).toBe('focus-included');
+    await server.request(`${checkout}/tickets/${inside.id}/release`, 'POST', { worker: 'focus-included' });
+
+    await openSettings();
+    await expect.poll(selected).toEqual([beta.id]);
+    await externalFocus([soonClosed.id]);
+    await expect.poll(selected).toEqual([soonClosed.id]);
+    await server.request(`${checkout}/milestones/${soonClosed.id}/close`, 'POST', { reason: 'completed' });
+    await expect(focus).toContainText('AI Work Focus Needs Attention');
+    await expect(focus).toContainText(soonClosed.id);
+    expect(await readFocus()).toEqual([soonClosed.id]);
+    await resizeToLayout(page, { width: 390, height: 900 });
+    await focus.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('work-focus-invalid-390.png'), animations: 'disabled' });
+    await resizeToLayout(page, { width: 1440, height: 900 });
+    await focus.getByRole('button', { name: 'Repair Selection', exact: true }).click();
+    await expect.poll(selected).toEqual([]);
+    expect(await readFocus()).toEqual([soonClosed.id]);
+    await apply.click();
+    await expect.poll(readFocus).toEqual([]);
+    await expect(apply).toBeDisabled();
+    await expect(focus).not.toContainText('AI Work Focus Needs Attention');
+    await page.reload();
+    await openSettings();
+    await expect(picker).toBeEnabled();
+    await expect.poll(selected).toEqual([]);
+    await expect(region.getByRole('button', { name: `Pin ${future.title}`, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.locator('[data-segment-value="workers"]').first().click();
+    await expect(page.locator('[data-worker-column="focus-integrator"]')).toBeVisible();
+    await expect(banner).toHaveCount(0);
   } finally {
     await server.stop(page);
   }

@@ -104,6 +104,9 @@ const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Why the scheduler did not place work, as a phrase. */
 const REASONS: Readonly<Record<string, string>> = {
+  outside_focused_milestones: 'its ticket is outside the project’s focused milestones',
+  dependency_outside_focused_milestones: 'a prerequisite is outside the project’s focused milestones',
+  milestone_focus_unavailable: 'its project’s work focus is unavailable',
   target_cap: 'the project’s session limit is reached',
   machine_refused: 'its machine has no room',
   no_tool_available: 'no AI tool account can take it now',

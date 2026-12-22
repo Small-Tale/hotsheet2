@@ -39,6 +39,18 @@ export function WorkerColumnsCatalogDemo() {
       >
         <DemoWorkerColumns layout="paged" starvation />
       </CatalogExample>
+      <CatalogExample
+        label="AI Work Focus"
+        viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
+        <DemoWorkerColumns workFocus />
+      </CatalogExample>
+      <CatalogExample
+        label="AI Work Focus on Phone"
+        viewport={{ width: 'compact', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
+        <DemoWorkerColumns layout="paged" workFocus />
+      </CatalogExample>
       {/* HS2-CPBSG9: the status strip's past-workers toggle; pressing it adds the past columns. */}
       <CatalogExample
         label="Past Workers"

@@ -126,6 +126,12 @@ pub struct WorkerView {
     /// The release train: open departure, next departure and pending contents (HS2-RCKZSE).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub train: Option<super::release_train::TrainStatus>,
+    /// The checkout's effective shared work focus and this source's excluded Up Next work
+    /// (HS2-6HP49D). The authoritative snapshot cursor includes both (HS2-T5E0XX).
+    #[serde(default)]
+    pub focused_milestones: Vec<String>,
+    #[serde(default)]
+    pub excluded_queue_count: usize,
     /// Ready tickets no live idle worker's strict preferences admit (HS2-6WFCZR).
     #[serde(default)]
     pub unmatched_tickets: Vec<String>,
@@ -591,6 +597,8 @@ impl WorkerView {
                 .batches
                 .as_ref()
                 .and_then(|batches| batches.train.clone()),
+            focused_milestones: snapshot.focused_milestones.clone(),
+            excluded_queue_count: snapshot.excluded_queue_count,
             unmatched_tickets: snapshot.unmatched_tickets.clone(),
             starving_tickets: snapshot.starving_tickets.clone(),
             speculation: snapshot.speculation.clone(),
@@ -899,6 +907,27 @@ mod tests {
             speculation: None,
             pull_requests: None,
         }
+    }
+
+    #[test]
+    fn hs2_6hp49d_worker_view_projects_authoritative_work_focus() {
+        let mut snapshot = snapshot();
+        let unrestricted = WorkerView::from_snapshot(&snapshot, 20, &BTreeMap::new(), true);
+        assert!(unrestricted.focused_milestones.is_empty());
+        assert_eq!(unrestricted.excluded_queue_count, 0);
+        snapshot.focused_milestones = vec!["0123456789".into(), "ABCDEFGHJK".into()];
+        snapshot.excluded_queue_count = 3;
+        snapshot.cursor = "focus-changed".into();
+        let focused = WorkerView::from_snapshot(&snapshot, 20, &BTreeMap::new(), true);
+        assert_eq!(focused.focused_milestones, snapshot.focused_milestones);
+        assert_eq!(focused.excluded_queue_count, 3);
+        assert_ne!(focused.cursor, unrestricted.cursor);
+        let encoded = serde_json::to_value(focused).unwrap();
+        assert_eq!(
+            encoded["focused_milestones"],
+            serde_json::json!(snapshot.focused_milestones)
+        );
+        assert_eq!(encoded["excluded_queue_count"], 3);
     }
 
     fn session(id: &str, generation: &str, expires_at: i64, route: ReturnRoute) -> Session {

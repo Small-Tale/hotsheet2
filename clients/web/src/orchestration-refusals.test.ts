@@ -61,6 +61,15 @@ describe('HS2-8Z9VHH orchestration refusals', () => {
     );
   });
 
+  it('HS2-6HP49D explains an unavailable focus or excluded prerequisite', () => {
+    expect(describeRefusal(new ApiHttpError('raw', 409, 'milestone_focus_unavailable'))).toBe(
+      'The project’s work focus is unavailable. Review the shared AI Work Focus in Project Settings › Milestones. (milestone_focus_unavailable)',
+    );
+    expect(describeRefusal(new ApiHttpError('raw', 409, 'dependency_outside_focused_milestones'))).toBe(
+      'A prerequisite is outside the project’s focused milestones. Review the prerequisite and the project’s work focus. (dependency_outside_focused_milestones)',
+    );
+  });
+
   it('HS2-HDF2RF explains a requester mismatch using the typed refusal', () => {
     const refused = new ApiHttpError('raw server detail', 403, 'session_orchestrator_mismatch');
     expect(describeRefusal(refused)).toBe(

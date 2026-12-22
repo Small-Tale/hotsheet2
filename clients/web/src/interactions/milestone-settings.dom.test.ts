@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { MilestoneSummary } from '../api';
 import { MilestoneSettings } from '../components/milestone-settings';
+import { workFocusView } from '../features/milestone-work-focus';
 import { wireMilestoneSettings } from './milestone-settings';
 
 /** The real popup-menu opener, observed so a test can count how often a card menu opens (HS2-XT3BA1). */
@@ -189,4 +190,46 @@ describe('Settings › Milestones card keyboard menu', () => {
     expect(typed.defaultPrevented).toBe(false);
     dispose();
   });
+});
+
+it('HS2-6HP49D wires Select edits and explicit apply only to the project that rendered it', () => {
+  const root = document.createElement('div');
+  const beta = summary('0000000001', 'Beta'),
+    future = summary('0000000002', 'Future');
+  const focus = workFocusView(
+    {
+      confirmed: { ids: [beta.id], malformed: false, revision: JSON.stringify([beta.id]) },
+      draft: { ids: [future.id], base: JSON.stringify([beta.id]) },
+    },
+    [beta, future],
+  );
+  root.innerHTML = String(MilestoneSettings({ projectKey: 'release', workFocus: focus }));
+  document.body.replaceChildren(root);
+  let project = 'release';
+  const actions = { edit: vi.fn(), apply: vi.fn(), discard: vi.fn(), repair: vi.fn(), retry: vi.fn() };
+  const dispose = wireMilestoneSettings(root, {
+    projectKey: () => project,
+    pin: vi.fn(),
+    move: vi.fn(),
+    retry: vi.fn(),
+    workFocus: actions,
+  });
+  const control = root.querySelector<HTMLElement & { value: string[] }>('kui-select[name="milestone-work-focus"]')!;
+  // The actual component renders its controlled value. JSDOM does not provide the
+  // adopted style sheets needed by the registered Kerf control; the real browser
+  // case covers its native value and change events.
+  expect(control.querySelector('[role="combobox"]')?.textContent).toContain('Future');
+  control.value = [beta.id, future.id];
+  control.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(actions.edit).toHaveBeenLastCalledWith([beta.id, future.id]);
+  expect(actions.apply).not.toHaveBeenCalled();
+  root.querySelector<HTMLButtonElement>('[data-action="apply-milestone-work-focus"]')!.click();
+  expect(actions.apply).toHaveBeenCalledTimes(1);
+  project = 'other';
+  control.value = [];
+  control.dispatchEvent(new Event('change', { bubbles: true }));
+  root.querySelector<HTMLButtonElement>('[data-action="discard-milestone-work-focus"]')!.click();
+  expect(actions.edit).toHaveBeenCalledTimes(1);
+  expect(actions.discard).not.toHaveBeenCalled();
+  dispose();
 });

@@ -11,7 +11,7 @@ import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
 import { Bot, CircleHelp, FolderX, GitBranch, History, MapPinOff, UserRound } from 'lucide';
 
-import type { TicketRow as WireTicketRow } from '../api';
+import type { MilestoneSearchSummary, TicketRow as WireTicketRow } from '../api';
 import {
   VIEWS_AND_SAVED_VIEWS_ACTIONS,
   VIEWS_AND_SAVED_VIEWS_TARGETS,
@@ -42,6 +42,7 @@ import {
   workerTicketOperationKey,
   type WorkerTrain,
   type WorkerView,
+  workerWorkReason,
 } from '../worker-view-model';
 import { JobsList } from './jobs-list';
 import { ProviderQueuePreview, type ProviderQueuePreviewProps } from './provider-queue-preview';
@@ -58,6 +59,8 @@ export interface WorkerColumnsProps {
   sourceErrors: readonly WorkerSourceError[];
   /** The project's ticket sources; undefined while they are not loaded. */
   sources: readonly WorkerCoverageSource[] | undefined;
+  /** Titles from the actual project registry; unknown titles fall back to their IDs. */
+  focusMilestones?: readonly Pick<MilestoneSearchSummary, 'id' | 'title'>[];
   layout: 'grid' | 'paged';
   providerQueue?: ProviderQueuePreviewProps;
   systems?: readonly SystemJobColumn[];
@@ -223,7 +226,7 @@ function WorkerCard({ worker, past }: { worker: ReturnType<typeof mergeWorkerVie
       )}
       {idleReason && (
         <Text variant="p" tone="quiet" size="compact">
-          Idle: {idleReason}
+          Idle: {workerWorkReason(idleReason) ?? idleReason}
         </Text>
       )}
       {worker.parent && (
@@ -291,6 +294,7 @@ export function WorkerColumns({
   loading,
   sourceErrors,
   sources,
+  focusMilestones,
   layout,
   providerQueue,
   systems = [],
@@ -323,6 +327,23 @@ export function WorkerColumns({
           source: view.source_id,
           title: `${tickets.length === 1 ? 'Starving Ticket' : 'Starving Tickets'}${name ? ` · ${name}` : ''}`,
           detail: `No matching idle worker. ${tickets.map((ticket) => `${ticket.slug} unmatched for ${formatDuration(ticket.age_seconds * 1000)}`).join(' · ')}`,
+        },
+      ];
+    }),
+    // HS2-6HP49D: use only confirmed source facts. Older hosts omit them, and a
+    // failing source cannot advertise its last known restriction or count.
+    focusBanners = currentViews.flatMap((view) => {
+      if (!view.focused_milestones?.length || view.excluded_queue_count === undefined) return [];
+      const name = sources?.find((source) => source.connectionId === view.source_id)?.name;
+      const milestones = view.focused_milestones.map(
+        (id) => focusMilestones?.find((row) => row.id === id)?.title ?? `Milestone ${id}`,
+      );
+      const excluded = view.excluded_queue_count;
+      return [
+        {
+          source: view.source_id,
+          title: `AI Work Focus${name ? ` · ${name}` : ''}`,
+          detail: `${milestones.join(', ')}. ${excluded} Up Next ${excluded === 1 ? 'ticket is' : 'tickets are'} outside focus.`,
         },
       ];
     }),
@@ -379,10 +400,21 @@ export function WorkerColumns({
         trainViews.length > 0 ||
         batchBanners.length > 0 ||
         starvationBanners.length > 0 ||
+        focusBanners.length > 0 ||
         pastToggle ||
         (hasColumns && workerStatus)) && (
         <div class="worker-columns__status">
           {coverageIncomplete && <WorkerCoverageSummary coverage={coverage} />}
+          {focusBanners.map((banner) => (
+            <StateBanner
+              tone="neutral"
+              urgency="status"
+              title={banner.title}
+              detail={banner.detail}
+              copyLayout="stacked"
+              rootAttributes={{ 'data-key': `work-focus:${banner.source}`, 'data-worker-work-focus': banner.source }}
+            />
+          ))}
           {starvationBanners.map((banner) => (
             <StateBanner
               tone="warning"
@@ -575,7 +607,7 @@ export function WorkerColumns({
                             {item.plan && (
                               <Text variant="p" tone="quiet" size="compact">
                                 {item.plan.reasons.length
-                                  ? `Cannot dispatch: ${item.plan.reasons.join('; ')}`
+                                  ? `Cannot dispatch: ${item.plan.reasons.map((reason) => workerWorkReason(reason) ?? reason).join('; ')}`
                                   : 'Tentative plan; no claim'}
                               </Text>
                             )}

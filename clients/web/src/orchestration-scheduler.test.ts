@@ -81,6 +81,10 @@ describe('the scheduler in words (HS2-77SRHC)', () => {
     ]);
     expect(explanationRows({ standing: 'new_standing', reason: 'x' }, clock)[0]?.value).toBe('New standing');
     expect(schedulerReasonText('brand_new')).toBe('brand new');
+    expect(schedulerReasonText('milestone_focus_unavailable')).toBe('its project’s work focus is unavailable');
+    expect(schedulerReasonText('outside_focused_milestones')).toBe(
+      'its ticket is outside the project’s focused milestones',
+    );
     // HS2-ZY4Z4G
     expect(schedulerReasonText('requirement_unmet')).toBe(
       'its project’s machine does not meet a requirement of the step',

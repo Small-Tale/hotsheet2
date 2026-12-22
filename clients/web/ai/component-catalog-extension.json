@@ -1855,9 +1855,9 @@
       "id": "milestone-settings",
       "name": "MilestoneSettings",
       "kind": "component",
-      "purpose": "Project Settings › Milestones: reorder the shared project registry and set private viewer pins.",
+      "purpose": "Project Settings › Milestones: edit shared AI work focus, reorder the shared project registry and set private viewer pins.",
       "useWhen": [
-        "Hot Sheet needs to reorder shared project milestones or pin them for the current viewer."
+        "Hot Sheet needs to set shared AI work focus, reorder shared project milestones or pin them for the current viewer."
       ],
       "avoidWhen": [
         "The interaction does not need Hot Sheet's domain-specific MilestoneSettings behavior."
@@ -4839,7 +4839,7 @@
       "id": "worker-columns",
       "name": "WorkerColumns",
       "kind": "composition",
-      "purpose": "Observed worker columns with source-qualified assigned and tentative planned tickets and starvation status.",
+      "purpose": "Observed worker columns with source-qualified assigned and tentative planned tickets, AI work focus and starvation status.",
       "useWhen": [
         "Hot Sheet needs worker activity and next-plan visibility in the project workspace."
       ],

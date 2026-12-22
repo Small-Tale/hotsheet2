@@ -2686,7 +2686,7 @@
       "id": "worker-columns",
       "name": "WorkerColumns",
       "kind": "composition",
-      "purpose": "Observed worker columns with source-qualified assigned and tentative planned tickets and starvation status.",
+      "purpose": "Observed worker columns with source-qualified assigned and tentative planned tickets, AI work focus and starvation status.",
       "source": "src/components/worker-columns.tsx",
       "publicExports": [
         {
@@ -10974,7 +10974,7 @@
       "id": "milestone-settings",
       "name": "MilestoneSettings",
       "kind": "component",
-      "purpose": "Project Settings \u203a Milestones: reorder the shared project registry and set private viewer pins.",
+      "purpose": "Project Settings \u203a Milestones: edit shared AI work focus, reorder the shared project registry and set private viewer pins.",
       "source": "src/components/milestone-settings.tsx",
       "publicExports": [
         {
@@ -10984,6 +10984,7 @@
       "sourceLinks": [
         "src/components/milestone-settings.tsx",
         "src/components/milestone-settings.css",
+        "src/features/milestone-work-focus.ts",
         "src/interactions/milestone-settings.ts"
       ],
       "composition": {
@@ -11032,7 +11033,9 @@
         "composition": "src/components/milestone-settings.tsx"
       },
       "selection": {
-        "useWhen": ["Hot Sheet needs to reorder shared project milestones or pin them for the current viewer."],
+        "useWhen": [
+          "Hot Sheet needs to set shared AI work focus, reorder shared project milestones or pin them for the current viewer."
+        ],
         "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific MilestoneSettings behavior."],
         "documentation": "../../docs/ux-components.md"
       }

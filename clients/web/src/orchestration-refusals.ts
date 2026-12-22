@@ -230,6 +230,14 @@ export const ORCHESTRATION_REFUSALS: Readonly<Record<string, RefusalText>> = {
     message: 'The ticket is outside the project’s focused milestones.',
     next: 'Choose a ticket in a focused milestone, or update the project’s work focus.',
   },
+  dependency_outside_focused_milestones: {
+    message: 'A prerequisite is outside the project’s focused milestones.',
+    next: 'Review the prerequisite and the project’s work focus.',
+  },
+  milestone_focus_unavailable: {
+    message: 'The project’s work focus is unavailable.',
+    next: 'Review the shared AI Work Focus in Project Settings › Milestones.',
+  },
   readiness_stale: { message: 'That plan step changed meanwhile.', next: READ_AGAIN },
   readiness_cyclic: { message: 'The plan’s prerequisites form a cycle.', next: 'Update the plan.' },
   readiness_provisional: { message: 'That plan step builds on unconfirmed work.' },

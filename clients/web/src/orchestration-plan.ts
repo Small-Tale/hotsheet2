@@ -17,6 +17,9 @@ const LEVELS: Readonly<Record<string, string>> = {
 
 /** What a reason code says about the prerequisite it names, as a phrase after the prerequisite's slug. */
 const REASONS: Readonly<Record<string, string>> = {
+  outside_focused_milestones: 'its ticket is outside the project’s focused milestones',
+  dependency_outside_focused_milestones: 'a prerequisite is outside the project’s focused milestones',
+  milestone_focus_unavailable: 'its project’s work focus is unavailable',
   prerequisite_not_finished: 'not finished yet',
   prerequisite_speculation_held: 'waiting for milestone confirmation',
   prerequisite_ticket_missing: 'its ticket no longer exists',

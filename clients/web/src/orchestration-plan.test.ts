@@ -30,6 +30,10 @@ describe('the readiness plan in words (HS2-15G5T4)', () => {
     expect(readinessReasonText('gate_pending')).toBe('integrated; its CI is still running');
     expect(readinessReasonText('plan_cycle')).toBe('its prerequisites lead back to this step');
     expect(readinessReasonText('some_new_code')).toBe('some new code');
+    expect(readinessReasonText('milestone_focus_unavailable')).toBe('its project’s work focus is unavailable');
+    expect(readinessReasonText('dependency_outside_focused_milestones')).toBe(
+      'a prerequisite is outside the project’s focused milestones',
+    );
   });
 
   it('HS2-VPD0ZV explains why a completed-looking prerequisite still holds its successor', () => {
