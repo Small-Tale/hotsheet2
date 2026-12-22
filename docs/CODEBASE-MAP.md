@@ -8,6 +8,9 @@ Hosted workflow implementation lives in three shared libraries (HS2-JK8Z75).
 integration workflows. `crates/hotsheet-launch/src/lib.rs` exposes host
 bootstrap, setup, and Job adapters. The server and MCP import the owners
 directly. The CLI preserves its public module paths and owns command dispatch.
+`crates/hotsheet-launch/src/owned_job.rs` owns shared exact-argv execution, bounded
+stdout/stderr capture, lease, journal and whole-tree cancellation for CLI Jobs and
+configured server program commands (HS2-YT619Z).
 
 Orchestration planner provider selection (HS2-DYSNC1) is in
 `crates/hotsheet-orchestration/src/orchestration/planning.rs`. New default-based planner
@@ -333,6 +336,12 @@ effective value and writes under all three scope locks, serializing server
 command saves with CLI settings edits across processes (HS2-KYP8ZT).
 `features/commands.tsx` adapts the workflow to project
 signals, API calls, in-app group creation, popovers, and the rendered command surfaces.
+`project-command-jobs.ts` projects program command activity by the server-derived key
+from `project-jobs.ts` and `jobs-resource.ts`. The app runtime routes starts, stops and
+held program commands through the shared Job resource and inspector (HS2-YT619Z), while
+`command-run-refresh.ts` and `CommandRunDialog` retain shell/AI launch history and the
+older program-server compatibility path. The Job resource preserves a newly accepted
+start receipt across an already in-flight snapshot before reconciling its next read.
 `command-group-dialog.ts`, `ai-launch-dialog.ts`, and `attachment-filename-editing.ts` own
 controlled prompt replacements; matching components and delegated input/filename interactions
 serve production and catalog compositions (HS2-WMZ6Z5). `confirmation.ts` owns the shared
@@ -1096,6 +1105,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/routes/            #   one module per API area: auth, tickets (primary store), activity, accounts (stores + GitHub device sign-in), providers, checkouts, checkout_tickets (+ attachments), project_tools (reports/commands/views/notifications/tts), ticket_writes (store-generic do_create/do_update/...), claims, permissions, terminals (+ live attach), transfer (copy/move), store_scoped (/stores/{id}/...), plus checkout_workers, command_schedules, features, feedback_journal, feedback_session, groups, guidance, mcp_presence, notifiers, orchestration (+ orchestration_permissions, orchestration_sessions, orchestration_settings_watch), remote_auth, remotes, resource_claims, session_messages, standby, subagent_progress, sync_kick, ticket_creation_settings and time_zone_settings (HS2-SZF152). Routes registered directly in lib.rs with no dedicated module row here include /tts/{synthesize,providers,voices}, /terminal-settings, /terminals/{id}/claude-turn, /drive/sessions, /resolve/{id}, /remote-identity, /remote-checkouts, /stores/{store_id}/live-tokens, /provider-connections/{connection_id}/endpoint-review, and checkout /worker-plan (PUT, /events, /dispatch), /follow-up-links, /trash/empty, /repository/commits, /tickets/{id}/note-doctor and /tickets/{id}/duplicate-backlinks; github_webhooks.rs owns POST /webhooks/github/{connection_id} and provider_webhooks.rs owns POST /webhooks/{jira,gitlab}/{connection_id} (HS2-J3N1TR). Large areas are directories (HS2-YMG48C): terminals/ (mod settings+info, launch, signals, attach), checkouts/ (mod + listing + removal), checkout_tickets/ (mod + attachments + batch, the all-or-nothing checkout batch, HS2-A8TTD7), providers/ (mod connections + tickets; HS2-DJWTB0 selected transfer admission and independent disabled_transfer_tests owned HTTP fixture); lib.rs imports each module explicitly (no globs) and items are pub(crate) only when used across modules
       src/github_auth_sessions.rs # HS2-NNWG8H GitHub device-flow session registry: only pending flows before GitHub's `expires_in` deadline block restart/compaction; injectable clock (`AppState::with_github_auth_clock`), prune on access, no timer
       tests/github_device_flow.rs # HS2-NNWG8H synthetic device endpoints: terminal flows stop blocking restart and compaction, overdue flows pruned on the next check
+      src/command_jobs.rs  # HS2-YT619Z configured program Job admission/producer ownership and shutdown; ordinary JobStore snapshots, feed, results and notifications; routes/project_tools.rs keeps legacy shell/AI launch/run history
       src/command_cleanup.rs # HS2-27C161 applies command ticket auto-cleanup: change-bus subscriber for hosted stores, `after_provider_write` hook in `do_provider_update`, and the per-run `sweep`; tests in `command_cleanup_tests.rs`
       src/routes/command_schedules.rs # HS2-G5J2E7/HS2-MB3BQE checkout schedule CRUD/preview, local-time resolution (sub-day DST gap/fold, HS2-29V4ZG), ticket-first host runner, exact-ticket claim, bounded AI delivery retry and unconfirmed-turn reconciliation (HS2-NAB1DA); HS2-17Y2EC command-default action resolution and the headless `commands/{id}/ai-run` route; HS2-TB7WHR safe delivery-stage and provider-limit diagnostics in manual run history and durable schedule occurrences
       src/routes/permissions.rs # Authenticated legacy-answer host probe and cache withdrawal for every live server before headless discard (HS2-54EBK3); direct Settings deletion coordinates peers through the same route (HS2-7QJF8C); the CLI inventories machine-local instance records in dispatch/setup.rs

@@ -141,10 +141,25 @@ export const sidebarViews: ViewNavigationItem[] = [
   { id: 'trash', label: 'Trash', count: 4, icon: 'trash' },
 ];
 export const sidebarCommands: CommandNavigationItem[] = [
-  { id: 'verify', label: 'Verify project', color: '#14b8a6', icon: 'test', group: 'Quality' },
+  {
+    id: 'verify',
+    label: 'Verify project',
+    color: '#14b8a6',
+    icon: 'test',
+    group: 'Quality',
+    jobBacked: true,
+    lastRun: 'succeeded (exit 0)',
+  },
   { id: 'build', label: 'Build clients', color: '#f97316', icon: 'build', kind: 'shell', group: 'Quality' },
   // The transparent palette slot (no fill) aligns with the filled rows (HS2-F9JKMJ).
-  { id: 'everything', label: 'Run everything', color: 'transparent', icon: 'balloon', group: 'Quality' },
+  {
+    id: 'everything',
+    label: 'Run everything',
+    color: 'transparent',
+    icon: 'balloon',
+    group: 'Quality',
+    jobBacked: true,
+  },
   {
     id: 'publish',
     label: 'Publish preview',
@@ -157,6 +172,13 @@ export const sidebarCommands: CommandNavigationItem[] = [
   },
   { id: 'cleanup', label: 'Cleanup', color: 'transparent', icon: 'soap-dispenser-droplet', kind: 'shell' },
 ];
+
+export function demoSidebarCommandItems(): CommandNavigationItem[] {
+  return sidebarCommands.map((command) => {
+    const running = command.id === runningCommandId.value;
+    return { ...command, running, lastRun: command.jobBacked && running ? 'running' : command.lastRun };
+  });
+}
 
 /** One sidebar specimen in a sidebar-width (272px) Kerf frame (HS2-5K0VN4), with the shared sidebar event log below it. Resizing
  * the sidebar does not write to the log, so no stale height readout lingers (HS2-3HC2A7, HS2-7F6MJ7). */
@@ -322,10 +344,7 @@ export function ProjectSidebarDemo() {
             views={sidebarViews}
             selectedViewId={selectedViewId.value}
             commandGroupLabel="Project commands"
-            commands={sidebarCommands.map((command) => ({
-              ...command,
-              running: command.id === runningCommandId.value,
-            }))}
+            commands={demoSidebarCommandItems()}
             commandGroupExpanded={commandGroupExpanded.value}
             collapsedCommandGroups={collapsedCommandGroups.value}
             driveRunning={driveRunning.value}

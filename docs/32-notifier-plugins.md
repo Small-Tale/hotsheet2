@@ -323,13 +323,13 @@ every server write and every store-watcher change, including CLI and MCP writes 
 the server runs. It routes each event on a blocking worker, so a slow channel never
 delays the bus:
 
-| Bus event                              | Notification event                                                                                                |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| ticket `created`/`updated`/`changed`/… | `ticket.status_changed`, `ticket.feedback_needed`, `ticket.blocked`, each only on the transition into that state  |
-| `permission_asked`                     | `permission.requested` (warning; dedupe per request)                                                              |
-| `notification` (`POST /notifications`) | `notification`: first line as title, the rest as body, severity and dedupe key carried                            |
-| `jobs_changed` (Job watcher)           | `job.finished` on a move into `succeeded`; `job.failed` on a move into `failed` or `lost` (HS2-FCBYC8)            |
-| router minute tick + `digest.schedule` | `digest`: a project's activity digest for its due window, only when the window had activity (HS2-0JTWR2, docs/15) |
+| Bus event                              | Notification event                                                                                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ticket `created`/`updated`/`changed`/… | `ticket.status_changed`, `ticket.feedback_needed`, `ticket.blocked`, each only on the transition into that state                                  |
+| `permission_asked`                     | `permission.requested` (warning; dedupe per request)                                                                                              |
+| `notification` (`POST /notifications`) | `notification`: first line as title, the rest as body, severity and dedupe key carried                                                            |
+| `jobs_changed` (Job watcher)           | `job.finished` on a move into `succeeded` except configured program Jobs; `job.failed` on a move into `failed` or `lost` (HS2-FCBYC8, HS2-YT619Z) |
+| router minute tick + `digest.schedule` | `digest`: a project's activity digest for its due window, only when the window had activity (HS2-0JTWR2, docs/15)                                 |
 
 The bus carries ids, not before/after states. Transitions are found by comparing the
 changed ticket with a snapshot that is seeded from each store's index when the router
@@ -360,7 +360,9 @@ so the router keeps each Job's last status per checkout and compares the checkou
 Jobs with it. The first look at a checkout records a baseline and sends nothing, so
 startup and a newly added rule never replay old outcomes. A Job created and finished
 between two looks is still announced. A Job announces at most once, and a cancellation
-(asked for by a person) announces nothing. The message carries the Job's title, outcome
+(asked for by a person) announces nothing. Configured program Jobs (owned kind
+`project-command`, HS2-YT619Z) announce only failure or loss. The shared observer applies
+that rule whether a server or a headless observer sends the outcome. The message carries the Job's title, outcome
 and duration (`succeeded after 4m 12s`), the checkout as its project, and the checkout's
 alias as the project name. It never carries feed lines, steps or the producer's outcome
 summary, which may hold local output. Severity is `success` or `error`; the dedupe key is

@@ -1,6 +1,6 @@
 import { signal } from 'kerfjs';
 
-import { Api, type ChangeEvent } from './api';
+import { Api, type ChangeEvent, type JobView } from './api';
 import type { Project } from './interactions/types';
 import { createJobsResource, type JobsResource } from './jobs-resource';
 import { parseRemoteProjectId } from './remote-projects/identity';
@@ -37,6 +37,7 @@ export function createProjectJobs() {
   return {
     resources,
     resync: (project: Pick<Project, 'id' | 'apiPath'>) => resourceFor(project)?.resync(),
+    recordStarted: (project: Pick<Project, 'id' | 'apiPath'>, job: JobView) => resourceFor(project)?.recordStarted(job),
     events: (project: Pick<Project, 'id' | 'apiPath'>, events: readonly ChangeEvent[]) =>
       resourceFor(project)?.applyEvents(events),
     drop,

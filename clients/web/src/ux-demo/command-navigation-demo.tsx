@@ -4,8 +4,7 @@ import {
   collapsedCommandGroups,
   commandGroupExpanded,
   DemoFrame,
-  runningCommandId,
-  sidebarCommands,
+  demoSidebarCommandItems,
 } from './project-sidebar-demo';
 
 export function CommandNavigationDemo() {
@@ -15,7 +14,7 @@ export function CommandNavigationDemo() {
         label="Project commands"
         expanded={commandGroupExpanded.value}
         collapsedGroups={collapsedCommandGroups.value}
-        commands={sidebarCommands.map((command) => ({ ...command, running: command.id === runningCommandId.value }))}
+        commands={demoSidebarCommandItems()}
       />
     </DemoFrame>
   );

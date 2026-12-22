@@ -5,6 +5,7 @@ import type { CheckoutTicketCounts, ProviderConnection } from '../api';
 import type { WorkspaceViewMode } from '../components/workspace-header';
 import type { Project } from '../interactions/types';
 import type { ProjectTicketSources } from '../new-ticket-source';
+import { demoJob } from '../ux-demo/jobs-fixtures';
 import { createSettingsSurface, type SettingsSurfaceDependencies } from './settings-surface';
 import { createSidebarSurface, type SidebarSurfaceDependencies } from './sidebar-surface';
 
@@ -52,6 +53,8 @@ function sidebarSurface(mode: WorkspaceViewMode, overrides: Partial<SidebarSurfa
     customViewsFor: () => [{ id: 'v1', name: 'Mine', query: 'status:started' }],
     effectiveDriveSelection: () => ({ tool: 'codex' }),
     commandRunFor: () => ({ id: 'r1', command_id: 'c1', state: 'failed', exit_code: 2 }) as never,
+    commandJobFor: () => undefined,
+    commandJobPending: () => false,
     commandIcon: () => 'terminal',
     aiToolLabel: (tool) => tool.toUpperCase(),
     ...overrides,
@@ -93,6 +96,34 @@ describe('sidebar surface projection (HS2-BSSWGV)', () => {
     expect(props.sidebar.views.map((view) => view.label)).toEqual(['Queue', 'Backlog', 'Archive', 'Mine']);
     expect(props.sidebar.commands).toEqual([
       expect.objectContaining({ id: 'c1', label: 'Run tests', lastRun: 'failed (exit 2)', running: false }),
+    ]);
+  });
+
+  it('HS2-YT619Z projects only keyed program Job status and preserves legacy launch history', () => {
+    const program = { id: 'program', title: 'Verify', kind: 'program' as const, job_key: 'project-command:key' };
+    const props = sidebar('list', {
+      commandDefinitions: read([
+        program,
+        { id: 'shell', title: 'Shell', kind: 'shell' },
+        { id: 'old', title: 'Old program' },
+      ]),
+      commandJobFor: (projectId, command) => {
+        expect(projectId).toBe('p1');
+        expect(command).toEqual(program);
+        return demoJob({ kind: { family: 'owned', name: 'project-command' }, status: 'queued', liveness: 'idle' });
+      },
+    });
+    if (props.kind !== 'project') throw new Error('expected the project sidebar');
+    expect(props.sidebar.commands).toEqual([
+      expect.objectContaining({
+        id: 'program',
+        jobBacked: true,
+        running: true,
+        runningLabel: 'Queued',
+        lastRun: 'queued',
+      }),
+      expect.objectContaining({ id: 'shell', lastRun: 'failed (exit 2)', running: false }),
+      expect.objectContaining({ id: 'old', lastRun: 'failed (exit 2)', running: false }),
     ]);
   });
 

@@ -90,6 +90,7 @@ import {
 } from '../client-origin';
 import { createServerProtocolNotices, noteHostClientBuild } from '../client-update-notice';
 import { createLocalRunStarts, mergeRefreshedCommandRuns } from '../command-run-refresh';
+import { commandSettingsDraftJson } from '../command-settings-workflow';
 import { type AiFeedbackDialogState } from '../components/ai-feedback-dialog';
 import { APP_WORKBENCH_ID } from '../components/app-shell';
 import { AttachmentRepairDialog } from '../components/attachment-repair-dialog';
@@ -386,6 +387,7 @@ import { PHONE_WORKSPACE_READER, phoneNavigationBackTarget, phoneNavigationEntri
 import { createPhoneNavigationHistory } from '../phone-navigation-history';
 import { priorityFromWire } from '../priority-wire';
 import { afterBrowserPaint } from '../project-activation';
+import { commandJobFor, commandJobKey, isProjectCommandJob } from '../project-command-jobs';
 import { type DrawerAIChat } from '../project-drive';
 import { createProjectJobs } from '../project-jobs';
 import { hostCallouts, liveCiClockRunning, projectLiveSummary, workersLive } from '../project-live-summary';
@@ -5154,6 +5156,8 @@ export async function startHotSheetWebClient(
     return value === undefined ? undefined : projectTicketGroupName(project()?.id, value);
   };
   const jobs = createProjectJobs();
+  const pendingCommandJobs = signal<ReadonlySet<string>>(new Set());
+  const commandJobRequestKey = (projectId: string, commandId: string) => JSON.stringify([projectId, commandId]);
   // HS2-RH6AJ3: each open driven chat's context reading, read once and then on its change events.
   const driveContext = createDriveContextReadings((projectId, connectionId) => {
     const target = projects.peek().find((item) => item.id === projectId);
@@ -6105,7 +6109,7 @@ export async function startHotSheetWebClient(
     const startedDuringRead = localRunStarts.capture();
     try {
       const client = new Api(current.apiPath, '', { trackBusy: !quiet }),
-        previous = JSON.stringify(commandDefinitions.value, null, 2),
+        previous = commandSettingsDraftJson(commandDefinitions.value),
         // A save that starts or settles while these reads are in flight makes them stale (HS2-A6K8D5).
         writes = commandSettingsWriteVersion(current.id),
         [commandResult, serverRuns, groupResult] = await Promise.all([
@@ -6141,7 +6145,7 @@ export async function startHotSheetWebClient(
         },
       };
       if (viewMode.value !== 'settings' || draft === undefined || draft === previous)
-        setCommandSettingsDraft(current.id, JSON.stringify(definitions, null, 2));
+        setCommandSettingsDraft(current.id, commandSettingsDraftJson(definitions));
       setCommandSettingsMessage(current.id, '');
     } catch (reason) {
       const message = errorText(reason);
@@ -7314,26 +7318,87 @@ export async function startHotSheetWebClient(
       await finishLocalCreation();
     }
   }
+  const projectStillOpen = (current: Project) =>
+    projects.peek().some((item) => item.id === current.id && item.apiPath === current.apiPath);
+
+  function selectCommandJob(current: Project, id: string) {
+    if (project()?.id !== current.id || !projectStillOpen(current)) return;
+    const page = jobs.resources.peek()[current.id]?.state.peek().page;
+    if (!page?.jobs.some((job) => job.id === id)) return;
+    if (viewportMobile.peek()) setSidebarVisible(false);
+    selectJob(current.id, id);
+  }
+
+  function confirmCommandStart(command: CommandDefinition) {
+    // Command titles are verb phrases ("Run checks", "Deploy"), so the title is the question.
+    return command.confirmation
+      ? confirmation.request({ title: `${command.title}?`, message: command.confirmation, confirmLabel: 'Run Command' })
+      : Promise.resolve(true);
+  }
+
+  async function runProgramJob(command: CommandDefinition, current: Project, jobKey: string) {
+    const requestKey = commandJobRequestKey(current.id, command.id);
+    if (pendingCommandJobs.peek().has(requestKey)) return;
+    pendingCommandJobs.value = new Set([...pendingCommandJobs.peek(), requestKey]);
+    try {
+      // A project may have opened before its first Jobs page has arrived. Read once before deciding
+      // whether this click starts a program or acts on an already running Job (HS2-YT619Z).
+      const previous = jobs.resources.peek()[current.id]?.state.peek();
+      if (!previous?.page || previous.error) await jobs.resync(current);
+      if (!projectStillOpen(current)) return;
+      const resource = jobs.resources.peek()[current.id];
+      const page = resource?.state.peek().page;
+      if (!resource || !page || resource.state.peek().error)
+        throw new Error(resource?.state.peek().error ?? 'The project Jobs could not be loaded.');
+      const active = commandJobFor(command, page);
+      if (active && active.liveness !== 'finished') {
+        if (!active.capabilities.cancel || active.cancel_requested_ms != null) {
+          selectCommandJob(current, active.id);
+          return;
+        }
+        if (
+          await confirmation.request({
+            title: `Stop ${command.title}?`,
+            message: 'The command is still running. Stop it now?',
+            confirmLabel: 'Stop Command',
+            cancelLabel: 'Keep Running',
+            tone: 'danger',
+          })
+        ) {
+          if (projectStillOpen(current)) {
+            const failure = await resource.act(active.id, 'cancel');
+            if (failure) showToast(failure);
+          }
+        }
+        return;
+      }
+      if (!(await confirmCommandStart(command)) || !projectStillOpen(current)) return;
+      const receipt = await new Api(current.apiPath).runCommand(command.id);
+      if (!('kind' in receipt) || !isProjectCommandJob(receipt) || receipt.job_key !== jobKey)
+        throw new Error('The server returned a different command Job.');
+      if (projectStillOpen(current)) await resource.recordStarted(receipt);
+    } catch (reason) {
+      error.value = errorText(reason);
+    } finally {
+      const next = new Set(pendingCommandJobs.peek());
+      next.delete(requestKey);
+      pendingCommandJobs.value = next;
+    }
+  }
+
   async function runCommand(commandId: string) {
     const command = commandDefinitions.value.find((item) => item.id === commandId),
       current = project();
     if (!command || !current) return;
+    const jobKey = commandJobKey(command);
+    if (jobKey !== undefined) return runProgramJob(command, current, jobKey);
     const active = commandRunFor(commandId);
     if (active?.state === 'running') {
       commandDialogId.value = commandId;
       commandStopConfirmation.value = true;
       return;
     }
-    if (
-      command.confirmation &&
-      !(await confirmation.request({
-        // Command titles are verb phrases ("Run checks", "Deploy"), so the title is the question.
-        title: `${command.title}?`,
-        message: command.confirmation,
-        confirmLabel: 'Run Command',
-      }))
-    )
-      return;
+    if (!(await confirmCommandStart(command))) return;
     if (command.kind === 'shell') {
       const terminalId = await createShellCommandTerminal(command, current);
       if (terminalId)
@@ -7352,6 +7417,14 @@ export async function startHotSheetWebClient(
     }
     try {
       const run = await new Api(current.apiPath).runCommand(commandId);
+      // The server may have upgraded since the legacy command definition was loaded. The receipt
+      // is still authoritative; reconcile the same Jobs resource and read definitions once.
+      if ('kind' in run) {
+        if (!isProjectCommandJob(run)) throw new Error('The server returned a different command Job.');
+        if (projectStillOpen(current)) await jobs.recordStarted(current, run);
+        if (project()?.id === current.id) await refreshCommands(current, true);
+        return;
+      }
       if (project()?.id === current.id) {
         localRunStarts.record(run.id);
         commandRuns.value = [run, ...commandRuns.value.filter((item) => item.id !== run.id)];
@@ -7377,15 +7450,28 @@ export async function startHotSheetWebClient(
   }
   async function openCommandHistory(commandId: string) {
     const current = project(),
-      run = commandRunFor(commandId);
+      command = commandDefinitions.value.find((item) => item.id === commandId);
+    if (current && command && commandJobKey(command) !== undefined) {
+      if (!jobs.resources.peek()[current.id]?.state.peek().page) await jobs.resync(current);
+      if (project()?.id !== current.id) return;
+      const job = commandJobFor(command, jobs.resources.peek()[current.id]?.state.peek().page);
+      if (job) selectCommandJob(current, job.id);
+      return;
+    }
+    const run = commandRunFor(commandId);
     commandDialogId.value = commandId;
     commandStopConfirmation.value = false;
     // A shell or AI launch record has no captured output to fetch (HS2-PWNPM2).
     if (!current || !run || run.launch) return;
     try {
       const full = await new Api(current.apiPath).commandRun(run.id);
-      if (project()?.id === current.id)
-        commandRuns.value = commandRuns.value.map((item) => (item.id === full.id ? full : item));
+      if (project()?.id !== current.id) return;
+      if ('kind' in full) {
+        if (!isProjectCommandJob(full)) throw new Error('The server returned a different command Job.');
+        commandDialogId.value = undefined;
+        await jobs.recordStarted(current, full);
+        selectCommandJob(current, full.id);
+      } else commandRuns.value = commandRuns.value.map((item) => (item.id === full.id ? full : item));
     } catch (reason) {
       error.value = errorText(reason);
     }
@@ -7462,6 +7548,9 @@ export async function startHotSheetWebClient(
     customViewsFor,
     effectiveDriveSelection,
     commandRunFor,
+    commandJobFor: (projectId, command) => commandJobFor(command, jobs.resources.value[projectId]?.state.value.page),
+    commandJobPending: (projectId, commandId) =>
+      pendingCommandJobs.value.has(commandJobRequestKey(projectId, commandId)),
     commandSchedules: (projectId) => commandSchedules.viewsByProject.value[projectId] ?? [],
     commandIcon,
     aiToolLabel,

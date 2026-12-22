@@ -569,12 +569,9 @@ test('HS2-R31A38 stops watching a real CI watch Job without cancelling the run',
     await expect(summary).toContainText('Cancelled', { timeout: 30_000 });
     await expect(stopWatching).toHaveCount(0);
     await expect(page.getByRole('button', { name: `Dismiss ${job.title}`, exact: true })).toBeVisible();
-    const ended = await server.request<JobView & { outcome?: { refs?: Record<string, string> } }>(
-      `${path}/${job.id}`,
-      'GET',
-    );
+    const ended = await server.request<JobView>(`${path}/${job.id}`, 'GET');
     expect(ended.status).toBe('cancelled');
-    expect(ended.outcome?.refs?.cancel).toBe('stopped_watching');
+    expect(ended.outcome?.refs.cancel).toBe('stopped_watching');
     // HS2-SHB5Q0: the finished Job shows no active step; the open step closed as cancelled.
     expect(ended.steps.length).toBeGreaterThan(0);
     expect(ended.steps.map((step) => step.status)).not.toContain('active');

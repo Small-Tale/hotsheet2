@@ -10287,7 +10287,8 @@ async fn checkout_command_definitions_and_runs_do_not_leak_between_projects() {
     std::fs::create_dir(&first).unwrap();
     std::fs::create_dir(&second).unwrap();
     let registry = tempfile::tempdir().unwrap();
-    let application = app(st.with_checkout_registry(registry.path().join("checkouts.json")));
+    let st = st.with_checkout_registry(registry.path().join("checkouts.json"));
+    let application = app(st.clone());
     let mut ids = Vec::new();
     for root in [&first, &second] {
         let opened = application
@@ -10362,6 +10363,28 @@ async fn checkout_command_definitions_and_runs_do_not_leak_between_projects() {
         .await
         .unwrap();
     assert_eq!(leaked.status(), StatusCode::NOT_FOUND);
+    for (checkout, expected) in [(&ids[0], 1), (&ids[1], 0)] {
+        let response = application
+            .clone()
+            .oneshot(authed("GET", &format!("/checkouts/{checkout}/jobs"), None))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            body_json(response).await["jobs"].as_array().unwrap().len(),
+            expected
+        );
+    }
+    let leaked_cancel = application
+        .clone()
+        .oneshot(authed(
+            "POST",
+            &format!("/checkouts/{}/command-runs/{run_id}/cancel", ids[1]),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(leaked_cancel.status(), StatusCode::NOT_FOUND);
     // A checkout's shell launch joins only that checkout's history (HS2-PWNPM2).
     let launched = application
         .clone()
@@ -10405,6 +10428,8 @@ async fn checkout_command_definitions_and_runs_do_not_leak_between_projects() {
         .await
         .unwrap();
     assert_eq!(cancelled.status(), StatusCode::OK);
+    assert!(st.wait_for_program_jobs(std::time::Duration::from_secs(15)));
+    st.begin_stopping();
 }
 
 #[tokio::test]
@@ -17968,106 +17993,396 @@ async fn checkout_analytics_reports_linked_store_and_missing_checkout() {
 
 #[tokio::test]
 async fn configured_commands_stream_output_keep_history_and_cancel() {
-    use hotsheet_ticketing::commands::CommandDefinition;
-    let (_d, st) = state();
-    let defs = vec![
-        CommandDefinition {
-            id: "echo".into(),
-            title: "Echo".into(),
-            kind: Default::default(),
-            program: fixture_program::path(),
-            args: vec!["--print".into(), "hello".into()],
-            cwd: None,
-            group: None,
-            confirmation: None,
-            command: None,
-            prompt: None,
-            tool: None,
-            model: None,
-            effort: None,
-            action: None,
-            icon: None,
-            color: None,
-            show_when_scheduled: false,
-            cleanup: Default::default(),
-            cleanup_since: None,
-        },
-        CommandDefinition {
-            id: "sleep".into(),
-            title: "Sleep".into(),
-            kind: Default::default(),
-            program: fixture_program::path(),
-            args: vec!["--hold-ms".into(), "10000".into()],
-            cwd: None,
-            group: None,
-            confirmation: None,
-            command: None,
-            prompt: None,
-            tool: None,
-            model: None,
-            effort: None,
-            action: None,
-            icon: None,
-            color: None,
-            show_when_scheduled: false,
-            cleanup: Default::default(),
-            cleanup_since: None,
-        },
-    ];
-    let app = app(st.with_commands(defs));
-    let run = app
+    use hotsheet_jobs::{FeedStream, JobStore};
+    use std::time::Duration;
+
+    let (directory, state) = state();
+    let home = state.machine_home().to_path_buf();
+    let checkout = hotsheet_ticketing::checkouts::checkout_id(directory.path()).unwrap();
+    let store = JobStore::at(&home);
+    let application = app(state.clone());
+    let definitions = serde_json::json!([
+        {"id":"echo","title":"Echo","program":fixture_program::path(),
+            "args":["--print","hello","--print-stderr","synthetic err"]},
+        {"id":"sleep","title":"Sleep","program":fixture_program::path(),
+            "args":["--owner-pid",std::process::id().to_string(),"--wait-file","never-created"]},
+        {"id":"shell","title":"Synthetic shell","kind":"shell","command":"echo synthetic-shell"}
+    ]);
+    let saved = application
+        .clone()
+        .oneshot(command_replace("/commands", &definitions.to_string()))
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    let key = body_json(saved).await[0]["job_key"].clone();
+    let run = application
         .clone()
         .oneshot(authed("POST", "/commands/echo/run", None))
         .await
         .unwrap();
     assert_eq!(run.status(), StatusCode::ACCEPTED);
-    let id = body_json(run).await["id"].as_str().unwrap().to_owned();
-    let mut completed = None;
-    for _ in 0..50 {
-        let resp = app
-            .clone()
-            .oneshot(authed("GET", &format!("/command-runs/{id}?after=0"), None))
-            .await
-            .unwrap();
-        let v = body_json(resp).await;
-        if v["state"] == "completed" {
-            completed = Some(v);
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    let completed = completed.expect("command completed");
-    assert_eq!(completed["output"][0]["text"], "hello");
-    let run = app
+    let receipt = body_json(run).await;
+    assert_eq!(receipt["kind"]["family"], "owned");
+    assert_eq!(receipt["kind"]["name"], "project-command");
+    assert_eq!(receipt["job_key"], key);
+    assert_eq!(receipt["checkout_id"], checkout);
+    assert_eq!(receipt["ticket"], serde_json::Value::Null);
+    assert_eq!(receipt["capabilities"]["cancel"], true);
+    assert_eq!(receipt["capabilities"]["retry"], false);
+    let id = receipt["id"].as_str().unwrap();
+    assert!(state.wait_for_program_jobs(Duration::from_secs(15)));
+    let completed = application
+        .clone()
+        .oneshot(authed("GET", &format!("/command-runs/{id}?after=0"), None))
+        .await
+        .unwrap();
+    assert_eq!(completed.status(), StatusCode::OK);
+    let completed = body_json(completed).await;
+    assert_eq!(completed["status"], "succeeded");
+    assert_eq!(completed["outcome"]["refs"]["exit_code"], "0");
+    let feed = store.read_feed(&checkout, id, 0, 100).unwrap();
+    assert!(
+        feed.entries
+            .iter()
+            .any(|entry| entry.stream == FeedStream::Out && entry.text == "hello")
+    );
+    assert!(
+        feed.entries
+            .iter()
+            .any(|entry| entry.stream == FeedStream::Err && entry.text == "synthetic err")
+    );
+    assert!(store.pending_results(&checkout).unwrap().is_empty());
+
+    let run = application
         .clone()
         .oneshot(authed("POST", "/commands/sleep/run", None))
         .await
         .unwrap();
-    let sleep_id = body_json(run).await["id"].as_str().unwrap().to_owned();
-    let cancelled = app
+    assert_eq!(run.status(), StatusCode::ACCEPTED);
+    let receipt = body_json(run).await;
+    let sleep_id = receipt["id"].as_str().unwrap();
+    let route = format!("/command-runs/{sleep_id}/cancel");
+    let cancelled = application
         .clone()
-        .oneshot(authed(
-            "POST",
-            &format!("/command-runs/{sleep_id}/cancel"),
-            None,
-        ))
+        .oneshot(authed("POST", &route, None))
         .await
         .unwrap();
-    assert_eq!(body_json(cancelled).await["state"], "cancelled");
+    assert_eq!(cancelled.status(), StatusCode::OK);
+    assert!(state.wait_for_program_jobs(Duration::from_secs(15)));
+    // Repeated compatibility cancel returns the same final Job rather than creating a run.
+    let cancelled = application
+        .clone()
+        .oneshot(authed("POST", &route, None))
+        .await
+        .unwrap();
+    assert_eq!(body_json(cancelled).await["status"], "cancelled");
+    let history = application
+        .clone()
+        .oneshot(authed("GET", "/command-runs", None))
+        .await
+        .unwrap();
+    assert!(body_json(history).await.as_array().unwrap().is_empty());
+    assert_eq!(store.list(&checkout).unwrap().jobs.len(), 2);
+    // Existing headless shell callers keep their direct CommandRun shape and
+    // cursor output history. The graphical shell/AI launch tests below use the
+    // same retained history but no server-owned subprocess.
+    let legacy = application
+        .clone()
+        .oneshot(authed("POST", "/commands/shell/run", None))
+        .await
+        .unwrap();
+    assert_eq!(legacy.status(), StatusCode::ACCEPTED);
+    let legacy = body_json(legacy).await;
+    assert_eq!(legacy["command_id"], "shell");
+    let route = format!("/command-runs/{}", legacy["id"].as_str().unwrap());
+    let completed = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let response = application
+                .clone()
+                .oneshot(authed("GET", &route, None))
+                .await
+                .unwrap();
+            let run = body_json(response).await;
+            if run["exit_code"].is_number() {
+                break run;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(completed["state"], "completed");
+    assert_eq!(completed["exit_code"], 0);
+    assert!(completed["output"].as_array().unwrap().iter().any(|line| {
+        line["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("synthetic-shell"))
+    }));
+    assert_eq!(store.list(&checkout).unwrap().jobs.len(), 2);
     assert_eq!(
-        app.oneshot(authed("POST", "/commands/not-configured/run", None))
+        application
+            .oneshot(authed("POST", "/commands/not-configured/run", None))
             .await
             .unwrap()
             .status(),
         StatusCode::BAD_REQUEST
     );
+    state.begin_stopping();
+}
+
+/// HS2-YT619Z: the actual scoped POST uses the shared Job producer, sends live
+/// Job invalidation, preserves argv/cwd, and links only an explicit qualified ticket.
+#[tokio::test]
+async fn hs2_yt619z_program_jobs_use_scoped_feed_result_and_cancel_workflow() {
+    use hotsheet_jobs::{ChangeWaiter, JobStore, Status};
+    use hotsheet_model::{Timestamp, Ulid};
+    use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
+    use hotsheet_ticketing::{NewTicket, ops};
+    use std::time::{Duration, Instant};
+
+    let (directory, state) = state();
+    let source = FsStore::open(directory.path()).unwrap();
+    let home = state.machine_home().to_path_buf();
+    let project = tempfile::tempdir().unwrap();
+    let registry = CheckoutRegistry::new(home.join("checkouts.json"));
+    let checkout = registry
+        .register(project.path(), None, None, vec![source.root().into()])
+        .unwrap();
+    let checkout_id = checkout.id;
+    let connection = TicketSource::git(source.root()).connection_id;
+    let make_ticket = |title: &str| {
+        ops::create(
+            &source,
+            Ulid::new(),
+            "HS",
+            Timestamp::new("2026-01-01T00:00:00Z"),
+            NewTicket {
+                title: title.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .id
+    };
+    let spawning = make_ticket("Synthetic spawning ticket");
+    let unrelated = make_ticket("Synthetic unrelated ticket");
+    let store = JobStore::at(&home);
+    let mut events = state.subscribe();
+    let application = app(state.clone());
+    let command_path = format!("/checkouts/{checkout_id}/commands");
+    let job_path = format!("/checkouts/{checkout_id}/jobs");
+    let definitions = serde_json::json!([
+        {"id":"failure","title":"Synthetic check","program":fixture_program::path(),
+            "args":["--write-cwd","cwd-proof","--print","synthetic literal ; & < >","--exit","7"]},
+        {"id":"hold","title":"Synthetic hold","program":fixture_program::path(),
+            "args":["--owner-pid",std::process::id().to_string(),"--spawn-hold-ms","10000",
+                "--print","ready","--wait-file","never-created"]}
+    ]);
+    let saved = application
+        .clone()
+        .oneshot(command_replace(&command_path, &definitions.to_string()))
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    let saved = body_json(saved).await;
+    let failure_key = &saved[0]["job_key"];
+    let failure_route = format!("{command_path}/failure/run");
+    // A qualified id from an unlinked source cannot authorize a different ticket's result.
+    let wrong = serde_json::json!({"ticket":{"connection_id":"synthetic-unlinked","native_id":spawning.to_string()}});
+    let response = application
+        .clone()
+        .oneshot(authed("POST", &failure_route, Some(&wrong.to_string())))
+        .await
+        .unwrap();
+    assert!(response.status().is_client_error());
+    assert!(store.list(&checkout_id).unwrap().jobs.is_empty());
+    let linked =
+        serde_json::json!({"ticket":{"connection_id":connection,"native_id":spawning.to_string()}});
+    let started = application
+        .clone()
+        .oneshot(authed("POST", &failure_route, Some(&linked.to_string())))
+        .await
+        .unwrap();
+    assert_eq!(started.status(), StatusCode::ACCEPTED);
+    let receipt = body_json(started).await;
+    assert_eq!(&receipt["job_key"], failure_key);
+    assert_eq!(receipt["ticket"], linked["ticket"]);
+    let id = receipt["id"].as_str().unwrap();
+    assert!(state.wait_for_program_jobs(Duration::from_secs(20)));
+    let changed = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let event = events.recv().await.unwrap();
+            if event.kind == "jobs_changed" && event.store == checkout_id {
+                break event;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        changed.id.is_empty(),
+        "Job events carry only checkout invalidation"
+    );
+    let job = application
+        .clone()
+        .oneshot(authed("GET", &format!("{job_path}/{id}"), None))
+        .await
+        .unwrap();
+    let job = body_json(job).await;
+    assert_eq!(job["status"], "failed");
+    assert_eq!(job["outcome"]["refs"]["exit_code"], "7");
+    assert_eq!(job["ticket"], linked["ticket"]);
+    let cwd = std::fs::read_to_string(project.path().join("cwd-proof")).unwrap();
+    assert_eq!(
+        hotsheet_sync::paths::canonicalize(std::path::Path::new(&cwd)).unwrap(),
+        hotsheet_sync::paths::canonicalize(project.path()).unwrap()
+    );
+    let feed = application
+        .clone()
+        .oneshot(authed(
+            "GET",
+            &format!("{job_path}/{id}/feed?after=0"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(feed.status(), StatusCode::OK);
+    let feed = body_json(feed).await;
+    assert!(
+        feed["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["stream"] == "out" && entry["text"] == "synthetic literal ; & < >")
+    );
+    let pending = store.pending_results(&checkout_id).unwrap();
+    assert_eq!(pending, [id.to_owned()]);
+    for _ in 0..2 {
+        hotsheet_launch::job_results::deliver_checkout(&home, &store, &checkout_id).unwrap();
+    }
+    let note = source.read_ticket(&spawning).unwrap().notes;
+    assert_eq!(note.len(), 1);
+    assert_eq!(note[0].id.to_string(), id);
+    assert!(note[0].text.contains("failed"));
+    assert!(!note[0].text.contains("synthetic literal"));
+    assert!(source.read_ticket(&unrelated).unwrap().notes.is_empty());
+    assert!(store.pending_results(&checkout_id).unwrap().is_empty());
+
+    // Start the configured program without a ticket. Wait for the actual leader and
+    // its inherited descendant streams, then cancel through the ordinary Jobs action.
+    let hold_route = format!("{command_path}/hold/run");
+    let start_hold = || {
+        let application = application.clone();
+        let route = hold_route.clone();
+        async move {
+            let response = application
+                .oneshot(authed("POST", &route, None))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
+            body_json(response).await["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let running = start_hold().await;
+    let waiter = ChangeWaiter::starting(&[&store.checkout_dir(&checkout_id).unwrap()]).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let launch = loop {
+        let job = store.get(&checkout_id, &running).unwrap();
+        let feed = store.read_feed(&checkout_id, &running, 0, 100).unwrap();
+        if job.status == Status::Running && feed.entries.iter().any(|line| line.text == "ready") {
+            break job.lease.unwrap().launch_id.unwrap();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "program did not start: {:?}",
+            job.status
+        );
+        waiter.wait(Duration::from_millis(100));
+    };
+    let quiescence = application
+        .clone()
+        .oneshot(authed("GET", "/lifecycle/quiescence", None))
+        .await
+        .unwrap();
+    assert!(
+        body_json(quiescence).await["report"]["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|blocker| blocker["kind"] == "jobs" && blocker["count"] == 1)
+    );
+    let cancelled = application
+        .clone()
+        .oneshot(authed(
+            "POST",
+            &format!("{job_path}/{running}/cancel"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(cancelled.status(), StatusCode::OK);
+    assert!(state.wait_for_program_jobs(Duration::from_secs(20)));
+    let cancelled = store.get(&checkout_id, &running).unwrap();
+    assert_eq!(cancelled.status, Status::Cancelled);
+    assert!(cancelled.ticket.is_none());
+    assert!(
+        !cancelled
+            .outcome
+            .unwrap()
+            .refs
+            .contains_key("feed_incomplete")
+    );
+    let records = hotsheet_process_journal::ProcessJournal::at(&home)
+        .list()
+        .unwrap();
+    let record = records
+        .iter()
+        .find(|record| record.launch_id == launch)
+        .unwrap();
+    assert!(record.ended_ms.is_some());
+    assert_eq!(
+        record.purpose,
+        hotsheet_process_journal::Purpose::ServerCommand
+    );
+    assert!(store.pending_results(&checkout_id).unwrap().is_empty());
+
+    // Another independent run may still be queued as shutdown starts. It must settle and
+    // leave no running producer; the host's next instance sees the same durable history.
+    let stopping = start_hold().await;
+    assert_ne!(stopping, running);
+    state.begin_stopping();
+    assert!(state.wait_for_program_jobs(Duration::from_secs(20)));
+    assert_eq!(
+        store.get(&checkout_id, &stopping).unwrap().status,
+        Status::Cancelled
+    );
+    let restarted_state = AppState::new(source.clone(), SECRET.into())
+        .unwrap()
+        .with_machine_home(&home);
+    let restarted = app(restarted_state.clone());
+    let listed = restarted
+        .oneshot(authed("GET", &job_path, None))
+        .await
+        .unwrap();
+    assert_eq!(listed.status(), StatusCode::OK);
+    let listed = body_json(listed).await;
+    let jobs = listed["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 3);
+    assert!(
+        jobs.iter()
+            .all(|job| ["failed", "cancelled"].contains(&job["status"].as_str().unwrap()))
+    );
+    restarted_state.begin_stopping();
 }
 
 #[tokio::test]
 async fn configured_commands_can_be_replaced_in_local_settings() {
-    let (_d, st) = state();
+    let (directory, st) = state();
     let mut events = st.subscribe();
-    let app = app(st);
+    let app = app(st.clone());
     let definitions = serde_json::json!([
         {"id":"review","title":"Ask for review","program":fixture_program::path(),
             "args":["--print","review"],"cwd":".","group":"AI"},
@@ -18081,12 +18396,14 @@ async fn configured_commands_can_be_replaced_in_local_settings() {
         .await
         .unwrap();
     assert_eq!(saved.status(), StatusCode::OK);
+    let revision = saved.headers()[header::ETAG].clone();
     assert_eq!(body_json(saved).await[0]["group"], "AI");
     let listed = app
         .clone()
         .oneshot(authed("GET", "/commands", None))
         .await
         .unwrap();
+    assert_eq!(listed.headers()[header::ETAG], revision);
     let listed = body_json(listed).await;
     assert_eq!(listed[0]["id"], "review");
     assert_eq!(listed[0]["cwd"], ".");
@@ -18094,15 +18411,51 @@ async fn configured_commands_can_be_replaced_in_local_settings() {
     assert_eq!(listed[1]["tool"], "claude");
     assert_eq!(listed[1]["model"], "opus");
     assert_eq!(listed[1]["effort"], "high");
+    assert!(listed[1].get("job_key").is_none());
+    assert!(
+        listed[0]["job_key"]
+            .as_str()
+            .unwrap()
+            .starts_with("project-command:")
+    );
+    let mut forged = listed.clone();
+    forged[0]["job_key"] = serde_json::json!("synthetic-forgery");
+    let mut request = authed("PUT", "/commands", Some(&forged.to_string()));
+    request
+        .headers_mut()
+        .insert(header::IF_MATCH, revision.clone());
+    let rewritten = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(rewritten.status(), StatusCode::OK);
+    assert_eq!(rewritten.headers()[header::ETAG], revision);
+    assert_eq!(
+        body_json(rewritten).await[0]["job_key"],
+        listed[0]["job_key"]
+    );
+    let stored = Settings::new(directory.path())
+        .get_effective("commands")
+        .unwrap()
+        .unwrap();
+    assert!(stored[0].get("job_key").is_none());
     let started = app
         .clone()
         .oneshot(authed("POST", "/commands/review/run", None))
         .await
         .unwrap();
     assert_eq!(started.status(), StatusCode::ACCEPTED);
-    let event = events.recv().await.unwrap();
-    assert_eq!(event.kind, "command_updated");
-    assert_eq!(event.slug, "review");
+    let receipt = body_json(started).await;
+    assert_eq!(receipt["job_key"], listed[0]["job_key"]);
+    let event = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let event = events.recv().await.unwrap();
+            if event.kind == "jobs_changed" {
+                break event;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(event.store, receipt["checkout_id"].as_str().unwrap());
+    assert!(st.wait_for_program_jobs(std::time::Duration::from_secs(15)));
     let invalid = app
         .oneshot(command_replace(
             "/commands",
@@ -18111,6 +18464,7 @@ async fn configured_commands_can_be_replaced_in_local_settings() {
         .await
         .unwrap();
     assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    st.begin_stopping();
 }
 
 #[tokio::test]

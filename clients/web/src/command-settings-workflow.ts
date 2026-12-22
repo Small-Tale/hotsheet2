@@ -1,5 +1,5 @@
 import type { CommandDefinition } from './api';
-import { ApiHttpError } from './api';
+import { ApiHttpError, commandDefinitionsForWrite } from './api';
 import {
   type CommandDropTarget,
   keptCommandGroups,
@@ -9,6 +9,11 @@ import {
 import { isScheduleAction } from './command-schedules';
 import { errorText } from './json-value';
 
+/** Compare and edit only authored settings, so a refreshed derived Job key never marks a draft dirty. */
+export function commandSettingsDraftJson(definitions: readonly CommandDefinition[]): string {
+  return JSON.stringify(commandDefinitionsForWrite(definitions), null, 2);
+}
+
 /** Parse the editor draft without losing the last loaded definitions to partial JSON. */
 export function commandDefinitionsFromDraft(
   draft: string,
@@ -16,7 +21,7 @@ export function commandDefinitionsFromDraft(
 ): CommandDefinition[] {
   try {
     const parsed: unknown = JSON.parse(draft);
-    if (!Array.isArray(parsed)) return [...fallback];
+    if (!Array.isArray(parsed)) return commandDefinitionsForWrite(fallback);
     const entries: unknown[] = parsed;
     return entries.filter(
       (value): value is CommandDefinition =>
@@ -28,7 +33,7 @@ export function commandDefinitionsFromDraft(
         typeof value.title === 'string',
     );
   } catch {
-    return [...fallback];
+    return commandDefinitionsForWrite(fallback);
   }
 }
 

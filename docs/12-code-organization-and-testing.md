@@ -59,7 +59,7 @@ hotsheet2/
     hotsheet-http/                # Outbound HTTP baseline
     hotsheet-tls/                 # Host identity, TLS and trust
     hotsheet-remotes/             # Remote transport and read-only local host discovery
-    hotsheet-launch/              # Host bootstrap, setup and Job process adapters
+    hotsheet-launch/              # Host bootstrap, setup and shared owned-Job process/feed adapter (HS2-YT619Z)
     hotsheet-coordination/        # Assignment, integration and provisional claims
     hotsheet-orchestration/       # Hosted plan, scheduler and execution runtime
     hotsheet-server/              # HTTP, WebSocket and terminal host

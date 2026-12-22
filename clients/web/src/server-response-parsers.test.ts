@@ -12,6 +12,8 @@ import {
   parseCheckouts,
   parseCheckoutTicketPage,
   parseCheckoutTicketRowsPage,
+  parseCommandDefinition,
+  parseCommandExecution,
   parseCommandRun,
   parseCorruptTicketPaths,
   parseCustomView,
@@ -66,6 +68,56 @@ import {
   ServerResponseShapeError,
 } from './server-response-parsers';
 import { defined } from './test-defined';
+import { demoJob } from './ux-demo/jobs-fixtures';
+
+describe('HS2-YT619Z command execution boundary', () => {
+  const definition = {
+    id: 'check',
+    title: 'Run checks',
+    kind: 'program' as const,
+    job_key: `project-command:${'a'.repeat(64)}`,
+  };
+  const legacy = { id: 'run', command_id: 'check', state: 'running', output: [] };
+  const job = demoJob({ kind: { family: 'owned', name: 'project-command' }, job_key: definition.job_key });
+
+  it('accepts both API response shapes, the optional derived key and a terminal outcome', () => {
+    expect(parseCommandDefinition(definition)).toEqual(definition);
+    expect(parseCommandDefinition({ id: 'check', title: 'Run checks' }).job_key).toBeUndefined();
+    expect(() => parseCommandDefinition({ ...definition, job_key: 2 })).toThrow();
+    expect(parseCommandExecution(legacy)).toEqual(legacy);
+    expect(parseCommandExecution(job)).toEqual(job);
+    const result = { ...job, outcome: { refs: { exit_code: '7' }, summary: null } };
+    expect(parseCommandExecution(result)).toEqual(result);
+    expect(() => parseCommandExecution({ ...job, outcome: { refs: { exit_code: 7 } } })).toThrow();
+    expect(() => parseCommandExecution({ ...job, checkout_id: 7 })).toThrow();
+  });
+
+  it('reads the new command-run routes as Job snapshots and never sends the derived key in settings writes', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    try {
+      fetch.mockResolvedValueOnce(new Response(JSON.stringify(job), { status: 202 }));
+      fetch.mockResolvedValueOnce(new Response(JSON.stringify(job)));
+      fetch.mockResolvedValueOnce(new Response(JSON.stringify(job)));
+      fetch.mockResolvedValueOnce(new Response(JSON.stringify([definition]), { headers: { ETag: 'new-revision' } }));
+      const client = new Api('/api');
+      expect(await client.runCommand('check')).toEqual(job);
+      expect(await client.commandRun(job.id)).toEqual(job);
+      expect(await client.cancelCommandRun(job.id)).toEqual(job);
+      await expect(
+        client.saveCommandsWithRevision([definition], { expectedRevision: 'old-revision' }),
+      ).resolves.toEqual({
+        definitions: [definition],
+        revision: 'new-revision',
+      });
+      const request = fetch.mock.calls[3]?.[1];
+      if (typeof request?.body !== 'string') throw new Error('Expected a JSON body');
+      expect(JSON.parse(request.body)).toEqual([{ id: 'check', title: 'Run checks', kind: 'program' }]);
+      expect(new Headers(request.headers).get('If-Match')).toBe('old-revision');
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+});
 
 describe('HS2-N0KNHK integration policy response boundary', () => {
   const registry = [

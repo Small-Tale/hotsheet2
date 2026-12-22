@@ -59,6 +59,9 @@ export function resetJobsDemo() {
     demoJob({
       id: '01M6FXNGCHPJB35XDTCDS5VSN6',
       title: 'A long synthetic Job title that must remain readable at narrow widths',
+      kind: { family: 'owned', name: 'project-command' },
+      job_key: `project-command:${'a'.repeat(64)}`,
+      outcome: { refs: { exit_code: '7', feed_incomplete: 'true' } },
       status: 'failed',
       liveness: 'finished',
       started_ms: now - 2 * 60 * 60 * 1_000,

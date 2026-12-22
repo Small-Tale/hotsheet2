@@ -72,6 +72,7 @@ import {
   parseClientNotifications,
   parseCodeReview,
   parseCommandDefinition,
+  parseCommandExecution,
   parseCommandRun,
   parseCompactionPlan,
   parseCompactionResult,
@@ -1992,6 +1993,8 @@ export interface CommandDefinition {
   id: string;
   title: string;
   kind?: 'program' | 'shell' | 'ai';
+  /** HS2-YT619Z: server-derived identity only for owned program Jobs; older servers omit it. */
+  job_key?: string;
   program?: string;
   args?: string[];
   cwd?: string;
@@ -2013,6 +2016,15 @@ export interface CommandDefinition {
   /** When cleanup was turned on (RFC 3339); the settings writer stamps it (HS2-27C161). */
   cleanup_since?: string;
 }
+/** Job keys are response metadata, never authored command definition fields. */
+export function commandDefinitionsForWrite(definitions: readonly CommandDefinition[]): CommandDefinition[] {
+  return definitions.map((definition) => {
+    const editable = { ...definition };
+    delete editable.job_key;
+    return editable;
+  });
+}
+
 export interface CustomView {
   id: string;
   name: string;
@@ -2042,6 +2054,9 @@ export interface CommandRun {
   launch?: CommandLaunch;
   delivery_failure?: CommandDeliveryFailure;
 }
+/** A program Job or a legacy shell/AI launch or older server command run (HS2-YT619Z). */
+export type CommandExecution = CommandRun | JobView;
+
 /** An AI command run through its configured action (HS2-17Y2EC). */
 export interface AiCommandRun {
   action: NonNullable<CommandDefinition['action']>;
@@ -2488,6 +2503,8 @@ export interface JobView {
   stop_watching_requested_ms?: number | null;
   steps: JobStep[];
   latest: Record<string, string>;
+  /** The immutable terminal result (HS2-YT619Z uses the owned command exit code). */
+  outcome?: { summary?: string | null; refs: Record<string, string> } | null;
   feed: { first_seq: number; next_seq: number };
   progress?: { fraction: number; indeterminate: boolean } | null;
   eta?: { finish_at_ms: number; source: 'producer' | 'history' } | null;
@@ -4558,7 +4575,7 @@ export class Api {
   ) =>
     this.parsed(parseCommandDefinition.list, '/commands', {
       method: 'PUT',
-      body: JSON.stringify(definitions),
+      body: JSON.stringify(commandDefinitionsForWrite(definitions)),
       ...(options.keepalive ? { keepalive: true } : {}),
       headers: {
         'If-Match': options.expectedRevision,
@@ -4580,7 +4597,7 @@ export class Api {
       '/commands',
       {
         method: 'PUT',
-        body: JSON.stringify(definitions),
+        body: JSON.stringify(commandDefinitionsForWrite(definitions)),
         ...(options.keepalive ? { keepalive: true } : {}),
         headers: {
           'If-Match': options.expectedRevision,
@@ -4635,7 +4652,7 @@ export class Api {
     this.parsed(parseCustomView.list, '/views', { method: 'PUT', body: JSON.stringify(views) });
   commandRuns = () => this.parsed(parseCommandRun.list, '/command-runs');
   runCommand = (id: string) =>
-    this.parsed(parseCommandRun, `/commands/${encodeURIComponent(id)}/run`, { method: 'POST' });
+    this.parsed(parseCommandExecution, `/commands/${encodeURIComponent(id)}/run`, { method: 'POST' });
   /** Record a shell or AI command launch in the command's run history (HS2-PWNPM2). */
   recordCommandLaunch = (id: string, launch: CommandLaunch) =>
     this.parsed(parseCommandRun, `/commands/${encodeURIComponent(id)}/launches`, {
@@ -4643,9 +4660,9 @@ export class Api {
       body: JSON.stringify(launch),
     });
   commandRun = (id: string, after = 0) =>
-    this.parsed(parseCommandRun, `/command-runs/${encodeURIComponent(id)}?after=${after}`);
+    this.parsed(parseCommandExecution, `/command-runs/${encodeURIComponent(id)}?after=${after}`);
   cancelCommandRun = (id: string) =>
-    this.parsed(parseCommandRun, `/command-runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+    this.parsed(parseCommandExecution, `/command-runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
   /** A real-time channel's WebSocket (HS2-5K3XFW, docs/40); the web host bridges it to the project's server. */
   realtimeWebSocketUrl = (channel: RealtimeChannelName) => {
     const url = new URL(

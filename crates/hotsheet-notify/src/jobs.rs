@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hotsheet_jobs::{
-    Job, JobStore, Status, bound_checkout_storage_dir, prepare_checkout_storage_dir,
+    Job, JobStore, PROJECT_COMMAND_KIND, ProducerFamily, Status, bound_checkout_storage_dir,
+    prepare_checkout_storage_dir,
 };
 use hotsheet_ticketing::checkouts::CheckoutRegistry;
 use hotsheet_ticketing::{KeyRegistry, OsKeychain};
@@ -54,7 +55,13 @@ impl JobSnapshots {
             if baseline {
                 continue;
             }
-            if let Some(kind) = outcome_event(previous, job.status) {
+            if let Some(kind) = outcome_event(previous, job.status)
+                && !(kind == EventKind::JobFinished
+                    && job.kind.family == ProducerFamily::Owned
+                    && job.kind.name == PROJECT_COMMAND_KIND)
+            {
+                // HS2-YT619Z: configured program commands notify only on failure
+                // (including loss); ordinary owned/reported/watch Jobs keep success.
                 outcomes.push((kind, job));
             }
         }

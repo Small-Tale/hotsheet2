@@ -102,8 +102,8 @@ pub use gitlab::GitlabCiSource;
 pub use jenkins::{JenkinsHistoryMode, JenkinsSource};
 pub use model::{
     ActiveStatus, Capabilities, Eta, EtaSource, ExternalRef, FeedState, FinalStatus, Job, JobKind,
-    JobView, Lease, LeaseToken, Liveness, Outcome, ProducerFamily, RECORD_VERSION, Status,
-    TicketLink, validate_checkout_identity,
+    JobView, Lease, LeaseToken, Liveness, MAX_TITLE, Outcome, PROJECT_COMMAND_KIND, ProducerFamily,
+    RECORD_VERSION, Status, TicketLink, validate_checkout_identity,
 };
 pub use monitor::{
     CURRENT_STEP_KEY, CancelReply, GIVE_UP_AFTER_MS, GIVE_UP_AFTER_POLLS, Monitor, MonitorConfig,

@@ -1307,7 +1307,7 @@
       "id": "command-navigation",
       "name": "CommandNavigation",
       "kind": "component",
-      "purpose": "Grouped colored project command actions arranged by Kerf List.",
+      "purpose": "Grouped colored project command actions with current owned Job or legacy launch state, arranged by Kerf List.",
       "source": "src/components/command-navigation.tsx",
       "publicExports": [
         {
@@ -1361,7 +1361,7 @@
         "composition": "src/components/command-navigation.tsx"
       },
       "selection": {
-        "useWhen": ["Hot Sheet needs grouped colored project command actions arranged by Kerf List."],
+        "useWhen": ["Hot Sheet needs grouped project command actions with live Job or legacy launch feedback."],
         "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific CommandNavigation behavior."],
         "documentation": "../../docs/ux-components.md"
       }
@@ -6291,7 +6291,7 @@
       "id": "command-run-dialog",
       "name": "CommandRunDialog",
       "kind": "component",
-      "purpose": "Web Awesome dialog in Kerf DialogSurface presenting the latest run state and output for a configured command, or the stop confirmation for a running one.",
+      "purpose": "Kerf dialog presenting shell and AI launch history, or compatible output and stop confirmation for older program-command servers.",
       "source": "src/components/command-run-dialog.tsx",
       "publicExports": [
         {
@@ -6346,7 +6346,7 @@
       },
       "selection": {
         "useWhen": [
-          "Hot Sheet needs native modal dialog presenting the latest run state and output for a configured command, or the stop confirmation for a running one."
+          "Hot Sheet needs shell or AI launch history, or the compatible output and stop confirmation for an older program-command server."
         ],
         "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific CommandRunDialog behavior."],
         "documentation": "../../docs/ux-components.md"

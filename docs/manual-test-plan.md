@@ -2931,6 +2931,24 @@ clears the other. Cmd/Shift-click a Job while tickets are selected: only the Job
 selected. Dismiss the selected Job: the inspector returns to its placeholder. Check that
 the step bars line up with the heading and the field text at both edges.
 
+### Project command Jobs (HS2-YT619Z)
+
+In an isolated rebuilt checkout configure a bounded synthetic program that writes
+stdout/stderr and can be stopped, a fast nonzero program, and a shell/AI launch.
+Select an existing ticket and click the program in Project Commands. Confirm its
+queued/running status, its Job row above tickets, no ticket association, and the
+same visual and accessible row state after another client starts that command.
+Hold the running row to open the existing Job Inspector and expand Output; the
+closed disclosure does not read the feed. Stop from the sidebar: Keep Running
+preserves the process, Stop Command cancels the exact Job. Run again, stop via the
+Job Inspector, and ensure the previous result is not cancelled. A nonzero exit
+shows the actual failed status, exit code and bounded output; an absent retained
+job has no invented permanent history. Check rapid start/finish, reconnect, removal,
+and another project's identical command id. Repeat wide/medium/390/wide in Chromium
+and WebKit, inspecting actual sidebar and inspector content, focus, clipping,
+color schemes and phone Back. Shell/AI launch history still shows its own records;
+older servers without a derived program key keep their existing program output dialog.
+
 ### Linked ticket Jobs (HS2-4VK4BN)
 
 Start a synthetic Job linked to a ticket's connection/native identity. Confirm its

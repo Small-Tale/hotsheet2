@@ -346,3 +346,68 @@ fn hs2_n60fgt_a_new_checkout_after_a_complete_baseline_still_announces() {
     before.after();
     assert!(!claim_outcome(&home, &failed).unwrap());
 }
+
+#[test]
+fn hs2_yt619z_program_jobs_notify_failure_only_without_affecting_other_kinds() {
+    let mut snapshots = JobSnapshots::default();
+    snapshots.mark_complete();
+    let checkout = "app-0123456789ab";
+    for (family, name, status, expected) in [
+        (
+            ProducerFamily::Owned,
+            PROJECT_COMMAND_KIND,
+            Status::Succeeded,
+            None,
+        ),
+        (
+            ProducerFamily::Owned,
+            PROJECT_COMMAND_KIND,
+            Status::Cancelled,
+            None,
+        ),
+        (
+            ProducerFamily::Owned,
+            PROJECT_COMMAND_KIND,
+            Status::Failed,
+            Some(EventKind::JobFailed),
+        ),
+        (
+            ProducerFamily::Owned,
+            PROJECT_COMMAND_KIND,
+            Status::Lost,
+            Some(EventKind::JobFailed),
+        ),
+        (
+            ProducerFamily::Owned,
+            "command",
+            Status::Succeeded,
+            Some(EventKind::JobFinished),
+        ),
+        (
+            ProducerFamily::Reported,
+            PROJECT_COMMAND_KIND,
+            Status::Succeeded,
+            Some(EventKind::JobFinished),
+        ),
+    ] {
+        let mut current = job(Status::Running, Some(2_000), None);
+        current.kind = JobKind {
+            family,
+            name: name.into(),
+        };
+        assert!(
+            snapshots
+                .observe(checkout, vec![current.clone()])
+                .is_empty()
+        );
+        current.status = status;
+        current.finished_ms = Some(3_000);
+        let actual: Vec<_> = snapshots
+            .observe(checkout, vec![current.clone()])
+            .into_iter()
+            .map(|(kind, _)| kind)
+            .collect();
+        assert_eq!(actual, expected.into_iter().collect::<Vec<_>>());
+        assert!(snapshots.observe(checkout, vec![current]).is_empty());
+    }
+}

@@ -11,7 +11,6 @@
     "crates/hotsheet-cli/src/bin/hotsheet-migrate.rs": 1,
     "crates/hotsheet-cli/src/dispatch/claims.rs": 1,
     "crates/hotsheet-cli/src/dispatch/job_github.rs": 1,
-    "crates/hotsheet-cli/src/dispatch/job_run.rs": 1,
     "crates/hotsheet-cli/src/dispatch/providers.rs": 1,
     "crates/hotsheet-cli/src/dispatch/setup.rs": 4,
     "crates/hotsheet-cli/src/dispatch/store.rs": 1,

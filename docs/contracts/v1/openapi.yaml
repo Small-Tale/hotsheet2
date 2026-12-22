@@ -8283,13 +8283,20 @@ paths:
   /checkouts/{reference}/commands/{id}/run:
     post:
       operationId: run_checkout_command
+      description: Starts a configured program as an owned Job, or a legacy direct shell/AI run.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunCommandInput'
       responses:
         '202':
           description: Server-owned response.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CommandRun'
+                $ref: '#/components/schemas/CommandRunReceipt'
         '400':
           description: The request failed; code is present for errors with a stable machine-readable identifier.
           content:
@@ -8334,6 +8341,7 @@ paths:
   /checkouts/{reference}/command-runs:
     get:
       operationId: list_checkout_command_runs
+      description: Lists legacy direct shell/AI runs and launches. Configured program Jobs use the Jobs resource.
       responses:
         '200':
           description: Server-owned response.
@@ -8380,13 +8388,15 @@ paths:
   /checkouts/{reference}/command-runs/{id}:
     get:
       operationId: get_checkout_command_run
+      description:
+        Returns a configured program Job or a legacy shell/AI run. The after cursor applies to legacy output only.
       responses:
         '200':
           description: Server-owned response.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CommandRun'
+                $ref: '#/components/schemas/CommandRunReceipt'
         '400':
           description: The request failed; code is present for errors with a stable machine-readable identifier.
           content:
@@ -8437,13 +8447,14 @@ paths:
   /checkouts/{reference}/command-runs/{id}/cancel:
     post:
       operationId: cancel_checkout_command_run
+      description: Requests cancellation of a configured program Job or cancels a legacy direct run.
       responses:
         '200':
           description: Server-owned response.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CommandRun'
+                $ref: '#/components/schemas/CommandRunReceipt'
         '400':
           description: The request failed; code is present for errors with a stable machine-readable identifier.
           content:
@@ -15095,13 +15106,14 @@ paths:
   /commands/{id}/run:
     post:
       operationId: run_command
+      description: Starts a configured program as an owned Job, or a legacy direct shell/AI run.
       responses:
         '202':
           description: Server-owned response.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CommandRun'
+                $ref: '#/components/schemas/CommandRunReceipt'
         '400':
           description: The request failed; code is present for errors with a stable machine-readable identifier.
           content:
@@ -15141,6 +15153,7 @@ paths:
   /command-runs:
     get:
       operationId: list_command_runs
+      description: Lists legacy direct shell/AI runs and launches. Configured program Jobs use the Jobs resource.
       responses:
         '200':
           description: Server-owned response.
@@ -15181,13 +15194,15 @@ paths:
   /command-runs/{id}:
     get:
       operationId: get_command_run
+      description:
+        Returns a configured program Job or a legacy shell/AI run. The after cursor applies to legacy output only.
       responses:
         '200':
           description: Server-owned response.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CommandRun'
+                $ref: '#/components/schemas/CommandRunReceipt'
         '400':
           description: The request failed; code is present for errors with a stable machine-readable identifier.
           content:
@@ -15233,13 +15248,14 @@ paths:
   /command-runs/{id}/cancel:
     post:
       operationId: cancel_command_run
+      description: Requests cancellation of a configured program Job or cancels a legacy direct run.
       responses:
         '200':
           description: Server-owned response.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CommandRun'
+                $ref: '#/components/schemas/CommandRunReceipt'
         '400':
           description: The request failed; code is present for errors with a stable machine-readable identifier.
           content:
@@ -37551,6 +37567,12 @@ components:
       properties:
         id:
           type: string
+        job_key:
+          description:
+            Stable derived Job key for program definitions (HS2-YT619Z). SHA-256 of the UTF-8 command id, with the
+            project-command prefix. Sent values are ignored.
+          type: string
+          readOnly: true
         title:
           type: string
         kind:
@@ -37900,6 +37922,27 @@ components:
           type: string
         text:
           type: string
+      additionalProperties: false
+    CommandRunReceipt:
+      description: A program Job snapshot or a legacy direct run. Shell/AI launch receipts keep the CommandRun shape.
+      oneOf:
+        - $ref: '#/components/schemas/JobView'
+        - $ref: '#/components/schemas/CommandRun'
+    RunCommandInput:
+      type: object
+      properties:
+        ticket:
+          description: Explicit qualified spawning ticket for a program Job. Omit for transient runs.
+          anyOf:
+            - type: object
+              required: [connection_id, native_id]
+              properties:
+                connection_id:
+                  type: string
+                native_id:
+                  type: string
+              additionalProperties: false
+            - type: 'null'
       additionalProperties: false
     CommandRun:
       type: object

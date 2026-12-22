@@ -30,10 +30,10 @@ export function CommandRunDialog({
   launchTickets?: Readonly<Record<string, { title: string; status: TicketStatus }>>;
 }) {
   if (!command) return null;
-  // Both presentations are Web Awesome dialogs inside Kerf DialogSurface; each keeps its own key so a
-  // morph between them never hands one dialog's host to the other (HS2-Z7C27E, HS2-EKJRMJ). The
-  // output dialog is dismissed through Web Awesome's own header close (or Escape), which fires the
-  // wa-hide that clears the app's dialog state, so it carries no duplicate footer Close.
+  // HS2-YT619Z: program commands on older servers retain these output and stop presentations.
+  // Each legacy DialogSurface keeps its own key so a morph never reuses the wrong native dialog
+  // (HS2-Z7C27E, HS2-EKJRMJ). The output dialog's header Close or Escape clears the app's dialog
+  // state through kui-request-close, so it needs no duplicate footer Close.
   if (confirmStop)
     return (
       <div class="command-run-dialog" data-key="command-cancellation-dialog">

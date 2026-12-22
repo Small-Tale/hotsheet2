@@ -20,6 +20,7 @@ import type {
   CodeReview,
   CodeReviewCommit,
   CommandDefinition,
+  CommandExecution,
   CommandRun,
   CompactionPlan,
   CompactionResult,
@@ -1965,6 +1966,7 @@ export const parseCommandDefinition = shape<CommandDefinition>(
       value === 'none' || value === 'archive' || value === 'delete',
     cleanup_since: isString,
   },
+  { job_key: isString },
 );
 
 export const parseCustomView = shape<CustomView>('view', { id: isString, name: isString, query: isString });
@@ -2305,6 +2307,8 @@ export const parseJobView = shape<JobView>(
     cancel_requested_ms: jobInteger,
     cancel_failure: isString,
     stop_watching_requested_ms: jobInteger,
+    outcome: shape<NonNullable<JobView['outcome']>>('Job outcome', { refs: valuesOf(isString) }, { summary: isString })
+      .check,
     progress: shape<NonNullable<JobView['progress']>>('Job progress', {
       fraction: (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1,
       indeterminate: isBoolean,
@@ -2315,6 +2319,10 @@ export const parseJobView = shape<JobView>(
     }).check,
   },
 );
+// HS2-YT619Z: the command run/get/cancel routes return an owned Job or a legacy launch/run.
+export const parseCommandExecution: ResponseParser<CommandExecution> = (value) =>
+  isRecord(value) && ('kind' in value || 'job_key' in value) ? parseJobView(value) : parseCommandRun(value);
+
 export const parseJobsPage = shape<JobsPage>('Jobs page', {
   checkout_id: isString,
   cursor: jobInteger,

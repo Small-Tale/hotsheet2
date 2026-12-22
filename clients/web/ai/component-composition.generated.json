@@ -2184,7 +2184,7 @@
       "id": "command-navigation",
       "name": "CommandNavigation",
       "kind": "component",
-      "purpose": "Grouped colored project command actions arranged by Kerf List.",
+      "purpose": "Grouped colored project command actions with current owned Job or legacy launch state, arranged by Kerf List.",
       "publicExports": [
         {
           "name": "CommandNavigation"
@@ -2252,7 +2252,7 @@
       "id": "command-run-dialog",
       "name": "CommandRunDialog",
       "kind": "component",
-      "purpose": "Web Awesome dialog in Kerf DialogSurface presenting the latest run state and output for a configured command, or the stop confirmation for a running one.",
+      "purpose": "Kerf dialog presenting shell and AI launch history, or compatible output and stop confirmation for older program-command servers.",
       "publicExports": [
         {
           "name": "CommandRunDialog"

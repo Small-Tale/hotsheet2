@@ -15,7 +15,10 @@ pub const RECORD_VERSION: u32 = 1;
 pub(crate) const MAX_TOKEN: usize = 128;
 /// The snapshot budget also bounds an on-disk checkout identity marker.
 pub(crate) const MAX_JOB_BYTES: u64 = 1024 * 1024;
-pub(crate) const MAX_TITLE: usize = 200;
+pub const MAX_TITLE: usize = 200;
+
+/// Configured project program commands share the ordinary owned Job producer.
+pub const PROJECT_COMMAND_KIND: &str = "project-command";
 pub(crate) const MAX_KEY: usize = 200;
 pub(crate) const MAX_SUMMARY: usize = 1024;
 pub(crate) const MAX_URL: usize = 2048;

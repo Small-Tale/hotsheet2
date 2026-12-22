@@ -1605,7 +1605,19 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
 
 - **Custom project commands.** The sidebar renders machine-local typed command
   definitions as collapsible groups with running feedback, stop confirmation, latest
-  outcome, and press-and-hold output history. The sidebar and Project Settings › Commands
+  outcome, and press-and-hold details or launch history. Program commands run as owned
+  Jobs (HS2-YT619Z). The sidebar reads the hosting checkout's shared, event-backed Jobs
+  page by the server-derived command key and owned `project-command` kind. It shows the
+  newest unfinished Job, including queued or cancelling work, or the newest retained
+  result when none is active. Clicking an active command asks the existing stop
+  confirmation, then cancels that exact Job. Holding the button selects the same Job
+  into the shared Job Inspector (right rail or phone page with Back), where the Output
+  disclosure reads the bounded feed and the terminal result shows its exit code when
+  available. A newly accepted Job receipt remains visible through an older list read;
+  later `jobs_changed` events and reconnects reconcile it without timer polling.
+  The sidebar does not link a Job to the selected ticket. A project with no command Job
+  key, such as an older hosting server, keeps its compatible program-run dialog. The
+  legacy shell and AI launch history remains available on all servers. The sidebar and Project Settings › Commands
   show ungrouped commands first, followed by named groups in first-seen order and each
   group's stored command order (HS2-K1PXHX). The disclosure arrows of Project Commands and
   each named group are borderless nested glyphs. They end on the same column as the
@@ -1650,9 +1662,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   returns to the loading state and reads again; any later successful refresh also clears it. A
   failure after the first load stays in the editor's status line (HS2-BZKTDC).
   Definitions persist to `<project-root>/.hotsheet2/settings.local.json`. Native
-  `program` definitions execute an exact program plus argument array; portable `shell`
-  definitions store command text and resolve the current machine's shell only at run time.
-  Running one creates a terminal named for the command, selects it, and opens the bottom
+  `program` definitions execute an exact program plus argument array as a Job. The
+  optional server-derived Job key identifies the program in reads and is excluded from
+  settings writes. Portable `shell` definitions store command text and resolve the
+  current machine's shell only at run time. Running a shell command creates a terminal named for the command, selects it, and opens the bottom
   drawer so output and subsequent interaction remain visible. A terminal-list refresh never
   disables or discards that launch action; only a create already in flight suppresses a
   duplicate click. If the detached broker has

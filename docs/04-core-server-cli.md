@@ -621,8 +621,9 @@ must still exactly match current repository metadata. The client never receives 
 program path or executes a review command itself.
 
 Project command settings use exact `program` + `args` arrays. `/commands` only starts a
-configured id; requests cannot supply arbitrary shell text. Bounded run history includes
-cursor-addressable stdout/stderr lines and cancellation. `/notifications` persists a
+configured id; requests cannot supply arbitrary shell text. Programs run as owned Jobs
+(HS2-YT619Z), with the Jobs resource's bounded stdout/stderr feed and cancellation.
+Direct shell/AI runs and shell/AI launch receipts keep the bounded legacy history. `/notifications` persists a
 bounded server-process routing feed with checkout/store/ticket targets, deduplication, and
 acknowledgement while also publishing live events. `/tts/synthesize` accepts text,
 provider id, and voice only; provider adapters and their credential resolution remain in
@@ -647,9 +648,10 @@ unknown reference. Provider and GitHub sign-in routes are listed in
 
 | Method | Path                                                                           | Request                                                                             | Response                                                                                                                                                                                             |
 | ------ | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/command-runs`, `/checkouts/{reference}/command-runs`                         | —                                                                                   | `200` array of command runs (history keeps the newest 50 finished runs plus every running run, HS2-PAG7HG; checkout form lists only that checkout's runs)                                            |
-| `GET`  | `/command-runs/{id}`, `/checkouts/{reference}/command-runs/{id}`               | query `after=<line cursor>` (default `0`)                                           | `200` the run with stdout/stderr lines after the cursor; `404` `unknown command run`                                                                                                                 |
-| `POST` | `/command-runs/{id}/cancel`, `/checkouts/{reference}/command-runs/{id}/cancel` | —                                                                                   | `200` the cancelled run, or the settled run unchanged when it already finished (idempotent, HS2-PAG7HG); `404` unknown or evicted run; `409` the process could not be signalled                      |
+| `POST` | `/commands/{id}/run`, `/checkouts/{reference}/commands/{id}/run`               | Optional scoped program body `{ticket: {connection_id, native_id}}`                 | `202` JobView for a program, CommandRun for a direct shell/AI run. `400` invalid or unknown definition, `404` unknown qualified ticket, `409` Job state/storage conflict.                            |
+| `GET`  | `/command-runs`, `/checkouts/{reference}/command-runs`                         | —                                                                                   | `200` legacy direct shell/AI runs and launches (newest 50 finished plus every running, HS2-PAG7HG). Programs use the checkout Jobs resource.                                                         |
+| `GET`  | `/command-runs/{id}`, `/checkouts/{reference}/command-runs/{id}`               | query `after=<line cursor>` (legacy output only, default `0`)                       | `200` JobView for a program Job id, or legacy CommandRun with stdout/stderr lines after the cursor. `404` unknown or evicted id.                                                                     |
+| `POST` | `/command-runs/{id}/cancel`, `/checkouts/{reference}/command-runs/{id}/cancel` | —                                                                                   | `200` JobView with a cancellation request, or cancelled legacy CommandRun. Settled runs return unchanged. `404` unknown id or wrong checkout, `409` conflict.                                        |
 | `POST` | `/commands/{id}/launches`, `/checkouts/{reference}/commands/{id}/launches`     | `{kind: shell\|ai, ticket_id?, ticket_slug?, tool?, terminal_id?, terminal_label?}` | `201` a completed run carrying `launch`; `400` for an unknown command, a program command, or a kind that does not match the command (HS2-PWNPM2)                                                     |
 | `GET`  | `/views`, `/checkouts/{reference}/views`                                       | —                                                                                   | `200` array of custom views from settings                                                                                                                                                            |
 | `PUT`  | `/views`, `/checkouts/{reference}/views`                                       | JSON array of custom views (replaces the whole list)                                | `200` the saved array; `400` on validation failure. Emits a `views_updated` event on the tickets channel                                                                                             |
@@ -658,19 +660,37 @@ unknown reference. Provider and GitHub sign-in routes are listed in
 | `GET`  | `/permissions/bridge-probe`                                                    | —                                                                                   | `200` `{bridge_reachable: true}`; `503` while stopping. Read-only: it never announces a session or changes a terminal's AI connection state                                                          |
 | `POST` | `/announce`                                                                    | `{message, store?}` (`store` = store URL id, default the primary store)             | `204`; `400` for an empty message. Broadcast to live channel subscribers only — not persisted or replayed                                                                                            |
 
-Command runs are started with `POST /commands/{id}/run` (or the checkout form) as
-described above; restart semantics are in §4.3.1. Every run carries a `started_at`
-timestamp. A program run publishes `exit_code` and its `completed` (or `failed`) state
-only after its stdout and stderr readers reach end of file, so a finished run already
-carries all of its output (HS2-WDNJ0X). A descendant that keeps a pipe open delays
-completion by at most two seconds; output it writes later is not guaranteed. Shell and AI commands run in a client terminal or AI session rather than on the
-server, so the client records each launch with `POST /commands/{id}/launches`: the run
-completes immediately, its `launch` names the opened terminal or the queued ticket and the
-AI tool signaled, and it joins the same bounded, project-scoped in-memory history as program
-runs (HS2-PWNPM2). A project client reaches the checkout form through the local project
-bridge, which scopes every `/commands/{id}/run|launches` and `/command-runs` request to the
-project's checkout; an unscoped launch would land in the server's primary-store history,
-which the project's run history never lists.
+Configured program runs start with `POST /commands/{id}/run` (or its checkout form)
+and return an ordinary owned `JobView` of kind `project-command` (HS2-YT619Z,
+[33](33-jobs.md) §33.18). Each start creates an independent Job. Its `job_key` is
+`project-command:` followed by the lowercase SHA-256 of the UTF-8 configured id.
+Definitions return that derived key for programs, regardless of whether `kind` is
+explicit. The key stays stable across title/argv edits, is omitted from shell/AI
+responses, and is ignored on settings writes. ETags still describe persisted definitions.
+Use `/checkouts/{reference}/jobs` and its feed/cancel resources for a program. Its exit
+code is `outcome.refs.exit_code` when available. The owned runner stops the process tree
+when the leader exits or cancellation is requested and drains the streams before the
+terminal outcome (bounded to two seconds, with `feed_incomplete` if the drain fails).
+Only failure or loss raises a notification for this Job kind. Native `jobs_changed`
+invalidations, leases and retention are shared with other Jobs. A running server-owned
+program is a `jobs` quiescence blocker; direct legacy runs remain `commands` blockers.
+
+A scoped caller in a real ticket context may explicitly send its qualified ticket link.
+The server verifies the source belongs to the checkout and resolves the exact native
+record. Normal sidebar and context-free headless starts omit it. The existing ticket
+session-start and intake automation paths start AI sessions, so they keep their AI launch
+records. A linked program Job's content-free result is delivered by the shared result
+queue in §33.17; external-provider delivery is HS2-GM3FJJ. Unscoped program compatibility
+routes use the primary store's path identity and accept no ticket link, without guessing
+which code checkout consumes a linked store.
+
+Shell and AI commands in the graphical client launch a terminal or AI session. The client
+records each launch with `POST /commands/{id}/launches`: its `CommandRun` completes
+immediately, has `started_at`, and `launch` names the terminal or queued ticket and AI tool.
+Direct legacy server runs retain their cursor-addressable output and completion-after-drain
+behavior (HS2-WDNJ0X). Their bounded, project-scoped in-memory history and `command_updated`
+events remain (HS2-PWNPM2). The local project bridge scopes the command and Jobs requests to
+the project's checkout.
 
 > **Status: v1 built (HS2-7).** `crates/hotsheet-server` — axum HTTP REST
 > (`/health`, `/tickets` list/create, `/tickets/{id}` get/patch,
@@ -983,12 +1003,14 @@ supervisor PID and label, a fixed purpose, project and session identifiers when
 known, the supervising build revision when available, and observed start/end times
 and exit reason. It stores no command, arguments, environment, output, or customer
 content. The journal retains the newest 1,024 ended and 1,024 unresolved records
-for at most 30 days, sweeping on each new launch. Finishing a launch and the sweep
+for at most 30 days, attempting a sweep on each new launch. A launch skips that
+retention sweep when another journal writer holds the lock, so the supervisor can
+continue to manage its child (HS2-YT619Z). Finishing a launch and the sweep
 serialize through one process-shared lock file in the journal directory, so the first
 observed exit reason wins (a waiter's `completed` racing a kill path's `killed`), and
 finishing a launch the sweep already removed fails without recreating it. The command
 lists every readable record; a damaged record is counted on stderr rather than hiding
-the others, and the next launch's sweep removes it (HS2-3EZ1GR). After a supervisor crash, a
+the others, and the next successful sweep removes it (HS2-3EZ1GR). After a supervisor crash, a
 record with no observed exit remains unresolved; it does not assert that the child
 is still alive. The existing server instance registration supplies the server's
 launcher and build identity when correlating a child with its host. HS2-G9TF60
@@ -3146,9 +3168,10 @@ The `commands` key is a machine-local array of typed definitions: `id`, `title`,
 the checkout-scoped command runner uses the code-project root; HS1 migration sets it to the original
 code-project root so imported shell and AI command buttons retain their working-directory
 semantics without embedding a shell-formatted `cd` string. Definitions, run history,
-lookup, and cancellation are isolated by checkout on a shared server.
-The server records a successful cancel signal before publishing the resulting
-exit. A natural exit observed first retains its completion state (HS2-H4CXHV).
+lookup, and cancellation are isolated by checkout on a shared server. Program Jobs use
+shared Job cancellation and outcomes. The legacy direct-run server records a successful
+cancel signal before publishing the resulting exit. A natural exit observed first retains
+its completion state (HS2-H4CXHV).
 The command editor sends `X-Hotsheet-Command-Write-Session` and an increasing
 `X-Hotsheet-Command-Write-Sequence` with each `PUT /commands`. Both headers must
 be present together. The server returns `409` when a request's sequence is no
@@ -3174,17 +3197,27 @@ the selected `-C` ticket store, then use a registered checkout id, alias, or pat
 hotsheet commands list web
 hotsheet commands groups web
 hotsheet commands run web build
+hotsheet job list --checkout web
+hotsheet job show <job-id> --checkout web
+hotsheet job tail <job-id> --checkout web --after 0 --follow
+hotsheet job cancel <job-id> --checkout web
 hotsheet commands history web
-hotsheet commands get web <run-id> --after 0
-hotsheet commands cancel web <run-id>
+hotsheet commands get web <legacy-run-id> --after 0
+hotsheet commands cancel web <legacy-run-id>
 ```
 
-Each command prints JSON. `run` returns a run id immediately; `get` can poll its state and
-output with a sequence cursor, while `history` lists recent runs. The CLI discovers the
-local server for `-C`, sends its machine-local secret only in the request header, and uses
-the checkout-scoped routes. An absent server, unknown checkout or command, and a run from
-another checkout fail explicitly. Run history is the server's bounded in-memory history
-and ends with that server process.
+Each command prints JSON. `commands run` returns a JobView immediately for a configured
+program, using ordinary `job list`, `show`, `tail` and `cancel` for its state, output and
+cancellation. `commands get` and `cancel` also accept the program Job id for existing
+callers. A direct shell/AI run returns the legacy CommandRun; legacy `get` accepts a
+sequence cursor, and `history` lists only direct legacy runs and launch records in the
+server's bounded in-memory history. Program Jobs survive a server restart until ordinary
+Job retention or dismissal. From a genuinely ticket-spawned invocation, use
+`commands run web build --ticket <connection_id:native_id>` to deliver the qualified result
+summary. Omit the option for a transient run. The CLI discovers the local server for `-C`,
+sends its machine-local secret only in the request header, and uses checkout-scoped routes.
+An absent server, unknown checkout or command, non-linked source, and a run from another
+checkout fail explicitly.
 
 Run an AI command's configured action with `hotsheet-cli -C <store> commands ai-run <checkout> <id>`
 (HS2-PYYY35). Start the Hot Sheet app or run `hotsheet-cli -C <store> serve` first. The command

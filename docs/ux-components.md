@@ -2156,13 +2156,20 @@ capability-aware sections when their underlying features and data contracts land
   independent disclosure whose per-project collapsed state survives reload; ungrouped
   commands remain directly visible, and the outer Project Commands disclosure still
   controls the entire section (HS2-J963JF).
-- Press-and-hold opens the latest bounded output/history view. The button hover title
-  exposes the latest run outcome without adding permanent sidebar chrome.
+- For program commands on a Job-capable server, running feedback and the most recent
+  retained outcome come from the owned Job with the command's derived key (HS2-YT619Z).
+  A press-and-hold selects that Job into the existing Job Inspector, which owns its
+  bounded output disclosure, status, exit outcome and cancel action. Clicking the
+  active program asks the existing `ConfirmationDialog` and cancels that exact Job.
+  Shell and AI commands hold to open their launch history. Older servers without a
+  command Job key keep the previous program output dialog. The hover title exposes
+  the latest outcome without adding permanent sidebar chrome.
 - A context or overflow menu owns alternate actions: “Run in new terminal” for shell
   commands and capability-aware “Create task from command” for AI commands. These do not
   replace the history gesture (HS2-NT3F3Q).
-- `CommandRunDialog` owns output and cancellation presentation. Both presentations are an open
-  `wa-dialog` inside Kerf `DialogSurface size="small"` (comfortable body and footer insets), each
+- `CommandRunDialog` owns shell/AI launch history and the compatible output and cancellation
+  presentation for older program-command servers. Its legacy output and stop presentations
+  use Kerf `DialogSurface size="small"` (comfortable body and footer insets), each
   keyed separately so a morph never reuses one dialog's host for the other (HS2-Z7C27E). The app
   mounts the dialog while a command dialog is selected; there is no `showModal` call. The run
   output dialog is dismissed through the Kerf header close or Escape; the stop confirmation
@@ -2170,8 +2177,8 @@ capability-aware sections when their underlying features and data contracts land
   the command dialog state (HS2-BH7NZ4). Completion and stop changes arrive through the existing long poll; the
   client never interval-polls. The component CSS owns only the bounded, scrolling
   `command-run-dialog__output` log, and action icons are sized through the `LucideIcon` `size`
-  prop (HS2-29Q3XG). The `/ux-demo` entry exposes both presentations through a Presentation
-  setting (Run output, Stop confirmation). Each swap remounts the open dialog, and an Open dialog
+  prop (HS2-29Q3XG). The `/ux-demo` entry exposes legacy Run Output and Stop Confirmation
+  for older servers, and Launch History, through its Presentation setting. Each swap remounts the open dialog, and an Open dialog
   stage action remounts it after Close, Escape, Keep running, or Stop command, which the demo
   reports as fixture events (HS2-CWWX7S).
 - `CommandSettingsEditor` (Project Settings → Commands) is an HS1-style WYSIWYG editor:

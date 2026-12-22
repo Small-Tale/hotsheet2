@@ -59,6 +59,10 @@ export interface CommandNavigationItem {
   kind?: 'program' | 'shell' | 'ai';
   group?: string;
   running?: boolean;
+  /** HS2-YT619Z: program lifecycle and output are shown by the shared Job Inspector. */
+  jobBacked?: boolean;
+  runningLabel?: string;
+  pending?: boolean;
   lastRun?: string;
   /** What clicking an AI command does, named in its tooltip (HS2-17Y2EC). */
   actionLabel?: string;
@@ -70,7 +74,9 @@ export interface CommandNavigationProps {
   collapsedGroups?: readonly string[];
 }
 /** The button tooltip: an AI command's click action first (HS2-17Y2EC), then its run history hint. */
-function commandTooltip(command: CommandNavigationItem): string {
+function commandTooltip(command: CommandNavigationItem): string | undefined {
+  if (command.jobBacked)
+    return command.lastRun ? `Last run: ${command.lastRun}. Press and hold for Job details.` : undefined;
   const history = command.lastRun
     ? `Last run: ${command.lastRun}. Press and hold for output.`
     : 'Press and hold for command history.';
@@ -126,10 +132,12 @@ export function CommandNavigation({ label, commands, expanded, collapsedGroups =
                             itemId={command.id}
                             rootAttributes={{ 'data-command-color': color, 'data-command-palette': palette }}
                             pressed={Boolean(command.running)}
-                            busy={Boolean(command.running)}
+                            busy={Boolean(command.running || command.pending)}
                             title={commandTooltip(command)}
                             icon={<LucideIcon icon={icon} name={name} />}
-                            label={command.running ? `Running ${command.label}` : command.label}
+                            label={
+                              command.running ? `${command.runningLabel ?? 'Running'} ${command.label}` : command.label
+                            }
                             trailing={
                               !command.running && type ? (
                                 <span class="command-navigation__type" aria-label={type.label} title={type.label}>

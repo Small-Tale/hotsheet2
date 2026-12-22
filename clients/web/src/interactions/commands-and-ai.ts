@@ -885,7 +885,8 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       void new Api(current.apiPath)
         .cancelCommandRun(runId)
         .then((run) => {
-          commandRuns.value = commandRuns.value.map((item) => (item.id === run.id ? run : item));
+          if ('command_id' in run)
+            commandRuns.value = commandRuns.value.map((item) => (item.id === run.id ? run : item));
           commandDialogId.value = undefined;
           commandStopConfirmation.value = false;
         })

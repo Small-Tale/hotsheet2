@@ -865,7 +865,7 @@ impl ProcessJournal {
         temp.as_file().sync_all()?;
         temp.persist_noclobber(self.path(&record.launch_id))
             .map_err(|e| e.error)?;
-        if self.prune().is_err() {
+        if self.prune_after_start().is_err() {
             tracing::warn!("Hot Sheet process journal retention needs repair");
         }
         Ok(record)
@@ -948,7 +948,7 @@ impl ProcessJournal {
     }
 
     /// Retain the most recent 1024 ended and 1024 unresolved launches for up to 30 days.
-    /// Every start performs this sweep; no background timer or network request is needed.
+    /// Starts attempt this sweep without waiting behind another journal writer.
     pub fn prune(&self) -> io::Result<()> {
         self.reject_non_directory()?;
         let _lock = match self.lock() {
@@ -956,6 +956,26 @@ impl ProcessJournal {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error),
         };
+        self.prune_locked()
+    }
+
+    /// HS2-YT619Z: record launch identity before attempting retention, and do not
+    /// strand the owner of a newly spawned child behind a contended journal lock.
+    /// The current holder or a later start can sweep; explicit prune still waits.
+    fn prune_after_start(&self) -> io::Result<()> {
+        #[cfg(any(unix, target_os = "windows"))]
+        {
+            self.reject_non_directory()?;
+            let Some(_lock) = hotsheet_ticketing::FileLock::try_acquire(self.open_lock()?)? else {
+                return Ok(());
+            };
+            self.prune_locked()
+        }
+        #[cfg(not(any(unix, target_os = "windows")))]
+        self.prune()
+    }
+
+    fn prune_locked(&self) -> io::Result<()> {
         let entries = match fs::read_dir(&self.dir) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -1024,13 +1044,16 @@ impl ProcessJournal {
     /// The process-shared lock that serializes [`Self::finish`] and [`Self::prune`]. It does
     /// not create the journal directory: a missing directory is `NotFound`.
     fn lock(&self) -> io::Result<hotsheet_ticketing::FileLock> {
-        let file = fs::OpenOptions::new()
+        hotsheet_ticketing::FileLock::acquire(self.open_lock()?)
+    }
+
+    fn open_lock(&self) -> io::Result<fs::File> {
+        fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(self.dir.join(LOCK_FILE))?;
-        hotsheet_ticketing::FileLock::acquire(file)
+            .open(self.dir.join(LOCK_FILE))
     }
 
     fn prepare_dir(&self) -> io::Result<()> {
@@ -1740,6 +1763,36 @@ mod tests {
         fs::write(home.path().join("processes/.tmp-interrupted"), b"partial").unwrap();
         let recovered = journal.start(meta(3)).unwrap();
         assert_eq!(journal.list().unwrap(), vec![recovered]);
+    }
+
+    #[cfg(any(unix, target_os = "windows"))]
+    #[test]
+    fn hs2_yt619z_start_persists_identity_without_waiting_on_retention_lock() {
+        let home = tempfile::tempdir().unwrap();
+        let journal = ProcessJournal::at(home.path());
+        journal.prepare_dir().unwrap();
+        let lock = journal.lock().unwrap();
+        let (sent, received) = std::sync::mpsc::channel();
+        let ready = std::thread::scope(|scope| {
+            let launch = scope.spawn(|| sent.send(journal.start(meta(42))).unwrap());
+            let ready = received.recv_timeout(std::time::Duration::from_secs(2));
+            // Even the old blocking start can finish before the assertion fails.
+            drop(lock);
+            launch.join().unwrap();
+            ready
+        });
+        let record = ready
+            .expect("new launch waited behind retention lock")
+            .unwrap();
+        assert_eq!(journal.list().unwrap(), vec![record.clone()]);
+        assert_eq!(
+            journal
+                .finish(&record.launch_id, ExitReason::Killed)
+                .unwrap()
+                .exit_reason,
+            Some(ExitReason::Killed)
+        );
+        journal.prune().unwrap();
     }
 
     /// HS2-3EZ1GR: a waiter's `Completed` and a kill path's `Killed` released together both

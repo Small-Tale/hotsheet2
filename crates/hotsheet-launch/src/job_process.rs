@@ -210,7 +210,11 @@ pub fn run_child(command: &[OsString]) -> Result<()> {
         .status()
         .with_context(|| format!("could not start guarded command {program:?}"))?;
     if !status.success() {
-        bail!("guarded command failed with {status}");
+        // HS2-YT619Z: this internal helper is the child observed by the
+        // owning Job. Preserve the actual program exit code, including for
+        // legacy configured programs now using the shared Windows Job Object.
+        tracing::warn!(exit_code = ?status.code(), "guarded command failed");
+        std::process::exit(status.code().unwrap_or(1));
     }
     Ok(())
 }

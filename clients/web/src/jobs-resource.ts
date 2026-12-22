@@ -58,6 +58,7 @@ export function createJobsResource(
   let again = false;
   let seen: number | undefined;
   let generation = 0;
+  let acceptedStarts = 0;
   const feeds = new Map<string, Promise<void>>();
   const feedAgain = new Set<string>();
   const active = () => !disposed;
@@ -108,12 +109,18 @@ export function createJobsResource(
     reading = (async () => {
       do {
         again = false;
+        const startsBeforeRead = acceptedStarts;
         state.value = { ...state.peek(), loading: true };
         try {
           const page = await transport.jobs(route, (response) => {
             clocks.observe(projectId, responseDateMs(response));
           });
           if (!active()) return;
+          // A list read already in flight cannot erase a newly accepted POST receipt (HS2-YT619Z).
+          if (startsBeforeRead !== acceptedStarts) {
+            again = true;
+            continue;
+          }
           if (page.checkout_id !== checkoutId) throw new Error('Jobs response belongs to another checkout');
           const previous = state.peek();
           const changedEpoch = previous.page?.epoch !== page.epoch;
@@ -133,6 +140,10 @@ export function createJobsResource(
           const next = state.peek();
           await Promise.all(page.jobs.filter((job) => readsOutput(next, job.id)).map((job) => feed(job.id)));
         } catch (error) {
+          if (startsBeforeRead !== acceptedStarts) {
+            again = true;
+            continue;
+          }
           if (active()) state.value = { ...state.peek(), loading: false, error: errorText(error) };
         }
       } while (repeat());
@@ -144,6 +155,25 @@ export function createJobsResource(
   return {
     state,
     refresh,
+    /** Accept the authoritative start receipt into the same page; events/re-read still own the next state. */
+    recordStarted(job: JobView) {
+      if (!active()) return;
+      if (job.checkout_id !== checkoutId) throw new Error('Job belongs to another checkout');
+      acceptedStarts++;
+      const current = state.peek();
+      const page = current.page;
+      if (page) {
+        const previous = page.jobs.find((item) => item.id === job.id);
+        if (!previous || previous.revision < job.revision) {
+          state.value = {
+            ...current,
+            page: { ...page, jobs: [job, ...page.jobs.filter((item) => item.id !== job.id)] },
+            details: { ...current.details, [job.id]: current.details[job.id] ?? {} },
+          };
+        }
+      }
+      return refresh();
+    },
     resync() {
       seen = undefined;
       return refresh();

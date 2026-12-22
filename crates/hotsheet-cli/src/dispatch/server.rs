@@ -503,14 +503,32 @@ pub(crate) fn cmd_commands(store: &Path, cmd: CommandsCmd) -> Result<()> {
                 urlencoding_component(&checkout)
             ),
         ),
-        CommandsCmd::Run { checkout, id } => (
-            "POST",
-            format!(
+        CommandsCmd::Run {
+            checkout,
+            id,
+            ticket,
+        } => {
+            let route = format!(
                 "checkouts/{}/commands/{}/run",
                 urlencoding_component(&checkout),
                 urlencoding_component(&id)
-            ),
-        ),
+            );
+            // HS2-YT619Z: only an explicit qualified spawning ticket links a program
+            // Job. Normal sidebar/headless runs never infer a ticket from UI selection.
+            let body = super::job_report::ticket_link(ticket.as_deref())?
+                .map(|ticket| serde_json::json!({"ticket": ticket}));
+            let server = local_project_host(store)?;
+            // A launch may already have started work. Never follow a redirect that
+            // can repeat the mutation (also used by configured AI command actions).
+            let agent = hotsheet_http::build(
+                hotsheet_http::config()
+                    .http_status_as_error(false)
+                    .max_redirects(0),
+            );
+            let receipt = server_json_with_agent(&agent, &server, "POST", &route, body.as_ref())?;
+            println!("{}", serde_json::to_string_pretty(&receipt)?);
+            return Ok(());
+        }
         CommandsCmd::AiRun { checkout, id } => {
             let route = format!(
                 "checkouts/{}/commands/{}/ai-run",
@@ -751,13 +769,19 @@ pub(crate) enum CommandsCmd {
     List { checkout: String },
     /// List saved command groups, including empty groups.
     Groups { checkout: String },
-    /// Start a saved command and print its run record.
-    Run { checkout: String, id: String },
+    /// Start a saved command. Programs return a Job, other direct runs a legacy record.
+    Run {
+        checkout: String,
+        id: String,
+        /// Qualified connection_id:native_id of the ticket spawning a program Job.
+        #[arg(long)]
+        ticket: Option<String>,
+    },
     /// Run an AI command's configured action and print its ticket and delivery receipt.
     AiRun { checkout: String, id: String },
-    /// List recent runs for this checkout.
+    /// List legacy direct runs and shell/AI launches. Program runs are listed by job list.
     History { checkout: String },
-    /// Get a run, optionally returning only output after a sequence number.
+    /// Get a legacy run (with optional output cursor) or a program Job snapshot.
     Get {
         checkout: String,
         id: String,

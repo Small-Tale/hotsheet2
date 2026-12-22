@@ -1,21 +1,14 @@
 //! Owned commands and bounded output capture (HS2-V4Q2MA).
 
-use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use clap::Args;
-use hotsheet_jobs::{
-    Acquire, ActiveStatus, ChangeWaiter, FeedLine, FeedStream, FinalStatus, JobStore, Outcome,
-    ProducerFamily,
-};
-use hotsheet_process_journal::{ExitReason, LaunchMeta, ProcessJournal, Purpose};
-
-use super::claim_process::GuardedChild;
+use hotsheet_jobs::{JobStore, ProducerFamily};
+use hotsheet_launch::owned_job::{self, OwnedJobLaunch, OwnedProgress};
+use hotsheet_process_journal::{LaunchContext, ProcessJournal, Purpose};
 
 #[derive(Args)]
 pub(crate) struct RunArgs {
@@ -35,88 +28,6 @@ pub(crate) struct RunArgs {
     retryable: bool,
     #[arg(last = true, required = true, num_args = 1..)]
     command: Vec<OsString>,
-}
-
-enum OutputEvent {
-    Line(FeedLine),
-    Failed,
-    End,
-}
-
-/// A bounded channel and capped line buffer prevent a noisy child growing CLI memory.
-fn capture(
-    mut input: impl Read + Send + 'static,
-    stream: FeedStream,
-    sender: SyncSender<OutputEvent>,
-) {
-    std::thread::spawn(move || {
-        let mut bytes = [0; 1024];
-        let mut line = Vec::with_capacity(hotsheet_jobs::MAX_FEED_LINE_BYTES);
-        loop {
-            match input.read(&mut bytes) {
-                Ok(0) => break,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => {
-                    let _ = sender.send(OutputEvent::Failed); // The receiver may have closed.
-                    break;
-                }
-                Ok(count) => {
-                    for byte in &bytes[..count] {
-                        if *byte == b'\n' {
-                            if sender
-                                .send(OutputEvent::Line(FeedLine {
-                                    stream,
-                                    text: String::from_utf8_lossy(&line).into_owned(),
-                                }))
-                                .is_err()
-                            {
-                                return;
-                            }
-                            line.clear();
-                        } else if line.len() < hotsheet_jobs::MAX_FEED_LINE_BYTES {
-                            line.push(*byte);
-                        }
-                    }
-                }
-            }
-        }
-        if !line.is_empty() {
-            let _ = sender.send(OutputEvent::Line(FeedLine {
-                stream,
-                text: String::from_utf8_lossy(&line).into_owned(),
-            })); // A closed receiver cannot collect the final line.
-        }
-        let _ = sender.send(OutputEvent::End); // the receiver may be gone; nothing to tell
-    });
-}
-
-fn output(child: &mut GuardedChild) -> Receiver<OutputEvent> {
-    let (sender, receiver) = mpsc::sync_channel(64);
-    let (stdout, stderr) = child.take_output();
-    if let Some(stdout) = stdout {
-        capture(stdout, FeedStream::Out, sender.clone());
-    }
-    if let Some(stderr) = stderr {
-        capture(stderr, FeedStream::Err, sender.clone());
-    }
-    receiver
-}
-
-fn take_lines(
-    receiver: &Receiver<OutputEvent>,
-    ended: &mut usize,
-    failed: &mut bool,
-) -> Vec<FeedLine> {
-    let mut lines = Vec::new();
-    for _ in 0..hotsheet_jobs::MAX_FEED_BATCH {
-        match receiver.try_recv() {
-            Ok(OutputEvent::Line(line)) => lines.push(line),
-            Ok(OutputEvent::End) => *ended += 1,
-            Ok(OutputEvent::Failed) => *failed = true,
-            Err(_) => break,
-        }
-    }
-    lines
 }
 
 pub(super) fn run(home: &Path, args: RunArgs) -> Result<()> {
@@ -175,164 +86,29 @@ pub(super) fn execute(
     } else {
         Ok(())
     };
-    let (job, token) = store.acquire(
-        &checkout,
-        &job.id,
-        Acquire {
-            owner: format!("command-{}", job.id),
-            status: ActiveStatus::Running,
-            launch_id: None,
-            external: None,
-        },
-    )?;
-    if store.get(&checkout, &job.id)?.cancel_requested_ms.is_some() {
-        let cancelled = store.confirm_cancel(&checkout, &job.id, &token, Outcome::default())?;
-        emit(&cancelled, store)?;
-        bail!("Job was cancelled before its command started");
-    }
-    let spawned =
-        registered.and_then(|()| GuardedChild::spawn_in(&recipe.command, true, Some(&recipe.cwd)));
-    let mut child = match spawned {
-        Ok(child) => child,
-        Err(error) => {
-            let job = store.finish(
-                &checkout,
-                &job.id,
-                &token,
-                FinalStatus::Failed,
-                Outcome {
-                    summary: Some("Command could not start".into()),
-                    refs: BTreeMap::new(),
-                },
-            )?;
-            emit(&job, store)?;
-            return Err(error);
-        }
-    };
-    let journal = ProcessJournal::at(home);
-    let record = journal.start(LaunchMeta {
-        pid: child.id(),
-        supervisor_pid: std::process::id(),
-        supervisor: "hotsheet-cli".into(),
+    let journal = LaunchContext {
+        journal: ProcessJournal::at(home),
+        supervisor: "hotsheet-cli",
         purpose: Purpose::CliExternal,
-        project_id: Some(checkout.clone()),
+        project_id: Some(checkout),
         session_id: None,
         binary_revision: option_env!("HOT_SHEET_BUILD_REVISION").map(str::to_owned),
-    });
-    let launch_id = match record {
-        Ok(record) => Some(record.launch_id),
-        Err(error) => {
-            eprintln!(
-                "Job launch journal unavailable: {}",
-                hotsheet_process_journal::start_error_summary(&error)
-            );
-            None
-        }
     };
-    let job = if let Some(id) = &launch_id {
-        store.attach_launch(&checkout, &job.id, &token, id)?
-    } else {
-        job
-    };
-    emit(&job, store)?;
-    let receiver = output(&mut child);
-    let directory = store.checkout_dir(&checkout)?;
-    let waiter = ChangeWaiter::starting(&[&directory])?;
-    let mut renewed = Instant::now();
-    let mut ended = 0;
-    let mut capture_failed = false;
-    let mut stopped_at = None;
-    let mut status = None;
-    let mut cancelled = false;
-    loop {
-        let mut feed = take_lines(&receiver, &mut ended, &mut capture_failed);
-        if let Some(progress) = &mut progress {
-            feed.retain(|line| !progress.line(&line.text));
-        }
-        let progress_update = progress
+    owned_job::execute(
+        store,
+        job,
+        OwnedJobLaunch {
+            command: &recipe.command,
+            cwd: &recipe.cwd,
+            journal: &journal,
+            stopping: None,
+        },
+        registered,
+        progress
             .as_mut()
-            .and_then(super::job_kind::Progress::update);
-        if !feed.is_empty()
-            || progress_update.is_some()
-            || renewed.elapsed() >= Duration::from_secs(20)
-        {
-            let mut update = progress_update.unwrap_or_default();
-            update.feed = feed;
-            store.update(&checkout, &job.id, &token, update)?;
-            renewed = Instant::now();
-        }
-        if stopped_at.is_none() {
-            if store.get(&checkout, &job.id)?.cancel_requested_ms.is_some() {
-                child.stop()?;
-                cancelled = true;
-                stopped_at = Some(Instant::now());
-            } else if let Some(exit) = child.try_wait()? {
-                status = Some(exit);
-                // Descendants must not hold output pipes after the leader exits.
-                child.stop()?;
-                stopped_at = Some(Instant::now());
-            }
-        }
-        if let Some(stopped) = stopped_at
-            && (ended == 2 || stopped.elapsed() >= Duration::from_secs(2))
-        {
-            break;
-        }
-        waiter.wait(Duration::from_millis(50));
-    }
-    if let Some(id) = &launch_id {
-        let _ = journal.finish(
-            id,
-            if cancelled {
-                ExitReason::Killed
-            } else if status.is_some_and(|s| s.success()) {
-                ExitReason::Completed
-            } else {
-                ExitReason::Failed
-            },
-        );
-    }
-    let mut refs = BTreeMap::new();
-    if let Some(code) = status.and_then(|status| status.code()) {
-        refs.insert("exit_code".into(), code.to_string());
-    }
-    if ended < 2 || capture_failed {
-        refs.insert("feed_incomplete".into(), "true".into());
-    }
-    let outcome = Outcome {
-        summary: None,
-        refs,
-    };
-    let success = status.is_some_and(|status| status.success());
-    if let Some(progress) = &mut progress {
-        progress.finish(success, cancelled);
-        if let Some(update) = progress.update() {
-            store.update(&checkout, &job.id, &token, update)?;
-        }
-    }
-    let finished = if cancelled {
-        store.confirm_cancel(&checkout, &job.id, &token, outcome)?
-    } else {
-        store.finish(
-            &checkout,
-            &job.id,
-            &token,
-            if success {
-                FinalStatus::Succeeded
-            } else {
-                FinalStatus::Failed
-            },
-            outcome,
-        )?
-    };
-    emit(&finished, store)?;
-    if cancelled {
-        bail!("Job was cancelled");
-    }
-    if !success {
-        bail!("Job command failed");
-    }
-    Ok(())
+            .map(|progress| progress as &mut dyn OwnedProgress),
+        |job| emit(job, store),
+    )
 }
 
 fn emit(job: &hotsheet_jobs::Job, store: &JobStore) -> Result<()> {

@@ -7,6 +7,7 @@ pub mod job_monitor;
 pub mod job_process;
 pub mod job_reporting;
 pub mod job_results;
+pub mod owned_job;
 pub mod setup;
 pub mod sync_kick;
 

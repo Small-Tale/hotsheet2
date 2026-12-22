@@ -357,16 +357,22 @@ fn launched_commands_and_terminals_drop_an_inherited_git_repository_environment(
         .unwrap();
     let run_id = run["id"].as_str().unwrap().to_owned();
     let finished = poll_json(&info, &format!("/command-runs/{run_id}"), &log, |body| {
-        body["exit_code"].is_number()
+        matches!(
+            body["status"].as_str(),
+            Some("succeeded" | "failed" | "cancelled" | "lost")
+        )
     });
-    let output: String = finished["output"]
-        .as_array()
-        .unwrap()
+    let feed = hotsheet_jobs::JobStore::at(root.path().join("home"))
+        .read_feed(run["checkout_id"].as_str().unwrap(), &run_id, 0, 100)
+        .unwrap();
+    let output = feed
+        .entries
         .iter()
-        .filter_map(|line| line["text"].as_str())
+        .map(|line| line.text.as_str())
         .collect::<Vec<_>>()
         .join("\n");
-    assert_eq!(finished["exit_code"], 0, "command output: {output}");
+    assert_eq!(finished["status"], "succeeded", "command output: {output}");
+    assert_eq!(finished["outcome"]["refs"]["exit_code"], "0");
     assert!(output.contains(expected_env), "command output: {output}");
     assert!(output.contains(&expected_top), "command output: {output}");
     assert_sentinel_unchanged(&before, &sentinel, "command run");

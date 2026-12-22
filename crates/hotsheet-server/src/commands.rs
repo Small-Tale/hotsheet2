@@ -101,6 +101,15 @@ pub struct CommandRun {
     pub delivery_failure: Option<CommandDeliveryFailure>,
 }
 
+/// One exact definition snapshot and its resolved execution directory. Both the
+/// program Job and the retained direct shell/AI runner consume this preparation.
+pub(crate) struct PreparedCommand {
+    pub(crate) definition: CommandDefinition,
+    pub(crate) root: PathBuf,
+    pub(crate) program: String,
+    pub(crate) args: Vec<String>,
+}
+
 struct LiveRun {
     view: CommandRun,
     child: Option<Arc<Mutex<hotsheet_process_journal::TrackedChild>>>,
@@ -271,12 +280,13 @@ impl CommandManager {
             Some(v)
         })
     }
-    pub fn start(&self, command_id: &str) -> Result<CommandRun, String> {
+    #[cfg(all(test, unix))]
+    fn start(&self, command_id: &str) -> Result<CommandRun, String> {
         self.start_for("", command_id)
     }
     /// Provenance for a configured command child: the hosting store's project id for every
     /// checkout, the same key as the server's instance registration (HS2-PZRQC9).
-    fn journal_context(
+    pub(crate) fn journal_context(
         &self,
         journal: hotsheet_process_journal::ProcessJournal,
     ) -> hotsheet_process_journal::LaunchContext {
@@ -289,7 +299,13 @@ impl CommandManager {
             binary_revision: option_env!("HOT_SHEET_BUILD_REVISION").map(str::to_owned),
         }
     }
-    pub fn start_for(&self, project: &str, command_id: &str) -> Result<CommandRun, String> {
+    /// The route takes this snapshot once so a concurrent settings edit cannot change
+    /// which command kind or argv is started between admission and execution.
+    pub(crate) fn prepare_for(
+        &self,
+        project: &str,
+        command_id: &str,
+    ) -> Result<PreparedCommand, String> {
         let def = self
             .definitions
             .lock_or_recover()
@@ -308,6 +324,37 @@ impl CommandManager {
             .or_else(|| self.roots.lock_or_recover().get(project).cloned())
             .ok_or_else(|| "unknown command project".to_string())?;
         let (program, args) = execution(&def, &root)?;
+        Ok(PreparedCommand {
+            definition: def,
+            root,
+            program,
+            args,
+        })
+    }
+
+    // Low-level legacy process adapter tests still use a controlled literal argv;
+    // normal REST admission routes program definitions to Jobs before reaching this.
+    #[cfg(all(test, unix))]
+    fn start_for(&self, project: &str, command_id: &str) -> Result<CommandRun, String> {
+        let journal = self.journal_context(hotsheet_process_journal::ProcessJournal::at(
+            hotsheet_plugins::hotsheet_home(),
+        ));
+        self.start_legacy(project, self.prepare_for(project, command_id)?, journal)
+    }
+
+    pub(crate) fn start_legacy(
+        &self,
+        project: &str,
+        prepared: PreparedCommand,
+        journal: hotsheet_process_journal::LaunchContext,
+    ) -> Result<CommandRun, String> {
+        let PreparedCommand {
+            definition,
+            root,
+            program,
+            args,
+        } = prepared;
+        let command_id = &definition.id;
         // HS2-E5B0K0: a configured relative program (`./scripts/x`) under a working
         // directory is resolved here, so it starts with posix_spawn, never a fork.
         let mut command = hotsheet_ticketing::git::launch_resolved(
@@ -321,19 +368,14 @@ impl CommandManager {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = self
-            .journal_context(hotsheet_process_journal::ProcessJournal::at(
-                hotsheet_plugins::hotsheet_home(),
-            ))
-            .spawn(&mut command)
-            .map_err(|e| e.to_string())?;
+        let mut child = journal.spawn(&mut command).map_err(|e| e.to_string())?;
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let id = ulid::Ulid::new().to_string();
         let handle = Arc::new(Mutex::new(child));
         let view = CommandRun {
             id: id.clone(),
-            command_id: command_id.into(),
+            command_id: command_id.clone(),
             project: project.to_owned(),
             state: "running".into(),
             exit_code: None,

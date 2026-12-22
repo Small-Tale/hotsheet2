@@ -5,10 +5,15 @@ use crate::events::ChangeEvent;
 use crate::routes::checkouts::{checkout_entries, checkout_lookup_error};
 use crate::{AppState, commands, custom_views, notifications, tts};
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
+use hotsheet_jobs::{
+    Job, JobError, JobStore, JobView, PROJECT_COMMAND_KIND, ProducerFamily, TicketLink,
+};
 use hotsheet_ticketing::ProviderIdentity;
+use hotsheet_ticketing::commands::{CommandDefinition, CommandKind};
 use hotsheet_ticketing::{Settings, TicketQuery, ops};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -276,6 +281,32 @@ fn revision_response<T: Serialize>(value: T) -> Result<(HeaderMap, Json<T>), Api
     Ok((headers, Json(value)))
 }
 
+/// A derived program Job key is response metadata, never persisted settings or part
+/// of the optimistic editing revision. This also lets newer clients distinguish a
+/// host that supports program Jobs from an older command-only host.
+#[derive(Serialize)]
+pub(crate) struct CommandDefinitionView {
+    #[serde(flatten)]
+    definition: CommandDefinition,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    job_key: Option<String>,
+}
+
+fn command_definition_response(
+    definitions: Vec<CommandDefinition>,
+) -> Result<(HeaderMap, Json<Vec<CommandDefinitionView>>), ApiError> {
+    let (headers, Json(definitions)) = revision_response(definitions)?;
+    let views = definitions
+        .into_iter()
+        .map(|definition| CommandDefinitionView {
+            job_key: (definition.kind == CommandKind::Program)
+                .then(|| crate::command_jobs::job_key(&definition.id)),
+            definition,
+        })
+        .collect();
+    Ok((headers, Json(views)))
+}
+
 fn expected_command_revision(headers: &HeaderMap) -> Result<&str, ApiError> {
     let value = headers.get(header::IF_MATCH).ok_or_else(|| {
         ApiError::new(
@@ -290,19 +321,13 @@ fn expected_command_revision(headers: &HeaderMap) -> Result<&str, ApiError> {
 
 pub(crate) async fn list_commands(
     State(state): State<AppState>,
-) -> Result<
-    (
-        HeaderMap,
-        Json<Vec<hotsheet_ticketing::commands::CommandDefinition>>,
-    ),
-    ApiError,
-> {
+) -> Result<(HeaderMap, Json<Vec<CommandDefinitionView>>), ApiError> {
     state.commands.with_settings_lock(|| {
         let definitions =
             hotsheet_ticketing::commands::from_settings(&Settings::new(state.store.root()))
                 .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
         state.commands.replace_definitions(definitions.clone());
-        revision_response(definitions)
+        command_definition_response(definitions)
     })
 }
 
@@ -340,13 +365,7 @@ pub(crate) async fn save_commands(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(definitions): Json<Vec<hotsheet_ticketing::commands::CommandDefinition>>,
-) -> Result<
-    (
-        HeaderMap,
-        Json<Vec<hotsheet_ticketing::commands::CommandDefinition>>,
-    ),
-    ApiError,
-> {
+) -> Result<(HeaderMap, Json<Vec<CommandDefinitionView>>), ApiError> {
     validate_command_definitions(&definitions)?;
     let order = command_write_order(&headers)?;
     let expected = expected_command_revision(&headers)?;
@@ -394,7 +413,7 @@ pub(crate) async fn save_commands(
             "a newer command settings write already completed",
         ));
     }
-    revision_response(definitions)
+    command_definition_response(definitions)
 }
 
 fn command_write_order(headers: &HeaderMap) -> Result<Option<(String, u64)>, ApiError> {
@@ -441,13 +460,7 @@ pub(crate) fn checkout_settings(
 pub(crate) async fn list_checkout_commands(
     State(state): State<AppState>,
     Path(reference): Path<String>,
-) -> Result<
-    (
-        HeaderMap,
-        Json<Vec<hotsheet_ticketing::commands::CommandDefinition>>,
-    ),
-    ApiError,
-> {
+) -> Result<(HeaderMap, Json<Vec<CommandDefinitionView>>), ApiError> {
     let (checkout, settings) = checkout_settings(&state, &reference)?;
     state.commands.with_settings_lock(|| {
         let definitions = hotsheet_ticketing::commands::from_settings(&settings)
@@ -455,7 +468,7 @@ pub(crate) async fn list_checkout_commands(
         state
             .commands
             .replace_project(checkout.id, checkout.root.into(), definitions.clone());
-        revision_response(definitions)
+        command_definition_response(definitions)
     })
 }
 
@@ -560,13 +573,7 @@ pub(crate) async fn save_checkout_commands(
     Path(reference): Path<String>,
     headers: HeaderMap,
     Json(definitions): Json<Vec<hotsheet_ticketing::commands::CommandDefinition>>,
-) -> Result<
-    (
-        HeaderMap,
-        Json<Vec<hotsheet_ticketing::commands::CommandDefinition>>,
-    ),
-    ApiError,
-> {
+) -> Result<(HeaderMap, Json<Vec<CommandDefinitionView>>), ApiError> {
     validate_command_definitions(&definitions)?;
     let (checkout, settings) = checkout_settings(&state, &reference)?;
     let order = command_write_order(&headers)?;
@@ -617,7 +624,7 @@ pub(crate) async fn save_checkout_commands(
             "a newer command settings write already completed",
         ));
     }
-    revision_response(definitions)
+    command_definition_response(definitions)
 }
 
 pub(crate) async fn list_custom_views(
@@ -688,32 +695,173 @@ pub(crate) async fn save_checkout_custom_views(
     Ok(Json(views))
 }
 
+/// The program response is the ordinary JobView. The old direct shell/AI runner
+/// still returns its in-memory run record, as do shell/AI launch receipts.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(crate) enum CommandRunReceipt {
+    Job(Box<JobView>),
+    Legacy(Box<commands::CommandRun>),
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunCommandInput {
+    /// A caller starting a configured program from an actual ticket context may
+    /// explicitly qualify it. A sidebar start sends no ticket.
+    ticket: Option<TicketLink>,
+}
+
+fn command_input(body: &[u8]) -> Result<RunCommandInput, ApiError> {
+    // Historically these routes require no body, including empty requests with a
+    // JSON Content-Type header. Preserve that input while accepting explicit context.
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(RunCommandInput::default());
+    }
+    serde_json::from_slice(body)
+        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))
+}
+
+fn legacy_receipt(run: commands::CommandRun) -> CommandRunReceipt {
+    CommandRunReceipt::Legacy(Box::new(run))
+}
+
+fn job_receipt(view: JobView) -> CommandRunReceipt {
+    CommandRunReceipt::Job(Box::new(view))
+}
+
+fn primary_command_checkout(state: &AppState) -> Result<String, ApiError> {
+    // The historical unscoped API uses the primary store's own path. It must not
+    // guess among the potentially many real checkouts that link that store.
+    hotsheet_ticketing::checkouts::checkout_id(state.store.root()).map_err(checkout_lookup_error)
+}
+
+fn start_configured_command(
+    state: &AppState,
+    project: &str,
+    checkout_id: &str,
+    prepared: commands::PreparedCommand,
+    ticket: Option<TicketLink>,
+) -> Result<CommandRunReceipt, ApiError> {
+    let journal = state
+        .commands
+        .journal_context(hotsheet_process_journal::ProcessJournal::at(
+            state.machine_home(),
+        ));
+    if prepared.definition.kind != CommandKind::Program {
+        if ticket.is_some() {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Only program Jobs can link a spawning ticket",
+            ));
+        }
+        return state
+            .commands
+            .start_legacy(project, prepared, journal)
+            .map(legacy_receipt)
+            .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error));
+    }
+    state.start_job_watcher().map_err(|_| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Job change stream unavailable",
+        )
+        .with_code("job_watch_unavailable")
+    })?;
+    let store = JobStore::at(state.machine_home());
+    let machine = state.clone();
+    state
+        .command_jobs
+        .start(
+            store,
+            checkout_id.into(),
+            prepared,
+            ticket,
+            journal,
+            move || super::jobs::announce(&machine),
+        )
+        .map(job_receipt)
+        .map_err(|error| match error {
+            crate::command_jobs::StartError::Stopping => {
+                ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "Server is stopping")
+            }
+            crate::command_jobs::StartError::Job(error) => super::jobs::job_error(error),
+        })
+}
+
 pub(crate) async fn run_command(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<(StatusCode, Json<commands::CommandRun>), ApiError> {
-    state
-        .commands
-        .start(&id)
-        .map(|r| (StatusCode::ACCEPTED, Json(r)))
-        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e))
+    body: Bytes,
+) -> Result<(StatusCode, Json<CommandRunReceipt>), ApiError> {
+    super::jobs::blocking(move || {
+        if command_input(&body)?.ticket.is_some() {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "A spawning ticket requires a checkout-scoped command",
+            ));
+        }
+        let prepared = state
+            .commands
+            .prepare_for("", &id)
+            .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
+        let checkout = if prepared.definition.kind == CommandKind::Program {
+            primary_command_checkout(&state)?
+        } else {
+            String::new()
+        };
+        start_configured_command(&state, "", &checkout, prepared, None)
+    })
+    .await
+    .map(|receipt| (StatusCode::ACCEPTED, receipt))
 }
 
 pub(crate) async fn run_checkout_command(
     State(state): State<AppState>,
     Path((reference, id)): Path<(String, String)>,
-) -> Result<(StatusCode, Json<commands::CommandRun>), ApiError> {
-    let (checkout, settings) = checkout_settings(&state, &reference)?;
-    let definitions = hotsheet_ticketing::commands::from_settings(&settings)
-        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
-    state
-        .commands
-        .replace_project(checkout.id.clone(), checkout.root.into(), definitions);
-    state
-        .commands
-        .start_for(&checkout.id, &id)
-        .map(|run| (StatusCode::ACCEPTED, Json(run)))
-        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))
+    body: Bytes,
+) -> Result<(StatusCode, Json<CommandRunReceipt>), ApiError> {
+    super::jobs::blocking(move || {
+        let (checkout, settings) = checkout_settings(&state, &reference)?;
+        let definitions = hotsheet_ticketing::commands::from_settings(&settings)
+            .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
+        state
+            .commands
+            .replace_project(checkout.id.clone(), checkout.root.into(), definitions);
+        let prepared = state
+            .commands
+            .prepare_for(&checkout.id, &id)
+            .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
+        let ticket = command_input(&body)?
+            .ticket
+            .map(|ticket| {
+                // Resolve the exact source within this checkout, never a bare slug or
+                // the selected UI ticket. Reuse the canonical qualified-reference path.
+                if prepared.definition.kind != CommandKind::Program {
+                    return Err(ApiError::new(
+                        StatusCode::BAD_REQUEST,
+                        "Only program Jobs can link a spawning ticket",
+                    ));
+                }
+                let resolved = super::checkout_tickets::resolve_project_ticket_ref(
+                    &state,
+                    hotsheet_model::ProjectTicketRef {
+                        project_id: checkout.id.clone(),
+                        connection_id: ticket.connection_id,
+                        native_id: ticket.native_id,
+                    },
+                    Some(&checkout.id),
+                )?;
+                Ok(TicketLink {
+                    connection_id: resolved.connection_id,
+                    native_id: resolved.native_id,
+                })
+            })
+            .transpose()?;
+        start_configured_command(&state, &checkout.id, &checkout.id, prepared, ticket)
+    })
+    .await
+    .map(|receipt| (StatusCode::ACCEPTED, receipt))
 }
 
 /// Record a shell command's terminal launch or an AI command's queued ticket (HS2-PWNPM2).
@@ -767,36 +915,66 @@ pub(crate) struct RunOutputQuery {
     after: u64,
 }
 
+fn unknown_command_run() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "unknown command run")
+}
+
+/// The compatibility run routes can find a program Job by its exact id and checkout.
+/// They never expose other kinds of Jobs through the command API.
+fn program_command_job(store: &JobStore, checkout: &str, id: &str) -> Result<Job, ApiError> {
+    match store.get(checkout, id) {
+        Ok(job)
+            if job.kind.family == ProducerFamily::Owned
+                && job.kind.name == PROJECT_COMMAND_KIND =>
+        {
+            Ok(job)
+        }
+        Ok(_) | Err(JobError::NotFound | JobError::Invalid(_)) => Err(unknown_command_run()),
+        Err(error) => Err(super::jobs::job_error(error)),
+    }
+}
+
+fn program_run_receipt(
+    state: &AppState,
+    checkout: &str,
+    id: &str,
+) -> Result<CommandRunReceipt, ApiError> {
+    let store = JobStore::at(state.machine_home());
+    program_command_job(&store, checkout, id)?;
+    super::jobs::reconcile(state, &store, checkout)?;
+    Ok(job_receipt(
+        program_command_job(&store, checkout, id)?.view(store.now_ms()),
+    ))
+}
+
 pub(crate) async fn get_command_run(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Query(query): Query<RunOutputQuery>,
-) -> Result<Json<commands::CommandRun>, ApiError> {
-    state
-        .commands
-        .get(&id, query.after)
-        .map(Json)
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown command run"))
+) -> Result<Json<CommandRunReceipt>, ApiError> {
+    super::jobs::blocking(move || {
+        if let Some(run) = state.commands.get(&id, query.after) {
+            return Ok(legacy_receipt(run));
+        }
+        let checkout = primary_command_checkout(&state)?;
+        program_run_receipt(&state, &checkout, &id)
+    })
+    .await
 }
 
 pub(crate) async fn get_checkout_command_run(
     State(state): State<AppState>,
     Path((reference, id)): Path<(String, String)>,
     Query(query): Query<RunOutputQuery>,
-) -> Result<Json<commands::CommandRun>, ApiError> {
-    let (checkout, _) = checkout_settings(&state, &reference)?;
-    state
-        .commands
-        .get_for(&checkout.id, &id, query.after)
-        .map(Json)
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown command run"))
-}
-
-pub(crate) async fn cancel_command_run(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<commands::CommandRun>, ApiError> {
-    state.commands.cancel(&id).map(Json).map_err(cancel_error)
+) -> Result<Json<CommandRunReceipt>, ApiError> {
+    super::jobs::blocking(move || {
+        let (checkout, _) = checkout_settings(&state, &reference)?;
+        if let Some(run) = state.commands.get_for(&checkout.id, &id, query.after) {
+            return Ok(legacy_receipt(run));
+        }
+        program_run_receipt(&state, &checkout.id, &id)
+    })
+    .await
 }
 
 /// HS2-PAG7HG: an unknown or evicted run is 404; a run that already settled is not an
@@ -809,16 +987,63 @@ fn cancel_error(error: commands::CancelError) -> ApiError {
     ApiError::new(status, error.to_string())
 }
 
+fn cancel_program_command(
+    state: &AppState,
+    checkout: &str,
+    id: &str,
+) -> Result<CommandRunReceipt, ApiError> {
+    let store = JobStore::at(state.machine_home());
+    let job = program_command_job(&store, checkout, id)?;
+    // Retain the command API's repeat-cancel semantics. Normal Job cancellation
+    // uses the same durable request, observed by the owned producer.
+    let job = if job.status.is_finished() {
+        job
+    } else {
+        match store.request_cancel(checkout, id) {
+            Ok(job) => job,
+            Err(JobError::NotActive(_)) => {
+                let settled = program_command_job(&store, checkout, id)?;
+                if !settled.status.is_finished() {
+                    return Err(super::jobs::job_error(JobError::NotActive(settled.status)));
+                }
+                settled
+            }
+            Err(error) => return Err(super::jobs::job_error(error)),
+        }
+    };
+    super::jobs::announce(state);
+    Ok(job_receipt(job.view(store.now_ms())))
+}
+
+pub(crate) async fn cancel_command_run(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<CommandRunReceipt>, ApiError> {
+    super::jobs::blocking(move || match state.commands.cancel(&id) {
+        Ok(run) => Ok(legacy_receipt(run)),
+        Err(commands::CancelError::NotFound) => {
+            cancel_program_command(&state, &primary_command_checkout(&state)?, &id)
+        }
+        Err(error) => Err(cancel_error(error)),
+    })
+    .await
+}
+
 pub(crate) async fn cancel_checkout_command_run(
     State(state): State<AppState>,
     Path((reference, id)): Path<(String, String)>,
-) -> Result<Json<commands::CommandRun>, ApiError> {
-    let (checkout, _) = checkout_settings(&state, &reference)?;
-    state
-        .commands
-        .cancel_for(&checkout.id, &id)
-        .map(Json)
-        .map_err(cancel_error)
+) -> Result<Json<CommandRunReceipt>, ApiError> {
+    super::jobs::blocking(move || {
+        let (checkout, _) = checkout_settings(&state, &reference)?;
+        match state.commands.cancel_for(&checkout.id, &id) {
+            Ok(run) => Ok(legacy_receipt(run)),
+            Err(commands::CancelError::NotFound) => {
+                cancel_program_command(&state, &checkout.id, &id)
+            }
+            Err(error) => Err(cancel_error(error)),
+        }
+    })
+    .await
 }
 
 #[derive(Deserialize)]

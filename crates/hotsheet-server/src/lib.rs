@@ -40,6 +40,7 @@ pub(crate) fn require_fsevents_round_trip() {
 }
 pub mod code_review;
 pub mod command_cleanup;
+mod command_jobs;
 pub mod commands;
 mod credential_access;
 mod credential_cache;
@@ -569,6 +570,7 @@ pub struct AppState {
     /// injectable for hermetic tests (HS2-FQEESP).
     cache_dir: Arc<std::path::PathBuf>,
     commands: commands::CommandManager,
+    command_jobs: Arc<command_jobs::ProgramJobs>,
     notifications: notifications::NotificationHub,
     /// Notifier plugin routing state: cooldowns, ticket snapshots, test overrides (HS2-R5HTZN).
     notification_delivery: notification_router::NotificationDelivery,
@@ -882,6 +884,7 @@ impl AppState {
             machine_home: Arc::new(machine_home),
             cache_dir: Arc::new(media::default_cache_root()),
             commands,
+            command_jobs: Arc::default(),
             notifications: Default::default(),
             notification_delivery: Default::default(),
             live_states: Default::default(),
@@ -935,7 +938,13 @@ impl AppState {
         }
         // HS2-H1CSSN: orchestration threads wait on their own stop token.
         self.orchestration_tasks.stop();
+        self.command_jobs.stop();
         self.job_watch.stop();
+    }
+
+    /// HS2-YT619Z: wait for this server's owned program Jobs to stop and settle.
+    pub fn wait_for_program_jobs(&self, grace: std::time::Duration) -> bool {
+        self.command_jobs.wait(grace)
     }
 
     /// HS2-H1CSSN: this server's orchestration loops and threads.
@@ -1028,6 +1037,13 @@ impl AppState {
             blockers.push(QuiescenceBlocker {
                 kind: "commands",
                 count: commands,
+            });
+        }
+        let jobs = self.command_jobs.active();
+        if jobs > 0 {
+            blockers.push(QuiescenceBlocker {
+                kind: "jobs",
+                count: jobs,
             });
         }
         let setup_refreshes = self.setup_refreshes.with_lock(|set| set.len());

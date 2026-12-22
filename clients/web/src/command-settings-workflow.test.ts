@@ -6,6 +6,7 @@ import {
   addCommandGroupName,
   commandDefinitionsFromDraft,
   commandGroupsAfterEdit,
+  commandSettingsDraftJson,
   CommandSettingsSaves,
   editCommandAiSelection,
   editCommandDefinition,
@@ -40,6 +41,14 @@ afterEach(() => {
 });
 
 describe('command settings workflow (HS2-1M05KF)', () => {
+  it('HS2-YT619Z derived Job keys never change the editable draft or its revision comparison', () => {
+    const program: CommandDefinition = { id: 'verify', title: 'Check', kind: 'program', program: 'test-fixture' };
+    const response = { ...program, job_key: `project-command:${'a'.repeat(64)}` };
+    expect(commandSettingsDraftJson([response])).toBe(commandSettingsDraftJson([program]));
+    expect(commandDefinitionsFromDraft(commandSettingsDraftJson([response]), [response])).toEqual([program]);
+    expect(commandDefinitionsFromDraft('unfinished', [response])).toEqual([program]);
+  });
+
   it('keeps a conflicting tab draft until reload and then saves against the new revision (HS2-X2A3C1)', async () => {
     let revision = 'r0',
       persisted = [shell('initial')];

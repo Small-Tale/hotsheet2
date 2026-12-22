@@ -106,6 +106,41 @@ describe('HS2-JR20NM Jobs resource', () => {
     await read;
     expect(transport.jobs).toHaveBeenCalledTimes(2);
   });
+  it('HS2-YT619Z keeps an actual program start receipt through an older in-flight list read', async () => {
+    const { transport, resource } = setup();
+    await resource.refresh();
+    const stale = deferred<JobsPage>();
+    const settled = deferred<JobsPage>();
+    transport.jobs.mockReturnValueOnce(stale.promise).mockReturnValueOnce(settled.promise);
+    const reading = resource.refresh();
+    const started = demoJob({ id: '01M6FXNGCHPJB35XDTCDS5VSN6', kind: { family: 'owned', name: 'project-command' } });
+    const accepted = resource.recordStarted(started);
+    expect(resource.state.value.page?.jobs).toEqual([started, job]);
+    resource.select(started.id);
+    stale.resolve(snapshot());
+    await Promise.resolve();
+    expect(resource.state.value.page?.jobs).toContain(started);
+    expect(resource.state.value.selected).toBe(started.id);
+    const finished = {
+      ...started,
+      status: 'succeeded' as const,
+      liveness: 'finished' as const,
+      revision: started.revision + 1,
+    };
+    settled.resolve(snapshot([finished, job]));
+    await Promise.all([reading, accepted]);
+    expect(resource.state.value.page?.jobs).toEqual([finished, job]);
+    expect(resource.state.value.selected).toBe(started.id);
+    expect(transport.jobs).toHaveBeenCalledTimes(3);
+    expect(transport.jobFeed).not.toHaveBeenCalled();
+    // A later old receipt must not replace the already-settled higher revision.
+    transport.jobs.mockResolvedValueOnce(snapshot([finished, job]));
+    const late = resource.recordStarted(started);
+    expect(resource.state.value.page?.jobs).toEqual([finished, job]);
+    await late;
+    expect(() => resource.recordStarted({ ...started, checkout_id: 'another-host' })).toThrow(/another checkout/u);
+    resource.dispose();
+  });
   it('keeps a stale snapshot on error, rejects wrong checkout data, and recovers', async () => {
     const { transport, resource } = setup();
     await resource.refresh();

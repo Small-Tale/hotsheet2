@@ -2861,7 +2861,7 @@ fn saved_commands_cli_uses_checkout_scoped_authenticated_server_routes() {
     )
     .unwrap();
 
-    let requests = [
+    let mut requests = [
         (
             "GET",
             "/checkouts/project%20one/commands",
@@ -2904,9 +2904,45 @@ fn saved_commands_cli_uses_checkout_scoped_authenticated_server_routes() {
             400,
             r#"{"error":"unknown configured command"}"#,
         ),
-    ];
+    ]
+    .map(|(method, path, status, body)| (method, path, status, body.to_owned(), None))
+    .to_vec();
+    let fixture_jobs = hotsheet_jobs::JobStore::at(root.path().join("fixture-jobs"));
+    let ticket = hotsheet_jobs::TicketLink {
+        connection_id: "synthetic-store".into(),
+        native_id: "synthetic-ticket".into(),
+    };
+    let program = fixture_jobs
+        .create(hotsheet_jobs::NewJob {
+            checkout_id: "project-one-0123456789ab".into(),
+            kind: hotsheet_jobs::JobKind {
+                family: hotsheet_jobs::ProducerFamily::Owned,
+                name: hotsheet_jobs::PROJECT_COMMAND_KIND.into(),
+            },
+            title: "Synthetic program".into(),
+            job_key: "project-command:synthetic".into(),
+            capabilities: hotsheet_jobs::Capabilities {
+                cancel: true,
+                ..Default::default()
+            },
+            ticket: Some(ticket.clone()),
+            external: None,
+            retry_of: None,
+            url: None,
+        })
+        .unwrap();
+    requests.insert(
+        3,
+        (
+            "POST",
+            "/checkouts/project%20one/commands/program/run",
+            202,
+            serde_json::to_string(&program.view(fixture_jobs.now_ms())).unwrap(),
+            Some(serde_json::json!({"ticket":ticket})),
+        ),
+    );
     let server = std::thread::spawn(move || {
-        for (method, path, status, body) in requests {
+        for (method, path, status, body, expected_request) in requests {
             let (stream, _) = listener.accept().unwrap();
             stream
                 .set_read_timeout(Some(std::time::Duration::from_secs(5)))
@@ -2934,7 +2970,19 @@ fn saved_commands_cli_uses_checkout_scoped_authenticated_server_routes() {
             assert_eq!(secret.as_deref(), Some("command-test-secret"));
             // Read the whole body before answering: closing with unread request bytes resets
             // the client's connection before it reads the answer (HS2-AR3X0E).
-            std::io::Read::read_exact(&mut reader, &mut vec![0; length]).unwrap();
+            let mut request_body = vec![0; length];
+            std::io::Read::read_exact(&mut reader, &mut request_body).unwrap();
+            if let Some(expected_request) = expected_request {
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&request_body).unwrap(),
+                    expected_request
+                );
+            } else {
+                assert!(
+                    request_body.is_empty(),
+                    "the default launch sends no ticket context"
+                );
+            }
             write!(
                 reader.get_mut(),
                 "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -2955,6 +3003,16 @@ fn saved_commands_cli_uses_checkout_scoped_authenticated_server_routes() {
         (vec!["list", "project one"], "build"),
         (vec!["groups", "project one"], "Checks"),
         (vec!["run", "project one", "build"], "running"),
+        (
+            vec![
+                "run",
+                "project one",
+                "program",
+                "--ticket",
+                "synthetic-store:synthetic-ticket",
+            ],
+            "project-command",
+        ),
         (vec!["history", "project one"], "completed"),
         (vec!["get", "project one", "run-1", "--after", "2"], "done"),
         (vec!["cancel", "project one", "run-1"], "cancelled"),
@@ -2977,6 +3035,12 @@ fn saved_commands_cli_uses_checkout_scoped_authenticated_server_routes() {
     );
     assert!(!String::from_utf8_lossy(&failed.stderr).contains("command-test-secret"));
     server.join().unwrap();
+    let malformed = cli(&["run", "project one", "program", "--ticket", "bare-id"]);
+    assert!(!malformed.status.success());
+    assert!(
+        String::from_utf8_lossy(&malformed.stderr)
+            .contains("ticket must be connection_id:native_id")
+    );
 }
 
 #[test]

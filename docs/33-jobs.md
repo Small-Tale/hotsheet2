@@ -13,9 +13,10 @@ authenticated REST and change-stream invalidations (HS2-WPFWS8, §33.14), and
 MCP reporting and inspection (HS2-B2PAVJ, §33.15) ship alongside the web Job
 surfaces (HS2-JR20NM, HS2-4VK4BN, HS2-3Y8HQF, §33.5) and test-runner kinds
 (HS2-YD292M, §33.16). Ticket result summaries ship for Markdown/Git sources
-(HS2-BDH12X, §33.17). External-provider result delivery (HS2-GM3FJJ),
-project-command consolidation (HS2-YT619Z), and Job notifications (HS2-FCBYC8)
-remain follow-ups. See §33.6 for the implementation boundaries.
+(HS2-BDH12X, §33.17). Configured programs ship as owned Jobs with failure-only
+notifications (HS2-YT619Z, HS2-FCBYC8, §33.18); shell/AI launches keep their small
+history. External-provider result delivery (HS2-GM3FJJ) remains a follow-up.
+See §33.6 for implementation boundaries.
 
 A **Job** is a transient, machine-local record of long-running work such as a test
 run, a project command, or a wait for CI. It is not a ticket: it has no provider,
@@ -1359,3 +1360,44 @@ prints one JSON row per checkout (`delivered`, `pending`, `dropped`, `busy`). A 
 server recovers and delivers at startup, then on each `jobs_changed` event; a checkout
 whose results stay pending is retried with a backoff from 30 seconds doubling to 30
 minutes, and nothing is retried while nothing is pending.
+
+## 33.18 Configured program commands as transient Jobs (HS2-YT619Z)
+
+A program command uses the same owned-process producer as `hotsheet-cli job run`
+(§33.13), with the saved exact argv and command working directory. Every explicit start
+creates a Job of family `owned`, kind `project-command`. The stable key is
+`project-command:` plus SHA-256 of the full UTF-8 configured id, and the checkout identity
+provides its project scope. The server returns the derived key in program command
+definitions and ignores it on settings writes. A Job shows the configured title, bounded
+and made single-line for the existing Job limit. It declares cancellation, with no
+implicit retry recipe. Pressing the command again for a new run creates a separate Job.
+
+The producer acquires and renews the existing lease, journals its owned process tree,
+keeps stdout/stderr in the standard 256 KiB feed and records the actual exit code when
+available. It stops the tree on cancellation or leader exit and bounds stream drain to
+two seconds. An incomplete feed carries `outcome.refs.feed_incomplete`. A queued cancel
+never starts the command. A server-owned active producer blocks safe restart; graceful
+shutdown cancels its own producers and allows their terminal outcomes and journals to
+settle. While a checkout Job lock is contended, an interrupted producer stops its
+owned process tree before waiting to record cancellation. If that interrupts feed
+capture, the outcome records `feed_incomplete`. Unexpected interruption uses the
+shared lost-lease reconciliation. Failure and
+loss publish `job.failed`; normal success and cancellation raise no outcome notification
+for this kind. Other Job kinds retain their own notification rules.
+
+Use the shared Jobs resource/Inspector and normal bounded retention, including the
+Inspector's 100-line output tail. The sidebar derives program state from its stable Job
+key. Program runs do not also enter the old command-run list. Shell and AI launch records
+and the headless direct shell/AI runner keep their existing bounded in-memory history.
+The program receipt is a `JobView`; legacy direct runs and launches are `CommandRun`.
+The checkout-scoped compatibility get/cancel routes accept either id kind, while only
+program Jobs use the normal Jobs feed. See [04](04-core-server-cli.md) §4.3/4.7.
+
+A normal sidebar or context-free headless program run has `ticket: null` and is transient.
+An actual ticket-spawned program invocation can supply the qualified ticket through
+`commands run ... --ticket <connection_id:native_id>` or the scoped REST body. The
+qualifier is verified against the checkout and canonical native record. There is no
+selection-derived linkage. Its summary is captured and delivered exactly as in §33.17;
+there is no durable copy of stdout/stderr or arguments in the spawning ticket. Existing
+AI session-start and automation launch paths remain AI actions, with their own launch
+history. External-provider result delivery remains HS2-GM3FJJ.

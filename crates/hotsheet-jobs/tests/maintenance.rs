@@ -163,3 +163,55 @@ fn hs2_amf5b5_observe_reads_revision_and_jobs_only_outside_a_producer_write() {
     assert_eq!((revision, listing.jobs.len()), (0, 0));
     assert!(!fx.store.checkout_dir("absent").unwrap().exists());
 }
+
+#[test]
+fn hs2_yt619z_stopping_attachment_interrupts_only_a_contended_checkout() {
+    use hotsheet_jobs::JobError;
+    use std::sync::{atomic::AtomicBool, mpsc};
+    use std::time::Duration;
+
+    let fx = fixture();
+    let job = fx.create(ProducerFamily::Owned);
+    let (_, token) = fx
+        .store
+        .acquire(CHECKOUT, &job.id, acquire("owner", ActiveStatus::Running))
+        .unwrap();
+    let stopping = AtomicBool::new(true);
+    let file = std::fs::File::open(fx.store.checkout_dir(CHECKOUT).unwrap().join(".lock")).unwrap();
+    file.lock().unwrap();
+    let (sent, received) = mpsc::channel();
+    let result = std::thread::scope(|scope| {
+        let producer = scope.spawn(|| {
+            sent.send(fx.store.attach_launch_with_stop(
+                CHECKOUT,
+                &job.id,
+                &token,
+                "synthetic-launch",
+                Some(&stopping),
+            ))
+            .unwrap()
+        });
+        let result = received.recv_timeout(Duration::from_secs(2));
+        drop(file); // A regression must fail without stranding the producer.
+        producer.join().unwrap();
+        result
+    });
+    assert!(
+        matches!(result.unwrap(), Err(JobError::Io(error)) if error.kind() == std::io::ErrorKind::Interrupted)
+    );
+    assert!(fx.get(&job.id).lease.unwrap().launch_id.is_none());
+    let attached = fx
+        .store
+        .attach_launch_with_stop(
+            CHECKOUT,
+            &job.id,
+            &token,
+            "synthetic-launch",
+            Some(&stopping),
+        )
+        .unwrap();
+    assert_eq!(
+        attached.lease.unwrap().launch_id.as_deref(),
+        Some("synthetic-launch")
+    );
+}

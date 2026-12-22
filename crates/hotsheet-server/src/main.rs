@@ -768,6 +768,11 @@ async fn main() -> Result<()> {
             orchestration.loops_outstanding, orchestration.threads.outstanding
         ));
     }
+    // Owned program Jobs stop their process trees and settle their feed and outcome
+    // before the host disappears (HS2-YT619Z).
+    if !state.wait_for_program_jobs(std::time::Duration::from_secs(3)) {
+        shutdown_log("shutdown: program Jobs still stopping after the grace");
+    }
     // Land every queued background autocommit before releasing the store (HS2-0DH8ZS).
     hotsheet_ticketing::flush_background_commits();
     // And every queued group registry commit (HS2-9EGWC4).

@@ -36,7 +36,7 @@ fn default_limit() -> usize {
     200
 }
 
-fn job_error(error: JobError) -> ApiError {
+pub(super) fn job_error(error: JobError) -> ApiError {
     let (status, code, message) = match error {
         JobError::NotFound => (StatusCode::NOT_FOUND, "job_not_found", "Job not found"),
         JobError::Invalid(_) => (
@@ -68,7 +68,7 @@ fn job_error(error: JobError) -> ApiError {
     ApiError::new(status, message).with_code(code)
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<Json<T>, ApiError> {
     tokio::task::spawn_blocking(work)
@@ -102,11 +102,15 @@ fn context(state: &AppState, reference: &str) -> Result<(String, JobStore), ApiE
 /// it only when the platform file-event service delivers it, which a loaded `fseventsd` holds
 /// back for seconds. This is the same change scan a snapshot request already runs; an unchanged
 /// store publishes nothing, and a scan failure leaves the write to the file event.
-fn announce(state: &AppState) {
+pub(super) fn announce(state: &AppState) {
     let _ = state.start_job_watcher();
 }
 
-fn reconcile(state: &AppState, store: &JobStore, checkout: &str) -> Result<(), ApiError> {
+pub(super) fn reconcile(
+    state: &AppState,
+    store: &JobStore,
+    checkout: &str,
+) -> Result<(), ApiError> {
     match JournalProbe::load(&hotsheet_process_journal::ProcessJournal::at(
         state.machine_home(),
     )) {

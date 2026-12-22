@@ -363,6 +363,18 @@ impl Progress {
     }
 }
 
+impl hotsheet_launch::owned_job::OwnedProgress for Progress {
+    fn line(&mut self, line: &str) -> bool {
+        Progress::line(self, line)
+    }
+    fn update(&mut self) -> Option<JobUpdate> {
+        Progress::update(self)
+    }
+    fn finish(&mut self, success: bool, cancelled: bool) {
+        Progress::finish(self, success, cancelled);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

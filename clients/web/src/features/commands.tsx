@@ -9,6 +9,7 @@ import {
   addCommandGroupName,
   commandDefinitionsFromDraft,
   commandGroupsAfterEdit,
+  commandSettingsDraftJson,
   CommandSettingsSaves,
   editCommandAiSelection,
   editCommandDefinition,
@@ -22,6 +23,7 @@ import { COMMAND_EDITOR_DIALOG_ID, type CommandSettingsLoadState } from '../comp
 import type { TicketStatus } from '../components/status-badge';
 import type { Control, Project } from '../interactions/types';
 import { loadLucideCatalog } from '../lucide-catalog';
+import { commandJobKey } from '../project-command-jobs';
 import { projectSettingsValue, updateProjectSettingsValue } from '../project-settings-state';
 import type { WorkspacePreferences } from '../workspace-preferences';
 
@@ -102,11 +104,20 @@ export function createCommandsController({
   effect(() => {
     if (commandDefinitions.value.some((command) => commandIconNeedsCatalog(command.icon))) void loadLucideCatalog();
   });
+  // A host can upgrade while its old program dialog is open. The refreshed definition moves that
+  // command to Jobs; do not keep the legacy dialog selected (HS2-YT619Z).
+  effect(() => {
+    const selected = commandDefinitions.value.find((command) => command.id === commandDialogId.value);
+    if (selected && commandJobKey(selected) !== undefined) {
+      commandDialogId.value = undefined;
+      commandStopConfirmation.value = false;
+    }
+  });
   const commandSettingsDraft = (projectId = selectedProjectId.value) =>
     projectSettingsValue(
       commandSettingsDraftsByProject.value,
       projectId,
-      JSON.stringify(commandDefinitions.value, null, 2),
+      commandSettingsDraftJson(commandDefinitions.value),
     );
   const commandSettingsMessage = (projectId = selectedProjectId.value) =>
     projectSettingsValue(commandSettingsMessagesByProject.value, projectId, '');
@@ -129,7 +140,7 @@ export function createCommandsController({
     return commandDefinitionsFromDraft(commandSettingsDraft(projectId), commandDefinitions.value);
   }
   function setCommandSettingsDefinitions(projectId: string, definitions: CommandDefinition[]) {
-    setCommandSettingsDraft(projectId, JSON.stringify(definitions, null, 2));
+    setCommandSettingsDraft(projectId, commandSettingsDraftJson(definitions));
     setCommandSettingsMessage(projectId, '');
   }
   function commandSelection(projectId = selectedProjectId.value): string[] {

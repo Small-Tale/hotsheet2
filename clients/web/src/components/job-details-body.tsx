@@ -7,6 +7,7 @@ import type { JobView } from '../api';
 import { JOB_OUTPUT_ACTION } from '../interaction-attrs/jobs';
 import { awaitsGithubRun, jobDetailFields, jobStepProgress, jobStepRows } from '../job-presentation';
 import type { JobDetailsState } from '../jobs-resource';
+import { isProjectCommandJob } from '../project-command-jobs';
 
 export interface JobDetailsBodyProps {
   job: JobView;
@@ -25,11 +26,34 @@ export interface JobDetailsBodyProps {
 export function JobDetailsBody({ job, members, title, details }: JobDetailsBodyProps) {
   // Feed entries written so far; `seq` starts at 1, so no feed read is needed to count them.
   const outputLines = Math.max(0, job.feed.next_seq - 1);
+  const commandOutcome = isProjectCommandJob(job) ? job.outcome : undefined;
+  const exitCode = commandOutcome?.refs.exit_code;
   return (
     <>
       {Boolean(job.cancel_failure) && (
         <Text variant="p" tone="danger" role="alert" wrap="anywhere">
           {job.cancel_failure}
+        </Text>
+      )}
+      {commandOutcome?.summary && (
+        <Text
+          variant="p"
+          size="compact"
+          wrap="anywhere"
+          data-key="command-outcome-summary"
+          tone={job.status === 'failed' || job.status === 'lost' ? 'danger' : 'default'}
+        >
+          {commandOutcome.summary}
+        </Text>
+      )}
+      {exitCode !== undefined && (
+        <Text variant="p" size="compact" data-key="command-outcome-exit">
+          Exit code: {exitCode}
+        </Text>
+      )}
+      {commandOutcome?.refs.feed_incomplete === 'true' && (
+        <Text variant="p" size="compact" tone="quiet" data-key="command-outcome-feed">
+          Output capture was incomplete.
         </Text>
       )}
       {jobStepRows(job.steps).map(({ step, label: stepLabel }) => {

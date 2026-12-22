@@ -10,6 +10,8 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -474,8 +476,22 @@ impl JobStore {
         token: &LeaseToken,
         launch_id: &str,
     ) -> Result<Job, JobError> {
+        self.attach_launch_with_stop(checkout_id, job_id, token, launch_id, None)
+    }
+
+    /// HS2-YT619Z: an owned server producer can stop waiting for a contended checkout
+    /// lock before its child outlives server shutdown. An interrupted lock wait
+    /// does not attempt a mutation; the caller must stop its tree before settling it.
+    pub fn attach_launch_with_stop(
+        &self,
+        checkout_id: &str,
+        job_id: &str,
+        token: &LeaseToken,
+        launch_id: &str,
+        stopping: Option<&AtomicBool>,
+    ) -> Result<Job, JobError> {
         model::token("lease.launch_id", launch_id)?;
-        self.mutate(checkout_id, job_id, |job, now| {
+        self.mutate_with_stop(checkout_id, job_id, stopping, |job, now| {
             verify_token(job, token)?;
             if job.kind.family != ProducerFamily::Owned {
                 return Err(JobError::Unsupported("attach_launch"));
@@ -506,7 +522,27 @@ impl JobStore {
         token: &LeaseToken,
         update: JobUpdate,
     ) -> Result<Job, JobError> {
-        self.update_with(checkout_id, job_id, token, FeedBound::Batch, |_| Ok(update))
+        self.update_with_stop(checkout_id, job_id, token, update, None)
+    }
+
+    /// Like [`Self::update`], with interruptible lock acquisition for owned server
+    /// producers. An interrupted lock wait leaves the update unapplied.
+    pub fn update_with_stop(
+        &self,
+        checkout_id: &str,
+        job_id: &str,
+        token: &LeaseToken,
+        update: JobUpdate,
+        stopping: Option<&AtomicBool>,
+    ) -> Result<Job, JobError> {
+        self.update_with(
+            checkout_id,
+            job_id,
+            token,
+            FeedBound::Batch,
+            stopping,
+            |_| Ok(update),
+        )
     }
 
     /// Add or replace one parent-linked step without losing concurrent sibling edits.
@@ -518,7 +554,7 @@ impl JobStore {
         step: FlatStep,
         report_seq: Option<u64>,
     ) -> Result<Job, JobError> {
-        self.update_with(checkout_id, job_id, token, FeedBound::Batch, |job| {
+        self.update_with(checkout_id, job_id, token, FeedBound::Batch, None, |job| {
             let mut flat = flatten_steps(&job.steps);
             if let Some(existing) = flat.iter_mut().find(|existing| existing.id == step.id) {
                 *existing = step;
@@ -541,7 +577,7 @@ impl JobStore {
         token: &LeaseToken,
         report: ProgressReport,
     ) -> Result<Job, JobError> {
-        self.update_with(checkout_id, job_id, token, FeedBound::Batch, |job| {
+        self.update_with(checkout_id, job_id, token, FeedBound::Batch, None, |job| {
             let mut flat = flatten_steps(&job.steps);
             let step = flat
                 .iter_mut()
@@ -579,7 +615,7 @@ impl JobStore {
         lines: Vec<FeedLine>,
         report_seq: Option<u64>,
     ) -> Result<Job, JobError> {
-        self.update_with(checkout_id, job_id, token, FeedBound::Report, |_| {
+        self.update_with(checkout_id, job_id, token, FeedBound::Report, None, |_| {
             Ok(JobUpdate {
                 feed: lines,
                 report_seq,
@@ -594,10 +630,11 @@ impl JobStore {
         job_id: &str,
         token: &LeaseToken,
         bound: FeedBound,
+        stopping: Option<&AtomicBool>,
         build: impl FnOnce(&Job) -> Result<JobUpdate, JobError>,
     ) -> Result<Job, JobError> {
         let feed_path = self.feed_path(checkout_id, job_id)?;
-        self.mutate(checkout_id, job_id, |job, now| {
+        self.mutate_with_stop(checkout_id, job_id, stopping, |job, now| {
             verify_token(job, token)?;
             let update = build(job)?;
             let within = match bound {
@@ -1071,6 +1108,16 @@ impl JobStore {
         job_id: &str,
         apply: impl FnOnce(&mut Job, u64) -> Result<Saved, JobError>,
     ) -> Result<Job, JobError> {
+        self.mutate_with_stop(checkout_id, job_id, None, apply)
+    }
+
+    fn mutate_with_stop(
+        &self,
+        checkout_id: &str,
+        job_id: &str,
+        stopping: Option<&AtomicBool>,
+        apply: impl FnOnce(&mut Job, u64) -> Result<Saved, JobError>,
+    ) -> Result<Job, JobError> {
         model::validate_checkout_identity(checkout_id)?;
         model::job_id(job_id)?;
         if !self
@@ -1079,7 +1126,7 @@ impl JobStore {
         {
             return Err(JobError::NotFound);
         }
-        let _lock = self.lock(checkout_id)?;
+        let _lock = self.lock_with_stop(checkout_id, stopping)?;
         let mut job = self.load(checkout_id, job_id)?;
         let now = self.clock.now_ms();
         match apply(&mut job, now)? {
@@ -1092,6 +1139,31 @@ impl JobStore {
         }
         self.bump(checkout_id)?;
         Ok(job)
+    }
+
+    fn lock_with_stop(
+        &self,
+        checkout_id: &str,
+        stopping: Option<&AtomicBool>,
+    ) -> Result<DirLock, JobError> {
+        let Some(stopping) = stopping else {
+            return self.lock(checkout_id);
+        };
+        // A producer with an owned child must never block indefinitely inside the
+        // OS lock syscall. This local contention wait observes host shutdown even
+        // when no other Job write or filesystem event can wake it.
+        loop {
+            match self.try_lock(checkout_id) {
+                Ok(Some(lock)) => return lock.ok_or(JobError::NotFound),
+                Ok(None) => {}
+                Err(JobError::Io(error)) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+            if stopping.load(Ordering::Acquire) {
+                return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     fn lock(&self, checkout_id: &str) -> Result<DirLock, JobError> {

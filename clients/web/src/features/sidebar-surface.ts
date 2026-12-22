@@ -7,6 +7,7 @@ import type {
   CommandRun,
   CorruptTicket,
   CustomView,
+  JobView,
   RepositoryStatus,
   TicketRow as WireTicketRow,
   ToolConnection,
@@ -29,6 +30,7 @@ import type { HostGaugeReadings } from '../host-gauges';
 import type { HostHealthSnapshot } from '../host-health';
 import type { Project } from '../interactions/types';
 import type { LiveStateStore } from '../live-state';
+import { commandJobFeedback, commandJobKey } from '../project-command-jobs';
 import {
   projectChatConnectionId,
   projectConnections,
@@ -93,6 +95,8 @@ export interface SidebarSurfaceDependencies {
   customViewsFor: (projectId: string) => CustomView[];
   effectiveDriveSelection: (projectId: string) => AiToolDefaults;
   commandRunFor: (commandId: string) => CommandRun | undefined;
+  commandJobFor: (projectId: string, command: CommandDefinition) => JobView | undefined;
+  commandJobPending: (projectId: string, commandId: string) => boolean;
   /** The project's command schedules; an actively scheduled AI command leaves the sidebar (HS2-MA31ZN). */
   commandSchedules?: (projectId: string) => readonly ScheduleView[];
   commandIcon: (command: CommandDefinition) => string;
@@ -161,6 +165,8 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
     customViewsFor,
     effectiveDriveSelection,
     commandRunFor,
+    commandJobFor,
+    commandJobPending,
     commandSchedules,
     commandIcon,
     aiToolLabel,
@@ -316,7 +322,19 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
         commandGroupLabel: 'Project commands',
         commands: sidebarCommandDefinitions(commandDefinitions.value, commandSchedules?.(current.id) ?? []).map(
           (command) => {
-            const latest = commandRunFor(command.id);
+            const jobBacked = commandJobKey(command) !== undefined;
+            const latest = jobBacked ? undefined : commandRunFor(command.id);
+            const feedback = jobBacked
+              ? {
+                  ...commandJobFeedback(commandJobFor(current.id, command), Date.now()),
+                  pending: commandJobPending(current.id, command.id),
+                }
+              : {
+                  running: latest?.state === 'running',
+                  lastRun: latest
+                    ? `${latest.state}${latest.exit_code === undefined ? '' : ` (exit ${latest.exit_code})`}`
+                    : undefined,
+                };
             return {
               id: command.id,
               label: command.title,
@@ -325,10 +343,8 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
               kind: command.kind,
               group: command.group,
               ...(command.kind === 'ai' ? { actionLabel: commandClickActionLabel(command.action) } : {}),
-              running: latest?.state === 'running',
-              lastRun: latest
-                ? `${latest.state}${latest.exit_code === undefined ? '' : ` (exit ${latest.exit_code})`}`
-                : undefined,
+              ...(jobBacked ? { jobBacked } : {}),
+              ...feedback,
             };
           },
         ),

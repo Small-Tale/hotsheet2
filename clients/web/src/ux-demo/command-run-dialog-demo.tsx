@@ -150,8 +150,8 @@ export function CommandRunDialogSettings() {
         label="Presentation"
         value={commandRunDialogSettings.presentation.value}
         choices={[
-          { value: 'output', label: 'Run Output' },
-          { value: 'stop', label: 'Stop Confirmation' },
+          { value: 'output', label: 'Run Output (Older Server)' },
+          { value: 'stop', label: 'Stop Confirmation (Older Server)' },
           { value: 'launches', label: 'Launch History' },
         ]}
       />
