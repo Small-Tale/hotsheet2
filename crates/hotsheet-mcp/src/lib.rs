@@ -5867,7 +5867,7 @@ mod core_backend {
             | StoreError::GroupRegistryRequired(_)
             | StoreError::MilestoneLink(_)
             | StoreError::InvalidNoteKindEdit => 400,
-            StoreError::Admission(_) => 409,
+            StoreError::Admission(_) | StoreError::ClaimLostAfterSync { .. } => 409,
             error if error.managed_lifecycle_code().is_some() => 409,
             error if error.is_io_kind(std::io::ErrorKind::NotFound) => 404,
             _ => 500,
@@ -7967,6 +7967,23 @@ mod tests {
                 .contains("after a sync")
         );
         assert!(hotsheet_ticketing::claim_gate::pending_conflicts(&store).is_empty());
+
+        // HS2-NMZX5D: the durable loss also refuses progress after the notice was read.
+        let refused = raw(
+            "hotsheet_update",
+            json!({
+                "id": id, "started_phase": "working", "actor_role": "ai", "actor_id": "worker-a"
+            }),
+        );
+        assert_eq!(refused["isError"], json!(true), "{refused}");
+        let content = refused["content"].as_array().unwrap();
+        assert_eq!(content.len(), 1, "{refused}");
+        assert!(
+            content[0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("your claim was lost to 'worker-b'")
+        );
 
         // Empty, then refill: a newer loss reaches an AI actor's object result as a field.
         let conflict = reconciled.conflicts[0].clone();

@@ -216,6 +216,10 @@ impl From<StoreError> for ApiError {
         if let Some(code) = e.managed_lifecycle_code() {
             return ApiError::new(StatusCode::CONFLICT, e.to_string()).with_code(code);
         }
+        if matches!(e, StoreError::ClaimLostAfterSync { .. }) {
+            return ApiError::new(StatusCode::CONFLICT, e.to_string())
+                .with_code("claim_lost_after_sync");
+        }
         if unsafe_attachment_filename(&e) {
             return ApiError::new(
                 StatusCode::CONFLICT,

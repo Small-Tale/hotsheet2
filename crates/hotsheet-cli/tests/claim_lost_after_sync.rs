@@ -231,11 +231,54 @@ fn hs2_0m383c_an_ai_actors_edit_is_told_of_its_lost_claim() {
         .output()
         .unwrap()
     };
-    let (_, first) = ok(edit("working"));
+    // A regular handoff note remains valid, and receives the once-only notice.
+    let (_, first) = ok(cli(
+        &f.home_a,
+        &f.a,
+        &[
+            "edit",
+            slug,
+            "--note",
+            "synthetic handoff",
+            "--actor-role",
+            "ai",
+            "--actor-id",
+            "worker-a",
+        ],
+    )
+    .output()
+    .unwrap());
     assert!(
         first.contains(&format!("{TOLD} {slug} was lost")),
         "{first}"
     );
-    let (_, second) = ok(edit("initial_testing"));
-    assert!(!second.contains(TOLD), "{second}");
+    // HS2-NMZX5D: even after the notice is consumed, trying to record progress after
+    // losing the claim must not succeed. The durable history names the loss every time.
+    for phase in ["working", "initial_testing"] {
+        let error = refused(edit(phase));
+        assert!(!error.contains(TOLD), "{error}");
+        assert!(
+            error.contains("your claim was lost to 'worker-b'"),
+            "{error}"
+        );
+    }
+    let (shown, _) = ok(cli(&f.home_a, &f.a, &["show", slug]).output().unwrap());
+    assert!(shown.contains("started_phase: analyzing"), "{shown}");
+    // A human's administrative phase edit remains available, even with the same actor id.
+    ok(cli(
+        &f.home_a,
+        &f.a,
+        &[
+            "edit",
+            slug,
+            "--started-phase",
+            "planning",
+            "--actor-role",
+            "human",
+            "--actor-id",
+            "worker-a",
+        ],
+    )
+    .output()
+    .unwrap());
 }

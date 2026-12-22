@@ -302,6 +302,9 @@ pub enum StoreError {
         "{slug} is {status}, not Started, so it has no started phase. Set the status to started in the same edit, or claim it, which starts it."
     )]
     StartedPhaseRequiresStarted { slug: String, status: &'static str },
+    /// HS2-NMZX5D: the actor's latest claim was lost, even if its notice was acknowledged.
+    #[error("{slug}: cannot record work progress{detail}")]
+    ClaimLostAfterSync { slug: String, detail: String },
     /// A requested ticket group name failed validation (HS2-PDSHNN).
     #[error(transparent)]
     InvalidGroupName(#[from] hotsheet_model::GroupNameError),

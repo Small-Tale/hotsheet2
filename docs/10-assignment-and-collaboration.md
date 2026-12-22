@@ -126,6 +126,8 @@ on the shared remote first, so exactly one machine wins
 whose claim a sync gave to another machine is told once, through a live terminal, its
 next `hotsheet-cli` command or its next MCP call, and the Release recorded for it reads
 `reason: lost_after_sync` (HS2-0M383C).
+A losing AI actor's later work-progress update is refused from that durable history even
+after the once-only notice was acknowledged, until a fresh claim (HS2-NMZX5D).
 
 **Provider tickets (HS2-3SJ8JX, partial).** A GitHub, GitLab or Jira connection bound to a
 claim backend configuration (`resource source bind <connection> --backend <id>`) gets process

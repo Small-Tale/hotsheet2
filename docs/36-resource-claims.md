@@ -800,7 +800,8 @@ the live terminal whose claim worker id is the loser, through the session-push p
 server-initiated prompt uses: "your claim on `<slug>` was lost; another machine holds it now
 (`<holder>`); stop work on it". The holder is the readable label (or the unreadable marker of §36.15),
 never a worker id or a key. A delivered conflict is acknowledged, so a session is told once; one whose
-session is not reachable, or whose push failed, stays pending (the record keeps its last 256) and is
+session is not reachable, whose push failed, or whose receipt is unconfirmed (HS2-NMZX5D),
+stays pending (the record keeps its last 256) and is
 tried again after the next pass.
 
 **Telling CLI and MCP workers (HS2-0M383C).** A worker that only runs `hotsheet-cli` or MCP tools
@@ -822,6 +823,13 @@ naming another worker, a provider connection, or any other tool (orchestration, 
 remotes, machine-wide settings) never consumes a notice, and
 an older server without the route (404) adds nothing. The terminal push, CLI and MCP share one
 message text (`claim_gate::conflict_message`); whichever reaches the worker first acknowledges it.
+
+**Work progress after loss (HS2-NMZX5D).** The durable Release in claim history remains the
+authority after a pending notice has been consumed. A ticket update naming the losing AI actor
+refuses a Started phase change, transition to Started, or completion/verification until that
+worker takes a fresh claim. The error identifies the recorded holder and loss and the HTTP
+route responds with `claim_lost_after_sync` (HTTP 409). Ordinary metadata and handoff notes, human administration, and
+progress by another worker remain available.
 
 **Missing holder after a merge (HS2-92BV6R).** A live, unreleased local Claim can
 remain in merged history after a peer's release clears the projected holder. Both

@@ -69,6 +69,70 @@ fn legacy_claim(store: &FsStore, id: &Ulid, worker: &str, until: &str) -> Ticket
 }
 
 #[test]
+fn hs2_nmzx5d_only_the_losing_ai_cannot_progress_work_until_a_fresh_claim() {
+    use hotsheet_model::{AttachmentActorRole, ClaimEventReason, NoteActor};
+
+    let (_dir, store) = store();
+    let t = add(&store, 1, Status::NotStarted);
+    claim_at(&store, &t.id, "2026-11-26T00:01:00Z", "worker-a").unwrap();
+    let mut released =
+        release(&store, &t.id, ts("2026-11-26T00:02:00Z"), "worker-a", false).unwrap();
+    let event = released.claim_history.last_mut().unwrap();
+    event.reason = Some(ClaimEventReason::LostAfterSync);
+    event.holder = Some("worker-b".into());
+    store.write_ticket_committing(&released).unwrap();
+    let current = claim_at(&store, &t.id, "2026-11-26T00:03:00Z", "worker-b").unwrap();
+    let ai = |id: &str| NoteActor {
+        role: AttachmentActorRole::Ai,
+        id: Some(id.into()),
+        on_behalf_of: None,
+    };
+    for mut change in [
+        phase(StartedPhase::Working),
+        status(Status::Started),
+        status(Status::Completed),
+        status(Status::Verified),
+    ] {
+        change.actor = Some(ai("worker-a"));
+        assert!(matches!(
+            set(&store, &t.id, "2026-11-26T00:04:00Z", change),
+            Err(StoreError::ClaimLostAfterSync { .. })
+        ));
+        assert_eq!(store.read_ticket(&t.id).unwrap(), current);
+    }
+    set(
+        &store,
+        &t.id,
+        "2026-11-26T00:05:00Z",
+        TicketPatch {
+            details: Some("synthetic handoff".into()),
+            actor: Some(ai("worker-a")),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut winner_progress = phase(StartedPhase::Working);
+    winner_progress.actor = Some(ai("worker-b"));
+    set(&store, &t.id, "2026-11-26T00:06:00Z", winner_progress).unwrap();
+    let mut human_progress = phase(StartedPhase::Planning);
+    human_progress.actor = Some(NoteActor {
+        role: AttachmentActorRole::Human,
+        ..ai("worker-a")
+    });
+    set(&store, &t.id, "2026-11-26T00:07:00Z", human_progress).unwrap();
+    release(&store, &t.id, ts("2026-11-26T00:08:00Z"), "worker-b", false).unwrap();
+    claim_at(&store, &t.id, "2026-11-26T00:09:00Z", "worker-a").unwrap();
+    let mut renewed_progress = phase(StartedPhase::Working);
+    renewed_progress.actor = Some(ai("worker-a"));
+    assert_eq!(
+        set(&store, &t.id, "2026-11-26T00:10:00Z", renewed_progress)
+            .unwrap()
+            .started_phase,
+        Some(StartedPhase::Working)
+    );
+}
+
+#[test]
 fn hs2_k6kg1t_claim_starts_not_started_and_backlog_tickets_at_analyzing() {
     for (n, from, label) in [
         (1, Status::NotStarted, "Not Started"),

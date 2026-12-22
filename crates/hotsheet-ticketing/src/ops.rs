@@ -1095,6 +1095,26 @@ pub fn update_if<E: From<StoreError>>(
     store.with_ticket_transaction(|| {
         let mut t = store.read_ticket(id)?;
         precondition(&t)?;
+        // HS2-NMZX5D: durable history is authoritative even after a claim-loss notice
+        // was acknowledged. Only the losing AI's work-progress mutations are refused.
+        if (patch.started_phase.is_some()
+            || matches!(
+                patch.status,
+                Some(Status::Started | Status::Completed | Status::Verified)
+            ))
+            && let Some(worker) = patch
+                .actor
+                .as_ref()
+                .filter(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai)
+                .and_then(|actor| actor.id.as_deref())
+            && claim_gate::lost_after_sync(&t, worker).is_some()
+        {
+            return Err(StoreError::ClaimLostAfterSync {
+                slug: t.slug.clone(),
+                detail: claim_gate::lost_detail(&t, worker),
+            }
+            .into());
+        }
         if matches!(patch.status, Some(Status::Completed | Status::Verified)) {
             guard_ordinary_completion(store, &t)?;
         } else if is_open(&t)

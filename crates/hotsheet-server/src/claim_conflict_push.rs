@@ -80,13 +80,18 @@ impl SessionReach for ServerReach<'_> {
     fn push(&self, terminal: &str, prompt: &str) -> Result<(), String> {
         let adapter = session_messages::adapter(self.state, terminal)
             .ok_or_else(|| "the AI session is no longer reachable".to_string())?;
-        adapter
+        let receipt = adapter
             .message(&PushMessage::Prompt {
                 text: prompt.to_string(),
                 banner: None,
             })
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        // HS2-NMZX5D: an accepted but unconfirmed prompt must remain available to
+        // the next ticket command or a later confirmed delivery.
+        if !receipt.confirmed {
+            return Err("claim-loss prompt delivery was not confirmed".into());
+        }
+        Ok(())
     }
 }
 
@@ -250,6 +255,7 @@ mod tests {
     /// A recording session push, as the server keeps one per push-capable terminal.
     struct RecordingPush {
         sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        confirmed: bool,
     }
 
     impl hotsheet_aitools::session_push::SessionPush for RecordingPush {
@@ -272,7 +278,7 @@ mod tests {
             Ok(hotsheet_aitools::session_push::PushReceipt {
                 mechanism: "codex-queue",
                 session_id: None,
-                confirmed: true,
+                confirmed: self.confirmed,
             })
         }
     }
@@ -380,6 +386,7 @@ mod tests {
                     id.into(),
                     std::sync::Arc::new(RecordingPush {
                         sent: record.clone(),
+                        confirmed: true,
                     }),
                 );
                 (id, record)
@@ -424,6 +431,56 @@ mod tests {
                 term.kill().unwrap();
             }
         }
+    }
+
+    #[tokio::test]
+    async fn hs2_nmzx5d_unconfirmed_session_push_leaves_the_loss_for_cli_fallback() {
+        use hotsheet_sync::LockExt;
+
+        let fixture = ServerFixture::new(false);
+        let (id, root, worker) = fixture.sessions()[0];
+        let mut spec = hotsheet_terminals::TermSpec::new("cat");
+        spec.env = vec![(hotsheet_aitools::WORKER_ID_ENV.into(), worker.into())];
+        let term = fixture
+            .app
+            .terminals
+            .get_or_spawn((root.display().to_string(), id.to_string()), spec)
+            .unwrap();
+        fixture
+            .app
+            .drive_registry
+            .lock_or_recover()
+            .register(hotsheet_aitools::Connection {
+                id: id.into(),
+                project: root.display().to_string(),
+                tool: "codex".into(),
+                role: hotsheet_aitools::Role::Worker,
+                transport: hotsheet_aitools::Transport::AppServer,
+                pid: None,
+                started_at_ms: 1,
+            });
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        fixture.app.session_pushes.lock_or_recover().insert(
+            id.into(),
+            std::sync::Arc::new(RecordingPush {
+                sent: sent.clone(),
+                confirmed: false,
+            }),
+        );
+        let delivered = after_pass(&fixture.app, &fixture.project, fixture.store.root()).await;
+        term.kill().unwrap();
+        assert_eq!(sent.lock().unwrap().as_slice(), &[message(&fixture.lost)]);
+        assert_eq!(delivered, 0, "an unconfirmed receipt is not a delivery");
+        assert_eq!(
+            pending_conflicts(&fixture.store),
+            vec![fixture.lost.clone()]
+        );
+        assert_eq!(
+            hotsheet_ticketing::claim_gate::take_worker_conflicts(&fixture.store, &[worker]),
+            vec![fixture.lost.clone()],
+            "a direct CLI worker can still read this loss"
+        );
+        assert!(pending_conflicts(&fixture.store).is_empty());
     }
 
     #[cfg(unix)]

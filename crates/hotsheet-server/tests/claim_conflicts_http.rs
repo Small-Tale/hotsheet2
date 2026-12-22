@@ -141,3 +141,54 @@ async fn hs2_0m383c_claim_conflict_routes_tell_each_named_worker_once() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn hs2_nmzx5d_lost_ai_progress_returns_a_typed_http_conflict() {
+    use hotsheet_model::{ClaimEventReason, Timestamp};
+    use hotsheet_ticketing::ops::{self, NewTicket};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(dir.path().join("store"), &StoreMetadata::new("HS")).unwrap();
+    let now = Timestamp::from_datetime(time::OffsetDateTime::now_utc());
+    let id = Ulid::new();
+    ops::create(
+        &store,
+        id,
+        "HS",
+        now.clone(),
+        NewTicket {
+            title: "Synthetic claim loss".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    ops::claim(&store, &id, &now, now.plus_minutes(30), "worker-a", None).unwrap();
+    let mut released = ops::release(&store, &id, now.clone(), "worker-a", false).unwrap();
+    let event = released.claim_history.last_mut().unwrap();
+    event.reason = Some(ClaimEventReason::LostAfterSync);
+    event.holder = Some("worker-b".into());
+    store.write_ticket_committing(&released).unwrap();
+    let current = ops::claim(&store, &id, &now, now.plus_minutes(30), "worker-b", None).unwrap();
+    let router = app(AppState::new(store.clone(), SECRET.into())
+        .unwrap()
+        .with_default_codex_home(dir.path().join("no-codex-home"))
+        .with_checkout_registry(dir.path().join("checkouts.json")));
+    let request = Request::builder()
+        .method("PATCH")
+        .uri(format!("/tickets/{id}"))
+        .header("x-hotsheet-secret", SECRET)
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({
+                "started_phase": "working", "actor": {"role": "ai", "id": "worker-a"}
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body: Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(body["code"], "claim_lost_after_sync");
+    assert_eq!(store.read_ticket(&id).unwrap(), current);
+}
