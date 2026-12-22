@@ -1667,14 +1667,13 @@ async fn hs2_yddpn4_restart_on_another_primary_store_keeps_paired_devices() {
 }
 
 /// HS2-Q5FFWN: two servers on different primary stores share one machine home. A device-list
-/// long poll on server B, which receives no other request, wakes when server A pairs or revokes
-/// a device, well before the poll's 25-second limit, from the real platform file event on the
-/// shared catalog. A's idle-activity write reaches B's watch and wakes nothing, and repeated
-/// changes each wake the next poll.
+/// long poll on server B, which receives no other request, answers with the change when server
+/// A pairs or revokes a device, and B's own watch reads it from the real platform file event on
+/// the shared catalog. A's idle-activity write reaches B's watch and changes nothing, and
+/// repeated changes each reach the next poll. (HS2-SYKMQ5: the wake before the poll's limit is
+/// pinned by the in-process watch tests; a loaded `fseventsd` can hold this real event longer.)
 #[tokio::test]
 async fn hs2_q5ffwn_device_list_long_poll_wakes_when_another_server_changes_the_catalog() {
-    // Shorter than the poll's 25-second limit, so an answer inside it was a wake.
-    const PROMPT: std::time::Duration = std::time::Duration::from_secs(20);
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let server = |store: &str| {
@@ -1722,16 +1721,42 @@ async fn hs2_q5ffwn_device_list_long_poll_wakes_when_another_server_changes_the_
             true,
         )))
     };
-    let woken = |waiting: tokio::task::JoinHandle<
+    // HS2-SYKMQ5: a loaded Mac's `fseventsd` can hold a proven stream's event past the poll's
+    // limit, when the poll answers from its request-time reload instead. So each step proves
+    // the two halves separately, at the shared loaded-Mac bound: B's own watch reads the
+    // catalog after A's change (only the watch thread counts `watch_reads`; no request does),
+    // and B's poll answers with the change. That the poll answers on the wake itself, before
+    // its limit, is pinned deterministically by the in-process tests in
+    // `src/remote_auth/watch.rs`.
+    let answered = |waiting: tokio::task::JoinHandle<
         Result<axum::response::Response, std::convert::Infallible>,
     >| async move {
-        let response: axum::response::Response = tokio::time::timeout(PROMPT, waiting)
-            .await
-            .expect("the poll wakes before its limit")
-            .unwrap()
-            .unwrap();
+        let response: axum::response::Response =
+            tokio::time::timeout(hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND, waiting)
+                .await
+                .expect("the poll answers")
+                .unwrap()
+                .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         json_body(response).await
+    };
+    let watch_read_after = |before: u64| {
+        let mut reads = auth_b.watch_reads().unwrap();
+        async move {
+            tokio::time::timeout(
+                hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND,
+                reads.wait_for(|count| *count > before),
+            )
+            .await
+            .expect("B's watch reads A's change")
+            .unwrap();
+        }
+    };
+    let reads_now = || *auth_b.watch_reads().unwrap().borrow();
+    let woken = |waiting, before| async move {
+        let listed = answered(waiting).await;
+        watch_read_after(before).await;
+        listed
     };
     let ids = |listed: &Value| -> Vec<Value> {
         listed["devices"]
@@ -1742,33 +1767,35 @@ async fn hs2_q5ffwn_device_list_long_poll_wakes_when_another_server_changes_the_
             .collect()
     };
 
-    // A pairing through A wakes B's poll: first with the pending request, then with each
-    // step until the device is listed. Every answer arrives before the poll's limit.
+    // A pairing through A reaches B's watch and B's poll: first with the pending request,
+    // then with each step until the device is listed.
     let cursor = list(&on_b).await["revision"].as_u64().unwrap();
     let waiting = poll(cursor);
+    let before = reads_now();
     let (tablet, _, tablet_device) =
         paired(&on_a, "Synthetic tablet", json!({"role": "read_write"})).await;
-    let mut listed = woken(waiting).await;
+    let mut listed = woken(waiting, before).await;
     assert_ne!(listed["revision"].as_u64().unwrap(), cursor);
     while !ids(&listed).contains(&tablet_device["id"]) {
-        listed = woken(poll(listed["revision"].as_u64().unwrap())).await;
+        listed = woken(poll(listed["revision"].as_u64().unwrap()), before).await;
     }
 
-    // A repeated change, another pairing through A, wakes the next poll.
+    // A repeated change, another pairing through A, reaches the next poll.
     let cursor = listed["revision"].as_u64().unwrap();
     let waiting = poll(cursor);
+    let before = reads_now();
     let (_phone, _, phone_device) =
         paired(&on_a, "Synthetic phone", json!({"role": "read_only"})).await;
-    let mut listed = woken(waiting).await;
+    let mut listed = woken(waiting, before).await;
     assert_ne!(listed["revision"].as_u64().unwrap(), cursor);
     while !ids(&listed).contains(&phone_device["id"]) {
-        listed = woken(poll(listed["revision"].as_u64().unwrap())).await;
+        listed = woken(poll(listed["revision"].as_u64().unwrap()), before).await;
     }
 
     // A's idle-activity write reaches B's watch and the poll keeps waiting.
     let cursor = listed["revision"].as_u64().unwrap();
     let waiting = poll(cursor);
-    let before = *auth_b.watch_reads().unwrap().borrow();
+    let before = reads_now();
     let token = tablet.split_once('=').unwrap().1;
     let later = auth_a.now() + hotsheet_server::remote_auth::ACTIVITY_PERSIST_INTERVAL + 1;
     let writes = *auth_a.writes().borrow();
@@ -1781,13 +1808,21 @@ async fn hs2_q5ffwn_device_list_long_poll_wakes_when_another_server_changes_the_
         writes + 1,
         "activity was persisted"
     );
-    let mut reads = auth_b.watch_reads().unwrap();
-    tokio::time::timeout(PROMPT, reads.wait_for(|count| *count > before))
-        .await
-        .expect("B's watch reads A's write")
-        .unwrap();
+    watch_read_after(before).await;
     assert_eq!(auth_b.revision(), cursor, "bookkeeping wakes nothing");
-    assert!(!waiting.is_finished());
+    // A poll that reached its limit meanwhile answered nothing new; the next one waits.
+    let waiting = if waiting.is_finished() {
+        let listed = answered(waiting).await;
+        assert_eq!(
+            listed["revision"].as_u64().unwrap(),
+            cursor,
+            "nothing changed"
+        );
+        poll(cursor)
+    } else {
+        waiting
+    };
+    let before = reads_now();
 
     // A revocation through A wakes the same poll and holds on B.
     let revoked = on_a
@@ -1806,7 +1841,7 @@ async fn hs2_q5ffwn_device_list_long_poll_wakes_when_another_server_changes_the_
         .await
         .unwrap();
     assert!(revoked.status().is_success(), "{}", revoked.status());
-    let listed = woken(waiting).await;
+    let listed = woken(waiting, before).await;
     assert_ne!(listed["revision"].as_u64().unwrap(), cursor);
     let refused = on_b
         .clone()

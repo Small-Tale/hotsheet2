@@ -384,9 +384,11 @@ each wake the next poll, a backlog delivered at once applies every revocation, d
 handle ends the watch thread, and only events naming the catalog (or a rescan or lost event)
 trigger a read. `hotsheet-server/tests/remote_auth.rs`
 `hs2_q5ffwn_device_list_long_poll_wakes_when_another_server_changes_the_catalog` runs two real
-routers on different primary stores and one machine home with the platform watcher: B's poll
-returns before its 25-second limit after A pairs (twice) and revokes, and stays pending across
-A's activity write.
+routers on different primary stores and one machine home with the platform watcher: after A
+pairs (twice) and revokes, B's own watch reads the change and B's poll answers with it, and A's
+activity write is read but changes nothing. HS2-SYKMQ5: it waits at the shared loaded-Mac
+real-stream bound and leaves the wake-before-limit timing to the in-process tests, since a
+loaded `fseventsd` held the real event past the 25-second poll limit.
 
 HS2-7DBJMS: `hotsheet-server/src/remote_auth.rs` tests durable pairing,
 single-use challenge redemption, expiry, rate limits, role and revocation.
