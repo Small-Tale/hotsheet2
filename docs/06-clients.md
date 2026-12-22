@@ -5762,8 +5762,13 @@ temporary viewer over the same PTY.
 > resize by repainting its screen from the top row down, so the viewer then sets xterm's
 > `windowsPty` option: when rows grow, xterm adds them at the bottom instead of pulling
 > scrollback into the screen, and the repaint rewrites the rows the viewer already shows. Without
-> it, the repaint overwrote the history lines a growing viewer had pulled down. A replay of
-> history printed before such a resize still loses those rows (HS2-8QY2ZX).
+> it, the repaint overwrote the history lines a growing viewer had pulled down. A replay is
+> parsed at the viewer's size, not at the size its history was printed at, so the viewer splits a
+> replay before each in-band repaint (`CSI 8;rows;cols t`) and first feeds the rows above
+> ConPTY's screen top into scrollback: it moves to its bottom row and writes one line feed per row
+> its cursor sits below ConPTY's cursor row, which the repaint's closing cursor move names (or,
+> when the repaint leaves the cursor hidden, the previous in-band size's last row). Live output
+> waits until the split replay is parsed (HS2-8QY2ZX).
 
 Each rendered pane owns a stable random viewer id and one WebSocket attachment to the
 existing PTY; opening another pane or magnifying the terminal attaches another viewer and

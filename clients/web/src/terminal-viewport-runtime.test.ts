@@ -1085,6 +1085,48 @@ describe('transactional terminal initialization (HS2-3ZBQDG)', () => {
     expect(terminal.resize).toHaveBeenCalledWith(120, 35);
     expect(terminal.registerMarker).toHaveBeenCalledTimes(1);
   });
+
+  it('splits a replay at a ConPTY repaint, aligns it, and holds live output until it is parsed (HS2-8QY2ZX)', () => {
+    const { viewport } = element();
+    mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' });
+    const terminal = defined(allocated.terminals[0]),
+      socket = defined(sockets[0]),
+      decode = (value: unknown) => (typeof value === 'string' ? value : new TextDecoder().decode(value as Uint8Array)),
+      writes = () => terminal.write.mock.calls.map((call) => decode(call[0])),
+      parse = (index: number) => {
+        (defined(terminal.write.mock.calls[index])[1] as () => void)();
+      },
+      bytes = (text: string) => new TextEncoder().encode(text).buffer;
+    // 24 rows: the mocked emulator's cursor sits on row 20 when the repaint is reached.
+    (terminal.buffer.active as Record<string, unknown>).type = 'normal';
+    terminal.buffer.active.cursorY = 20;
+    socket.readyState = 1;
+    socket.dispatchEvent(new Event('open'));
+    socket.dispatchEvent(
+      new MessageEvent('message', {
+        data: bytes('history\r\n\u001b[8;24;80t\u001b[Hrow\u001b[K\u001b[2;1H\u001b[?25h'),
+      }),
+    );
+    socket.dispatchEvent(new MessageEvent('message', { data: bytes('live\r\n') }));
+    expect(writes()).toEqual(['history\r\n']);
+    parse(0);
+    // Rows above ConPTY's cursor row (row 1) are fed into scrollback before the repaint.
+    expect(writes().slice(1)).toEqual([
+      `\u001b[24;1H${'\n'.repeat(19)}`,
+      '\u001b[8;24;80t\u001b[Hrow\u001b[K\u001b[2;1H\u001b[?25h',
+    ]);
+    parse(2);
+    expect(writes().slice(3)).toEqual(['live\r\n']);
+
+    // A server that names a Unix PTY replays the same bytes in one write.
+    socket.dispatchEvent(
+      new MessageEvent('message', { data: JSON.stringify({ pty_size: { cols: 80, rows: 24 }, driven_by: 'viewer' }) }),
+    );
+    socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ terminal_replay: 'replace' }) }));
+    socket.dispatchEvent(new MessageEvent('message', { data: bytes('history\r\n\u001b[8;24;80t\u001b[H') }));
+    expect(writes().at(-1)?.endsWith('history\r\n\u001b[8;24;80t\u001b[H')).toBe(true);
+    expect(writes()).toHaveLength(5);
+  });
 });
 
 function requiredGeometryFixture<T>(value: T | undefined, name: string): T {

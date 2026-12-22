@@ -434,6 +434,59 @@ test('on a slow host the whole replay still reaches far older history (HS2-J6B4M
   await paintTailThenWholeReplay(page, 20);
 });
 
+// HS2-8QY2ZX: Windows ConPTY answers a resize by repainting its old screen from the top of the new
+// one. A replay is parsed at the viewer's size, not at the size the history was printed at, so
+// without aligning each repaint the rows it covers are lost (HS2-X4RZA7, Platforms run
+// 44932784177). A Unix PTY writes nothing on a resize, so elsewhere this passes without a repaint.
+test('a replay across a ConPTY resize keeps the history contiguous (HS2-8QY2ZX)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const lines = 120;
+  const server = await realTicketServer();
+  try {
+    // Printed before any viewer attaches, on the PTY's default 80x24 screen.
+    const terminal = await server.request<{ id: string }>('/terminals', 'POST', {
+      command: 'python3',
+      args: ['-u', '-c', PRINTER.replace(`range(${String(LINES)})`, `range(${String(lines)})`)],
+      cwd: server.root,
+    });
+    const scrollback = async () =>
+      (await server.request<{ scrollback?: string }>(`/terminals/${terminal.id}`)).scrollback ?? '';
+    await expect.poll(scrollback).toContain('REPLAY-READY');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await recordSockets(page);
+    // A phone viewer resizes the PTY to its taller grid.
+    const [cols, rows] = (await settlePtySize(page, server, terminal.id)).split('x').map(Number);
+    expect(rows).toBeGreaterThan(24);
+    // ConPTY's repaint opens with the new size; wait until it is in the replay ring.
+    if (process.platform === 'win32')
+      await expect.poll(scrollback).toContain(`\u001b[8;${String(rows)};${String(cols)}t`);
+
+    // Reload: the new viewer replays the history and the repaint at the phone's size.
+    await page.goto('/');
+    const surface = await mountViewport(
+      page,
+      `${server.url.replace(/^http/, 'ws')}/terminals/${encodeURIComponent(terminal.id)}/attach?secret=${encodeURIComponent(server.secret)}`,
+    );
+    await expect(surface).toHaveAttribute('data-connection', 'connected');
+    const screen = surface.locator('.xterm-rows');
+    await expect(screen).toContainText('REPLAY-READY');
+    expect((await screen.innerText()).split('REPLAY-READY')).toHaveLength(2);
+    const shown = async () =>
+      [...(await screen.innerText()).matchAll(/replay line (\d{5})/g)].map((match) => Number(match[1]));
+    const seen = new Set(await shown());
+    // Page up to the first line, collecting every line each screen shows.
+    await surface.locator('.xterm-helper-textarea').focus();
+    for (let top = Math.min(...seen); top > 0; top = Math.min(...(await shown()))) {
+      await page.keyboard.press('Shift+PageUp');
+      await expect.poll(async () => Math.min(...(await shown()))).toBeLessThan(top);
+      for (const index of await shown()) seen.add(index);
+    }
+    expect([...seen].sort((left, right) => left - right)).toEqual(Array.from({ length: lines }, (_, index) => index));
+  } finally {
+    await server.stop();
+  }
+});
+
 // HS2-QWT94V: a terminal whose child exits closes its socket once with the ended code. The viewer
 // keeps the last output shown and never reattaches, after a live exit or an attach after the exit,
 // whatever reconnect trigger follows (a click, focus, the page showing, the network returning, typing).

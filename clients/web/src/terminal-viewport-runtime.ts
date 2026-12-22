@@ -22,6 +22,7 @@ import {
   type TerminalPasteDetail,
   type TerminalReadTextDetail,
 } from './terminal-clipboard';
+import { conptyRepaintAlignment, createOrderedTerminalWriter, splitConptyRepaints } from './terminal-conpty-replay';
 import {
   applyTerminalModifiersToText,
   encodeTerminalKey,
@@ -553,6 +554,8 @@ function initializeTerminalViewport(
     answeringQueries = true,
     // Replayed chunks xterm has not finished parsing; a reply emitted meanwhile answers a past query.
     replayParses = 0,
+    // Whether the server named a ConPTY backend; unknown until its first size frame (HS2-8QY2ZX).
+    conptyBackend: boolean | undefined,
     // Set while a user gesture that mounted this viewport may still claim PTY sizing (HS2-1YX5VS). A
     // scaled preview is never opened by that gesture: a phone's Workspace Grid card mounts under the
     // click that opened the grid, and like a drawer tile it spends no mount gesture (HS2-5APRKK).
@@ -581,6 +584,12 @@ function initializeTerminalViewport(
       replayParses -= 1;
     };
   };
+  // Every inbound write goes through one ordered writer: a replay split at ConPTY resize repaints
+  // holds live output until its last segment is parsed (HS2-8QY2ZX).
+  const inboundWriter = createOrderedTerminalWriter(terminal, (repaint) => {
+    const buffer = terminal.buffer.active;
+    return buffer.type === 'normal' ? conptyRepaintAlignment(repaint, buffer.cursorY, terminal.rows) : '';
+  });
   // On a phone-width viewport a dedicated drawer terminal keeps a fixed column count (80 by default,
   // down to 40 for larger text — HS2-WMN626) but fills the available height with M rows, scaled to
   // fit width (HS2-S708S3).
@@ -1042,6 +1051,7 @@ function initializeTerminalViewport(
         const size = parseTerminalSizeMessage(frame.value);
         if (!size) return;
         serverSize = size.pty_size;
+        conptyBackend = size.pty_backend === 'conpty';
         // Before the resize below, so a ConPTY terminal grows its rows the way ConPTY repaints.
         const windowsPty = terminalWindowsPty(size);
         if (windowsPty && terminal.options.windowsPty?.backend !== windowsPty.backend)
@@ -1089,15 +1099,19 @@ function initializeTerminalViewport(
         bytes = terminalReplacementPayload(bytes);
       }
       const parsed = replayed ? replayParseStarted() : undefined;
-      if (keepFromBottom <= 0) {
-        if (parsed) terminal.write(bytes, parsed);
-        else terminal.write(bytes);
-        return;
-      }
-      terminal.write(bytes, () => {
-        parsed?.();
-        terminal.scrollToLine(Math.max(0, terminal.buffer.active.baseY - keepFromBottom));
-      });
+      // A replay is parsed at this viewer's size, not ConPTY's: each in-band resize repaint first
+      // lines xterm's screen up with ConPTY's (HS2-8QY2ZX). A fresh viewer's first replay precedes
+      // its size frame, so only a server that has named a Unix PTY skips the split.
+      const segments = replayed && conptyBackend !== false ? splitConptyRepaints(bytes) : [{ bytes }];
+      inboundWriter.write(
+        segments,
+        keepFromBottom <= 0
+          ? parsed
+          : () => {
+              parsed?.();
+              terminal.scrollToLine(Math.max(0, terminal.buffer.active.baseY - keepFromBottom));
+            },
+      );
     };
     const disconnected = (event: Event) => {
       if (socket !== current || disposed) return;
