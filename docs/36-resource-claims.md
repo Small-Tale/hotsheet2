@@ -822,7 +822,12 @@ text item after the result itself, and an object result also gains `claim_confli
 naming another worker, a provider connection, or any other tool (orchestration, jobs, resources,
 remotes, machine-wide settings) never consumes a notice, and
 an older server without the route (404) adds nothing. The terminal push, CLI and MCP share one
-message text (`claim_gate::conflict_message`); whichever reaches the worker first acknowledges it.
+message text (`claim_gate::conflict_message`). CLI and MCP acknowledge the returned notice;
+a confirmed session push acknowledges acceptance by its transport. In particular, Codex can
+acknowledge queueing while its current turn continues (HS2-ACPYJW; see the measured Codex
+behavior in [the drive transport interface](13-drive-transport-interface.md#codex-codex-queue-a-reported-mechanism)).
+The pending record cannot guarantee active-turn consumption. HS2-23G0Z8 tracks timely
+active-turn notification; the durable progress guard below still applies after acknowledgement.
 
 **Work progress after loss (HS2-NMZX5D).** The durable Release in claim history remains the
 authority after a pending notice has been consumed. A ticket update naming the losing AI actor

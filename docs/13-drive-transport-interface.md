@@ -628,6 +628,16 @@ capture is `crates/hotsheet-aitools/tests/fixtures/codex-0.162.1-session-queue.j
   reported home, with a 20 s timeout. It exits 0 with `Queued message <id> for thread <id>.`
   (`confirmed: true`). An idle session starts a turn; a busy one takes it as its next user turn.
   Either way the TUI fires `UserPromptSubmit`. Codex has no banner, so `banner` is ignored.
+  Queue confirmation acknowledges acceptance by Codex; it does not confirm that the model has
+  consumed the prompt or that an active turn has stopped. In the December 22, 2026 isolated
+  Codex 0.179.0 reproduction (HS2-ACPYJW), two actual Git-store clones produced the same loss
+  message used by the CLI fallback and native queue command. The controlled 4 s and 8 s busy
+  turns did not consume the message during the hold. Consumption followed queue confirmation
+  by 4029 ms and 8033 ms, respectively, and followed release of the held response by 25 ms and
+  28 ms. The CLI warning was available 59 ms and 64 ms after losing sync returned. The native
+  queue command exposes no interrupt option. This fixture measures the CLI queue and fallback;
+  it does not reproduce the live server dispatch path or measure the current Claude inbox.
+  HS2-23G0Z8 tracks a timely active-turn alert with exact worker/ticket/turn correlation.
 - **Command.** Not supported (`422 session_push_unsupported`).
 - **Reach.** The queue is stored per `CODEX_HOME`, so a TUI started with `--no-daemon` under the
   same home is still reached. A thread the home does not know exits 1 with
