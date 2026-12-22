@@ -16342,6 +16342,8 @@ test('shows selected Jira advisory conflict, provisional state, and safe actions
   let malformed = false;
   let advisoryReads = 0;
   const writes: Array<{ worker: string; operation_id: string; kind: { type: string } }> = [];
+  let releaseRenewal!: () => void;
+  const renewalPending = new Promise<void>((resolve) => (releaseRenewal = resolve));
   await page.route('**/providers', (route) =>
     route.fulfill({
       json: [
@@ -16388,7 +16390,7 @@ test('shows selected Jira advisory conflict, provisional state, and safe actions
       return route.fulfill({ json: { store: 'jira-1', ...full, ...external } });
     return route.fallback();
   });
-  await page.route('**/checkouts/demo-checkout/providers/jira-1/tickets/PROJ-7/advisory-claim', (route) => {
+  await page.route('**/checkouts/demo-checkout/providers/jira-1/tickets/PROJ-7/advisory-claim', async (route) => {
     if (malformed) return route.fulfill({ status: 409, json: { error: 'malformed Jira advisory marker' } });
     if (route.request().method() === 'GET') advisoryReads += 1;
     if (route.request().method() === 'POST') {
@@ -16404,9 +16406,12 @@ test('shows selected Jira advisory conflict, provisional state, and safe actions
               : [{ worker: event.worker, operation_id: event.operation_id, expires_unix_ms: Date.now() + 30 * 60_000 }],
         },
       };
+      // HS2-7M1NET: hold the actual renewal while the client renders its busy action set.
+      if (event.kind.type === 'renew') await renewalPending;
     }
     return route.fulfill({ json: advisory });
   });
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await openMockedProject(page);
@@ -16416,12 +16421,31 @@ test('shows selected Jira advisory conflict, provisional state, and safe actions
   await inspector.getByRole('button', { name: 'Claim Advisory' }).click();
   await expect(inspector).toContainText('Your advisory claim is active');
   expect(writes[0]?.operation_id).toMatch(/^v2:\d{13}:[a-z0-9-]+$/);
+  const refresh = inspector.getByRole('button', { name: 'Refresh' });
+  const refreshNode = await refresh.elementHandle();
+  await expect(refresh).toBeEnabled();
   const renewed = page.waitForResponse(
     (response) => response.url().endsWith('/advisory-claim') && response.request().method() === 'POST',
   );
-  await inspector.getByRole('button', { name: 'Renew Advisory' }).click();
+  try {
+    await inspector.getByRole('button', { name: 'Renew Advisory' }).click();
+    await expect.poll(() => writes.length).toBe(2);
+    await expect(refresh).toBeDisabled();
+    await expect(inspector.getByRole('button', { name: 'Renew Advisory' })).toHaveCount(0);
+    await expect(inspector.getByRole('button', { name: 'Release Advisory' })).toHaveCount(0);
+    expect(await refresh.evaluate((element, original) => element === original, refreshNode)).toBe(true);
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: test.info().outputPath('hs2-7m1net-busy-wide.png'), fullPage: true });
+  } finally {
+    releaseRenewal();
+  }
   await renewed;
   expect(writes[1]?.operation_id).toBe(defined(writes[0]).operation_id);
+  await expect(refresh).toBeEnabled();
+  expect(await refresh.evaluate((element, original) => element === original, refreshNode)).toBe(true);
+  await expect(inspector.getByRole('button', { name: 'Renew Advisory' })).toBeVisible();
+  await expect(inspector.getByRole('button', { name: 'Release Advisory' })).toBeVisible();
+  await refreshNode.dispose();
   advisory = {
     ...advisory,
     projection: {
@@ -16439,10 +16463,12 @@ test('shows selected Jira advisory conflict, provisional state, and safe actions
     automatic_handoff_safe: false,
   };
   const beforeConflictRead = advisoryReads;
-  await inspector.getByRole('button', { name: 'Refresh' }).click();
-  await expect.poll(() => advisoryReads).toBeGreaterThan(beforeConflictRead);
+  await refresh.click();
+  await expect.poll(() => advisoryReads).toBe(beforeConflictRead + 1);
   await expect(inspector).toContainText('Overlapping advisory claims');
   await expect(inspector.getByRole('button', { name: 'Renew Advisory' })).toHaveCount(0);
+  expect(advisoryReads).toBe(beforeConflictRead + 1);
+  expect(writes.map((write) => write.kind.type)).toEqual(['claim', 'renew']);
   advisory = {
     ...advisory,
     provisional: true,
@@ -16454,23 +16480,38 @@ test('shows selected Jira advisory conflict, provisional state, and safe actions
   await expect(inspector).toContainText('The local claim needs review');
   await expect(inspector).toContainText('Automatic handoff is paused');
   await expect(inspector.getByRole('button', { name: 'Renew Advisory' })).toHaveCount(0);
-  await page.screenshot({ path: 'target/visual-captures/hs2-2mzwzt-wide.png', fullPage: true });
+  await waitForSettledMotion(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-7m1net-light-wide.png'), fullPage: true });
   await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
   // The modal reader's notice, or below 1024px the pushed reader's pinned notice (HS2-AZTESX).
   const readerNotice = ticketReader(page).locator('[data-component="advisory-claim-notice"]');
   await page.setViewportSize({ width: 940, height: 844 });
+  await expectPhoneLayoutSettled(page);
+  await expect(page.locator('dialog[data-reader-dialog]')).toHaveCount(0);
   await expect(readerNotice).toContainText('The local claim needs review');
-  await page.screenshot({ path: 'target/visual-captures/hs2-2mzwzt-medium.png', fullPage: true });
+  await waitForSettledMotion(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-7m1net-light-medium.png'), fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 390, height: 844 });
+  await expectPhoneLayoutSettled(page);
   await expect(readerNotice).toContainText('Automatic handoff is paused');
-  await page.screenshot({ path: 'target/visual-captures/hs2-2mzwzt-narrow.png', fullPage: true });
+  await waitForSettledMotion(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-7m1net-dark-narrow.png'), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(phoneReaderViews(page)).toHaveCount(0);
+  await expect(page.locator('dialog[data-reader-dialog]:modal')).toHaveCount(1);
   await expect(inspector).toContainText('The local claim needs review');
+  await expect(readerNotice).toBeVisible();
+  await waitForSettledMotion(page);
   malformed = true;
   await readerNotice.getByRole('button', { name: 'Refresh' }).click();
   await expect(readerNotice).toContainText('Advisory claim state unavailable');
   await expect(readerNotice.getByRole('button', { name: 'Claim Advisory' })).toHaveCount(0);
-  await page.screenshot({ path: 'target/visual-captures/hs2-2mzwzt-unavailable-wide.png', fullPage: true });
+  await waitForSettledMotion(page);
+  await page.screenshot({
+    path: test.info().outputPath('hs2-7m1net-dark-unavailable-returned-wide.png'),
+    fullPage: true,
+  });
 });
 
 test('HS2-315TEM offers a provisional advisory claim only while the provider is typed unreachable', async ({

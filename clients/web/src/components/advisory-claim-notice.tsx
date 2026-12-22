@@ -104,18 +104,34 @@ export function AdvisoryClaimNotice({
         action={
           !loading ? (
             <>
+              {/* HS2-7M1NET: conditional actions must retain their own DOM identity during a write. */}
               {canClaim && (
-                <Button type="button" emphasis="secondary" action={NOTIFICATIONS_AND_LINKS_ACTIONS.advisoryClaim.value}>
+                <Button
+                  type="button"
+                  emphasis="secondary"
+                  action={NOTIFICATIONS_AND_LINKS_ACTIONS.advisoryClaim.value}
+                  rootAttributes={{ 'data-key': 'advisory-claim' }}
+                >
                   Claim Advisory
                 </Button>
               )}
               {canClaimProvisionally && (
-                <Button type="button" emphasis="secondary" action={NOTIFICATIONS_AND_LINKS_ACTIONS.advisoryClaim.value}>
+                <Button
+                  type="button"
+                  emphasis="secondary"
+                  action={NOTIFICATIONS_AND_LINKS_ACTIONS.advisoryClaim.value}
+                  rootAttributes={{ 'data-key': 'advisory-claim-provisional' }}
+                >
                   Claim Provisionally
                 </Button>
               )}
               {canRenew && (
-                <Button type="button" emphasis="secondary" action={NOTIFICATIONS_AND_LINKS_ACTIONS.advisoryRenew.value}>
+                <Button
+                  type="button"
+                  emphasis="secondary"
+                  action={NOTIFICATIONS_AND_LINKS_ACTIONS.advisoryRenew.value}
+                  rootAttributes={{ 'data-key': 'advisory-renew' }}
+                >
                   Renew Advisory
                 </Button>
               )}
@@ -124,6 +140,7 @@ export function AdvisoryClaimNotice({
                   type="button"
                   emphasis="secondary"
                   action={NOTIFICATIONS_AND_LINKS_ACTIONS.advisoryRelease.value}
+                  rootAttributes={{ 'data-key': 'advisory-release' }}
                 >
                   Release Advisory
                 </Button>
@@ -132,6 +149,7 @@ export function AdvisoryClaimNotice({
                 type="button"
                 emphasis="secondary"
                 action={NOTIFICATIONS_AND_LINKS_ACTIONS.advisoryRefresh.value}
+                rootAttributes={{ 'data-key': 'advisory-refresh' }}
                 disabled={busy}
               >
                 Refresh
