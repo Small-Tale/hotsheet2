@@ -887,6 +887,7 @@ impl Coordinator {
                     record(self, state, &existing)?;
                     return Ok(existing);
                 }
+                self.assignment_focus(local_store.as_ref(), &assignment, false)?;
                 Self::dispatch_rules(state, &assignment)?;
                 Self::preference_rules(state, local_store.as_ref(), &assignment)?;
                 ensure_coordination!(@convert
@@ -940,6 +941,52 @@ impl Coordinator {
             Some(store) => store.with_ticket_transaction(reserve),
             None => reserve(),
         }
+    }
+
+    /// Read the current shared scope at the reservation/acceptance boundary.
+    /// The caller holds the selected store transaction when one exists (HS2-T5E0XX).
+    fn assignment_focus(
+        &self,
+        store: Option<&FsStore>,
+        assignment: &Assignment,
+        accept_claimed: bool,
+    ) -> Result<(), CoordinationError> {
+        let focus = StrategyPolicy::settings_for_checkout(&self.project, &self.registry_home)?
+            .milestone_focus();
+        if focus.as_ref().is_ok_and(|focus| !focus.restricted()) {
+            return Ok(());
+        }
+        let store = store
+            .filter(|store| git_connection_id(store) == assignment.ticket.connection_id)
+            .ok_or_else(|| {
+                CoordinationError::Conflict(
+                    "focused milestone membership is unsupported for this source".into(),
+                )
+            })?;
+        let id = assignment
+            .ticket
+            .native_id
+            .parse::<hotsheet_model::Ulid>()
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+        let ticket = store.read_ticket(&id)?;
+        // Workers take an exact ticket claim before acknowledging an offer. If focus
+        // changed after that admission, the same live work is already underway.
+        if accept_claimed
+            && ticket.claimed_by.as_deref() == Some(&assignment.worker)
+            && ticket.status == hotsheet_model::Status::Started
+            && !ops::claim_available(
+                &ticket,
+                &hotsheet_model::Timestamp::from_datetime(time::OffsetDateTime::now_utc()),
+            )
+        {
+            return Ok(());
+        }
+        let focus = focus.map_err(strategy::StrategyPolicyError::from)?;
+        ensure_coordination!(
+            focus.admits(ticket.milestone.as_deref()),
+            CoordinationError::Conflict(format!("{} is outside focused milestones", ticket.slug))
+        );
+        Ok(())
     }
 
     /// A worker's strict filters are enforced at the reservation boundary from a fresh
@@ -1069,67 +1116,83 @@ impl Coordinator {
         phase: Phase,
         handoff: Option<HandoffEvidence>,
     ) -> Result<(), CoordinationError> {
-        self.change_transaction(|state| {
-            let a = state
-                .assignments
-                .get_mut(id)
-                .ok_or_else(|| CoordinationError::Conflict("unknown assignment".into()))?;
-            if a.worker != worker || a.generation != generation {
-                return Err(CoordinationError::Conflict(
-                    "assignment belongs to another session".into(),
-                ));
-            }
-            if phase == a.phase && handoff == a.handoff {
-                return Ok(());
-            }
-            if !matches!(
-                (a.phase, phase),
-                (Phase::Offered, Phase::Accepted)
-                    | (Phase::Accepted, Phase::Handoff)
-                    | (Phase::Offered | Phase::Accepted, Phase::Blocked)
-            ) {
-                return Err(CoordinationError::Conflict(
-                    "invalid worker transition".into(),
-                ));
-            }
-            if phase == Phase::Handoff {
-                match handoff.as_ref() {
-                    Some(HandoffEvidence::Code { commit }) if !valid_full_sha(commit) => {
-                        return Err(CoordinationError::Conflict(
-                            "code handoff requires full verified commit SHA".into(),
-                        ));
-                    }
-                    Some(HandoffEvidence::Code { .. }) => {}
-                    Some(HandoffEvidence::Findings { note_id }) => {
-                        let _ = hotsheet_model::Ulid::from_string(note_id)
-                            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
-                    }
-                    None => {
-                        return Err(CoordinationError::Conflict(
-                            "handoff requires a code commit or findings note".into(),
-                        ));
-                    }
+        let local_store = (phase == Phase::Accepted
+            && self
+                .source
+                .join(hotsheet_ticketing::STORE_METADATA_FILE)
+                .exists())
+        .then(|| FsStore::open_without_maintenance(&self.source))
+        .transpose()?;
+        let transition = || {
+            self.change_transaction(|state| {
+                let a = state
+                    .assignments
+                    .get_mut(id)
+                    .ok_or_else(|| CoordinationError::Conflict("unknown assignment".into()))?;
+                if a.worker != worker || a.generation != generation {
+                    return Err(CoordinationError::Conflict(
+                        "assignment belongs to another session".into(),
+                    ));
                 }
-            } else if handoff.is_some() {
-                return Err(CoordinationError::Conflict(
-                    "evidence is only recorded with handoff".into(),
-                ));
-            }
-            a.commit = match handoff.as_ref() {
-                Some(HandoffEvidence::Code { commit }) => Some(commit.clone()),
-                _ => None,
-            };
-            a.phase = phase;
-            a.handoff = handoff;
-            a.record_transition(
-                phase.into(),
-                time::OffsetDateTime::now_utc(),
-                Role::Worker,
-                worker,
-            )
-            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
-            Ok(())
-        })
+                if phase == a.phase && handoff == a.handoff {
+                    return Ok(());
+                }
+                if !matches!(
+                    (a.phase, phase),
+                    (Phase::Offered, Phase::Accepted)
+                        | (Phase::Accepted, Phase::Handoff)
+                        | (Phase::Offered | Phase::Accepted, Phase::Blocked)
+                ) {
+                    return Err(CoordinationError::Conflict(
+                        "invalid worker transition".into(),
+                    ));
+                }
+                if phase == Phase::Accepted {
+                    self.assignment_focus(local_store.as_ref(), a, true)?;
+                }
+                if phase == Phase::Handoff {
+                    match handoff.as_ref() {
+                        Some(HandoffEvidence::Code { commit }) if !valid_full_sha(commit) => {
+                            return Err(CoordinationError::Conflict(
+                                "code handoff requires full verified commit SHA".into(),
+                            ));
+                        }
+                        Some(HandoffEvidence::Code { .. }) => {}
+                        Some(HandoffEvidence::Findings { note_id }) => {
+                            let _ = hotsheet_model::Ulid::from_string(note_id)
+                                .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+                        }
+                        None => {
+                            return Err(CoordinationError::Conflict(
+                                "handoff requires a code commit or findings note".into(),
+                            ));
+                        }
+                    }
+                } else if handoff.is_some() {
+                    return Err(CoordinationError::Conflict(
+                        "evidence is only recorded with handoff".into(),
+                    ));
+                }
+                a.commit = match handoff.as_ref() {
+                    Some(HandoffEvidence::Code { commit }) => Some(commit.clone()),
+                    _ => None,
+                };
+                a.phase = phase;
+                a.handoff = handoff;
+                a.record_transition(
+                    phase.into(),
+                    time::OffsetDateTime::now_utc(),
+                    Role::Worker,
+                    worker,
+                )
+                .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+                Ok(())
+            })
+        };
+        match &local_store {
+            Some(store) => store.with_ticket_transaction(transition),
+            None => transition(),
+        }
     }
 
     pub fn mark(
@@ -1457,6 +1520,11 @@ impl Coordinator {
             return Err(CoordinationError::Conflict(
                 "additional enabled ticket sources are not covered by the local queue adapter"
                     .into(),
+            ));
+        }
+        if reason == "drained" && snapshot.excluded_queue_count > 0 {
+            return Err(CoordinationError::Conflict(
+                "Up Next contains work outside focused milestones".into(),
             ));
         }
         if let Some(queue) = &snapshot.local_queue {

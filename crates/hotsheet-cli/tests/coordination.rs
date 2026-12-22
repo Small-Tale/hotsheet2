@@ -1304,3 +1304,73 @@ fn hs2_cp6gwa_next_without_flags_re_registers_with_cli_defaults() {
 fn machine_providers(f: &Fixture) -> hotsheet_ticketing::ProviderConfigRegistry {
     hotsheet_ticketing::ProviderConfigRegistry::for_store_in(&f.home(), f.store.root()).unwrap()
 }
+
+#[test]
+fn hs2_t5e0xx_shared_focus_change_wakes_real_cli_with_no_ticket_change() {
+    let f = Fixture::new();
+    let registry = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(&f.project);
+    let beta = registry.create("Beta", None, None).unwrap();
+    let settings = hotsheet_ticketing::Settings::for_project(&f.project);
+    let initial = f.run(&[
+        "register",
+        "--role",
+        "integrator",
+        "--id",
+        "integrator",
+        "--session",
+        "root",
+    ]);
+    assert!(initial.local_queue.as_ref().unwrap().is_empty());
+    assert!(initial.focused_milestones.is_empty());
+    let mut waiting = f.waiting(&[
+        "next",
+        "--role",
+        "integrator",
+        "--id",
+        "integrator",
+        "--session",
+        "root",
+        "--after",
+        &initial.cursor,
+    ]);
+    settings
+        .set(
+            hotsheet_ticketing::settings::FOCUSED_MILESTONES_SETTING,
+            serde_json::json!([beta.id]),
+            hotsheet_ticketing::Scope::Shared,
+        )
+        .unwrap();
+    let selected = waiting.result();
+    assert_eq!(selected.focused_milestones, vec![beta.id]);
+    assert!(selected.local_queue.as_ref().unwrap().is_empty());
+    assert_ne!(selected.cursor, initial.cursor);
+    let excluded = f.ticket();
+    let status = f.run(&["status"]);
+    assert_eq!(status.excluded_queue_count, 1);
+    assert!(status.local_queue.unwrap().is_empty());
+    assert_eq!(
+        f.store.read_ticket(&excluded.id).unwrap().status,
+        hotsheet_model::Status::NotStarted
+    );
+    let mut waiting = f.waiting(&[
+        "next",
+        "--role",
+        "integrator",
+        "--id",
+        "integrator",
+        "--session",
+        "root",
+        "--after",
+        &status.cursor,
+    ]);
+    settings
+        .set(
+            hotsheet_ticketing::settings::FOCUSED_MILESTONES_SETTING,
+            serde_json::json!([]),
+            hotsheet_ticketing::Scope::Shared,
+        )
+        .unwrap();
+    let cleared = waiting.result();
+    assert_eq!(cleared.excluded_queue_count, 0);
+    assert_eq!(cleared.local_queue.unwrap()[0].slug, excluded.slug);
+}

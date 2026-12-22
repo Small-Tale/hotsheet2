@@ -128,6 +128,7 @@ impl World {
                 ),
                 TicketFacts {
                     observed: Some(TicketSeen {
+                        work_focus_admitted: None,
                         at_ms: seen.at_ms,
                         exists: true,
                         status: member.status.clone(),
@@ -173,6 +174,7 @@ impl World {
             ticket_key(target),
             TicketFacts {
                 observed: Some(TicketSeen {
+                    work_focus_admitted: None,
                     at_ms: 10,
                     exists: true,
                     status: status.into(),

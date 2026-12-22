@@ -109,6 +109,7 @@ pub(crate) async fn get_checkout_settings(
 enum Before {
     None,
     TimeZone(Option<String>),
+    WorkFocus(Option<Vec<String>>),
     MilestoneThresholds(RollupThresholds),
     Automation,
 }
@@ -119,6 +120,15 @@ fn before_write(
     settings: &Settings,
     key: &str,
 ) -> Before {
+    if key == hotsheet_ticketing::settings::FOCUSED_MILESTONES_SETTING {
+        state.watch_checkout_repository(checkout);
+        return Before::WorkFocus(
+            settings
+                .milestone_focus()
+                .ok()
+                .map(|focus| focus.ids().to_vec()),
+        );
+    }
     if key == project_time_zone::TIME_ZONE_SETTING {
         // As the time-zone route: a baseline before the change, even when no UI opened it.
         state.watch_checkout_repository(checkout);
@@ -164,6 +174,13 @@ fn after_write(
                 .map_err(settings_error)?
                 .name;
             before.as_deref() != Some(after.as_str())
+        }
+        Before::WorkFocus(before) => {
+            before
+                != settings
+                    .milestone_focus()
+                    .ok()
+                    .map(|focus| focus.ids().to_vec())
         }
         Before::MilestoneThresholds(before) => {
             before != settings.milestone_rollup_thresholds().unwrap_or_default()

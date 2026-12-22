@@ -1356,7 +1356,15 @@ async fn try_command_providers(
         );
         let worker = hotsheet_aitools::session_worker_id(&provider.tool, &connection_id);
         let now = crate::now();
-        let claim = match ops::claim_with_options(
+        let focus = if target.keep_status {
+            Default::default()
+        } else {
+            match target.settings.milestone_focus() {
+                Ok(focus) => focus,
+                Err(_) => return DeliveryFailure::stop("milestone_focus_unavailable"),
+            }
+        };
+        let claim = match ops::claim_with_options_in_focus(
             &entry.store,
             &ticket.id,
             &now,
@@ -1380,6 +1388,7 @@ async fn try_command_providers(
                 id: Some(command_claim_actor_id(target.occurrence_date.is_some()).into()),
                 on_behalf_of: None,
             }),
+            &focus,
         ) {
             Ok(ticket) => {
                 state.changed_in(&entry, "claimed", &ticket);
@@ -1393,6 +1402,12 @@ async fn try_command_providers(
                     store: source.clone(),
                     store_instance: entry.instance_id.clone(),
                 }
+            }
+            Err(ops::OpError::ClaimUnavailable {
+                reason: "outside focused milestones",
+                ..
+            }) => {
+                return DeliveryFailure::stop("outside_focused_milestones");
             }
             Err(ops::OpError::WrongWorker { .. } | ops::OpError::ClaimUnavailable { .. }) => {
                 return if fenced {
@@ -4642,6 +4657,77 @@ mod tests {
         .expect("the rule turn ends")
         .unwrap();
         store.read_ticket(&ticket.id).unwrap()
+    }
+
+    #[tokio::test]
+    async fn hs2_t5e0xx_ai_command_admission_is_focused_but_intake_still_runs() {
+        let (root, state, checkout, settings, store) = fixture();
+        let registry = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(
+            &root.path().join("project"),
+        );
+        let beta = registry.create("Beta", None, None).unwrap();
+        settings
+            .set(
+                hotsheet_ticketing::settings::FOCUSED_MILESTONES_SETTING,
+                json!([beta.id]),
+                Scope::Shared,
+            )
+            .unwrap();
+        set_command_action(&settings, Some("new_ai_session"));
+        let backend = ScheduledFakeDrive::default();
+        let state = with_scheduled_backend(state, backend.clone());
+        let router = crate::app(state.clone());
+        let (status, manual) = send_json(
+            &router,
+            "POST",
+            &format!("/checkouts/{checkout}/commands/daily-summary/ai-run"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{manual}");
+        assert_eq!(manual["delivery"], "failed");
+        assert_eq!(manual["reason"], "outside_focused_milestones");
+        let manual_ticket = ops::query(&store, &TicketQuery::default())
+            .unwrap()
+            .remove(0);
+        assert!(manual_ticket.claimed_by.is_none());
+        assert_eq!(manual_ticket.status, hotsheet_model::Status::NotStarted);
+        // A finished prior command is required before the next scheduled occurrence
+        // can create a distinct ticket under the existing open-ticket deduplication rule.
+        ops::update(
+            &store,
+            &manual_ticket.id,
+            crate::now(),
+            ops::TicketPatch {
+                status: Some(hotsheet_model::Status::Completed),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        due_ticket(&state, &checkout, &settings, ScheduleAction::NewAiSession);
+        deliver_pending(&state, &checkout).await.unwrap();
+        let occurrence = records(&settings).unwrap()[0].history[0].clone();
+        assert_eq!(occurrence.outcome, OccurrenceOutcome::DeliveryFailed);
+        assert_eq!(
+            occurrence.delivery_failure.unwrap().reason,
+            "outside_focused_milestones"
+        );
+        assert!(backend.preparations.lock().unwrap().is_empty());
+        let scheduled = ops::query(
+            &store,
+            &TicketQuery {
+                open_only: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(scheduled.len(), 1);
+        assert!(scheduled[0].claimed_by.is_none());
+        assert_eq!(scheduled[0].status, hotsheet_model::Status::NotStarted);
+        let intake = run_rule_session(&state, &checkout, &store).await;
+        assert_eq!(intake.status, hotsheet_model::Status::NotStarted);
+        assert!(intake.claimed_by.is_none());
+        assert_eq!(backend.preparations.lock().unwrap().len(), 1);
     }
 
     /// HS2-0AK8SE: a milestone rule's background session holds no work claim while its turn

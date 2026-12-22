@@ -1827,7 +1827,7 @@ UX review (HS2-JVSFES); CLI messaging, Drive-to-session routing, and the transpo
 > `crates/hotsheet-aitools/src/launch_safety.rs` and `docs/04` §4.4.
 >
 > **`hotsheet-cli work` is the headless loop (HS2-118)** built on this: it drives one
-> safe turn at a time — each turn takes the top Up Next ticket — until the queue drains,
+> safe turn at a time — each turn takes the top eligible Up Next ticket under the shared milestone focus — until the queue drains,
 > a `--max` cap, or a thrash stall (`--max-stall` turns with no queue change). It's the
 > north-star bootstrap step (HS2 driving its own dev). Cross-turn session resume (one
 > persistent instance rather than a fresh process per turn) is **HS2-3C1XK3**.

@@ -243,6 +243,7 @@ mod merge_tests {
     fn read(at_ms: u64, due: Option<TicketDue>) -> TicketFacts {
         TicketFacts {
             observed: Some(TicketSeen {
+                work_focus_admitted: None,
                 at_ms,
                 exists: true,
                 status: "not_started".into(),

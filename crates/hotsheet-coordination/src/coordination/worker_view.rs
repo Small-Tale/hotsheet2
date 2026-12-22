@@ -879,6 +879,8 @@ mod tests {
             live_dispatcher: false,
             dispatch_blockers: Vec::new(),
             local_queue: Some(Vec::new()),
+            focused_milestones: Vec::new(),
+            excluded_queue_count: 0,
             queue_support: "selected_local_source_only".into(),
             uncovered_sources: vec!["external-b".into()],
             coverage_gaps: Vec::new(),

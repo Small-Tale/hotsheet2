@@ -270,6 +270,7 @@ impl Machine {
 fn read(status: &str) -> TicketUpdate {
     TicketUpdate {
         observed: Some(TicketSeen {
+            work_focus_admitted: None,
             at_ms: 5,
             exists: true,
             status: status.into(),

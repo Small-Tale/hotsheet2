@@ -3496,7 +3496,18 @@ cancelling reduces activity and asks no one (HS2-YFPZFP, §26.24).
 
 Milestones and wider cross-project planning stay with their own tickets: the
 milestone model (HS2-8T71YW, HS2-A820C1, HS2-PX50E8, HS2-6E0H3X), cross-project
-planning (HS2-HX5MH3) and aggregate views (HS2-42B2FD). A milestone as a prerequisite
+planning (HS2-HX5MH3) and aggregate views (HS2-42B2FD).
+
+Shared milestone focus also controls target work admission (HS2-T5E0XX;
+[38](38-milestones.md)). Target ticket reads and list rows report `work_focus_admitted`
+from the hosting project's current setting. Automatic planners exclude new steps for
+outside-focus tickets; readiness and dispatch refuse them, even with a readiness override.
+A focused step can still depend on an excluded ticket, holding readiness until that
+prerequisite is satisfied or the maintainer changes its milestone or focus. Existing
+admitted runs and handoffs may finish. The target performs a fresh claim check; settings
+change events refresh the plan's observations.
+
+A milestone as a prerequisite
 kind is HS2-2CR7H3, and the card inspector's Plan section shows a step's place in the plan (§26.31, HS2-15G5T4).
 
 ## 26.16 Orchestrator-owned sessions (HS2-GDJXGZ)

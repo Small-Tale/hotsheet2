@@ -426,6 +426,8 @@ pub struct TicketSeen {
     /// host); a read of a ticket without a date has one with no date in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due: Option<super::TicketDue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_focus_admitted: Option<bool>,
 }
 
 /// The last confirmed state of one target ticket and whether it can still be trusted.
@@ -456,6 +458,8 @@ impl TicketFacts {
                     newer.opted_out = newer.opted_out.or(older.opted_out);
                     newer.slug = newer.slug.or(older.slug);
                     newer.due = newer.due.or(older.due);
+                    newer.work_focus_admitted =
+                        newer.work_focus_admitted.or(older.work_focus_admitted);
                 }
                 Some(newer)
             }
@@ -661,6 +665,8 @@ pub enum ReadinessError {
     /// HS2-JSF985: the policies allow provisional work, and the provisional rule
     /// refuses this step. `readiness show` names the reason.
     ProvisionalRefused,
+    /// The hosting checkout excluded this ticket from its shared work focus.
+    OutsideFocusedMilestones,
     /// HS2-JSF985: the step has no provisional work that could be reopened.
     NotProvisional,
     /// HS2-HCW7MD: Propose Plan found no declared project to plan work in.
@@ -697,6 +703,7 @@ impl ReadinessError {
             Self::Provisional => "readiness_provisional",
             Self::OverrideDenied => "readiness_override_denied",
             Self::ProvisionalRefused => "readiness_provisional_refused",
+            Self::OutsideFocusedMilestones => "outside_focused_milestones",
             Self::NotProvisional => "readiness_not_provisional",
             Self::NoTargets => "plan_no_targets",
             Self::NoGoals => "plan_no_goals",
@@ -1078,6 +1085,11 @@ pub fn evaluate_plan(steps: &[PlanStep], facts: &PlanFacts) -> Vec<StepReadiness
                 Ok(seen) if !seen.exists => {
                     answer.level = ReadinessLevel::Blocked;
                     answer.reasons.push(own("target_ticket_missing"));
+                    return answer;
+                }
+                Ok(seen) if seen.work_focus_admitted == Some(false) => {
+                    answer.level = ReadinessLevel::Blocked;
+                    answer.reasons.push(own("outside_focused_milestones"));
                     return answer;
                 }
                 Ok(_) => {}

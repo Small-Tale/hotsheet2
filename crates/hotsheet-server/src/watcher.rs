@@ -1447,6 +1447,7 @@ impl AutomationSettingsSnapshot {
 struct MilestoneSettingsSnapshot {
     zone: Option<String>,
     thresholds: RollupThresholds,
+    work_focus: Option<Vec<String>>,
 }
 
 impl MilestoneSettingsSnapshot {
@@ -1458,6 +1459,19 @@ impl MilestoneSettingsSnapshot {
             zone: Some(time_zone_from_value(shared.get(TIME_ZONE_SETTING)).name),
             thresholds: milestone_rollup_thresholds_from_value(shared.remove(THRESHOLDS_SETTING))
                 .unwrap_or_default(),
+            // Read from the same shared snapshot as the other milestone settings.
+            // Registry changes already have their own event (HS2-T5E0XX).
+            work_focus: shared
+                .remove(hotsheet_ticketing::settings::FOCUSED_MILESTONES_SETTING)
+                .map_or(Some(Vec::new()), |value| {
+                    serde_json::from_value::<Vec<String>>(value).ok()
+                })
+                .map(|mut ids| {
+                    // Duplicates are invalid, so retain them to wake followers when an
+                    // edited settings file changes a valid selection into an invalid one.
+                    ids.sort();
+                    ids
+                }),
         }
     }
 }
@@ -3333,6 +3347,65 @@ mod watcher_tests {
         assert_eq!(second.kind, super::MILESTONES_CHANGE_KIND);
         assert_eq!(second.cursor, first.cursor.map(|cursor| cursor + 1));
         replace(json!({"time_zone": "Europe/Berlin"}));
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn hs2_t5e0xx_shared_focus_emits_one_milestone_settings_event_per_change() {
+        use hotsheet_ticketing::{
+            Scope, milestones::MilestoneRegistry, settings::FOCUSED_MILESTONES_SETTING,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let checkout =
+            hotsheet_ticketing::checkouts::CheckoutRegistry::new(dir.path().join("checkouts.json"))
+                .register(dir.path(), None, None, Vec::new())
+                .unwrap();
+        let settings = checkout.settings();
+        let registry = MilestoneRegistry::for_checkout(dir.path());
+        let beta = registry.create("Beta", None, None).unwrap();
+        let future = registry.create("Future", None, None).unwrap();
+        let (events, mut receiver) = tokio::sync::broadcast::channel(16);
+        let observation = super::CheckoutMilestoneSettingsWatch::new(
+            &checkout,
+            events,
+            Arc::new(Mutex::new(EventLog::default())),
+        );
+        let write = |ids: &[&str]| {
+            settings
+                .set(
+                    FOCUSED_MILESTONES_SETTING,
+                    serde_json::json!(ids),
+                    Scope::Shared,
+                )
+                .unwrap();
+            observation.refresh();
+        };
+        write(&[]);
+        assert!(receiver.try_recv().is_err());
+        write(&[&beta.id, &future.id]);
+        let first = receiver.try_recv().unwrap();
+        assert_eq!(first.kind, super::MILESTONES_CHANGE_KIND);
+        write(&[&future.id, &beta.id]);
+        assert!(receiver.try_recv().is_err());
+        write(&[&beta.id]);
+        let second = receiver.try_recv().unwrap();
+        assert_eq!(second.kind, super::MILESTONES_CHANGE_KIND);
+        assert_eq!(second.cursor, first.cursor.map(|cursor| cursor + 1));
+        let invalid = serde_json::json!({(FOCUSED_MILESTONES_SETTING):[&beta.id,&beta.id]});
+        settings
+            .replace_scope(Scope::Shared, invalid.as_object().unwrap())
+            .unwrap();
+        assert!(settings.milestone_focus().is_err());
+        observation.refresh();
+        assert_eq!(
+            receiver.try_recv().unwrap().kind,
+            super::MILESTONES_CHANGE_KIND
+        );
+        write(&[]);
+        assert_eq!(
+            receiver.try_recv().unwrap().kind,
+            super::MILESTONES_CHANGE_KIND
+        );
         assert!(receiver.try_recv().is_err());
     }
 

@@ -385,6 +385,7 @@ pub(super) struct QueueFacts<'a> {
     /// HS2-X6FB9V: slugs whose red CI gate holds provisional work back
     /// (`repair_first`); they are offered before every other ready ticket.
     pub urgent: &'a std::collections::BTreeSet<String>,
+    pub focus: &'a hotsheet_ticketing::settings::MilestoneFocus,
 }
 
 impl QueueFacts<'_> {
@@ -446,7 +447,10 @@ impl QueueFacts<'_> {
         preferences: &WorkerPreferences,
     ) -> Vec<RefusalReason> {
         let mut reasons = Vec::new();
-        if !ticket.up_next || !ops::auto_selectable(ticket) {
+        if !ticket.up_next
+            || !ops::auto_selectable(ticket)
+            || !self.focus.admits(ticket.milestone.as_deref())
+        {
             reasons.push(RefusalReason::NotReady);
         }
         let reference = self.reference(ticket);

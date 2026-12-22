@@ -238,6 +238,7 @@ pub(super) struct GuardedDispatch<'a> {
     pub(super) target: &'a RunTarget,
     /// The target ticket as just read for this dispatch.
     pub(super) found: &'a Value,
+    pub(super) work_focus_admitted: Option<bool>,
     pub(super) operation_id: &'a str,
     pub(super) override_readiness: bool,
 }
@@ -248,10 +249,12 @@ pub(super) struct GuardedDispatch<'a> {
 fn seen(
     ticket: &Value,
     due: Option<hotsheet_ticketing::orchestration::TicketDue>,
+    work_focus_admitted: Option<bool>,
     now_ms: u64,
     opt_out_tag: Option<&str>,
 ) -> TicketSeen {
     TicketSeen {
+        work_focus_admitted,
         due,
         // HS2-JSF985: read only while the policy opts in to provisional work, so a
         // plan written without the opt-in is what it always was. A ticket without
@@ -444,6 +447,7 @@ impl OrchestrationRuntime {
                         },
                         TicketFacts {
                             observed: Some(TicketSeen {
+                                work_focus_admitted: None,
                                 at_ms: seen.at_ms,
                                 exists: true,
                                 status: member.status.clone(),
@@ -494,6 +498,7 @@ impl OrchestrationRuntime {
                 // §26.9: a run's last confirmed observation and whether it is stale.
                 known = known.merge(TicketFacts {
                     observed: run.observed.as_ref().map(|observed| TicketSeen {
+                        work_focus_admitted: None,
                         at_ms: observed.at_ms,
                         exists: true,
                         status: observed.status.clone(),
@@ -937,6 +942,7 @@ impl OrchestrationRuntime {
                     seen(
                         found,
                         hosted.due.clone(),
+                        hosted.work_focus_admitted,
                         tx.clock.now_ms(),
                         opt_out_tag.as_deref(),
                     ),
@@ -979,6 +985,17 @@ impl OrchestrationRuntime {
             let mut read_milestones = milestones.iter().map(|(key, _)| key.clone());
             let mut canonical = read.iter().map(|(target, _)| target.clone());
             let target = canonical.next().ok_or(OrchestrationError::Corrupt)?;
+            if read
+                .first()
+                .is_some_and(|(_, seen)| seen.work_focus_admitted == Some(false))
+                && !actor
+                    .is_some_and(|actor| actor.role == hotsheet_ticketing::actor::ActorRole::Human)
+                && plan.find_target(owner_id, &target)?.is_none()
+            {
+                return Err(OrchestrationError::Readiness(
+                    ReadinessError::OutsideFocusedMilestones,
+                ));
+            }
             let prerequisites = request
                 .prerequisites
                 .iter()
@@ -1311,10 +1328,12 @@ impl OrchestrationRuntime {
                                 Some(found) => seen(
                                     &found.ticket,
                                     found.due,
+                                    found.work_focus_admitted,
                                     tx.clock.now_ms(),
                                     opt_out_tag.as_deref(),
                                 ),
                                 None => TicketSeen {
+                                    work_focus_admitted: None,
                                     at_ms: tx.clock.now_ms(),
                                     exists: false,
                                     status: String::new(),
@@ -1477,6 +1496,7 @@ impl OrchestrationRuntime {
         let GuardedDispatch {
             target,
             found,
+            work_focus_admitted,
             operation_id,
             override_readiness,
         } = *dispatch;
@@ -1502,6 +1522,7 @@ impl OrchestrationRuntime {
                 observed: Some(seen(
                     found,
                     None,
+                    work_focus_admitted,
                     now_ms,
                     self.opt_out_tag(owner_id).as_deref(),
                 )),

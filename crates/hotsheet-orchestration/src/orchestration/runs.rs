@@ -11,10 +11,10 @@ use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::DenialReason;
 use hotsheet_ticketing::orchestration::{
-    DispatchMode, NewRun, Run, RunControl, RunError, RunEvent, RunEventEntry, RunEventJournal,
-    RunEventKind, RunEventPage, RunEventSource, RunObservation, RunOperationGuard, RunRegistry,
-    RunState, RunTarget, RunTicket, RunUnreachable, RunUpdate, TargetAction, TargetFacts,
-    TargetOpError, align,
+    DispatchMode, NewRun, ReadinessError, Run, RunControl, RunError, RunEvent, RunEventEntry,
+    RunEventJournal, RunEventKind, RunEventPage, RunEventSource, RunObservation, RunOperationGuard,
+    RunRegistry, RunState, RunTarget, RunTicket, RunUnreachable, RunUpdate, TargetAction,
+    TargetFacts, TargetOpError, align,
 };
 use hotsheet_ticketing::{ApiTicket, FsStore, OpError, ops};
 use serde::{Deserialize, Serialize};
@@ -215,6 +215,7 @@ impl OrchestrationRuntime {
                 .map_err(|_| OrchestrationError::Corrupt)?,
             created: false,
             due: None,
+            work_focus_admitted: None,
         })
     }
 
@@ -229,7 +230,12 @@ impl OrchestrationRuntime {
         let minutes = lease(request.lease_minutes)?;
         let (store, id) = self.hosted_claim_store(checkout_id, &request)?;
         let now = timestamp(tx);
-        let ticket = ops::claim_with_eta(
+        let focus = self
+            .owner(checkout_id)?
+            .settings()
+            .milestone_focus()
+            .map_err(|_| OrchestrationError::Readiness(ReadinessError::OutsideFocusedMilestones))?;
+        let ticket = ops::claim_with_options_in_focus(
             &store,
             &id,
             &now,
@@ -237,6 +243,9 @@ impl OrchestrationRuntime {
             &request.worker,
             request.label.clone(),
             None,
+            ops::ClaimStart::Start,
+            None,
+            &focus,
         )
         .map_err(claim_error)?;
         Self::hosted_claim_reply(&ticket, &request.connection_id)
@@ -658,6 +667,19 @@ impl OrchestrationRuntime {
             let admission = self
                 .runs()
                 .admission_lock(owner_id, &sites.ticket_key(&run_target))?;
+            // A work focus is an admission policy, including unplanned and explicitly
+            // overridden steps. Replaying an existing operation keeps its recorded run.
+            if seen.work_focus_admitted == Some(false)
+                && !self
+                    .runs()
+                    .list(owner_id, false)?
+                    .iter()
+                    .any(|run| run.operation_id == request.operation_id)
+            {
+                return Err(OrchestrationError::Readiness(
+                    ReadinessError::OutsideFocusedMilestones,
+                ));
+            }
             // HS2-42TARA: planned work starts only when it is ready, or when a person
             // overrides that for this exact operation.
             ahead = self.readiness_guard(
@@ -665,6 +687,7 @@ impl OrchestrationRuntime {
                 &super::readiness::GuardedDispatch {
                     target: &run_target,
                     found: &seen.ticket,
+                    work_focus_admitted: seen.work_focus_admitted,
                     operation_id: &request.operation_id,
                     override_readiness: request.override_readiness,
                 },

@@ -1495,3 +1495,172 @@ fn hs2_jxqjkr_reobserves_between_notices_after_worker_reregistration() {
         second.slug
     );
 }
+
+#[test]
+fn hs2_t5e0xx_focus_narrows_queue_preferences_and_atomic_reservation() {
+    let (_root, c) = fixture();
+    let registry = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(&c.project);
+    let beta = registry.create("Beta", None, None).unwrap();
+    let later = registry.create("Later", None, None).unwrap();
+    let settings = hotsheet_ticketing::Settings::for_project(&c.project);
+    let select = |ids: &[&str]| {
+        settings
+            .set(
+                hotsheet_ticketing::settings::FOCUSED_MILESTONES_SETTING,
+                serde_json::json!(ids),
+                hotsheet_ticketing::Scope::Shared,
+            )
+            .unwrap();
+    };
+    let tickets = Tickets::new(&c);
+    let inside = tickets.create("Beta task", "bug", Priority::Default, &["glance"]);
+    let outside = tickets.create("Future task", "bug", Priority::Highest, &["glance"]);
+    let unknown = tickets.create("Unassigned", "bug", Priority::High, &["glance"]);
+    tickets.edit(&inside, |ticket| ticket.milestone = Some(beta.id.clone()));
+    tickets.edit(&outside, |ticket| ticket.milestone = Some(later.id.clone()));
+    register(&c, Role::Integrator, "integrator", "generation-1", NOW);
+    register_worker(
+        &c,
+        "worker",
+        "generation-1",
+        NOW,
+        PreferenceRequest::replace(stated(&[], &["tag:glance"], &[], None), true),
+    )
+    .unwrap();
+    let unrestricted = c.snapshot(NOW).unwrap();
+    assert_eq!(unrestricted.local_queue.as_ref().unwrap().len(), 3);
+    select(&[&beta.id, &later.id]);
+    let multiple = c.snapshot(NOW).unwrap();
+    assert_eq!(multiple.excluded_queue_count, 1);
+    assert_eq!(multiple.local_queue.as_ref().unwrap().len(), 2);
+    assert_ne!(multiple.cursor, unrestricted.cursor);
+    select(&[&beta.id]);
+    let focused = c.snapshot(NOW).unwrap();
+    assert_eq!(focused.focused_milestones, vec![beta.id.clone()]);
+    assert_eq!(focused.excluded_queue_count, 2);
+    assert_eq!(
+        slugs(&focused.worker_matches["worker"]),
+        vec![inside.slug.clone()]
+    );
+    assert_eq!(focused.local_queue.as_ref().unwrap()[0].slug, inside.slug);
+    assert!(focused.unmatched_tickets.is_empty());
+    assert_ne!(focused.cursor, multiple.cursor);
+    for ticket in [&outside, &unknown] {
+        let error = c
+            .assign(
+                "integrator",
+                "generation-1",
+                NOW,
+                tickets.assignment("excluded", "worker", ticket),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("outside focused milestones"));
+    }
+    let mut unsupported = tickets.assignment("unsupported", "worker", &inside);
+    unsupported.ticket.connection_id = "unsupported-source".into();
+    assert!(
+        c.assign("integrator", "generation-1", NOW, unsupported)
+            .unwrap_err()
+            .to_string()
+            .contains("membership is unsupported")
+    );
+    let offer = tickets.assignment("offer", "worker", &inside);
+    c.assign("integrator", "generation-1", NOW, offer.clone())
+        .unwrap();
+    select(&[&later.id]);
+    // Replaying a durable reservation is safe, but accepting it is a new work start.
+    c.assign("integrator", "generation-1", NOW, offer).unwrap();
+    assert!(
+        c.worker_transition("worker", "generation-1", "offer", Phase::Accepted, None)
+            .unwrap_err()
+            .to_string()
+            .contains("outside focused milestones")
+    );
+    assert_eq!(
+        c.state().unwrap().assignments["offer"].phase,
+        Phase::Offered
+    );
+    select(&[&beta.id]);
+    let at = Timestamp::from_datetime(time::OffsetDateTime::now_utc());
+    ops::claim(
+        &tickets.store,
+        &inside.id,
+        &at,
+        at.plus_minutes(30),
+        "worker",
+        None,
+    )
+    .unwrap();
+    select(&[&later.id]);
+    assert!(
+        c.snapshot(time::OffsetDateTime::now_utc().unix_timestamp())
+            .unwrap()
+            .live_claims
+            .iter()
+            .any(|claim| claim.worker == "worker")
+    );
+    // The worker skill claims first, then acknowledges the offer. The admission
+    // already made under beta focus remains valid after the setting changes.
+    c.worker_transition("worker", "generation-1", "offer", Phase::Accepted, None)
+        .unwrap();
+    c.worker_transition("worker", "generation-1", "offer", Phase::Accepted, None)
+        .unwrap();
+    c.worker_transition(
+        "worker",
+        "generation-1",
+        "offer",
+        Phase::Handoff,
+        Some(SHA.into()),
+    )
+    .unwrap();
+    assert_eq!(
+        c.state().unwrap().assignments["offer"].phase,
+        Phase::Handoff
+    );
+    select(&[]);
+    assert_eq!(c.snapshot(NOW).unwrap().local_queue.unwrap().len(), 3);
+}
+
+#[test]
+fn hs2_t5e0xx_empty_focused_queue_is_not_a_drained_project() {
+    let (_root, c) = fixture();
+    let settings = hotsheet_ticketing::Settings::for_project(&c.project);
+    let selected = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(&c.project)
+        .create("Beta", None, None)
+        .unwrap();
+    let tickets = Tickets::new(&c);
+    let excluded = tickets.create("Excluded", "bug", Priority::Highest, &[]);
+    register(&c, Role::Integrator, "integrator", "generation-1", NOW);
+    settings
+        .set(
+            hotsheet_ticketing::settings::FOCUSED_MILESTONES_SETTING,
+            serde_json::json!([selected.id]),
+            hotsheet_ticketing::Scope::Shared,
+        )
+        .unwrap();
+    let snapshot = c.snapshot(NOW).unwrap();
+    assert!(snapshot.local_queue.unwrap().is_empty());
+    assert_eq!(snapshot.excluded_queue_count, 1);
+    assert!(
+        c.finish("integrator", "generation-1", NOW, "drained")
+            .unwrap_err()
+            .to_string()
+            .contains("outside focused milestones")
+    );
+    tickets.edit(&excluded, |ticket| {
+        ticket.status = hotsheet_model::Status::Started;
+        ticket.started_phase = Some(hotsheet_model::StartedPhase::FinalTesting);
+    });
+    let snapshot = c.snapshot(NOW).unwrap();
+    assert_eq!(snapshot.excluded_queue_count, 1);
+    assert_eq!(
+        snapshot.local_queue.unwrap()[0].phase,
+        Some(hotsheet_model::StartedPhase::FinalTesting)
+    );
+    assert!(
+        c.finish("integrator", "generation-1", NOW, "blocked")
+            .unwrap_err()
+            .to_string()
+            .contains("CI remains in flight")
+    );
+}

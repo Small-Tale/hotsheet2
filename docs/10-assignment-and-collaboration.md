@@ -179,7 +179,10 @@ distributed/team case:
   and to every source of a checkout queue, so a ticket reassigned away is never
   claimed. Without an assignment filter claim-next takes every otherwise eligible ticket.
   The project's shared milestone focus also applies to work admission (HS2-P3JFZW,
-  [38](38-milestones.md)). **My team**
+  HS2-T5E0XX, [38](38-milestones.md)). Dispatchers use the focused queue and explicit
+  excluded count, recheck the current focus at reservation, and identify prerequisites
+  outside scope. Workers recheck on accepting an offered assignment; an existing accepted
+  handoff can finish after the selection changes. **My team**
   is not built: the roster has no team concept yet (HS2-N9A7BH).
 - **A human assignment is not a lease.** It does not block a machine worker or
   expire; it's a durable "this person owns the outcome." The write-conflict guard

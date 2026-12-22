@@ -112,6 +112,7 @@ fn ticket_authority<'a>(
 impl MemberAuthority<'_> {
     fn seen(&self, opt_out_tag: &str, observed_at: u64, slug: Option<String>) -> TicketSeen {
         TicketSeen {
+            work_focus_admitted: None,
             at_ms: observed_at,
             exists: true,
             status: self.status.into(),
@@ -283,14 +284,11 @@ impl OrchestrationRuntime {
         opt_out_tag: &str,
         tx: &mut Transaction<'_>,
     ) -> Result<TicketSeen, OrchestrationError> {
-        let payload = self.read_authorized(authorized, target, tx)?;
-        Ok(
-            ticket_authority(&payload, &target.connection_id, &target.native_id)?.seen(
-                opt_out_tag,
-                tx.clock.now_ms(),
-                None,
-            ),
-        )
+        let hosted = self.read_authorized_hosted(authorized, target, tx)?;
+        let mut seen = ticket_authority(&hosted.ticket, &target.connection_id, &target.native_id)?
+            .seen(opt_out_tag, tx.clock.now_ms(), None);
+        seen.work_focus_admitted = hosted.work_focus_admitted;
+        Ok(seen)
     }
 
     /// HS2-VPD0ZV: read current member tags through the same gate as the registry.
@@ -330,14 +328,15 @@ impl OrchestrationRuntime {
                 connection_id: member.connection_id.clone(),
                 native_id: member.native_id.clone(),
             };
-            let payload = self.read_authorized(authorized, &target, tx)?;
-            let seen = member_authority(
-                &payload,
+            let hosted = self.read_authorized_hosted(authorized, &target, tx)?;
+            let mut seen = member_authority(
+                &hosted.ticket,
                 member,
                 milestone_id,
                 opt_out_tag,
                 tx.clock.now_ms(),
             )?;
+            seen.work_focus_admitted = hosted.work_focus_admitted;
             tickets.insert(
                 (target.target_id, target.connection_id, target.native_id),
                 seen,

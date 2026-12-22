@@ -225,6 +225,7 @@ impl OrchestrationRuntime {
                         listed.extend(
                             page.tickets
                                 .into_iter()
+                                .filter(|row| row.work_focus_admitted != Some(false))
                                 .map(|row| (connection.clone(), row.native_id)),
                         );
                         search.cursor = page.next_cursor;
@@ -379,8 +380,10 @@ impl OrchestrationRuntime {
                     connection_id: connection_id.clone(),
                     native_id: native_id.clone(),
                 };
-                let open = match self.read_authorized(authorized, &target, tx) {
-                    Ok(ticket) => status_open(&ticket),
+                let open = match self.read_authorized_hosted(authorized, &target, tx) {
+                    Ok(ticket) => {
+                        ticket.work_focus_admitted != Some(false) && status_open(&ticket.ticket)
+                    }
                     // The target answered: it has no such ticket.
                     Err(OrchestrationError::TargetOperation(TargetOpError::NotFound)) => false,
                     // Opportunistic, as the follower's other reads: nothing changes.

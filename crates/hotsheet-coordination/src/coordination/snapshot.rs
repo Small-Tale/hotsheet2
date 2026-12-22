@@ -29,6 +29,9 @@ impl Coordinator {
                 ))
             })?;
         let settings = StrategyPolicy::settings_for_checkout(&self.project, &self.registry_home)?;
+        let focus = settings
+            .milestone_focus()
+            .map_err(super::strategy::StrategyPolicyError::from)?;
         let starvation_delay_seconds = settings
             .starvation_delay_seconds()
             .map_err(super::strategy::StrategyPolicyError::from)?;
@@ -69,6 +72,7 @@ impl Coordinator {
         let mut live_claims = Vec::new();
         let mut selected_connection = None;
         let mut selected_tickets = None;
+        let mut excluded_queue_count = 0;
         let local_queue = if self
             .source
             .join(hotsheet_ticketing::STORE_METADATA_FILE)
@@ -102,10 +106,21 @@ impl Coordinator {
                 })
                 .collect();
             tickets.sort_by_key(|t| t.id);
+            excluded_queue_count = tickets
+                .iter()
+                .filter(|t| {
+                    t.up_next && ops::auto_selectable(t) && !focus.admits(t.milestone.as_deref())
+                })
+                .count();
             Some(
                 tickets
                     .into_iter()
                     .filter(|t| t.up_next && ops::auto_selectable(t))
+                    // Keep pending CI visible even when focus changes (HS2-T5E0XX).
+                    .filter(|t| {
+                        focus.admits(t.milestone.as_deref())
+                            || t.started_phase == Some(hotsheet_model::StartedPhase::FinalTesting)
+                    })
                     .map(|t| {
                         let claimed_by = if ops::claim_available(&t, &now) {
                             None
@@ -269,6 +284,7 @@ impl Coordinator {
                     selected_tickets.as_deref(),
                     &provisional,
                     now,
+                    &focus,
                 );
                 contract::PlannedTicket {
                     entry: entry.clone(),
@@ -309,6 +325,7 @@ impl Coordinator {
                 now: &claim_now,
                 provisional: &provisional,
                 urgent: &urgent,
+                focus: &focus,
             });
         let (worker_matches, unmatched_tickets) =
             super::preferences::project(&state, facts.as_ref(), &live_workers);
@@ -335,6 +352,9 @@ impl Coordinator {
             &finished_assignments,
             &worker_matches,
             &unmatched_tickets,
+            focus.ids(),
+            excluded_queue_count,
+            &planned,
         ))?);
         // A threshold changes the cursor once. Status age remains a time projection.
         if !starvation.cursor_facts.is_empty() {
@@ -375,6 +395,8 @@ impl Coordinator {
             live_dispatcher,
             dispatch_blockers,
             local_queue,
+            focused_milestones: focus.ids().to_vec(),
+            excluded_queue_count,
             queue_support,
             uncovered_sources,
             coverage_gaps,
@@ -449,9 +471,10 @@ fn plan_reasons(
     selected_tickets: Option<&[hotsheet_model::Ticket]>,
     provisional: &std::collections::BTreeSet<hotsheet_model::Ulid>,
     now: i64,
+    focus: &hotsheet_ticketing::settings::MilestoneFocus,
 ) -> (Vec<String>, bool, Vec<String>) {
     let mut dependencies = RowDependencies::default();
-    let reasons = plan_reasons_inner(
+    let mut reasons = plan_reasons_inner(
         state,
         entry,
         selected_connection,
@@ -460,6 +483,28 @@ fn plan_reasons(
         now,
         &mut dependencies,
     );
+    if focus.restricted()
+        && selected_connection == Some(entry.ticket.connection_id.as_str())
+        && let Some(tickets) = selected_tickets
+        && let Some(ticket) = tickets
+            .iter()
+            .find(|t| t.id.to_string() == entry.ticket.native_id)
+    {
+        if !focus.admits(ticket.milestone.as_deref()) {
+            reasons.push("outside_focused_milestones".into());
+        }
+        if reasons
+            .iter()
+            .any(|reason| reason == "dependency_open_or_unknown")
+            && tickets.iter().any(|dependency| {
+                ticket.blocked_by.contains(&dependency.id)
+                    && ops::is_open(dependency)
+                    && !focus.admits(dependency.milestone.as_deref())
+            })
+        {
+            reasons.push("dependency_outside_focused_milestones".into());
+        }
+    }
     (reasons, dependencies.waits, dependencies.stacks)
 }
 

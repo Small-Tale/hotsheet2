@@ -326,3 +326,99 @@ fn hs2_xcmavt_disconnected_and_replaced_worker_retain_blocked_intent() {
     );
     assert_eq!(coordinator.state().unwrap().plan_revision, 1);
 }
+
+#[test]
+fn hs2_t5e0xx_plan_rechecks_focus_and_names_outside_prerequisite() {
+    let (_root, c) = tests::fixture();
+    let now = time::OffsetDateTime::now_utc();
+    let at = Timestamp::from_datetime(now);
+    let store = FsStore::open(&c.source).unwrap();
+    let registry = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(&c.project);
+    let beta = registry.create("Beta", None, None).unwrap();
+    let future = registry.create("Future", None, None).unwrap();
+    let settings = hotsheet_ticketing::Settings::for_project(&c.project);
+    let select = |ids: &[&str]| {
+        settings
+            .set(
+                hotsheet_ticketing::settings::FOCUSED_MILESTONES_SETTING,
+                serde_json::json!(ids),
+                hotsheet_ticketing::Scope::Shared,
+            )
+            .unwrap()
+    };
+    let mut dependency = ops::create(
+        &store,
+        Ulid::new(),
+        "HS",
+        at.clone(),
+        NewTicket {
+            title: "Dependency".into(),
+            up_next: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    dependency.milestone = Some(future.id.clone());
+    store.write_ticket(&dependency).unwrap();
+    let mut task = ops::create(
+        &store,
+        Ulid::new(),
+        "HS",
+        at,
+        NewTicket {
+            title: "Beta task".into(),
+            up_next: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    task.milestone = Some(beta.id.clone());
+    task.blocked_by.push(dependency.id);
+    store.write_ticket(&task).unwrap();
+    tests::register(
+        &c,
+        Role::Integrator,
+        "i",
+        "generation-1",
+        now.unix_timestamp(),
+    );
+    tests::register(&c, Role::Worker, "w", "generation-1", now.unix_timestamp());
+    let entry = planned(&task, &git_connection_id(&store), "w", "op");
+    c.replace_next_plan(
+        "i",
+        "generation-1",
+        &|| now.unix_timestamp(),
+        0,
+        vec![entry],
+        true,
+    )
+    .unwrap();
+    select(&[&beta.id]);
+    let snapshot = c.snapshot(now.unix_timestamp()).unwrap();
+    assert!(
+        snapshot.planned[0]
+            .reasons
+            .contains(&"dependency_outside_focused_milestones".into())
+    );
+    dependency.status = hotsheet_model::Status::Completed;
+    store.write_ticket(&dependency).unwrap();
+    assert!(
+        !c.snapshot(now.unix_timestamp()).unwrap().planned[0]
+            .reasons
+            .contains(&"dependency_outside_focused_milestones".into())
+    );
+    select(&[&future.id]);
+    assert!(
+        c.snapshot(now.unix_timestamp()).unwrap().planned[0]
+            .reasons
+            .contains(&"outside_focused_milestones".into())
+    );
+    let error = c
+        .dispatch_next_plan("i", "generation-1", &|| now, 1, "op", tests::SHA)
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("outside focused milestones"),
+        "{error}"
+    );
+    assert!(c.state().unwrap().assignments.is_empty());
+}

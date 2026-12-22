@@ -114,6 +114,8 @@ pub struct TargetTicketRow {
     pub tags: Vec<String>,
     #[serde(default)]
     pub up_next: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_focus_admitted: Option<bool>,
     pub updated_at: String,
     /// The operation that created it, when another project created it (§26.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -134,6 +136,7 @@ impl From<hotsheet_ticketing::ApiTicket> for TargetTicketRow {
             category: ticket.category,
             tags: ticket.tags,
             up_next: ticket.up_next,
+            work_focus_admitted: None,
             updated_at: ticket.updated_at,
             transfer_operation_id: ticket.transfer_operation_id,
             transferred_from: ticket.transferred_from,
@@ -187,8 +190,26 @@ impl OrchestrationRuntime {
                 }
                 other => tickets::op_error(other),
             })?;
+        let capabilities = provider.descriptor().capabilities;
+        let focus = self.owner(checkout_id)?.settings().milestone_focus();
         Ok(TargetTicketPage {
-            tickets: page.items.into_iter().map(TargetTicketRow::from).collect(),
+            tickets: page
+                .items
+                .into_iter()
+                .map(|ticket| {
+                    let admitted = focus.as_ref().is_ok_and(|focus| {
+                        focus.admits(
+                            ticket
+                                .milestone
+                                .as_deref()
+                                .filter(|_| capabilities.milestones),
+                        )
+                    });
+                    let mut row = TargetTicketRow::from(ticket);
+                    row.work_focus_admitted = Some(admitted);
+                    row
+                })
+                .collect(),
             next_cursor: page.next_cursor,
         })
     }

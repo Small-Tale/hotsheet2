@@ -1155,6 +1155,7 @@ fn hs2_eprwb6_one_checked_in_step_whichever_machine_defines_it() {
     // A read through the site with this machine's id is kept for the step.
     let seen = TicketUpdate {
         observed: Some(TicketSeen {
+            work_focus_admitted: None,
             at_ms: 100,
             exists: true,
             status: "not_started".into(),

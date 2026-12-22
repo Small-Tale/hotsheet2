@@ -59,6 +59,7 @@ fn step(number: u128, target: &RunTarget, prerequisites: Vec<Prerequisite>) -> P
 fn seen(status: &str, opted_out: Option<bool>) -> TicketFacts {
     TicketFacts {
         observed: Some(TicketSeen {
+            work_focus_admitted: None,
             at_ms: 10,
             exists: true,
             status: status.into(),

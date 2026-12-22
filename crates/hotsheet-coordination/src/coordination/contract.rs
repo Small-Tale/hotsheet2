@@ -408,6 +408,12 @@ pub struct Snapshot {
     pub dispatch_blockers: Vec<String>,
     /// None means that this source requires its provider's query/event path.
     pub local_queue: Option<Vec<QueueEntry>>,
+    /// Shared AI work scope; empty is unrestricted (HS2-T5E0XX).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub focused_milestones: Vec<String>,
+    /// Open Up Next work outside this scope, including pending CI.
+    #[serde(default)]
+    pub excluded_queue_count: usize,
     pub queue_support: String,
     pub uncovered_sources: Vec<String>,
     /// `uncovered_sources`, one entry each with a name and reason (HS2-83KFB5). Default
@@ -561,6 +567,8 @@ mod snapshot_compatibility_tests {
             "worker_matches",
             "unmatched_tickets",
             "coverage_gaps",
+            "focused_milestones",
+            "excluded_queue_count",
         ] {
             encoded.as_object_mut().unwrap().remove(field);
         }

@@ -519,7 +519,7 @@ impl OrchestrationRuntime {
             (Some(actor), Some((authorized, _))) => {
                 let mut named = tickets.clone();
                 named.extend(runs.iter().map(|run| run.target.clone()));
-                let seen = if caught_up {
+                let seen = if caught_up || page.milestones_changed {
                     super::auto_replan::Seen::Unknown
                 } else {
                     super::auto_replan::Seen::Events(&page.events)

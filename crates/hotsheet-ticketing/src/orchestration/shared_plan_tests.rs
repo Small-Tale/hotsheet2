@@ -66,6 +66,7 @@ fn new(target: &RunTarget, prerequisites: Vec<Prerequisite>) -> NewPlanStep {
 fn read(status: &str, at_ms: u64) -> TicketUpdate {
     TicketUpdate {
         observed: Some(TicketSeen {
+            work_focus_admitted: None,
             at_ms,
             exists: true,
             status: status.into(),

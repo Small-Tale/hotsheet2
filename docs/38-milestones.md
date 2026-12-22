@@ -462,7 +462,7 @@ In the web client (HS2-SV5CM3) each is a chip:
   milestone's date. The deadline is the end of that day in the listing's `time_zone`. Without
   the listing a title matches nothing and the zone is UTC, as on the server.
 
-### Milestone focus for AI work (HS2-P3JFZW)
+### Milestone focus for AI work (HS2-P3JFZW, HS2-T5E0XX)
 
 Projects can focus AI work on zero or more open milestone registry IDs. The shared
 setting `coordination.focused_milestones` defaults to `[]`, which allows the ordinary
@@ -477,8 +477,31 @@ A store linked to projects with different focus requires a project context for n
 work. Ticket membership is checked inside the native claim transaction. Existing
 leases can be renewed and released, preparatory leases retain their status, and
 human edits, milestone reassignment, and final CI verification remain available.
-The user chooses any change to milestone focus or ticket membership as ordinary
-project workflow. Dispatcher and orchestration admission are tracked in HS2-T5E0XX.
+The dispatcher reads `focused_milestones` and `excluded_queue_count` in its coordination
+snapshot. Its local queue, worker preference matches and starvation candidates honor the
+shared focus. Pending CI and live claims remain visible. A planned row excluded by focus
+has `outside_focused_milestones`; an open prerequisite outside focus that prevents work
+has `dependency_outside_focused_milestones`. The coordinator rechecks focus and membership
+at reservation and acceptance, including a focus change after a plan or offer was made.
+If the offered worker already obtained a live work claim while eligible, it can acknowledge
+that admitted work and finish it after focus changes. A focused queue may be empty while other Up Next work remains; the project cannot report
+that its entire queue is drained in that case. Finish or stop the focused run with the
+actual remaining work recorded.
+
+Orchestration target reads and ticket-list rows report `work_focus_admitted` from the
+hosting checkout. New automatic planning, replanning, readiness, direct dispatch and
+hosted claims honor the result. The target checks its own setting again when starting a
+claim, and the dispatcher checks admission before any assignment. A milestone setting
+change wakes existing target followers through the milestone change stream. Maintainer
+readiness overrides do not override focused work admission. Older hosts omit the additive
+read field; upgrade participating hosts to enforce their shared focus. Human planning,
+reads, existing handoffs, run replays and lease release remain available. Normal and
+scheduled AI command starts require focused admission; status-preserving intake can still
+classify an unassigned ticket without a work claim.
+
+The user chooses changes to milestone focus or ticket membership as ordinary project
+workflow. When a required prerequisite lies outside focus, identify the dependency for
+review; do not promote its milestone or widen the setting automatically.
 
 ### Branch association (HS2-6E0H3X)
 

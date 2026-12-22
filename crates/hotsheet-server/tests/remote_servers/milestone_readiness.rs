@@ -1195,3 +1195,75 @@ async fn hs2_vpd0zv_the_hosted_member_event_releases_the_run_and_its_successor()
     drop(host);
     root.close().expect("remove drained milestone scratch root");
 }
+
+#[tokio::test]
+async fn hs2_t5e0xx_http_focus_change_replays_readiness_and_mcp_sees_scope() {
+    let world = World::new(&["tickets_read", "work_start"]).await;
+    let milestone_path = format!("/checkouts/{}/milestones", world.owner);
+    let beta = world
+        .ok("POST", &milestone_path, json!({"title":"Beta"}))
+        .await;
+    let future = world
+        .ok("POST", &milestone_path, json!({"title":"Future"}))
+        .await;
+    let beta_id = &beta["milestone"]["id"];
+    let future_id = &future["milestone"]["id"];
+    let focus_path = format!(
+        "/checkouts/{}/settings/coordination.focused_milestones",
+        world.owner
+    );
+    world
+        .ok(
+            "PUT",
+            &focus_path,
+            json!({"scope":"shared","value":[beta_id]}),
+        )
+        .await;
+    let goal = world.ticket("Coordinate beta").await;
+    let work = world.ticket("Synthetic scoped work").await;
+    world.patch(&work, json!({"milestone":beta_id})).await;
+    let (status, step) = world.plan("define", json!({"ticket":{"native_id":goal["slug"]},"target_id":TARGET,"connection_id":world.connection,"native_id":work["slug"],"prerequisites":[]})).await;
+    assert_eq!(status, StatusCode::OK, "{step}");
+    assert_eq!(step["level"], "confirmed");
+    let step_id = step["step"]["step_id"].as_str().unwrap();
+    let cursor = world.cursor(step_id).await;
+    world
+        .ok(
+            "PUT",
+            &focus_path,
+            json!({"scope":"shared","value":[future_id]}),
+        )
+        .await;
+    let (level, cursor) = world.next_level(step_id, cursor).await;
+    assert_eq!(level, "blocked");
+    assert_eq!(
+        code(&world.show(step_id).await),
+        "outside_focused_milestones"
+    );
+    let claims = format!("/checkouts/{}/target-claims", world.owner);
+    let (status, _) = api(
+        world.router.clone(),
+        "POST",
+        &claims,
+        json!({"connection_id":world.connection,"native_id":work["native_id"],"worker":"worker-a"}),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, refused) = api(world.router.clone(), "POST", &format!("/checkouts/{}/orchestration/runs", world.owner), json!({"ticket":{"native_id":goal["slug"]},"target_id":TARGET,"connection_id":world.connection,"native_id":work["native_id"],"operation_id":"excluded-operation","worker_id":"worker-a","override_readiness":true,"actor":{"role":"ai","id":"scheduler-1"}}), true).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["code"], "outside_focused_milestones");
+    let mcp = mcp_named(
+        &world.home,
+        &["--path", world.store_path.to_str().unwrap()],
+        "hotsheet_targets",
+        json!({"action":"readiness_show","checkout":world.owner,"step_id":step_id,"actor_role":"ai","actor_id":"scheduler-1"}),
+    );
+    assert_eq!(mcp["level"], "blocked");
+    assert_eq!(code(&mcp), "outside_focused_milestones");
+    world
+        .ok("PUT", &focus_path, json!({"scope":"shared","value":[]}))
+        .await;
+    assert_eq!(world.next_level(step_id, cursor).await.0, "confirmed");
+    drop(world.host);
+}

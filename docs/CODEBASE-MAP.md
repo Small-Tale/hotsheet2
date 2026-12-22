@@ -2239,6 +2239,11 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   CLI `dispatch/claims.rs`, server `routes/claims.rs` and the serverless MCP backend
   resolve that policy before admission. `hotsheet-resource-claims/src/ticket_claims.rs`
   refuses external connections whose milestone membership cannot be established.
+  HS2-T5E0XX adds `hotsheet-coordination/src/coordination/{snapshot,preferences,mod}.rs`
+  filtering, reservation/acceptance and drain checks; `hotsheet-server/src/routes/command_schedules.rs`
+  applies the same transactional claim check to automatic commands. `hotsheet-orchestration/src/orchestration/{tickets,ticket_list,readiness,runs,auto_replan}.rs`
+  reports and consumes target-host admission for planning and dispatch, and the server's
+  existing milestone settings watcher wakes target followers on focus changes.
 - `crates/hotsheet-ticketing/src/milestones.rs` is the project milestone registry, one
   committed file per milestone under `<checkout>/.hotsheet2/milestones/<id>.json`: the fixed
   key order with unknown keys kept, `milestones.lock`, title normalization and uniqueness

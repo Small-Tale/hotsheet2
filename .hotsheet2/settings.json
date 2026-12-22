@@ -39,6 +39,9 @@
       "title": "Everything"
     }
   ],
+  "coordination.focused_milestones": [
+    "2M07YJP6DK"
+  ],
   "development_strategy": {
     "default": "ci-first",
     "green_main_goal_minutes": 360,

@@ -1951,3 +1951,209 @@ fn hs2_061ytb_a_manual_dispatch_checks_its_step_requirements() {
         })
         .unwrap();
 }
+
+#[test]
+fn hs2_t5e0xx_target_focus_blocks_planning_readiness_and_exact_dispatch() {
+    use hotsheet_ticketing::{
+        Scope, milestones::MilestoneRegistry, settings::FOCUSED_MILESTONES_SETTING,
+    };
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let (m, goal) = setup(&READ_AND_START, &mut tx);
+    let owner = &m.owner.id;
+    let registry = MilestoneRegistry::for_checkout(std::path::Path::new(&m.target.root));
+    let beta = registry.create("Beta", None, None).unwrap();
+    let future = registry.create("Future", None, None).unwrap();
+    let settings = m.target.settings();
+    let select = |ids: &[&str]| {
+        settings
+            .set(FOCUSED_MILESTONES_SETTING, json!(ids), Scope::Shared)
+            .unwrap()
+    };
+    let inside = target_ticket(&m, "Beta task");
+    let outside = target_ticket(&m, "Future task");
+    let unassigned = target_ticket(&m, "Unassigned task");
+    for (ticket, id) in [(&inside, &beta.id), (&outside, &future.id)] {
+        ops::update(
+            &m.target_store,
+            &ticket.id,
+            NOW.into(),
+            TicketPatch {
+                milestone: Some(Some(id.clone())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    select(&[&beta.id]);
+    let page = m
+        .runtime
+        .hosted_ticket_list(
+            &m.target.id,
+            &m.target_connection(),
+            &TargetTicketSearch::default(),
+        )
+        .unwrap();
+    for (ticket, admitted) in [(&inside, true), (&outside, false), (&unassigned, false)] {
+        let row = page
+            .tickets
+            .iter()
+            .find(|row| row.native_id == ticket.id.to_string())
+            .unwrap();
+        assert_eq!(row.work_focus_admitted, Some(admitted));
+        let read = m
+            .runtime
+            .hosted_ticket(&m.target.id, &m.target_connection(), &ticket.slug)
+            .unwrap();
+        assert_eq!(read.work_focus_admitted, Some(admitted));
+    }
+    for ticket in [&outside, &unassigned] {
+        assert_eq!(
+            refusal(m.runtime.readiness_define(
+                owner,
+                define(&m, &goal, &ticket.slug, json!([])),
+                Some(&worker()),
+                &mut tx
+            )),
+            ReadinessError::OutsideFocusedMilestones
+        );
+        assert_eq!(
+            refusal(m.runtime.run_dispatch(
+                owner,
+                dispatch(
+                    &m,
+                    &goal,
+                    &ticket.slug,
+                    "excluded-direct",
+                    json!({"override_readiness":true})
+                ),
+                Some(&human()),
+                &mut tx
+            )),
+            ReadinessError::OutsideFocusedMilestones
+        );
+        assert_eq!(
+            refusal(m.runtime.run_dispatch(
+                owner,
+                dispatch(
+                    &m,
+                    &goal,
+                    &ticket.slug,
+                    "excluded-dispatcher",
+                    json!({"mode":"dispatcher", "worker_id":null})
+                ),
+                Some(&worker()),
+                &mut tx
+            )),
+            ReadinessError::OutsideFocusedMilestones
+        );
+        assert!(
+            m.runtime
+                .hosted_claim(
+                    &m.target.id,
+                    HostedClaim {
+                        connection_id: m.target_connection(),
+                        native_id: ticket.id.to_string(),
+                        worker: "other-worker".into(),
+                        label: None,
+                        lease_minutes: None
+                    },
+                    &mut tx
+                )
+                .is_err()
+        );
+        assert!(
+            m.target_store
+                .read_ticket(&ticket.id)
+                .unwrap()
+                .claimed_by
+                .is_none()
+        );
+    }
+    assert!(m.runtime.run_list(owner, false).unwrap().is_empty());
+    let step = m
+        .runtime
+        .readiness_define(
+            owner,
+            define(&m, &goal, &inside.slug, json!([])),
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(step.readiness.level, ReadinessLevel::Confirmed);
+    select(&[&future.id]);
+    // A focus change is refreshed from the hosted ticket's authoritative observation.
+    let refreshed = m
+        .runtime
+        .readiness_refresh(
+            owner,
+            &RefreshReadiness {
+                step_id: Some(step.readiness.step.step_id.clone()),
+            },
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    let view = &refreshed.plan.steps[0];
+    assert_eq!(view.readiness.level, ReadinessLevel::Blocked);
+    assert!(codes(view).contains(&"outside_focused_milestones".into()));
+    assert!(m.runtime.ready_work(owner, &mut tx).unwrap().is_empty());
+    select(&[&beta.id, &future.id]);
+    let refreshed = m
+        .runtime
+        .readiness_refresh(
+            owner,
+            &RefreshReadiness { step_id: None },
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(
+        refreshed.plan.steps[0].readiness.level,
+        ReadinessLevel::Confirmed
+    );
+    let run = m
+        .runtime
+        .run_dispatch(
+            owner,
+            dispatch(&m, &goal, &inside.slug, "focused-start", json!({})),
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    select(&[&future.id]);
+    let replay = m
+        .runtime
+        .run_dispatch(
+            owner,
+            dispatch(&m, &goal, &inside.slug, "focused-start", json!({})),
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(run.run.run_id, replay.run.run_id);
+    assert_eq!(
+        m.target_store
+            .read_ticket(&inside.id)
+            .unwrap()
+            .claimed_by
+            .as_deref(),
+        Some("worker-a")
+    );
+    m.runtime
+        .hosted_claim_release(
+            &m.target.id,
+            HostedClaim {
+                connection_id: m.target_connection(),
+                native_id: inside.id.to_string(),
+                worker: "worker-a".into(),
+                label: None,
+                lease_minutes: None,
+            },
+            &mut tx,
+        )
+        .unwrap();
+}

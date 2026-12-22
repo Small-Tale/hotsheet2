@@ -245,6 +245,9 @@ pub struct HostedTicket {
         deserialize_with = "read_hosted_due"
     )]
     pub due: Option<hotsheet_ticketing::orchestration::TicketDue>,
+    /// The hosting checkout's current work scope; omitted by older hosts or writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_focus_admitted: Option<bool>,
 }
 
 /// Peer replies can add fields. Only known due facts enter the strict local plan file.
@@ -440,11 +443,22 @@ impl OrchestrationRuntime {
         let provider =
             self.hosted_provider_for(checkout_id, connection_id, HostedExternalOperation::Detail)?;
         let ticket = provider.get_detail(native_id).map_err(op_error)?;
-        let due = self.hosted_due(checkout_id, &provider.descriptor().capabilities, &ticket);
+        let capabilities = provider.descriptor().capabilities;
+        let due = self.hosted_due(checkout_id, &capabilities, &ticket);
+        let focus = self.owner(checkout_id)?.settings().milestone_focus();
+        let work_focus_admitted = focus.is_ok_and(|focus| {
+            focus.admits(
+                ticket
+                    .milestone
+                    .as_deref()
+                    .filter(|_| capabilities.milestones),
+            )
+        });
         Ok(HostedTicket {
             ticket: serde_json::to_value(ticket).map_err(|_| OrchestrationError::Corrupt)?,
             created: false,
             due: Some(due),
+            work_focus_admitted: Some(work_focus_admitted),
         })
     }
 
@@ -514,6 +528,7 @@ impl OrchestrationRuntime {
                         .map_err(|_| OrchestrationError::Corrupt)?,
                     created: false,
                     due: None,
+                    work_focus_admitted: None,
                 })
             })
             .transpose()
@@ -585,6 +600,7 @@ impl OrchestrationRuntime {
             ticket: serde_json::to_value(ticket).map_err(|_| OrchestrationError::Corrupt)?,
             created: !existed,
             due: None,
+            work_focus_admitted: None,
         })
     }
 
@@ -632,6 +648,7 @@ impl OrchestrationRuntime {
             ticket: serde_json::to_value(ticket).map_err(|_| OrchestrationError::Corrupt)?,
             created: false,
             due: None,
+            work_focus_admitted: None,
         })
     }
 
