@@ -2101,6 +2101,51 @@ fn hs2_t5e0xx_target_focus_blocks_planning_readiness_and_exact_dispatch() {
     assert_eq!(view.readiness.level, ReadinessLevel::Blocked);
     assert!(codes(view).contains(&"outside_focused_milestones".into()));
     assert!(m.runtime.ready_work(owner, &mut tx).unwrap().is_empty());
+    // HS2-SM1DPX: unreadable project settings provide no work admission. A
+    // confirmed or unplanned ticket cannot be dispatched, even by override.
+    let path = std::path::Path::new(&m.target.root).join(".hotsheet2/settings.json");
+    let valid = std::fs::read(&path).unwrap();
+    std::fs::write(&path, b"{not json").unwrap();
+    let read = m
+        .runtime
+        .hosted_ticket(&m.target.id, &m.target_connection(), &inside.slug)
+        .unwrap();
+    assert_eq!(read.work_focus_admitted, Some(false));
+    assert!(read.work_focus_settings_unavailable);
+    for (ticket, operation, options) in [
+        (&inside, "unavailable-planned", json!({})),
+        (
+            &inside,
+            "unavailable-override",
+            json!({"override_readiness":true}),
+        ),
+        (&outside, "unavailable-unplanned", json!({})),
+        (
+            &outside,
+            "unavailable-queue",
+            json!({"mode":"dispatcher", "worker_id":null}),
+        ),
+    ] {
+        assert_eq!(
+            refusal(m.runtime.run_dispatch(
+                owner,
+                dispatch(&m, &goal, &ticket.slug, operation, options),
+                Some(&human()),
+                &mut tx
+            )),
+            ReadinessError::OutsideFocusedMilestones
+        );
+        assert!(
+            m.target_store
+                .read_ticket(&ticket.id)
+                .unwrap()
+                .claimed_by
+                .is_none()
+        );
+    }
+    assert!(m.runtime.run_list(owner, false).unwrap().is_empty());
+    assert!(m.runtime.ready_work(owner, &mut tx).unwrap().is_empty());
+    std::fs::write(&path, valid).unwrap();
     select(&[&beta.id, &future.id]);
     let refreshed = m
         .runtime

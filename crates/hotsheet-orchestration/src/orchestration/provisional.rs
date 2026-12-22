@@ -1329,11 +1329,12 @@ impl OrchestrationRuntime {
         &self,
         owner_id: &str,
         step: &PlanStep,
-        operation_id: &str,
+        dispatch: &super::readiness::GuardedDispatch<'_>,
         authorized: &Authorized,
         actor: Option<&MutationActor>,
         tx: &mut Transaction<'_>,
     ) -> Result<Option<String>, OrchestrationError> {
+        let operation_id = dispatch.operation_id;
         let target_id = step.target.target_id.clone();
         let Some(policy) = self
             .speculating(owner_id)
@@ -1355,6 +1356,11 @@ impl OrchestrationRuntime {
         )?;
         let view = self.readiness(owner_id, &step.step_id, tx)?;
         if view.readiness.level != ReadinessLevel::Provisional {
+            if dispatch.work_focus_settings_unavailable {
+                return Err(OrchestrationError::Readiness(
+                    ReadinessError::OutsideFocusedMilestones,
+                ));
+            }
             return match view.readiness.level.refusal() {
                 None => Ok(None),
                 Some(refusal) => Err(OrchestrationError::Readiness(refusal)),
@@ -1388,6 +1394,13 @@ impl OrchestrationRuntime {
             )?;
             return Err(OrchestrationError::Readiness(
                 ReadinessError::ProvisionalRefused,
+            ));
+        }
+        // An unavailable work focus cannot authorize an admission, even if a
+        // concurrent settings repair produced a newer speculation observation.
+        if dispatch.work_focus_settings_unavailable {
+            return Err(OrchestrationError::Readiness(
+                ReadinessError::OutsideFocusedMilestones,
             ));
         }
         let reference = Self::target_ref(owner_id, &target_id)?;

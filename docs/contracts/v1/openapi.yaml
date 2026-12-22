@@ -27109,6 +27109,10 @@ components:
             Whether the hosting checkout admits this ticket to AI work under its current shared milestone focus. Absent
             from older hosts and writes.
           type: boolean
+        work_focus_settings_unavailable:
+          description:
+            The shared settings file itself is unreadable, so work focus and speculation opt-in cannot be confirmed.
+          type: boolean
       additionalProperties: false
     OrchestrationTicketDue:
       description:

@@ -216,6 +216,7 @@ impl OrchestrationRuntime {
             created: false,
             due: None,
             work_focus_admitted: None,
+            work_focus_settings_unavailable: false,
         })
     }
 
@@ -669,13 +670,13 @@ impl OrchestrationRuntime {
                 .admission_lock(owner_id, &sites.ticket_key(&run_target))?;
             // A work focus is an admission policy, including unplanned and explicitly
             // overridden steps. Replaying an existing operation keeps its recorded run.
-            if seen.work_focus_admitted == Some(false)
+            let focus_refused = seen.work_focus_admitted == Some(false)
                 && !self
                     .runs()
                     .list(owner_id, false)?
                     .iter()
-                    .any(|run| run.operation_id == request.operation_id)
-            {
+                    .any(|run| run.operation_id == request.operation_id);
+            if focus_refused && !seen.work_focus_settings_unavailable {
                 return Err(OrchestrationError::Readiness(
                     ReadinessError::OutsideFocusedMilestones,
                 ));
@@ -688,6 +689,8 @@ impl OrchestrationRuntime {
                     target: &run_target,
                     found: &seen.ticket,
                     work_focus_admitted: seen.work_focus_admitted,
+                    work_focus_settings_unavailable: focus_refused
+                        && seen.work_focus_settings_unavailable,
                     operation_id: &request.operation_id,
                     override_readiness: request.override_readiness,
                 },

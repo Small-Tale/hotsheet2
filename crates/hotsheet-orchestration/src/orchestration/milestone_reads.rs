@@ -113,6 +113,7 @@ impl MemberAuthority<'_> {
     fn seen(&self, opt_out_tag: &str, observed_at: u64, slug: Option<String>) -> TicketSeen {
         TicketSeen {
             work_focus_admitted: None,
+            work_focus_settings_unavailable: false,
             at_ms: observed_at,
             exists: true,
             status: self.status.into(),
@@ -288,6 +289,7 @@ impl OrchestrationRuntime {
         let mut seen = ticket_authority(&hosted.ticket, &target.connection_id, &target.native_id)?
             .seen(opt_out_tag, tx.clock.now_ms(), None);
         seen.work_focus_admitted = hosted.work_focus_admitted;
+        seen.work_focus_settings_unavailable = hosted.work_focus_settings_unavailable;
         Ok(seen)
     }
 
@@ -337,6 +339,7 @@ impl OrchestrationRuntime {
                 tx.clock.now_ms(),
             )?;
             seen.work_focus_admitted = hosted.work_focus_admitted;
+            seen.work_focus_settings_unavailable = hosted.work_focus_settings_unavailable;
             tickets.insert(
                 (target.target_id, target.connection_id, target.native_id),
                 seen,

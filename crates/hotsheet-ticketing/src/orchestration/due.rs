@@ -244,6 +244,7 @@ mod merge_tests {
         TicketFacts {
             observed: Some(TicketSeen {
                 work_focus_admitted: None,
+                work_focus_settings_unavailable: false,
                 at_ms,
                 exists: true,
                 status: "not_started".into(),

@@ -239,6 +239,7 @@ pub(super) struct GuardedDispatch<'a> {
     /// The target ticket as just read for this dispatch.
     pub(super) found: &'a Value,
     pub(super) work_focus_admitted: Option<bool>,
+    pub(super) work_focus_settings_unavailable: bool,
     pub(super) operation_id: &'a str,
     pub(super) override_readiness: bool,
 }
@@ -250,11 +251,13 @@ fn seen(
     ticket: &Value,
     due: Option<hotsheet_ticketing::orchestration::TicketDue>,
     work_focus_admitted: Option<bool>,
+    work_focus_settings_unavailable: bool,
     now_ms: u64,
     opt_out_tag: Option<&str>,
 ) -> TicketSeen {
     TicketSeen {
         work_focus_admitted,
+        work_focus_settings_unavailable,
         due,
         // HS2-JSF985: read only while the policy opts in to provisional work, so a
         // plan written without the opt-in is what it always was. A ticket without
@@ -448,6 +451,7 @@ impl OrchestrationRuntime {
                         TicketFacts {
                             observed: Some(TicketSeen {
                                 work_focus_admitted: None,
+                                work_focus_settings_unavailable: false,
                                 at_ms: seen.at_ms,
                                 exists: true,
                                 status: member.status.clone(),
@@ -499,6 +503,7 @@ impl OrchestrationRuntime {
                 known = known.merge(TicketFacts {
                     observed: run.observed.as_ref().map(|observed| TicketSeen {
                         work_focus_admitted: None,
+                        work_focus_settings_unavailable: false,
                         at_ms: observed.at_ms,
                         exists: true,
                         status: observed.status.clone(),
@@ -943,6 +948,7 @@ impl OrchestrationRuntime {
                         found,
                         hosted.due.clone(),
                         hosted.work_focus_admitted,
+                        hosted.work_focus_settings_unavailable,
                         tx.clock.now_ms(),
                         opt_out_tag.as_deref(),
                     ),
@@ -1329,11 +1335,13 @@ impl OrchestrationRuntime {
                                     &found.ticket,
                                     found.due,
                                     found.work_focus_admitted,
+                                    found.work_focus_settings_unavailable,
                                     tx.clock.now_ms(),
                                     opt_out_tag.as_deref(),
                                 ),
                                 None => TicketSeen {
                                     work_focus_admitted: None,
+                                    work_focus_settings_unavailable: false,
                                     at_ms: tx.clock.now_ms(),
                                     exists: false,
                                     status: String::new(),
@@ -1497,10 +1505,16 @@ impl OrchestrationRuntime {
             target,
             found,
             work_focus_admitted,
+            work_focus_settings_unavailable,
             operation_id,
             override_readiness,
         } = *dispatch;
         let Some(step) = self.plan().find_target(owner_id, target)? else {
+            if work_focus_settings_unavailable {
+                return Err(OrchestrationError::Readiness(
+                    ReadinessError::OutsideFocusedMilestones,
+                ));
+            }
             return Ok(None);
         };
         // Repeating an admitted dispatch continues that decision (§26.9); an override
@@ -1523,6 +1537,7 @@ impl OrchestrationRuntime {
                     found,
                     None,
                     work_focus_admitted,
+                    work_focus_settings_unavailable,
                     now_ms,
                     self.opt_out_tag(owner_id).as_deref(),
                 )),
@@ -1531,6 +1546,13 @@ impl OrchestrationRuntime {
         )?;
         self.readiness_reevaluate(owner_id, now_ms);
         let view = self.readiness(owner_id, &step.step_id, tx)?;
+        if work_focus_settings_unavailable
+            && (override_readiness || view.readiness.level != ReadinessLevel::Provisional)
+        {
+            return Err(OrchestrationError::Readiness(
+                ReadinessError::OutsideFocusedMilestones,
+            ));
+        }
         let Some(refusal) = view.readiness.level.refusal() else {
             if view.readiness.level == ReadinessLevel::Confirmed {
                 self.record_milestone_replacement(owner_id, &step, operation_id, actor, tx)?;
@@ -1541,14 +1563,7 @@ impl OrchestrationRuntime {
             // HS2-JSF985: a provisional step is the policy's decision. Without its
             // opt-in this answers the refusal it always did.
             if view.readiness.level == ReadinessLevel::Provisional {
-                return self.provisional_admit(
-                    owner_id,
-                    &step,
-                    operation_id,
-                    authorized,
-                    actor,
-                    tx,
-                );
+                return self.provisional_admit(owner_id, &step, dispatch, authorized, actor, tx);
             }
             return Err(OrchestrationError::Readiness(refusal));
         }

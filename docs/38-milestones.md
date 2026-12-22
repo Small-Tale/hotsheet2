@@ -494,7 +494,11 @@ hosted claims honor the result. The target checks its own setting again when sta
 claim, and the dispatcher checks admission before any assignment. A milestone setting
 change wakes existing target followers through the milestone change stream. Maintainer
 readiness overrides do not override focused work admission. Older hosts omit the additive
-read field; upgrade participating hosts to enforce their shared focus. Human planning,
+read field; upgrade participating hosts to enforce their shared focus. When the host's
+shared settings file cannot be read, the detail also reports `work_focus_settings_unavailable`
+(HS2-SM1DPX). The queue and new work admission fail closed. Existing provisional steps
+retain their target-speculation refusal and audit rather than treating unavailable settings
+as a known milestone exclusion. Human planning,
 reads, existing handoffs, run replays and lease release remain available. Normal and
 scheduled AI command starts require focused admission; status-preserving intake can still
 classify an unassigned ticket without a work claim.

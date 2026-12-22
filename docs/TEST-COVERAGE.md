@@ -2027,6 +2027,11 @@ Target-host ticket reads, lists, planning, readiness, direct/dispatcher run admi
 claim replay and release are exercised through the shared orchestration runtime. Real
 manual and scheduled command delivery refuses excluded work while intake can still run;
 the shared settings observation announces one semantic change per edit.
+HS2-SM1DPX extends this witness to malformed shared settings: confirmed, unplanned,
+direct, dispatcher and override starts all refuse without a claim or run. The existing
+`hs2_jsf985_a_target_that_disallows_speculation_is_never_built_on` exercises the
+provisional refusal, audit, scheduler placement and explanation under the same failure.
+Both retain their behavior after the unavailable-settings observation is propagated.
 
 HS2-KBK83M: `hotsheet-cli` `tests/coordination_findings_return.rs`
 `hs2_kbk83m_open_blocked_findings_route_through_review_return` walks a blocked findings

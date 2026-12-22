@@ -248,6 +248,10 @@ pub struct HostedTicket {
     /// The hosting checkout's current work scope; omitted by older hosts or writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_focus_admitted: Option<bool>,
+    /// The shared settings file itself could not be read, so neither work focus
+    /// nor the project's speculation opt-in can be confirmed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub work_focus_settings_unavailable: bool,
 }
 
 /// Peer replies can add fields. Only known due facts enter the strict local plan file.
@@ -446,6 +450,12 @@ impl OrchestrationRuntime {
         let capabilities = provider.descriptor().capabilities;
         let due = self.hosted_due(checkout_id, &capabilities, &ticket);
         let focus = self.owner(checkout_id)?.settings().milestone_focus();
+        let work_focus_settings_unavailable = matches!(
+            &focus,
+            Err(hotsheet_ticketing::settings::SettingsError::Io(_)
+                | hotsheet_ticketing::settings::SettingsError::Parse { .. }
+                | hotsheet_ticketing::settings::SettingsError::UpgradeRequired { .. })
+        );
         let work_focus_admitted = focus.is_ok_and(|focus| {
             focus.admits(
                 ticket
@@ -459,6 +469,7 @@ impl OrchestrationRuntime {
             created: false,
             due: Some(due),
             work_focus_admitted: Some(work_focus_admitted),
+            work_focus_settings_unavailable,
         })
     }
 
@@ -529,6 +540,7 @@ impl OrchestrationRuntime {
                     created: false,
                     due: None,
                     work_focus_admitted: None,
+                    work_focus_settings_unavailable: false,
                 })
             })
             .transpose()
@@ -601,6 +613,7 @@ impl OrchestrationRuntime {
             created: !existed,
             due: None,
             work_focus_admitted: None,
+            work_focus_settings_unavailable: false,
         })
     }
 
@@ -649,6 +662,7 @@ impl OrchestrationRuntime {
             created: false,
             due: None,
             work_focus_admitted: None,
+            work_focus_settings_unavailable: false,
         })
     }
 

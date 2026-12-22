@@ -60,6 +60,7 @@ fn seen(status: &str, opted_out: Option<bool>) -> TicketFacts {
     TicketFacts {
         observed: Some(TicketSeen {
             work_focus_admitted: None,
+            work_focus_settings_unavailable: false,
             at_ms: 10,
             exists: true,
             status: status.into(),

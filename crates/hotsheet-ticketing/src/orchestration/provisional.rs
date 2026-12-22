@@ -422,6 +422,15 @@ pub fn provisional_standings(
                     "policy_speculation_not_allowed"
                 });
             }
+            if !prerequisite
+                && facts
+                    .tickets
+                    .get(&own)
+                    .and_then(|known| known.fresh().ok())
+                    .is_some_and(|seen| seen.work_focus_settings_unavailable)
+            {
+                return Err("target_speculation_disabled");
+            }
             match inputs.targets.get(target_id) {
                 None => Err("target_speculation_unknown"),
                 Some(target) if !target.enabled => Err("target_speculation_disabled"),

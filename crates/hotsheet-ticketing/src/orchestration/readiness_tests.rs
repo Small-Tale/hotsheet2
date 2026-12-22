@@ -73,6 +73,7 @@ fn step(number: u128, target: &RunTarget, prerequisites: Vec<Prerequisite>) -> P
 fn seen(status: &str, at_ms: u64) -> TicketSeen {
     TicketSeen {
         work_focus_admitted: None,
+        work_focus_settings_unavailable: false,
         at_ms,
         exists: true,
         status: status.into(),
@@ -512,6 +513,7 @@ fn hs2_42tara_the_steps_own_ticket_decides_before_its_prerequisites() {
     let missing = TicketFacts {
         observed: Some(TicketSeen {
             work_focus_admitted: None,
+            work_focus_settings_unavailable: false,
             exists: false,
             status: String::new(),
             ..seen("", 10)

@@ -1156,6 +1156,7 @@ fn hs2_eprwb6_one_checked_in_step_whichever_machine_defines_it() {
     let seen = TicketUpdate {
         observed: Some(TicketSeen {
             work_focus_admitted: None,
+            work_focus_settings_unavailable: false,
             at_ms: 100,
             exists: true,
             status: "not_started".into(),

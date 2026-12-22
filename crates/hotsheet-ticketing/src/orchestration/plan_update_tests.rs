@@ -271,6 +271,7 @@ fn read(status: &str) -> TicketUpdate {
     TicketUpdate {
         observed: Some(TicketSeen {
             work_focus_admitted: None,
+            work_focus_settings_unavailable: false,
             at_ms: 5,
             exists: true,
             status: status.into(),

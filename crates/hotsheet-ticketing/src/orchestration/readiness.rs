@@ -428,6 +428,10 @@ pub struct TicketSeen {
     pub due: Option<super::TicketDue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_focus_admitted: Option<bool>,
+    /// The complete project settings could not be read. Preserve the existing
+    /// provisional-policy refusal when that is the step's readiness level.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub work_focus_settings_unavailable: bool,
 }
 
 /// The last confirmed state of one target ticket and whether it can still be trusted.
@@ -458,8 +462,11 @@ impl TicketFacts {
                     newer.opted_out = newer.opted_out.or(older.opted_out);
                     newer.slug = newer.slug.or(older.slug);
                     newer.due = newer.due.or(older.due);
-                    newer.work_focus_admitted =
-                        newer.work_focus_admitted.or(older.work_focus_admitted);
+                    if newer.work_focus_admitted.is_none() {
+                        newer.work_focus_admitted = older.work_focus_admitted;
+                        newer.work_focus_settings_unavailable =
+                            older.work_focus_settings_unavailable;
+                    }
                 }
                 Some(newer)
             }
@@ -1087,7 +1094,10 @@ pub fn evaluate_plan(steps: &[PlanStep], facts: &PlanFacts) -> Vec<StepReadiness
                     answer.reasons.push(own("target_ticket_missing"));
                     return answer;
                 }
-                Ok(seen) if seen.work_focus_admitted == Some(false) => {
+                Ok(seen)
+                    if seen.work_focus_admitted == Some(false)
+                        && !seen.work_focus_settings_unavailable =>
+                {
                     answer.level = ReadinessLevel::Blocked;
                     answer.reasons.push(own("outside_focused_milestones"));
                     return answer;
@@ -1143,6 +1153,10 @@ pub fn evaluate_plan(steps: &[PlanStep], facts: &PlanFacts) -> Vec<StepReadiness
                 ReadinessLevel::Provisional
             };
             if answer.level != ReadinessLevel::Provisional {
+                if seen.is_ok_and(|seen| seen.work_focus_settings_unavailable) {
+                    answer.level = ReadinessLevel::Blocked;
+                    answer.reasons.push(own("outside_focused_milestones"));
+                }
                 answer.base_commits.clear();
             }
             answer.base_commits.sort();
