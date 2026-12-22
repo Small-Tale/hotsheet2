@@ -1180,6 +1180,13 @@ requests also reconcile a delayed native delivery. A write the server makes itse
 CI status report starts or renews, HS2-H36QPS) runs the same change scan as
 soon as it is stored, so its invalidation never waits on the platform file-event
 service, which a loaded `fseventsd` can hold back for seconds (HS2-EYWD98).
+The watch proves its stream before trusting it (HS2-8DMEHP, the HS2-HQJTR6
+contract): readiness waits until a probe written into the watched `jobs`
+directory is delivered. Until then, and again after a refused start, the
+deadline worker re-reads the Jobs and wakes the remote-change registry reload
+every second (local files only, no network request). A stream that macOS
+accepted but held back under load for minutes therefore delays a Job or
+registry change by at most that re-check.
 
 HS2-MY5648 adds one hosting-side deadline worker. It wakes at lease expiry,
 unknown-owner grace expiry, and terminal retention deadlines using the same

@@ -322,9 +322,10 @@ async fn hs2_n16r1m_credential_only_changes_wake_the_existing_host_watcher() {
     };
 
     state.start_job_watcher().unwrap();
-    state.job_watch.wait_until_live().await;
-    // Consume startup reconciliation before starting the hub. Its first credential wake
-    // must come from the marker written below while the real watcher is already live.
+    // Consume a startup reconciliation before starting the hub, so its credential wake
+    // comes after the marker written below. HS2-8DMEHP: the watch is not required to have
+    // proven its stream: a stream macOS holds back under load is covered by the watch's own
+    // re-read until its probe arrives, and either one wakes the hub.
     tokio::time::timeout(
         REAL_STREAM_TEST_BOUND,
         state.remote_changes.registry_changed.notified(),
@@ -898,4 +899,89 @@ fn hs2_9dhktf_a_hint_records_only_when_its_source_last_heard_one() {
     assert!(!published.contains("synthetic-advertised-tip"));
     assert!(!published.contains("synthetic-event-id"));
     assert_eq!(activity.len(), 1);
+}
+
+/// HS2-8DMEHP: a machine watch whose stream macOS accepted but has not proven to deliver
+/// (`fseventsd` backlogged for minutes under load) still follows the remote-change registry
+/// and the Jobs: until its probe arrives it re-reads both on its own each second. No stream
+/// event is delivered here at all; the in-process stream never reports the probe. Once a
+/// probe is reported the watch trusts its stream.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_8dmehp_an_unproven_machine_watch_rereads_the_registry_and_jobs() {
+    use hotsheet_jobs::watch::{InProcessStream, StreamProbe};
+    use hotsheet_jobs::{Capabilities, JobKind, JobStore, NewJob, ProducerFamily};
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("home");
+    let store = FsStore::init(directory.path().join("store"), &StoreMetadata::new("TEST")).unwrap();
+    let state = AppState::new(store, "synthetic-server-secret".to_owned())
+        .unwrap()
+        .with_machine_home(&home);
+    let stream = InProcessStream::default();
+    let watch = crate::job_watch::JobWatch::default();
+    let mut events = state.events.subscribe();
+    watch
+        .ensure_proving(
+            &home,
+            &state.event_log,
+            &state.events,
+            stream.start_stream(),
+            Box::new(|dir: &std::path::Path| StreamProbe::new(dir)),
+            &state.remote_changes,
+        )
+        .unwrap();
+    // Two registry reloads in a row with no delivery: the re-read repeats while unproven.
+    for _ in 0..2 {
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            state.remote_changes.registry_changed.notified(),
+        )
+        .await
+        .expect("an unproven watch re-reads the registry");
+    }
+    assert!(!watch.proven());
+    JobStore::at(&home)
+        .create(NewJob {
+            checkout_id: "synthetic-checkout".into(),
+            title: "Synthetic work".into(),
+            job_key: "synthetic".into(),
+            kind: JobKind {
+                family: ProducerFamily::Reported,
+                name: "synthetic".into(),
+            },
+            capabilities: Capabilities::default(),
+            ticket: None,
+            external: None,
+            retry_of: None,
+            url: None,
+        })
+        .unwrap();
+    let changed = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let event = events.recv().await.unwrap();
+            if event.kind == crate::job_watch::CHANGE_KIND {
+                return event;
+            }
+        }
+    })
+    .await
+    .expect("an unproven watch re-reads the Jobs");
+    assert_eq!(changed.store, "synthetic-checkout");
+    watch.stop();
+
+    // A watch whose probe arrives trusts its stream.
+    let proving = crate::job_watch::JobWatch::default();
+    let reported = stream.clone();
+    proving
+        .ensure_proving(
+            &home,
+            &state.event_log,
+            &state.events,
+            stream.start_stream(),
+            Box::new(move |dir: &std::path::Path| StreamProbe::new(dir).reported_by(&reported)),
+            &state.remote_changes,
+        )
+        .unwrap();
+    proving.wait_until_live().await;
+    assert!(proving.proven());
+    proving.stop();
 }

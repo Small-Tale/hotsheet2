@@ -4,10 +4,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hotsheet_jobs::watch::{
-    BackgroundWatcher, PathWatcher, RecursiveMode, StartStream, WatchStatus,
+    BackgroundWatcher, PENDING_RECHECK, PathWatcher, RecursiveMode, StartStream, StreamProbe,
+    WatchStatus,
 };
 use hotsheet_jobs::{JobStore, JournalProbe, Liveness, Unreadable};
 use hotsheet_process_journal::ProcessJournal;
@@ -15,7 +16,16 @@ use hotsheet_sync::LockExt;
 use tokio::sync::broadcast;
 
 use crate::events::{ChangeEvent, EventLog, emit_change};
-use crate::remote_change_runtime::RemoteChanges;
+use crate::remote_change_runtime::{RegistryWatch, RemoteChanges};
+
+/// HS2-8DMEHP: how a watch makes the probe that proves its stream, in the watched Jobs root.
+type Probe = Box<dyn FnOnce(&Path) -> StreamProbe>;
+
+/// How a watch starts its native stream, and whether it proves the stream first.
+struct Stream {
+    start: StartStream,
+    probe: Option<Probe>,
+}
 
 pub(crate) const CHANGE_KIND: &str = "jobs_changed";
 
@@ -39,6 +49,13 @@ struct Snapshot {
     wake: Condvar,
     log: Arc<Mutex<EventLog>>,
     events: broadcast::Sender<ChangeEvent>,
+    /// HS2-8DMEHP: whether the stream has proven that it delivers. Until then the deadline
+    /// thread re-reads the Jobs and the remote-change registry every [`PENDING_RECHECK`]
+    /// (local files only), so a stream that macOS accepted but does not deliver yet (its
+    /// event service backlogged for minutes under load, HS2-HQJTR6) delays a change by at
+    /// most that re-check. A watch started without a probe trusts its stream at once.
+    proven: AtomicBool,
+    registry: Option<Arc<RegistryWatch>>,
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -186,9 +203,36 @@ impl Snapshot {
         self.wake.notify_all();
     }
 
+    /// HS2-8DMEHP: read the Jobs and ask the registry to be read, as a delivered event
+    /// would.
+    fn reread(&self) {
+        self.reconcile();
+        if let Some(registry) = &self.registry {
+            registry.request_reload();
+        }
+    }
+
+    /// HS2-8DMEHP: how long the deadline thread may wait before the next unproven re-read,
+    /// or `None` once the stream is proven.
+    fn unproven_wait(&self, last: Instant) -> Option<Duration> {
+        (!self.proven.load(Ordering::Acquire))
+            .then(|| PENDING_RECHECK.saturating_sub(last.elapsed()))
+    }
+
     fn deadlines(&self) {
         let mut deadline = self.deadline.lock_or_recover();
+        let mut reread = Instant::now();
         while self.alive.load(Ordering::Acquire) {
+            if self
+                .unproven_wait(reread)
+                .is_some_and(|wait| wait.is_zero())
+            {
+                drop(deadline);
+                self.reread();
+                reread = Instant::now();
+                deadline = self.deadline.lock_or_recover();
+                continue;
+            }
             let now = self.store.now_ms();
             if now < self.observed_ms.load(Ordering::Acquire) {
                 // Rollback can turn derived stalled liveness back into live
@@ -224,18 +268,30 @@ impl Snapshot {
                     // due deadline for an entire retention window (HS2-MY5648).
                     let wait =
                         Duration::from_millis(at.saturating_sub(self.store.now_ms()).min(60_000));
+                    let wait = self
+                        .unproven_wait(reread)
+                        .map_or(wait, |unproven| wait.min(unproven));
                     deadline = self
                         .wake
                         .wait_timeout(deadline, wait)
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .0;
                 }
-                None => {
-                    deadline = self
-                        .wake
-                        .wait(deadline)
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                }
+                None => match self.unproven_wait(reread) {
+                    Some(wait) => {
+                        deadline = self
+                            .wake
+                            .wait_timeout(deadline, wait)
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .0;
+                    }
+                    None => {
+                        deadline = self
+                            .wake
+                            .wait(deadline)
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    }
+                },
             }
         }
     }
@@ -281,7 +337,10 @@ impl JobWatch {
             home,
             log,
             events,
-            Box::new(PathWatcher::start),
+            Stream {
+                start: Box::new(PathWatcher::start),
+                probe: Some(Box::new(|dir: &Path| StreamProbe::new(dir))),
+            },
             JobStore::at(home),
             Some(remote_changes),
         )
@@ -307,7 +366,8 @@ impl JobWatch {
         start: StartStream,
         store: JobStore,
     ) -> io::Result<()> {
-        self.ensure_with_registry(home, log, events, start, store, None)
+        let stream = Stream { start, probe: None };
+        self.ensure_with_registry(home, log, events, stream, store, None)
     }
 
     fn ensure_with_registry(
@@ -315,10 +375,12 @@ impl JobWatch {
         home: &Path,
         log: &Arc<Mutex<EventLog>>,
         events: &broadcast::Sender<ChangeEvent>,
-        start: StartStream,
+        stream: Stream,
         store: JobStore,
         remote_changes: Option<&RemoteChanges>,
     ) -> io::Result<()> {
+        let Stream { start, probe } = stream;
+        let prove = probe.is_some();
         let mut current = self.current.lock_or_recover();
         if let Some(watch) = current.as_ref().filter(|watch| watch.home == home) {
             // A request also covers a delayed platform delivery; this is not a poll.
@@ -340,6 +402,17 @@ impl JobWatch {
         // recovery; a bad journal never disables deadline reconciliation.
         let _ = directory.create(&processes);
         let processes = hotsheet_sync::paths::canonicalize(&processes).unwrap_or(processes);
+        let registry =
+            remote_changes.and_then(|remote_changes| match remote_changes.register(home) {
+                Ok(watch) => Some(Arc::new(watch)),
+                Err(_) => {
+                    tracing::warn!(
+                        code = "remote_change_watch_unavailable",
+                        "remote-change registry could not be watched"
+                    );
+                    None
+                }
+            });
         let baseline = Snapshot::read(&store, home, false)?;
         let snapshot = Arc::new(Snapshot {
             home: home.into(),
@@ -352,6 +425,8 @@ impl JobWatch {
             alive: AtomicBool::new(true),
             log: log.clone(),
             events: events.clone(),
+            proven: AtomicBool::new(!prove),
+            registry: registry.clone(),
         });
         let timed = snapshot.clone();
         let timer = std::thread::Builder::new()
@@ -363,17 +438,6 @@ impl JobWatch {
         let live = Arc::new(tokio::sync::Notify::new());
         #[cfg(test)]
         let ready = live.clone();
-        let registry =
-            remote_changes.and_then(|remote_changes| match remote_changes.register(home) {
-                Ok(watch) => Some(Arc::new(watch)),
-                Err(_) => {
-                    tracing::warn!(
-                        code = "remote_change_watch_unavailable",
-                        "remote-change registry could not be watched"
-                    );
-                    None
-                }
-            });
         let mut paths = vec![
             (root.as_path(), RecursiveMode::Recursive),
             (processes.as_path(), RecursiveMode::Recursive),
@@ -383,35 +447,47 @@ impl JobWatch {
         }
         let change_watch = registry.clone();
         let status_watch = registry.clone();
-        let watcher = BackgroundWatcher::start_with(
-            &paths,
-            move |delivery| {
-                if let Some(watch) = &change_watch {
-                    if watch.observes(&delivery) {
-                        watch.request_reload();
-                    }
-                    if watch.only_registry_paths(&delivery) {
-                        return;
-                    }
-                }
-                changes.reconcile();
-            },
-            move |state| {
-                // Cover writes before readiness, lost events and refused starts.
-                status.reconcile();
-                if let Some(watch) = &status_watch {
+        let handler = move |delivery| {
+            if let Some(watch) = &change_watch {
+                if watch.observes(&delivery) {
                     watch.request_reload();
                 }
-                if state == WatchStatus::Refused {
-                    tracing::warn!(code = "jobs_watch_start_refused", "Job watcher will retry");
+                if watch.only_registry_paths(&delivery) {
+                    return;
                 }
-                #[cfg(test)]
-                if state == WatchStatus::Live {
-                    ready.notify_one();
-                }
-            },
-            start,
-        );
+            }
+            changes.reconcile();
+        };
+        let on_status = move |state| {
+            // HS2-8DMEHP: a proven stream (or one started without a probe) is live;
+            // a refused one is re-read on its own until it is proven again.
+            status
+                .proven
+                .store(!prove || state == WatchStatus::Live, Ordering::Release);
+            // Cover writes before readiness, lost events and refused starts.
+            status.reconcile();
+            if let Some(watch) = &status_watch {
+                watch.request_reload();
+            }
+            if state == WatchStatus::Refused {
+                tracing::warn!(code = "jobs_watch_start_refused", "Job watcher will retry");
+            }
+            #[cfg(test)]
+            if state == WatchStatus::Live {
+                ready.notify_one();
+            }
+        };
+        // HS2-8DMEHP: the probe goes in the watched Jobs root; the Job store skips files there.
+        let watcher = match probe {
+            Some(probe) => BackgroundWatcher::start_proven_with(
+                &paths,
+                probe(&root),
+                handler,
+                on_status,
+                start,
+            ),
+            None => BackgroundWatcher::start_with(&paths, handler, on_status, start),
+        };
         *current = Some(Watch {
             home: home.into(),
             snapshot,
@@ -421,6 +497,40 @@ impl JobWatch {
             live,
         });
         Ok(())
+    }
+
+    /// HS2-8DMEHP: [`JobWatch::ensure`]'s proven watch, on a test stream and probe.
+    #[cfg(test)]
+    pub(crate) fn ensure_proving(
+        &self,
+        home: &Path,
+        log: &Arc<Mutex<EventLog>>,
+        events: &broadcast::Sender<ChangeEvent>,
+        start: StartStream,
+        probe: Probe,
+        remote_changes: &RemoteChanges,
+    ) -> io::Result<()> {
+        let stream = Stream {
+            start,
+            probe: Some(probe),
+        };
+        self.ensure_with_registry(
+            home,
+            log,
+            events,
+            stream,
+            JobStore::at(home),
+            Some(remote_changes),
+        )
+    }
+
+    /// HS2-8DMEHP: whether the current watch trusts its stream.
+    #[cfg(test)]
+    pub(crate) fn proven(&self) -> bool {
+        self.current
+            .lock_or_recover()
+            .as_ref()
+            .is_some_and(|watch| watch.snapshot.proven.load(Ordering::Acquire))
     }
 
     pub(crate) fn stop(&self) {
