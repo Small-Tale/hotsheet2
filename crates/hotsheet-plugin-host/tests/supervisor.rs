@@ -1068,6 +1068,23 @@ impl std::io::Write for CapturedLog {
     }
 }
 
+/// The process-wide log capture, installed once as the global `tracing` subscriber.
+fn captured_log() -> CapturedLog {
+    static LOG: std::sync::OnceLock<CapturedLog> = std::sync::OnceLock::new();
+    LOG.get_or_init(|| {
+        let log = CapturedLog::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::set_global_default(subscriber).expect("the only subscriber");
+        log
+    })
+    .clone()
+}
+
 impl CapturedLog {
     fn text(&self) -> String {
         String::from_utf8_lossy(
@@ -1086,14 +1103,7 @@ impl CapturedLog {
 fn hs2_c5xdrn_an_echoed_credential_is_redacted_in_logs_and_errors() {
     use hotsheet_plugin_protocol::ticket_source::method as source;
 
-    let log = CapturedLog::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::DEBUG)
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    tracing::subscriber::set_global_default(subscriber).expect("the only subscriber");
+    let log = captured_log();
 
     let f = fixture();
     let dir = write_plugin(
@@ -1143,6 +1153,57 @@ fn hs2_c5xdrn_an_echoed_credential_is_redacted_in_logs_and_errors() {
     let text = log.text();
     assert!(text.contains("configured with [redacted]"), "log: {text}");
     assert!(!text.contains(synthetic_private), "log: {text}");
+}
+
+/// HS2-MSZSQ8: a unary call that carries a resolved credential (a notifier delivery)
+/// registers it for redaction before it is sent, so the plugin echoing it on stderr never
+/// puts it in the host's log; a value the call did not declare is logged as written.
+#[test]
+fn hs2_mszsq8_call_with_secrets_redacts_the_declared_values() {
+    let log = captured_log();
+    let f = fixture();
+    let dir = write_plugin(&f.plugins, ID, &["--echo-stderr"], &["diagnostics"]);
+    let host = PluginHost::new(config(&f));
+    host.register(&dir).expect("register");
+    host.trust_store().approve(ID, &dir).expect("approve");
+    let synthetic_private = "synthetic-delivery-credential-0002";
+    let reply: v1::EchoResponse = host
+        .call_with_secrets(
+            ID,
+            method::ECHO,
+            &v1::EchoRequest {
+                text: format!("url=https://hooks.invalid/{synthetic_private}"),
+                data: Vec::new(),
+            },
+            &[synthetic_private],
+            None,
+        )
+        .expect("echo");
+    assert!(reply.text.contains(synthetic_private), "the reply is data");
+    let undeclared = "synthetic-plain-marker-0003";
+    host.call::<_, v1::EchoResponse>(
+        ID,
+        method::ECHO,
+        &v1::EchoRequest {
+            text: undeclared.into(),
+            data: Vec::new(),
+        },
+        None,
+    )
+    .expect("echo");
+    // Both lines reach the log in order; wait on the log, not a delay.
+    let deadline = std::time::Instant::now() + WAIT;
+    while !log.text().contains(undeclared) {
+        assert!(std::time::Instant::now() < deadline, "log: {}", log.text());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let text = log.text();
+    assert!(
+        text.contains("echo: url=https://hooks.invalid/[redacted]"),
+        "log: {text}"
+    );
+    assert!(!text.contains(synthetic_private), "log: {text}");
+    host.shutdown_all();
 }
 
 /// HS2-GGZB37: a packaged registration and a separately installed, digest-pinned one of the

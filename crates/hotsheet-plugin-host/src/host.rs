@@ -529,6 +529,26 @@ impl PluginHost {
         })
     }
 
+    /// A unary call whose request carries `secrets` (resolved credential values). The
+    /// process that receives it redacts them from its log before the request is sent
+    /// (§38.5, HS2-MSZSQ8). Values shorter than the redaction minimum are not remembered.
+    pub fn call_with_secrets<Req, Resp>(
+        self: &Arc<Self>,
+        id: &str,
+        method: &str,
+        request: &Req,
+        secrets: &[&str],
+        deadline: Option<Duration>,
+    ) -> Result<Resp, PluginError>
+    where
+        Req: prost::Message + Serialize,
+        Resp: prost::Message + Default + DeserializeOwned,
+    {
+        let deadline = deadline.unwrap_or(self.config.default_deadline);
+        let (conn, call_id, rx) = self.send(id, method, request, secrets, deadline)?;
+        wait_for_reply(&conn, call_id, rx, method, deadline, Payload::decode)
+    }
+
     fn call_with_decoder<Req, Resp>(
         self: &Arc<Self>,
         id: &str,
@@ -541,7 +561,7 @@ impl PluginHost {
         Req: prost::Message + Serialize,
     {
         let deadline = deadline.unwrap_or(self.config.default_deadline);
-        let (conn, call_id, rx) = self.send(id, method, request, deadline)?;
+        let (conn, call_id, rx) = self.send(id, method, request, &[], deadline)?;
         wait_for_reply(&conn, call_id, rx, method, deadline, decode)
     }
 
@@ -695,7 +715,8 @@ impl PluginHost {
     where
         Req: prost::Message + Serialize,
     {
-        let (conn, call_id, rx) = self.send(id, method, request, deadline.unwrap_or_default())?;
+        let (conn, call_id, rx) =
+            self.send(id, method, request, &[], deadline.unwrap_or_default())?;
         Ok(new_stream(
             conn,
             call_id,
@@ -711,6 +732,7 @@ impl PluginHost {
         id: &str,
         method: &str,
         request: &Req,
+        secrets: &[&str],
         deadline: Duration,
     ) -> Result<(Arc<Connection>, u64, Receiver<Event>), PluginError> {
         let slot = self.slot(id)?;
@@ -718,6 +740,7 @@ impl PluginHost {
         // handed out refuses new calls; one retry gets a fresh process.
         for _ in 0..2 {
             let conn = self.connection(&slot)?;
+            conn.remember_secrets(secrets.iter().copied());
             let payload = Payload::encode(conn.transport, request);
             match conn.start_call(method, payload, deadline.as_millis() as u64) {
                 Ok((call_id, rx)) => return Ok((conn, call_id, rx)),

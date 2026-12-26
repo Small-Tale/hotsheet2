@@ -1591,6 +1591,8 @@ dependencies = [
  "hotsheet-http",
  "hotsheet-index",
  "hotsheet-jobs",
+ "hotsheet-plugin-host",
+ "hotsheet-plugin-protocol",
  "hotsheet-process-journal",
  "hotsheet-sync",
  "hotsheet-ticketing",

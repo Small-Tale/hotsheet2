@@ -10,6 +10,7 @@
 //! * `--hang-at-hello` — read the handshake and never answer
 //! * `--stderr <text>` — write a line to stderr first
 //! * `--ticket-source-probe` — answer configured ticket-source test calls
+//! * `--echo-stderr` — also write each `diagnostics.Echo` text to stderr (HS2-MSZSQ8)
 //! * `--environment-names` — print sorted environment names as JSON and exit
 
 use std::sync::Arc;
@@ -27,6 +28,7 @@ fn main() {
     let mut transports = vec![Transport::Protobuf, Transport::Json];
     let mut capabilities = Vec::new();
     let mut ticket_source_probe = false;
+    let mut echo_stderr = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -68,6 +70,7 @@ fn main() {
                 }
             }
             "--ticket-source-probe" => ticket_source_probe = true,
+            "--echo-stderr" => echo_stderr = true,
             "--stderr" => eprintln!("{}", args.next().unwrap_or_default()),
             other => {
                 eprintln!("unknown flag {other}");
@@ -84,7 +87,11 @@ fn main() {
         if capabilities.is_empty() {
             capabilities.push(CAPABILITY.to_string());
         }
-        Arc::new(DiagnosticsHandler)
+        if echo_stderr {
+            Arc::new(EchoToStderr)
+        } else {
+            Arc::new(DiagnosticsHandler)
+        }
     };
     let options = ServeOptions {
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -100,5 +107,28 @@ fn main() {
     if let Err(error) = serve(std::io::stdin(), std::io::stdout(), &options, handler) {
         eprintln!("diagnostics plugin: {error}");
         std::process::exit(1);
+    }
+}
+
+/// `diagnostics` that also logs each echoed text, so a test can see whether the host
+/// redacts a secret the request carried (HS2-MSZSQ8).
+struct EchoToStderr;
+
+impl Handler for EchoToStderr {
+    fn call(
+        &self,
+        method: &str,
+        request: hotsheet_plugin_protocol::Payload,
+        ctx: &hotsheet_plugin_protocol::serve::CallContext,
+    ) -> Result<hotsheet_plugin_protocol::Payload, hotsheet_plugin_protocol::PluginError> {
+        if method == hotsheet_plugin_protocol::diagnostics::method::ECHO {
+            let echo: v1::EchoRequest = request.decode()?;
+            eprintln!("echo: {}", echo.text);
+            return Ok(ctx.reply(&v1::EchoResponse {
+                text: echo.text,
+                data: echo.data,
+            }));
+        }
+        DiagnosticsHandler.call(method, request, ctx)
     }
 }
