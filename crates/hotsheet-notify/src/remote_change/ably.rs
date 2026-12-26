@@ -699,14 +699,7 @@ impl AblyAdapter {
                 "the service closed the connection".into(),
             )),
             Ok(_) => Ok(None),
-            Err(tungstenite::Error::Io(e))
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                Ok(None)
-            }
+            Err(tungstenite::Error::Io(e)) if read_timed_out(&e) => Ok(None),
             Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
                 Err(AdapterError::Transient("the connection closed".into()))
             }
@@ -1133,5 +1126,42 @@ impl ChangeAdapter for AblyAdapter {
         self.await_connected(&mut socket, &mut live, &never)?;
         self.close(&mut socket, &live.secrets);
         Ok(())
+    }
+}
+
+/// Windows' `ERROR_IO_PENDING` (HS2-SPTJJF).
+const ERROR_IO_PENDING: i32 = 997;
+
+/// Whether a failed read only means the tick's receive timeout expired. Windows reports an
+/// expired `SO_RCVTIMEO` as `WSAETIMEDOUT`, but a Windows on Arm runner reported it as
+/// `ERROR_IO_PENDING` (os error 997), which std leaves uncategorized (HS2-SPTJJF).
+fn read_timed_out(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+    ) || (cfg!(windows) && error.raw_os_error() == Some(ERROR_IO_PENDING))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hs2_sptjjf_an_expired_read_timeout_is_a_tick_not_a_failure() {
+        for kind in [std::io::ErrorKind::WouldBlock, std::io::ErrorKind::TimedOut] {
+            assert!(read_timed_out(&std::io::Error::from(kind)), "{kind:?}");
+        }
+        assert_eq!(
+            read_timed_out(&std::io::Error::from_raw_os_error(ERROR_IO_PENDING)),
+            cfg!(windows),
+            "ERROR_IO_PENDING is a tick on Windows only"
+        );
+        for kind in [
+            std::io::ErrorKind::ConnectionReset,
+            std::io::ErrorKind::BrokenPipe,
+            std::io::ErrorKind::PermissionDenied,
+        ] {
+            assert!(!read_timed_out(&std::io::Error::from(kind)), "{kind:?}");
+        }
     }
 }
