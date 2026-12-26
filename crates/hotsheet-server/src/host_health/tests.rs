@@ -867,6 +867,63 @@ fn cpfbwp_linux_proc_stat_lists_each_core_in_order() {
     assert_eq!(source::linux::parse_proc_stat_cores("cpu0 1 2\n"), None);
 }
 
+#[test]
+fn en52ge_windows_processor_times_give_busy_and_total_ticks() {
+    use source::windows::processor_ticks;
+    // Kernel time includes idle time: busy is kernel minus idle plus user.
+    assert_eq!(
+        processor_ticks(&[(800, 900, 100), (100, 400, 600)], 2),
+        Some(vec![(200, 1_000), (900, 1_000)])
+    );
+    // The reading must cover every active processor: one group of a two-group machine is
+    // no reading, never a partial machine.
+    assert_eq!(processor_ticks(&[(800, 900, 100)], 2), None);
+    assert_eq!(processor_ticks(&[], 0), None);
+    // Negative or inconsistent counters are no reading.
+    assert_eq!(processor_ticks(&[(-1, 900, 100)], 1), None);
+    assert_eq!(processor_ticks(&[(800, 900, -5)], 1), None);
+    assert_eq!(processor_ticks(&[(901, 900, 100)], 1), None);
+    // The largest counters still fit: two non-negative i64 values never overflow a u64.
+    assert_eq!(
+        processor_ticks(&[(0, i64::MAX, i64::MAX)], 1),
+        Some(vec![(u64::MAX - 1, u64::MAX - 1)])
+    );
+    // Two readings feed the shared delta math unchanged.
+    let before = processor_ticks(&[(800, 900, 100), (100, 400, 600)], 2).unwrap();
+    let after = processor_ticks(&[(1_300, 1_400, 100), (100, 600, 900)], 2).unwrap();
+    assert_eq!(
+        crate::host_health::live_cpu::frame_values(&before, &after),
+        Some((50.0, vec![0.0, 100.0]))
+    );
+}
+
+/// HS2-EN52GE: the real Windows reader covers every logical processor with monotonic ticks, and
+/// two readings give percents in range. Runs natively on the Platforms Windows targets.
+#[cfg(windows)]
+#[test]
+fn en52ge_windows_real_core_ticks_cover_every_processor() {
+    use crate::host_health::live_cpu::{CoreSource, frame_values};
+    assert!(source::core_ticks_supported());
+    let mut reader = source::SystemCoreSource;
+    let before = reader.ticks().expect("the first per-core reading");
+    assert!(!before.is_empty());
+    assert!(before.iter().all(|(busy, total)| busy <= total));
+    // The ticks need real elapsed time between the two readings, as the live feed's do.
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    let after = reader.ticks().expect("the second per-core reading");
+    assert_eq!(after.len(), before.len());
+    for ((busy_before, total_before), (busy_after, total_after)) in before.iter().zip(&after) {
+        assert!(busy_after >= busy_before && total_after >= total_before);
+    }
+    let (busy, cores) = frame_values(&before, &after).expect("ticks elapsed over 250 ms");
+    assert!((0.0..=100.0).contains(&busy), "{busy}");
+    assert_eq!(cores.len(), before.len());
+    assert!(
+        cores.iter().all(|core| (0.0..=100.0).contains(core)),
+        "{cores:?}"
+    );
+}
+
 /// Per-core ticks that advance by a fixed step each read: core 0 half busy, core 1 idle. A `None`
 /// step fails that read.
 struct ScriptedCores {

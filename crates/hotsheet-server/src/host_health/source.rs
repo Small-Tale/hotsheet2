@@ -451,7 +451,8 @@ fn platform_sample(_source: &mut SystemSource) -> HostReading {
 }
 
 /// The real per-core reader for the live CPU feed (HS2-CPFBWP): macOS `host_processor_info`, Linux
-/// `/proc/stat` `cpuN` lines. Other platforms have none, so the feed answers `unsupported`.
+/// `/proc/stat` `cpuN` lines, Windows `NtQuerySystemInformation` processor performance entries
+/// (HS2-EN52GE). Other platforms have none, so the feed answers `unsupported`.
 pub(crate) struct SystemCoreSource;
 
 impl super::live_cpu::CoreSource for SystemCoreSource {
@@ -466,7 +467,7 @@ impl super::live_cpu::CoreSource for SystemCoreSource {
 
 /// Whether this platform has a per-core reader.
 pub(crate) const fn core_ticks_supported() -> bool {
-    cfg!(any(target_os = "macos", target_os = "linux"))
+    cfg!(any(target_os = "macos", target_os = "linux", windows))
 }
 
 #[cfg(target_os = "macos")]
@@ -533,7 +534,12 @@ fn platform_core_ticks() -> Option<Vec<(u64, u64)>> {
         .and_then(|text| linux::parse_proc_stat_cores(&text))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+fn platform_core_ticks() -> Option<Vec<(u64, u64)>> {
+    windows::core_ticks()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn platform_core_ticks() -> Option<Vec<(u64, u64)>> {
     None
 }
@@ -721,6 +727,10 @@ pub(crate) mod windows {
     #[cfg(windows)]
     use std::os::windows::ffi::OsStrExt;
     #[cfg(windows)]
+    use windows_sys::Wdk::System::SystemInformation::{
+        NtQuerySystemInformation, SystemProcessorPerformanceInformation,
+    };
+    #[cfg(windows)]
     use windows_sys::Win32::Foundation::FILETIME;
     #[cfg(windows)]
     use windows_sys::Win32::NetworkManagement::IpHelper::{GetBestRoute2, MIB_IPFORWARD_ROW2};
@@ -735,7 +745,11 @@ pub(crate) mod windows {
     #[cfg(windows)]
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     #[cfg(windows)]
-    use windows_sys::Win32::System::Threading::GetSystemTimes;
+    use windows_sys::Win32::System::Threading::{
+        ALL_PROCESSOR_GROUPS, GetActiveProcessorCount, GetSystemTimes,
+    };
+    #[cfg(windows)]
+    use windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION;
 
     /// HS2-4A5AV7: free and total physical memory, from the two `MEMORYSTATUSEX` fields.
     /// Zero total or more available than installed is not a reading.
@@ -772,6 +786,64 @@ pub(crate) mod windows {
             return None;
         }
         Some((ticks(idle), ticks(kernel), ticks(user)))
+    }
+
+    /// HS2-EN52GE: cumulative `(busy, total)` 100 ns ticks of each logical processor, in OS
+    /// order, from `SystemProcessorPerformanceInformation` (no subprocess).
+    #[cfg(windows)]
+    pub(super) fn core_ticks() -> Option<Vec<(u64, u64)>> {
+        // SAFETY: GetActiveProcessorCount has no preconditions.
+        let active = unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) } as usize;
+        if active == 0 {
+            return None;
+        }
+        let entry = std::mem::size_of::<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION>();
+        // Room for every active processor: the call reports only the calling thread's group.
+        let mut entries = vec![SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION::default(); active];
+        let mut returned = 0_u32;
+        // SAFETY: the buffer holds `active` writable entries and its byte length is passed.
+        let status = unsafe {
+            NtQuerySystemInformation(
+                SystemProcessorPerformanceInformation,
+                entries.as_mut_ptr().cast(),
+                u32::try_from(entry * active).ok()?,
+                &mut returned,
+            )
+        };
+        if status < 0 {
+            return None;
+        }
+        entries.truncate((returned as usize / entry).min(active));
+        let times: Vec<_> = entries
+            .iter()
+            .map(|core| (core.IdleTime, core.KernelTime, core.UserTime))
+            .collect();
+        processor_ticks(&times, active)
+    }
+
+    /// HS2-EN52GE: each processor's `(busy, total)` from its cumulative `(idle, kernel, user)`
+    /// times, where kernel time includes idle time. A machine with more processors than the
+    /// reading covers (more than one processor group), or any negative or inconsistent entry,
+    /// is no reading: a partial machine would misstate the whole-machine percent.
+    pub(crate) fn processor_ticks(
+        times: &[(i64, i64, i64)],
+        active: usize,
+    ) -> Option<Vec<(u64, u64)>> {
+        if times.is_empty() || times.len() != active {
+            return None;
+        }
+        times
+            .iter()
+            .map(|&(idle, kernel, user)| {
+                let (idle, kernel, user) = (
+                    u64::try_from(idle).ok()?,
+                    u64::try_from(kernel).ok()?,
+                    u64::try_from(user).ok()?,
+                );
+                let busy = (kernel.checked_sub(idle)?).checked_add(user)?;
+                Some((busy, kernel.checked_add(user)?))
+            })
+            .collect()
     }
 
     /// HS2-4A5AV7: `(pid, parent)` of every process, from one Toolhelp snapshot. Ids only:
