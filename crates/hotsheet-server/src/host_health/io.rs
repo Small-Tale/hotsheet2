@@ -12,6 +12,8 @@ mod linux;
 mod macos;
 #[cfg(test)]
 mod tests;
+#[cfg(any(windows, test))]
+mod windows;
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct IoReadings {
@@ -120,7 +122,10 @@ impl IoSampler {
         // HS2-257Y7D: procfs block statistics and sysfs interface counters.
         #[cfg(target_os = "linux")]
         let (disk, network) = (Some(linux::disk()), Some(linux::network()));
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        // HS2-ZMY1FZ: physical drive performance counters and the interface table.
+        #[cfg(windows)]
+        let (disk, network) = (Some(windows::disk()), Some(windows::network()));
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
         let (disk, network) = (None, None);
 
         let (status, aggregate, devices) = self.disk.sample(now, disk);
