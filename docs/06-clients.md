@@ -3804,10 +3804,17 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   - The server checks once when a client first reads a checkout's status for an upstream in
     its lifetime (the project opening), in the background.
   - The popover's Refresh runs `POST /checkouts/{reference}/repository/freshness`.
-  - HS2-1XZ36Z adds remote-change hints as a further trigger.
+  - A remote-change hint for the checkout's bound `checkout:` source, for the branch the
+    checkout follows, and the hub's recheck after a first connect or a reconnect that could
+    not vouch for its gap (HS2-1XZ36Z, [37](37-remote-change-notifications.md) §37.5). A hint
+    for another branch, another repository or a duplicate delivery contacts nothing, and its
+    advertised tip is never used.
 
-  Checks for one checkout are serialized, and a request that queued behind a running check
-  reuses its answer. A check publishes `repository_changed` only when the observed tip, branch
+  Checks for one checkout are serialized and coalesced at the trailing edge. A request that
+  queued behind a running check reuses the answer of a check that started after it arrived,
+  never the one already running, which may have read the remote before the push the request
+  is about. However many requests arrive during one check, at most one more runs. A check
+  publishes `repository_changed` only when the observed tip, branch
   presence or success/failure changes, so a repeated check of an unchanged tip is silent. There
   is no automatic retry, so an offline or auth failure waits for the next open, hint or
   Refresh. HTTP transfers give up after 30 stalled seconds, and prompts are disabled.

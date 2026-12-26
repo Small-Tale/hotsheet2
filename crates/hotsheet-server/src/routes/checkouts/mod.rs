@@ -932,7 +932,7 @@ pub(crate) async fn check_checkout_repository_freshness(
     Ok(Json(outcome.freshness))
 }
 
-fn announce_repository(state: &AppState, checkout_id: &str) {
+pub(crate) fn announce_repository(state: &AppState, checkout_id: &str) {
     crate::events::emit_change(
         &state.event_log,
         &state.events,

@@ -161,6 +161,24 @@ pub fn local_upstream(root: &Path, branch: Option<&str>) -> (UpstreamLookup, Opt
     (lookup, tracking_tip)
 }
 
+/// The upstream of the branch HEAD names right now, local only and without reading the
+/// working tree (HS2-1XZ36Z): a remote-change hint for another branch is not a reason to
+/// contact the remote.
+#[must_use]
+pub fn current_upstream(root: &Path) -> UpstreamLookup {
+    let branch = crate::git::stdout_at(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .map(|branch| branch.trim().to_owned())
+        .filter(|branch| !branch.is_empty());
+    local_upstream(root, branch.as_deref()).0
+}
+
+/// Whether a hint about `ref_name` concerns the checkout's upstream: only a hint for the
+/// branch the checkout follows starts a check (HS2-1XZ36Z).
+#[must_use]
+pub fn hint_concerns(lookup: &UpstreamLookup, ref_name: &str) -> bool {
+    matches!(lookup, UpstreamLookup::Ready(upstream) if upstream.remote_ref == ref_name)
+}
+
 /// Parse one `for-each-ref` line of `remotename NUL remoteref NUL upstream`.
 #[must_use]
 pub fn parse_upstream(line: &str) -> UpstreamLookup {

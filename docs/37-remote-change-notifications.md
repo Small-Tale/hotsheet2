@@ -5,7 +5,7 @@ with HS2-8X2S08, the Ably adapter with HS2-BWJWWX, and the server lifecycle and 
 with HS2-6269XG, waking Git ticket-store sync with HS2-HY8ZPG, and the server configuration
 routes and Project Settings › Remote changes with HS2-9DHKTF. The read-only code checkout
 freshness check, its state and its Refresh trigger ship with HS2-QFCZFM
-([06](06-clients.md)); waking it from a hint is HS2-1XZ36Z.
+([06](06-clients.md)), and a hint or recheck wakes it with HS2-1XZ36Z.
 
 A Hot Sheet server learns that a Git remote advanced by running its own sync. An external event
 service (a GitHub webhook fanned through a realtime channel, for example) can say so sooner. This
@@ -139,8 +139,24 @@ channel, so two stores in one project bound to one channel each sync only on the
   (HS2-V6JEBR), is skipped: a hint never starts ticket-store Git work there.
 - The lookup reads store metadata and asks Git whether a clone publishes, off the hub's threads.
   Nothing runs on a timer.
-- `checkout:` sources are code freshness. The check exists (HS2-QFCZFM), but a hint does not
-  start it yet (HS2-1XZ36Z).
+- `checkout:` sources are code freshness, below.
+
+**Waking a code checkout's freshness check (HS2-1XZ36Z).** A hint, or a recheck after a connect
+or a gap, for a `checkout:<checkout id>` source runs that registered checkout's read-only remote
+check (HS2-QFCZFM, [06](06-clients.md)): one `git ls-remote` of the current branch's configured
+upstream, compared with its last-fetched tracking ref.
+
+- Routing is by the exact checkout id. An unregistered id wakes nothing.
+- A hint must name the ref the checkout's branch follows (`branch.<name>.merge`), read locally.
+  A hint for another branch, a detached HEAD or a branch without a remote upstream contacts
+  nothing. A recheck has no ref and checks the followed branch.
+- The advertised tip is never used, and nothing is fetched, pulled or written.
+- The check is the one `POST /checkouts/{reference}/repository/freshness` runs. It is coalesced
+  per checkout with the open check and explicit Refreshes, and `repository_changed` goes out
+  only when the result changes. A wake also covers the project-open check.
+- Missed events are covered by the hub, not a timer: its recheck after a first or unresumed
+  connect, behind the bounded reconnect backoff above. A resumed reconnect rechecks nothing.
+  An idle connected hub issues no remote request.
 
 ## 37.6 Headless workflow
 
@@ -203,7 +219,7 @@ outage never affects Git sync, which keeps its own schedule.
 | Ably adapter and the GitHub push mapping                      | shipped (HS2-BWJWWX); the live service check is HS2-EZHM94 |
 | Start and reload the server hub and publish connection health | shipped (HS2-6269XG)                                       |
 | Wake Git ticket-store sync from a hint or recheck             | shipped (HS2-HY8ZPG)                                       |
-| Wake code checkout freshness from a hint                      | HS2-1XZ36Z                                                 |
+| Wake code checkout freshness from a hint or recheck           | shipped (HS2-1XZ36Z)                                       |
 | Server configuration routes and client settings               | shipped (HS2-9DHKTF)                                       |
 
 ## 37.9 The Ably adapter (HS2-BWJWWX)

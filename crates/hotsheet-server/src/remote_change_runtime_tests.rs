@@ -712,7 +712,8 @@ async fn hs2_hy8zpg_the_listener_wakes_store_sources_on_hints_and_rechecks_only(
     listener.recheck(&source, RecheckReason::Connected);
     assert_eq!(next_kick(&kicks, REAL_STREAM_TEST_BOUND), Some(kick));
 
-    // A code checkout is code freshness (HS2-1XZ36Z), and a listener without host state
+    // A code checkout source is code freshness (HS2-1XZ36Z) and kicks no store sync; this
+    // one is not registered, so it checks nothing either. A listener without host state
     // wakes nothing.
     listener.changed(&RemoteChange {
         source: "checkout:synthetic-0123456789ab".into(),
@@ -725,10 +726,16 @@ async fn hs2_hy8zpg_the_listener_wakes_store_sources_on_hints_and_rechecks_only(
     assert_eq!(next_kick(&kicks, Duration::from_millis(300)), None);
 }
 
-/// Emits `Connected`, then each queued hint on its first channel, until stopped.
+/// Emits `Connected`, then each queued hint on its first channel, until stopped. `drop`
+/// ends the stream with a transient failure, as a network drop would; the hub reconnects
+/// after its backoff, and the next `Connected` vouches for the gap when `resume` is set
+/// (HS2-1XZ36Z).
 #[derive(Default)]
 struct Hinting {
     queued: Mutex<Vec<ChangeHint>>,
+    drop: AtomicBool,
+    resume: AtomicBool,
+    runs: AtomicUsize,
 }
 
 impl ChangeAdapter for Hinting {
@@ -750,8 +757,13 @@ impl ChangeAdapter for Hinting {
         emit: &mut dyn FnMut(Event),
         stop: &AtomicBool,
     ) -> Result<(), AdapterError> {
-        emit(Event::Connected { resumed: false });
+        let resumed =
+            self.runs.fetch_add(1, Ordering::SeqCst) > 0 && self.resume.load(Ordering::SeqCst);
+        emit(Event::Connected { resumed });
         while !stop.load(Ordering::Acquire) {
+            if self.drop.swap(false, Ordering::SeqCst) {
+                return Err(AdapterError::Transient("synthetic stream drop".to_owned()));
+            }
             for hint in std::mem::take(&mut *self.queued.lock_or_recover()) {
                 emit(Event::Hint {
                     channel: channels[0].clone(),
@@ -984,4 +996,367 @@ async fn hs2_8dmehp_an_unproven_machine_watch_rereads_the_registry_and_jobs() {
     proving.wait_until_live().await;
     assert!(proving.proven());
     proving.stop();
+}
+
+/// HS2-1XZ36Z: a code checkout tracking `main` on a bare remote, a second clone that pushes
+/// (the two-machine sequence), and a host whose checkout registry has the checkout. It
+/// shares the synthetic [`Hinting`] hub fixture with the ticket-store wake (HS2-HY8ZPG).
+struct Code {
+    _dir: tempfile::TempDir,
+    home: PathBuf,
+    checkout: PathBuf,
+    other: PathBuf,
+    id: String,
+    state: AppState,
+}
+
+impl Code {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let home = root.join("home");
+        let remote = root.join("code.git");
+        git(
+            root,
+            &[
+                "init",
+                "--quiet",
+                "--bare",
+                "--initial-branch=main",
+                remote.to_str().unwrap(),
+            ],
+        );
+        let checkout = root.join("checkout");
+        std::fs::create_dir_all(&checkout).unwrap();
+        git(&checkout, &["init", "--quiet", "--initial-branch=main"]);
+        identify(&checkout);
+        git(
+            &checkout,
+            &["commit", "--quiet", "--allow-empty", "-m", "first"],
+        );
+        git(
+            &checkout,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        );
+        git(&checkout, &["push", "--quiet", "-u", "origin", "main"]);
+        let other = root.join("other");
+        git(
+            root,
+            &[
+                "clone",
+                "--quiet",
+                remote.to_str().unwrap(),
+                other.to_str().unwrap(),
+            ],
+        );
+        identify(&other);
+        let store = root.join("tickets.hs2");
+        FsStore::init_git(&store, &StoreMetadata::new("HC")).unwrap();
+        let registry = home.join("checkouts.json");
+        let id = hotsheet_ticketing::checkouts::CheckoutRegistry::new(&registry)
+            .register(&checkout, None, None, vec![store])
+            .unwrap()
+            .id;
+        let bootstrap = FsStore::init(root.join("bootstrap"), &StoreMetadata::new("HB")).unwrap();
+        let state = AppState::new(bootstrap, "synthetic-server-secret".to_owned())
+            .unwrap()
+            .with_machine_home(&home)
+            .with_checkout_registry(&registry)
+            .with_default_codex_home(root.join("no-codex-home"));
+        Self {
+            _dir: dir,
+            home,
+            checkout,
+            other,
+            id,
+            state,
+        }
+    }
+
+    /// The other machine pushes one empty commit to `main`; returns it.
+    fn push(&self, message: &str) -> String {
+        git(
+            &self.other,
+            &["commit", "--quiet", "--allow-empty", "-m", message],
+        );
+        git(&self.other, &["push", "--quiet", "origin", "main"]);
+        git_stdout(&self.other, &["rev-parse", "HEAD"])
+    }
+
+    fn observed_tip(&self) -> Option<String> {
+        self.state
+            .repository_freshness
+            .observation(&self.id)
+            .and_then(|observation| observation.remote_tip)
+    }
+
+    fn checks(&self) -> u64 {
+        self.state.repository_freshness.remote_checks()
+    }
+
+    fn freshness(&self) -> hotsheet_ticketing::remote_freshness::FreshnessState {
+        let observation = self.state.repository_freshness.observation(&self.id);
+        crate::repository_freshness::read(&self.checkout, observation.as_ref())
+            .unwrap()
+            .state
+    }
+}
+
+/// The `repository_changed` announcements for `id` received since the last call.
+fn announced(
+    events: &mut tokio::sync::broadcast::Receiver<crate::events::ChangeEvent>,
+    id: &str,
+) -> usize {
+    let mut count = 0;
+    loop {
+        match events.try_recv() {
+            Ok(event) if event.kind == "repository_changed" && event.id == id => count += 1,
+            Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => return count,
+        }
+    }
+}
+
+/// Wait for host state, without blocking the runtime the hub's wakes run on.
+async fn until(what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + REAL_STREAM_TEST_BOUND;
+    while !ready() {
+        assert!(std::time::Instant::now() < deadline, "{what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Longer than the router's 1 s coalescing window, so a held hint would have gone out.
+const QUIET: Duration = Duration::from_secs(3);
+
+fn code_hint(repository: u64, ref_name: &str, tip: &str, event: &str) -> ChangeHint {
+    ChangeHint {
+        repository: RepoIdentity {
+            id: Some(repository),
+            full_name: None,
+        },
+        ref_name: ref_name.to_owned(),
+        advertised_tip: Some(tip.to_owned()),
+        event_id: Some(event.to_owned()),
+        at_ms: crate::routes::permissions::now_ms(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_1xz36z_hints_and_reconnects_check_the_code_checkout_remote_through_the_hub() {
+    let code = Code::new();
+    let source = format!("checkout:{}", code.id);
+    let refs_before = git_stdout(&code.checkout, &["for-each-ref"]);
+    // Pushed while no connection is up: the connect-time recheck must see it.
+    let gap = code.push("before the connection");
+    Registry::update(&code.home, |registry| {
+        let mut connection = Connection::new(CONNECTION, "hinting")?;
+        connection.credential = Some(Connection::default_credential(CONNECTION));
+        registry.upsert_connection(connection)?;
+        registry.bind(Binding {
+            source: source.clone(),
+            connection: CONNECTION.to_owned(),
+            channel: "code".to_owned(),
+            repository: RepoIdentity {
+                id: Some(123),
+                full_name: None,
+            },
+            refs: vec!["refs/heads/*".into()],
+        })?;
+        Ok(())
+    })
+    .unwrap();
+    let adapter = Arc::new(Hinting::default());
+    let secrets = Arc::new(Secrets::default());
+    secrets
+        .set(&Connection::default_credential(CONNECTION), CREDENTIAL)
+        .unwrap();
+    let mut events = code.state.events.subscribe();
+    let task = code.state.remote_changes.start_with(
+        code.state.clone(),
+        code.home.clone(),
+        vec![adapter.clone()],
+        secrets,
+        Arc::new(Listener::waking(code.state.clone())),
+    );
+    let mut total = 0;
+
+    // Start: one check, which sees the gap push and announces it once.
+    latest_health(&code.state, "connected").await;
+    until("the connect recheck saw the gap push", || {
+        code.observed_tip().as_deref() == Some(gap.as_str())
+    })
+    .await;
+    until("the recheck was announced", || {
+        total += announced(&mut events, &code.id);
+        total == 1
+    })
+    .await;
+    assert_eq!(code.checks(), 1);
+    assert_eq!(
+        code.freshness(),
+        hotsheet_ticketing::remote_freshness::FreshnessState::Changed
+    );
+
+    // Idle: a connected hub with nothing to say contacts the remote zero times.
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(code.checks(), 1, "no request while idle");
+    assert_eq!(announced(&mut events, &code.id), 0);
+
+    // A hint for another repository, a tag the binding does not follow and another branch
+    // contact nothing; only the hint for the followed branch checks, and sees the push.
+    let hinted = code.push("hinted");
+    adapter.queued.lock_or_recover().extend([
+        code_hint(
+            999,
+            "refs/heads/main",
+            &hinted,
+            "synthetic-wrong-repository",
+        ),
+        code_hint(123, "refs/tags/v1", &hinted, "synthetic-tag"),
+        code_hint(123, "refs/heads/feature", &hinted, "synthetic-other-branch"),
+        code_hint(123, "refs/heads/main", &hinted, "synthetic-2"),
+    ]);
+    until("the hint saw the next push", || {
+        code.observed_tip().as_deref() == Some(hinted.as_str())
+    })
+    .await;
+    until("the hinted change was announced", || {
+        total += announced(&mut events, &code.id);
+        total == 2
+    })
+    .await;
+    assert_eq!(code.checks(), 2);
+
+    // A repeated delivery and the same tip under a new id collapse in the router; a late,
+    // older hint is one more idempotent check that changes and announces nothing.
+    adapter.queued.lock_or_recover().extend([
+        code_hint(123, "refs/heads/main", &hinted, "synthetic-2"),
+        code_hint(123, "refs/heads/main", &hinted, "synthetic-2-redelivered"),
+        code_hint(123, "refs/heads/main", &gap, "synthetic-older"),
+    ]);
+    until("the older hint was checked", || code.checks() == 3).await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(code.checks(), 3, "duplicates cost no check");
+    assert_eq!(code.observed_tip().as_deref(), Some(hinted.as_str()));
+    assert_eq!(announced(&mut events, &code.id), 0);
+
+    // The stream drops and the hint for a push in the gap is lost. The hub reconnects after
+    // its bounded backoff, cannot vouch for the gap, and rechecks.
+    let lost = code.push("hint lost in the gap");
+    adapter.drop.store(true, Ordering::SeqCst);
+    until("the unresumed reconnect rechecked", || {
+        code.observed_tip().as_deref() == Some(lost.as_str())
+    })
+    .await;
+    assert_eq!(adapter.runs.load(Ordering::SeqCst), 2);
+    assert_eq!(code.checks(), 4);
+
+    // A reconnect that resumed over its gap rechecks nothing; the resumed stream's hint does.
+    adapter.resume.store(true, Ordering::SeqCst);
+    let resumed = code.push("delivered after the resume");
+    adapter.drop.store(true, Ordering::SeqCst);
+    until("the stream reconnected", || {
+        adapter.runs.load(Ordering::SeqCst) == 3
+    })
+    .await;
+    latest_health(&code.state, "connected").await;
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(code.checks(), 4, "a resumed reconnect does not recheck");
+    adapter.queued.lock_or_recover().push(code_hint(
+        123,
+        "refs/heads/main",
+        &resumed,
+        "synthetic-4",
+    ));
+    until("the resumed stream's hint was checked", || {
+        code.observed_tip().as_deref() == Some(resumed.as_str())
+    })
+    .await;
+    assert_eq!(code.checks(), 5);
+    until("every change was announced once", || {
+        total += announced(&mut events, &code.id);
+        total == 4
+    })
+    .await;
+
+    // Nothing was fetched or written: the checkout's refs are as they were, until the user
+    // fetches, which turns the changed tip into current without another check.
+    assert_eq!(git_stdout(&code.checkout, &["for-each-ref"]), refs_before);
+    assert_eq!(
+        code.freshness(),
+        hotsheet_ticketing::remote_freshness::FreshnessState::Changed
+    );
+    git(&code.checkout, &["fetch", "--quiet", "origin"]);
+    assert_eq!(
+        code.freshness(),
+        hotsheet_ticketing::remote_freshness::FreshnessState::Current
+    );
+    assert_eq!(code.checks(), 5);
+
+    code.state.begin_stopping();
+    tokio::time::timeout(REAL_STREAM_TEST_BOUND, task)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_1xz36z_a_checkout_wake_checks_only_its_followed_branch_and_coalesces() {
+    let code = Code::new();
+    let mut events = code.state.events.subscribe();
+    assert_eq!(
+        wake_checkout(&code.state, "synthetic-0123456789ab", None).await,
+        CheckoutWake::NotRegistered
+    );
+    assert_eq!(
+        wake_checkout(&code.state, &code.id, Some("refs/heads/feature")).await,
+        CheckoutWake::OtherRef
+    );
+    assert_eq!(code.checks(), 0, "another branch's hint contacts nothing");
+
+    assert_eq!(
+        wake_checkout(&code.state, &code.id, Some("refs/heads/main")).await,
+        CheckoutWake::Checked { announced: true }
+    );
+    // The wake covered the project-open check: a first status read now starts none.
+    assert!(
+        !code
+            .state
+            .repository_freshness
+            .claim_first_check(&code.id, &current_upstream(&code.checkout))
+    );
+    assert_eq!(
+        wake_checkout(&code.state, &code.id, None).await,
+        CheckoutWake::Checked { announced: false }
+    );
+    assert_eq!(announced(&mut events, &code.id), 1);
+    assert_eq!(code.checks(), 2);
+
+    // Five requests at once: the first checks, and the four that arrived while it ran may
+    // be about a push it read too early, so one more check answers all of them.
+    let pushed = code.push("concurrent");
+    let freshness = &code.state.repository_freshness;
+    let check = || freshness.check(&code.id, code.checkout.clone());
+    let answers = tokio::join!(check(), check(), check(), check(), check());
+    let answers = [answers.0, answers.1, answers.2, answers.3, answers.4];
+    assert_eq!(code.checks(), 4, "trailing-edge coalescing");
+    for answer in answers {
+        assert_eq!(
+            answer.unwrap().freshness.remote_tip.as_deref(),
+            Some(pushed.as_str())
+        );
+    }
+
+    // Without a followed remote branch, neither a hint nor a recheck contacts anything.
+    git(&code.checkout, &["switch", "--quiet", "-c", "local-only"]);
+    assert_eq!(
+        wake_checkout(&code.state, &code.id, Some("refs/heads/main")).await,
+        CheckoutWake::NoUpstream
+    );
+    assert_eq!(
+        wake_checkout(&code.state, &code.id, None).await,
+        CheckoutWake::NoUpstream
+    );
+    assert_eq!(code.checks(), 4);
 }

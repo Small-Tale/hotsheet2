@@ -339,3 +339,37 @@ fn hs2_qfczfm_parses_and_redacts_git_output() {
     );
     assert_eq!(redacted_reason(&"x".repeat(500), None).chars().count(), 200);
 }
+
+#[test]
+fn hs2_1xz36z_only_a_hint_for_the_followed_branch_concerns_the_checkout() {
+    let fixture = fixture();
+    let checkout = &fixture.checkout;
+    let followed = current_upstream(checkout);
+    assert_eq!(
+        followed,
+        UpstreamLookup::Ready(Upstream {
+            remote: "origin".into(),
+            remote_ref: "refs/heads/main".into(),
+            tracking_ref: "refs/remotes/origin/main".into(),
+        })
+    );
+    assert!(hint_concerns(&followed, "refs/heads/main"));
+    assert!(!hint_concerns(&followed, "refs/heads/other"));
+    assert!(!hint_concerns(&followed, "refs/tags/main"));
+    assert!(!hint_concerns(&followed, "main"), "names are exact refs");
+
+    // Switching branches changes which hints concern it, without a remote read.
+    git(checkout, &["switch", "--quiet", "-c", "local-only"]);
+    let unfollowed = current_upstream(checkout);
+    assert_eq!(
+        unfollowed,
+        UpstreamLookup::Unavailable(Unavailable::NoUpstream)
+    );
+    assert!(!hint_concerns(&unfollowed, "refs/heads/main"));
+    let head = git(checkout, &["rev-parse", "HEAD"]);
+    git(checkout, &["switch", "--quiet", "--detach", &head]);
+    assert_eq!(
+        current_upstream(checkout),
+        UpstreamLookup::Unavailable(Unavailable::Detached)
+    );
+}
