@@ -1,6 +1,5 @@
 //! HS2-5P32MR: normal assignment treats capability and remote target identity consistently.
 
-use std::fs;
 use std::net::TcpListener;
 use std::sync::{
     Arc,
@@ -16,8 +15,8 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::{
-    JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::install_unary_probe, read_synthetic_request,
-    respond, respond_with_status, serve_read, stage_server, start_server,
+    JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::UnaryFallback, read_synthetic_request, respond,
+    respond_with_status, serve_read, stage_server, start_server,
 };
 
 const ASSIGNEE: &str = "synthetic-reviewer";
@@ -95,28 +94,21 @@ fn hs2_5p32mr_installed_assignment_sets_clears_and_refuses_unsupported_writes() 
     let native = assign("github", "42", &[ASSIGNEE], 1);
     assert!(!github_data.exists(), "unapproved package stays native");
     let installed = resources.join("github");
-    let current = root.join("current-github");
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "github");
+    let mut fallback = UnaryFallback::stage(&installed, "github");
     trust.approve("github", &installed).unwrap();
     assert_eq!(assign("github", "42", &[ASSIGNEE], 2), native);
     assert!(
         github_data.is_dir(),
         "legacy package reached capability check"
     );
-    fs::remove_dir_all(&github_data).unwrap();
-    fs::rename(&installed, root.join("legacy-github")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("github", &installed).unwrap();
 
     let review = json!({"reviews":[{"who":"synthetic-reviewer","kind":"review"}]});
     refuse("github", "42", review.clone(), "review_requests", 2);
     assert_eq!(assign("github", "42", &[ASSIGNEE], 3), native);
     assign("github", "42", &[], 4);
-    assert!(
-        github_data.is_dir(),
-        "approved GitHub handled assign and clear"
-    );
+    fallback.assert_current_started(&agent, &url, "approved GitHub handled assign and clear");
 
     refuse("jira", "SYNTH-42", review, "review_requests", 4);
     refuse(

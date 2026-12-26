@@ -15,9 +15,9 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::{
-    JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::install_unary_probe,
-    read_bounded_synthetic_request, read_synthetic_request, respond, respond_with_status,
-    serve_read, serve_request, stage_server, start_server,
+    JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::UnaryFallback, read_bounded_synthetic_request,
+    read_synthetic_request, respond, respond_with_status, serve_read, serve_request, stage_server,
+    start_server,
 };
 
 #[path = "attachment_copy.rs"]
@@ -113,21 +113,18 @@ fn check_attachment_route(
     assert!(!data.exists(), "unapproved package stays native");
 
     let installed = resources.join("jira");
-    let current = root.join("current-jira");
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "jira");
+    let mut fallback = UnaryFallback::stage(&installed, "jira");
     let trust = TrustStore::new(&home);
     trust.approve("jira", &installed).unwrap();
     assert_route(&agent, &routes);
     assert!(data.is_dir(), "legacy package reached capability check");
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("legacy-jira")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("jira", &installed).unwrap();
     assert_route(&agent, &routes);
-    assert!(
-        data.is_dir(),
-        "approved current package handled attachment route"
+    fallback.assert_current_started(
+        &agent,
+        &url,
+        "approved current package handled attachment route",
     );
     fixture_http
         .join()

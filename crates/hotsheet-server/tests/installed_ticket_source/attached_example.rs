@@ -95,10 +95,17 @@ fn hs2_wthn4k_installed_sdk_example_tracks_checkout_enable_and_approval() {
         marker.is_dir(),
         "scoped CLI read launches the real sample process"
     );
-    fs::remove_dir_all(&marker).expect("reset isolated process marker");
 
     drop(server);
     let (_server, url) = start_server(&binary, store.root(), &home, root);
+    // HS2-PECPT1: the restarted server's supervisor, not a recreated data directory, shows
+    // which reads launch its provider. Windows cannot remove a live provider's working
+    // directory, and the CLI read's own provider may still be exiting.
+    assert_eq!(
+        attached_running(&agent, &url),
+        0,
+        "a restarted server launches nothing before a read"
+    );
     let response = detail_request(&agent, &url, &checkout, &qualified_id)
         .call()
         .expect("qualified checkout detail after restart");
@@ -113,10 +120,23 @@ fn hs2_wthn4k_installed_sdk_example_tracks_checkout_enable_and_approval() {
     );
     assert_eq!(restored["counts"]["total"], 1);
     assert!(restored.get("source_errors").is_none(), "{restored}");
-    assert!(
-        marker.is_dir(),
+    assert_eq!(
+        attached_running(&agent, &url),
+        1,
         "reopened checkout launches the approved package"
     );
+    // Revoking the approval makes the server's next read retire its provider and wait
+    // for it to exit, so the marker can be reset on every platform.
+    let trust = TrustStore::new(&home);
+    trust.revoke(PACKAGE).expect("revoke sample approval");
+    let revoked = page(&agent, &url, &checkout);
+    assert!(revoked["items"].as_array().unwrap().is_empty(), "{revoked}");
+    assert_eq!(
+        attached_running(&agent, &url),
+        0,
+        "a revoked approval ends the server's provider"
+    );
+    success(run(&["plugin", "trust", PACKAGE, "--yes"]));
     fs::remove_dir_all(&marker).expect("reset isolated process marker");
 
     success(run(&["provider-disable", id]));
@@ -130,7 +150,6 @@ fn hs2_wthn4k_installed_sdk_example_tracks_checkout_enable_and_approval() {
     );
     success(run(&["provider-enable", id]));
 
-    let trust = TrustStore::new(&home);
     trust.revoke(PACKAGE).expect("revoke sample approval");
     refusal(get(&checkout), "not trusted");
     assert!(
@@ -242,6 +261,29 @@ pub(super) fn detail_request(
             "{url}/checkouts/{checkout}/tickets/{qualified_id}"
         ))
         .header("x-hotsheet-secret", SECRET)
+}
+
+/// How many checkout revisions of the sample package the server's supervisor runs.
+fn attached_running(agent: &ureq::Agent, url: &str) -> usize {
+    let response = agent
+        .get(&format!("{url}/plugins"))
+        .header("x-hotsheet-secret", SECRET)
+        .call()
+        .expect("read plugin status");
+    let plugins: Value =
+        serde_json::from_reader(response.into_body().into_reader()).expect("plugin list JSON");
+    let sample = plugins["plugins"]
+        .as_array()
+        .expect("plugin rows")
+        .iter()
+        .find(|plugin| plugin["id"] == PACKAGE)
+        .unwrap_or_else(|| panic!("the sample package is listed: {plugins}"));
+    sample["attached"]
+        .as_array()
+        .expect("attached revisions")
+        .iter()
+        .filter(|revision| revision["status"]["state"] == "running")
+        .count()
 }
 
 fn page(agent: &ureq::Agent, url: &str, checkout: &str) -> Value {

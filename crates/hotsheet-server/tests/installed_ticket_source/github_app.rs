@@ -1,6 +1,5 @@
 //! HS2-5P32MR: refresh and source ownership stay in the host before GitHub RPC.
 
-use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
@@ -12,8 +11,9 @@ use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, St
 use serde_json::{Value, json};
 
 use super::{
-    SECRET, TITLE, check_detail, read_synthetic_request, respond, respond_with_status, serve_read,
-    stage_server, start_server, workspace_bin,
+    SECRET, TITLE, assert_no_new_launch, check_detail, plugin_pid, plugin_status,
+    read_synthetic_request, respond, respond_with_status, serve_read, stage_server, start_server,
+    workspace_bin,
 };
 
 const APP_REF: &str = "synthetic-github-app";
@@ -64,9 +64,12 @@ fn hs2_5p32mr_installed_github_detail_refreshes_before_start_and_rechecks_source
     // The next request opens a new process with the persisted fresh token and no refresh.
     check_detail(&url, "legacy-github", "42");
 
-    fs::remove_dir_all(&data).expect("clear the isolated process marker");
+    // HS2-PECPT1: the running provider's PID, not a removed and recreated data directory
+    // (its live working directory, which Windows cannot delete), witnesses each launch.
+    let agent = crate::test_agent(Duration::from_secs(30));
+    let renewed = plugin_pid(&agent, &url, "github");
     seed_expired_bundle(&home, &origin);
-    let response = crate::test_agent(Duration::from_secs(30))
+    let response = agent
         .post(&format!("{url}/providers/legacy-github/tickets"))
         .header("x-hotsheet-secret", SECRET)
         .header("content-type", "application/json")
@@ -85,14 +88,15 @@ fn hs2_5p32mr_installed_github_detail_refreshes_before_start_and_rechecks_source
     assert_eq!(created["details"], CREATE_BODY);
     assert_eq!(created["priority"], "high");
     assert_eq!(created["tags"], json!(["fixture"]));
-    assert!(
-        data.is_dir(),
+    assert_ne!(
+        plugin_pid(&agent, &url, "github"),
+        renewed,
         "the refreshed credential reached the create package"
     );
 
-    fs::remove_dir_all(&data).expect("clear the isolated process marker");
+    let created = plugin_status(&agent, &url, "github");
     seed_expired_bundle(&home, &origin);
-    let error = crate::test_agent(Duration::from_secs(30))
+    let error = agent
         .get(&format!("{url}/providers/legacy-github/tickets/42"))
         .header("x-hotsheet-secret", SECRET)
         .call()
@@ -101,7 +105,11 @@ fn hs2_5p32mr_installed_github_detail_refreshes_before_start_and_rechecks_source
         matches!(error, ureq::Error::StatusCode(409)),
         "the source proof rejects the refresh"
     );
-    assert!(!data.exists(), "source drift prevents provider startup");
+    assert_no_new_launch(
+        &created,
+        &plugin_status(&agent, &url, "github"),
+        "source drift prevents provider startup",
+    );
     fixture_http.join().expect("synthetic GitHub exchanges");
 }
 

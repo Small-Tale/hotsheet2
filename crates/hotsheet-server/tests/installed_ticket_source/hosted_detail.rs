@@ -8,7 +8,7 @@ use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, St
 use serde_json::json;
 
 use super::{
-    AnswerStatus, SECRET, TITLE, collection::install_unary_probe, json_body, refused,
+    AnswerStatus, SECRET, TITLE, collection::UnaryFallback, json_body, refused,
     register_gitlab_checkout, serve_gitlab_detail, serve_startup_gitlab_trash_scan, stage_server,
     start_server, test_agent,
 };
@@ -101,17 +101,13 @@ fn hs2_5p32mr_hosted_detail_uses_an_approved_package_on_the_linked_checkout() {
 
     connection.disabled = false;
     config.save(&[connection]).unwrap();
-    let current_package = root.join("current-gitlab");
-    fs::rename(&package, &current_package).unwrap();
-    install_unary_probe(&package, "gitlab");
+    let mut fallback = UnaryFallback::stage(&package, "gitlab");
     trust.approve("gitlab", &package).unwrap();
     assert_eq!(get(), native, "older approved package keeps native detail");
     assert!(data.is_dir(), "older package reached its capability check");
-    fs::remove_dir_all(&data).expect("reset the isolated process witness");
-    fs::rename(&package, root.join("older-gitlab")).unwrap();
-    fs::rename(&current_package, &package).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("gitlab", &package).unwrap();
     assert_eq!(get(), native);
     upstream.join().expect("synthetic provider exchanges");
-    assert!(data.is_dir(), "approved hosted detail launches its package");
+    fallback.assert_current_started(&agent, &url, "approved hosted detail launches its package");
 }

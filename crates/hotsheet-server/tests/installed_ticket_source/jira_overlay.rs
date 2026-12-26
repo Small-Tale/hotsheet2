@@ -16,7 +16,7 @@ use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, St
 use serde_json::{Value, json};
 
 use super::{
-    JIRA_EMAIL, SECRET, TOKEN, collection::install_unary_probe, read_synthetic_request, respond,
+    JIRA_EMAIL, SECRET, TOKEN, collection::UnaryFallback, read_synthetic_request, respond,
     stage_server, start_server_with_outbox,
 };
 
@@ -86,9 +86,7 @@ fn hs2_5p32mr_installed_jira_reads_keep_the_host_outbox_overlay() {
         "unapproved package leaves the overlay native"
     );
     let trust = TrustStore::new(&home);
-    let current = root.join("current-jira");
-    fs::rename(&installed, &current).expect("retain current Jira package");
-    install_unary_probe(&installed, "jira");
+    let mut fallback = UnaryFallback::stage(&installed, "jira");
     trust
         .approve("jira", &installed)
         .expect("approve legacy package");
@@ -97,9 +95,7 @@ fn hs2_5p32mr_installed_jira_reads_keep_the_host_outbox_overlay() {
         data.is_dir(),
         "legacy package reached the scope and capability check"
     );
-    fs::remove_dir_all(&data).expect("reset the synthetic process marker");
-    fs::rename(&installed, root.join("legacy-jira")).expect("retire older package");
-    fs::rename(&current, &installed).expect("restore current Jira package");
+    fallback.restore_current(&agent, &url);
     trust
         .approve("jira", &installed)
         .expect("approve current package bytes");
@@ -107,9 +103,10 @@ fn hs2_5p32mr_installed_jira_reads_keep_the_host_outbox_overlay() {
     drop(first);
     let (_server, url) = start_server_with_outbox(&server, store.root(), &home, root, true);
     assert_eq!(check_routes(&agent, &url, checkout_id, &requests), baseline);
-    assert!(
-        data.is_dir(),
-        "the approved runtime served the reopened outbox reads"
+    fallback.assert_current_started(
+        &agent,
+        &url,
+        "the approved runtime served the reopened outbox reads",
     );
     drop(TcpStream::connect(address).expect("stop the completed loopback fixture"));
     fixture_http

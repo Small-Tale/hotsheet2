@@ -72,9 +72,7 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
     assert!(!data.exists(), "unapproved collection uses the native path");
     let trust = TrustStore::new(&home);
     let staged_gitlab = resources.join("gitlab");
-    let current_gitlab = root.join("current-gitlab");
-    fs::rename(&staged_gitlab, &current_gitlab).expect("save current fixture package");
-    install_unary_probe(&staged_gitlab, "gitlab");
+    let mut fallback = UnaryFallback::stage(&staged_gitlab, "gitlab");
     trust
         .approve("gitlab", &staged_gitlab)
         .expect("approve exact unary-only fixture");
@@ -87,9 +85,7 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
         data.join("gitlab").is_dir(),
         "older provider reached the capability check"
     );
-    fs::remove_dir_all(data.join("gitlab")).expect("reset isolated process marker");
-    fs::rename(&staged_gitlab, root.join("unary-gitlab")).expect("retire unary fixture");
-    fs::rename(&current_gitlab, &staged_gitlab).expect("restore streamed fixture package");
+    fallback.restore_current(&agent, &url);
     for (provider, ordered) in [
         ("gitlab", ["42", "43"]),
         ("github", ["42", "43"]),
@@ -104,6 +100,11 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
             "approved collection starts its real process"
         );
         if provider == "gitlab" {
+            fallback.assert_current_started(
+                &agent,
+                &url,
+                "the streamed package replaced the unary provider",
+            );
             assert_eq!(
                 routed, native,
                 "stream preserves native collection rows and shape"
@@ -307,6 +308,61 @@ pub(super) fn install_unary_probe(package: &Path, id: &str) {
         "id = \"{id}\"\ndisplay_name = \"Synthetic unary plugin\"\nversion = \"0.0.0\"\nprotocol = {{ min = 1, max = 1 }}\ncapabilities = [\"ticket_source\"]\n\n[executable]\nprogram = \"bin/{}\"\nargs = [\"--ticket-source-probe\"]\n",
         executable.to_string_lossy(),
     )).expect("stage unary fixture manifest");
+}
+
+/// HS2-PECPT1: moves one installed package from the older unary probe back to its current
+/// build while the older provider still runs. Windows refuses to remove a live process's
+/// working directory (its plugin data directory) or to rename a directory holding its
+/// mapped executable (sharing violation 32). The probe is therefore staged beside the
+/// current executable before either starts, the data directory stays in place, and only
+/// the closed manifest switches. A new supervised PID, not a recreated data directory,
+/// proves the current package served a later request (the HS2-YQPCA3 transition).
+pub(super) struct UnaryFallback {
+    id: String,
+    manifest: std::path::PathBuf,
+    current: Vec<u8>,
+    legacy_pid: Option<u64>,
+}
+
+impl UnaryFallback {
+    /// Records the current manifest bytes, then stages the unary probe in the same package.
+    pub(super) fn stage(package: &Path, id: &str) -> Self {
+        let manifest = package.join("manifest.toml");
+        let current = fs::read(&manifest).expect("record the current package manifest");
+        install_unary_probe(package, id);
+        Self {
+            id: id.to_owned(),
+            manifest,
+            current,
+            legacy_pid: None,
+        }
+    }
+
+    /// Notes the still-running unary provider, then restores only the current manifest.
+    pub(super) fn restore_current(&mut self, agent: &ureq::Agent, url: &str) {
+        self.legacy_pid = Some(plugin_pid(agent, url, &self.id));
+        fs::write(&self.manifest, &self.current).expect("restore the closed current manifest");
+    }
+
+    /// Asserts a different process than the unary provider now serves this package.
+    pub(super) fn assert_current_started(&self, agent: &ureq::Agent, url: &str, context: &str) {
+        let legacy = self
+            .legacy_pid
+            .expect("restore_current records the unary provider");
+        assert_ne!(plugin_pid(agent, url, &self.id), legacy, "{context}");
+    }
+
+    /// Asserts nothing launched since the restore: the unary provider still runs or none does.
+    pub(super) fn assert_not_restarted(&self, agent: &ureq::Agent, url: &str, context: &str) {
+        let legacy = self
+            .legacy_pid
+            .expect("restore_current records the unary provider");
+        let status = super::plugin_status(agent, url, &self.id);
+        assert!(
+            status["state"] != "running" || status["pid"] == legacy,
+            "{context}: {status}"
+        );
+    }
 }
 
 fn serve_collections(listener: TcpListener) {

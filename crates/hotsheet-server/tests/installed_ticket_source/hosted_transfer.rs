@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::super::{
-    JIRA_EMAIL, SECRET, TOKEN, collection::install_unary_probe, plugin_pid, read_synthetic_request,
+    JIRA_EMAIL, SECRET, TOKEN, collection::UnaryFallback, plugin_pid, read_synthetic_request,
     respond_with_status, serve_read, serve_request, stage_server, start_server,
 };
 use super::{UPLOAD_FILENAME, attachment_issue_for, copy::serve_destination};
@@ -68,20 +68,20 @@ fn hs2_w5zbnh_hosted_copy_and_move_select_approved_providers() {
         .join(hotsheet_plugin_host::PLUGIN_DATA_DIR)
         .join("jira");
     let installed = resources.join("jira");
-    let current = root.join("current-jira");
     let trust = TrustStore::new(&home);
+    let mut fallback = None;
 
     for (index, (mode, destination_id)) in MODES.into_iter().enumerate() {
         match mode {
             "legacy" => {
-                fs::rename(&installed, &current).unwrap();
-                install_unary_probe(&installed, "jira");
+                fallback = Some(UnaryFallback::stage(&installed, "jira"));
                 trust.approve("jira", &installed).unwrap();
             }
             "installed" => {
-                fs::remove_dir_all(&jira_data).unwrap();
-                fs::rename(&installed, root.join("legacy-jira")).unwrap();
-                fs::rename(&current, &installed).unwrap();
+                fallback
+                    .as_mut()
+                    .expect("the legacy mode staged the probe")
+                    .restore_current(&agent, &url);
                 trust.approve("jira", &installed).unwrap();
             }
             _ => {}
@@ -100,6 +100,12 @@ fn hs2_w5zbnh_hosted_copy_and_move_select_approved_providers() {
         assert_eq!(copied["destination"]["connection_id"], DESTINATION);
         assert_eq!(copied["moved"], false);
         assert_eq!(jira_data.is_dir(), mode != "native");
+        if mode == "installed" {
+            fallback
+                .as_ref()
+                .expect("the legacy mode staged the probe")
+                .assert_current_started(&agent, &url, "the current package handled the copy");
+        }
 
         let mut move_body = json!({
             "operation_id":format!("{mode}-move"),"source":{"connection_id":SOURCE,"native_id":MOVE_ALIAS},
@@ -143,7 +149,6 @@ fn hs2_w5zbnh_hosted_copy_and_move_select_approved_providers() {
             )
             .unwrap();
             trust.approve("jira", &installed).unwrap();
-            fs::remove_dir_all(&jira_data).unwrap();
             let (status, copied) = post(
                 "copy",
                 json!({
@@ -156,14 +161,12 @@ fn hs2_w5zbnh_hosted_copy_and_move_select_approved_providers() {
             assert_eq!(copied["source"]["native_id"], native_id);
             assert_eq!(copied["destination"]["native_id"], "DEST-44");
             assert_eq!(copied["destination"]["connection_id"], DESTINATION);
+            // HS2-PECPT1: a new PID, not a recreated live working directory, shows the
+            // installed destination negotiated independently of the native Git source.
             assert_ne!(
                 plugin_pid(&agent, &url, "jira"),
                 previous,
                 "the native source uses the newly approved destination process"
-            );
-            assert!(
-                jira_data.is_dir(),
-                "the installed destination negotiated independently of the native Git source"
             );
         }
     }

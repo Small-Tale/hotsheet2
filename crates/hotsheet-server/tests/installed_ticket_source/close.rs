@@ -1,6 +1,5 @@
 //! HS2-5P32MR: approved close routes keep provider reasons and host completion checks.
 
-use std::fs;
 use std::io::Write;
 use std::net::TcpListener;
 use std::sync::mpsc;
@@ -13,7 +12,7 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::{
-    GITLAB_AUTH, JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::install_unary_probe,
+    GITLAB_AUTH, JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::UnaryFallback,
     read_synthetic_request, register_gitlab_checkout, respond, respond_with_status, serve_read,
     serve_startup_gitlab_trash_scan, stage_server, start_server,
 };
@@ -137,9 +136,7 @@ fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
     let data = data.join("gitlab");
     assert!(!data.exists(), "unapproved GitLab remains native");
     let installed = resources.join("gitlab");
-    let current = root.join("current-gitlab");
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "gitlab");
+    let mut fallback = UnaryFallback::stage(&installed, "gitlab");
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(
         close(),
@@ -147,16 +144,14 @@ fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
         "a legacy package without Close stays native"
     );
     assert!(data.is_dir(), "legacy package reached its capability check");
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("old-gitlab")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(
         close(),
         native,
         "approved checkout close preserves its result"
     );
-    assert!(data.is_dir(), "GitLab used the approved runtime");
+    fallback.assert_current_started(&agent, &url, "GitLab used the approved runtime");
 
     let (refused, retry_after) = crate::rate_limited(
         request().answer_status().send(CLOSE_DRAFT),
@@ -274,12 +269,10 @@ fn hs2_42343n_duplicate_targets_keep_the_canonical_id_across_package_modes() {
         .join(hotsheet_plugin_host::PLUGIN_DATA_DIR)
         .join("gitlab");
     let installed = resources.join("gitlab");
-    let current = root.join("current-gitlab");
     let trust = TrustStore::new(&home);
     let native = exercise();
     assert!(!data.exists(), "unapproved package stays native");
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "gitlab");
+    let mut fallback = UnaryFallback::stage(&installed, "gitlab");
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(
         exercise(),
@@ -290,18 +283,17 @@ fn hs2_42343n_duplicate_targets_keep_the_canonical_id_across_package_modes() {
         data.is_dir(),
         "legacy installed package reached capability negotiation"
     );
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(
         exercise(),
         native,
         "current package retains the same typed refusals"
     );
-    assert!(
-        data.is_dir(),
-        "current installed package handled the qualified lookup"
+    fallback.assert_current_started(
+        &agent,
+        &url,
+        "current installed package handled the qualified lookup",
     );
     backend.join().unwrap();
 }
