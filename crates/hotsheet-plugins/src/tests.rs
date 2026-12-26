@@ -1241,7 +1241,8 @@ fn codex_declares_its_project_local_skill() {
     assert_eq!(drive.program, "codex");
     assert_eq!(drive.args, vec!["app-server".to_string()]);
     assert!(drive.interrupt);
-    assert_eq!(drive.default_model.as_deref(), Some("gpt-6-astra"));
+    // HS2-1W3FKC: the fallback mirrors codex-cli 0.179.0's runtime catalog.
+    assert_eq!(drive.default_model.as_deref(), Some("gpt-6.3-astra"));
     assert_eq!(
         drive
             .models
@@ -1249,16 +1250,19 @@ fn codex_declares_its_project_local_skill() {
             .map(|model| model.id.as_str())
             .collect::<Vec<_>>(),
         [
+            "gpt-6.3-astra",
+            "gpt-6.2-astra",
+            "gpt-6.2-sol",
+            "gpt-6.1-terra",
+            "gpt-6.1-sol",
             "gpt-6-astra",
-            "gpt-5.6-sol",
-            "gpt-5.6-terra",
+            "gpt-6-sol",
+            "gpt-6-luna",
             "gpt-5.6-luna",
-            "gpt-5.5",
-            "gpt-5.3-codex-spark",
         ]
     );
     assert_eq!(
-        drive.models[0].effort_levels,
+        drive.models[1].effort_levels,
         ["low", "medium", "high", "xhigh", "max", "ultra"]
     );
     assert!(
@@ -1554,14 +1558,21 @@ fn antigravity_is_a_spawn_resume_plugin() {
         drive.model_catalog_identity.as_deref(),
         Some("native-default-install")
     );
-    assert_eq!(
-        drive.default_model.as_deref(),
-        Some("gemini-3.8-flash-medium")
+    // HS2-1W3FKC: agy 1.5.10's `agy models`. Each id names its effort and agy rejects
+    // `--effort` beside one, so no model, runtime model or default offers an effort.
+    assert_eq!(drive.default_model.as_deref(), Some("gemini-helium-medium"));
+    assert_eq!(drive.models.len(), 8);
+    assert!(
+        drive
+            .models
+            .iter()
+            .all(|model| model.effort_levels.is_empty())
     );
-    assert_eq!(drive.models.len(), 7);
+    assert_eq!(drive.default_effort, None);
     assert_eq!(drive.model_flag.as_deref(), Some("--model"));
     assert_eq!(drive.effort_flag.as_deref(), Some("--effort"));
-    assert_eq!(drive.runtime_effort_levels, ["low", "medium", "high"]);
+    assert!(drive.runtime_effort_levels.is_empty());
+    assert_eq!(drive.runtime_default_effort, None);
     // HS2-KK3CCE: the interactive launch takes a first prompt with `-i`.
     assert_eq!(
         p.prompt_args("Run the worker skill\nas worker-1"),

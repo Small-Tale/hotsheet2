@@ -105,8 +105,9 @@ impl SpawnDrive {
                 CommandModelCatalog::new(
                     "agy".into(),
                     vec!["models".into()],
-                    vec!["low".into(), "medium".into(), "high".into()],
-                    Some("medium".into()),
+                    // HS2-1W3FKC: every agy model id names its own effort.
+                    Vec::new(),
+                    None,
                 )
                 .with_identity_policy(Some("native-default-install".into())),
             ),

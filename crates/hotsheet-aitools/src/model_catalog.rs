@@ -192,6 +192,10 @@ fn native_default_install(program: &str) -> Result<PathBuf, String> {
             .find(|path| path.is_file())
             .ok_or_else(|| format!("{program} is not on PATH"))?
     };
+    #[cfg(not(windows))]
+    if !trusted_custom && homebrew_cask_wrapper(&first) {
+        return Ok(first);
+    }
     let metadata = std::fs::symlink_metadata(&first).map_err(|error| error.to_string())?;
     if !metadata.file_type().is_file() || metadata.file_type().is_symlink() {
         return Err("catalog executable is not a regular file".into());
@@ -210,7 +214,101 @@ fn native_default_install(program: &str) -> Result<PathBuf, String> {
     std::fs::File::open(&first)
         .and_then(|mut file| file.read_exact(&mut magic))
         .map_err(|error| error.to_string())?;
-    let native = magic == *b"\x7fELF"
+    if !native_magic(magic) {
+        return Err("catalog executable is not a native CLI binary".into());
+    }
+    Ok(first)
+}
+
+/// The Homebrew cask that installs the Antigravity agent CLI (HS2-1W3FKC).
+#[cfg(not(windows))]
+const HOMEBREW_CASK: &str = "antigravity-cli";
+
+/// HS2-1W3FKC: whether `first` (the `agy` on PATH) is the `antigravity-cli` Homebrew cask's
+/// command wrapper, read without running anything. Homebrew links `<prefix>/bin/agy` to
+/// `<prefix>/Caskroom/antigravity-cli/<version>/.homebrew-command-wrappers/agy`, a two-line
+/// shell script that only `exec`s the cask's native `antigravity` binary beside it (with
+/// `AGY_CLI_DISABLE_AUTO_UPDATE="true"`, so the Homebrew install is not self-updated).
+/// Only that exact layout and script, with a native binary at the named path, passes;
+/// the wrapper itself is then probed, so the cask's environment applies. An IDE launcher,
+/// any other script, or another cask keeps the bundled catalog.
+#[cfg(not(windows))]
+fn homebrew_cask_wrapper(first: &Path) -> bool {
+    let is_link =
+        std::fs::symlink_metadata(first).is_ok_and(|metadata| metadata.file_type().is_symlink());
+    let Some(wrapper) = is_link
+        .then(|| hotsheet_sync::paths::canonicalize(first).ok())
+        .flatten()
+    else {
+        return false;
+    };
+    let name = |path: Option<&Path>| {
+        path.and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+    };
+    let wrappers = wrapper.parent();
+    let version = wrappers.and_then(Path::parent);
+    let cask = version.and_then(Path::parent);
+    let laid_out = name(Some(&wrapper)).as_deref() == Some("agy")
+        && name(wrappers).as_deref() == Some(".homebrew-command-wrappers")
+        && name(cask).as_deref() == Some(HOMEBREW_CASK)
+        && name(cask.and_then(Path::parent)).as_deref() == Some("Caskroom");
+    let Some(version) = version.filter(|_| laid_out) else {
+        return false;
+    };
+    let native = version.join("antigravity");
+    let metadata = std::fs::symlink_metadata(&wrapper);
+    if !metadata.is_ok_and(|metadata| metadata.is_file() && metadata.len() <= 4096) {
+        return false;
+    }
+    let Ok(script) = std::fs::read_to_string(&wrapper) else {
+        return false;
+    };
+    let mut lines = script.lines().filter(|line| !line.trim().is_empty());
+    let shebang = lines.next().map(str::trim);
+    let exec: Vec<&str> = lines
+        .next()
+        .map(|line| line.split_whitespace().collect())
+        .unwrap_or_default();
+    let command = match exec.as_slice() {
+        ["AGY_CLI_DISABLE_AUTO_UPDATE=\"true\"", rest @ ..] | rest => rest,
+    };
+    // The script names the native binary beside it, by any spelling of that path.
+    let names_native = match command {
+        ["exec", target, "\"$@\""] => target
+            .strip_prefix('"')
+            .and_then(|target| target.strip_suffix('"'))
+            .and_then(|target| hotsheet_sync::paths::canonicalize(Path::new(target)).ok())
+            .is_some_and(|target| target == native),
+        _ => false,
+    };
+    matches!(shebang, Some("#!/bin/bash" | "#!/bin/sh"))
+        && lines.next().is_none()
+        && names_native
+        && native_executable(&native)
+}
+
+/// A regular (not linked), executable file that starts with a native binary header.
+#[cfg(not(windows))]
+fn native_executable(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !metadata.file_type().is_file()
+        || std::os::unix::fs::PermissionsExt::mode(&metadata.permissions()) & 0o111 == 0
+    {
+        return false;
+    }
+    let mut magic = [0u8; 4];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .is_ok_and(|()| native_magic(magic))
+}
+
+/// The first four bytes of an ELF, PE or Mach-O (thin or universal) executable.
+fn native_magic(magic: [u8; 4]) -> bool {
+    magic == *b"\x7fELF"
         || magic[..2] == *b"MZ"
         || matches!(
             magic,
@@ -218,11 +316,7 @@ fn native_default_install(program: &str) -> Result<PathBuf, String> {
                 | [0xfe, 0xed, 0xfa, 0xcf]
                 | [0xca, 0xfe, 0xba, 0xbe]
                 | [0xbe, 0xba, 0xfe, 0xca]
-        );
-    if !native {
-        return Err("catalog executable is not a native CLI binary".into());
-    }
-    Ok(first)
+        )
 }
 
 /// Antigravity CLI prints an id followed by at least two spaces (or a tab) and a label.

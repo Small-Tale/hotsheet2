@@ -5329,7 +5329,17 @@ only when the first `agy` on `PATH` is a regular native executable at the
 [default agent CLI install location](https://www.antigravity.google/docs/cli/install/):
 `~/.local/bin/agy` on macOS/Linux or the user-local `agy/bin/agy.exe` on Windows.
 The read-only path and file-format check precedes even `agy --version`, so an IDE
-launcher, script, or symlink leaves the bundled catalog in use (HS2-V8VPW1). A
+launcher, script, or symlink leaves the bundled catalog in use (HS2-V8VPW1). One
+symlinked script is recognized on macOS and Linux: the Homebrew `antigravity-cli` cask
+links `<prefix>/bin/agy` to
+`<prefix>/Caskroom/antigravity-cli/<version>/.homebrew-command-wrappers/agy`, a two-line
+script that only `exec`s the cask's native `antigravity` binary beside it with
+`AGY_CLI_DISABLE_AUTO_UPDATE="true"`. When that layout, script and native binary all
+match exactly (read without running anything), discovery probes the wrapper, so the
+cask's environment applies (HS2-1W3FKC). Another cask, an altered wrapper or a
+non-native target keeps the bundled catalog. Every Antigravity model id already names
+its reasoning effort and agy rejects `--effort` beside one, so neither the bundled nor
+the runtime catalog offers effort levels for it. A
 custom native CLI install can be trusted explicitly by setting
 `HOTSHEET_ANTIGRAVITY_CLI_DIR` to the absolute directory containing `agy` (or
 `agy.exe` on Windows). Discovery then probes that file directly, even if an IDE

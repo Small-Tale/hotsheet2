@@ -49,25 +49,27 @@ error_line = "AGY_ERROR: "
 # with a remaining_fraction and an RFC 3339 reset_time, without an agent turn or quota spend
 # (observed on agy 1.5.10). Run once at a usage-limit failure, never on a timer.
 usage_query_args = ["-p", "/usage", "--output-format", "json"]
-# The IDE also installs an `agy` launcher. Only probe the documented native CLI
-# install at the default path; other launchers keep this bundled catalog.
+# The IDE also installs an `agy` launcher. Only probe the documented native CLI install at
+# the default path, or the Homebrew `antigravity-cli` cask's wrapper (HS2-1W3FKC); other
+# launchers keep this bundled catalog.
 model_catalog_args = ["models"]
 model_catalog_identity = "native-default-install"
+# HS2-1W3FKC: `agy models` on agy 1.5.10 (2026-12-26). Each id already names its reasoning
+# effort, and agy rejects `--effort` beside one ("--model gemini-helium-low conflicts with
+# --effort=high"), so the catalog offers no effort levels and no default effort.
 models = [
-  { id = "gemini-3.8-flash-medium", label = "Gemini 3.8 Flash (Medium)", effort_levels = ["low", "medium", "high"] },
-  { id = "gemini-3.8-flash-high", label = "Gemini 3.8 Flash (High)", effort_levels = ["low", "medium", "high"] },
-  { id = "gemini-3.7-flash-medium", label = "Gemini 3.7 Flash (Medium)", effort_levels = ["low", "medium", "high"] },
-  { id = "gemini-3.7-flash-high", label = "Gemini 3.7 Flash (High)", effort_levels = ["low", "medium", "high"] },
-  { id = "gemini-3.6-flash-medium", label = "Gemini 3.6 Flash (Medium)", effort_levels = ["low", "medium", "high"] },
-  { id = "gemini-3.6-flash-high", label = "Gemini 3.6 Flash (High)", effort_levels = ["low", "medium", "high"] },
-  { id = "gemini-3.1-pro-high", label = "Gemini 3.1 Pro (High)", effort_levels = ["low", "medium", "high"] },
+  { id = "gemini-helium-high", label = "Gemini Helium (High)" },
+  { id = "gemini-helium-xhigh", label = "Gemini Helium (XHigh)" },
+  { id = "gemini-helium-medium", label = "Gemini Helium (Medium)" },
+  { id = "gemini-helium-low", label = "Gemini Helium (Low)" },
+  { id = "gemini-4-hydrogen-high", label = "Gemini Hydrogen (High)" },
+  { id = "gemini-4-hydrogen-xhigh", label = "Gemini Hydrogen (XHigh)" },
+  { id = "gemini-4-hydrogen-medium", label = "Gemini Hydrogen (Medium)" },
+  { id = "gemini-4-hydrogen-low", label = "Gemini Hydrogen (Low)" },
 ]
-default_model = "gemini-3.8-flash-medium"
-default_effort = "medium"
+default_model = "gemini-helium-medium"
 model_flag = "--model"
 effort_flag = "--effort"
-runtime_effort_levels = ["low", "medium", "high"]
-runtime_default_effort = "medium"
 session_options = ["model", "effort"]
 
 [launch]

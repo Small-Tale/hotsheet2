@@ -7691,6 +7691,11 @@ hs2_93ycv5` drives `hs-fake-agent --agy --output-format stream-json` through
   in `TurnDone`, a second turn resuming it with `--conversation`), ends a failed or
   undeclared turn with its exit status only, and stops a turn blocked on a quiet stdout
   through the waker.
+- HS2-1W3FKC: `tests/antigravity_discovery.rs` probes the Homebrew `antigravity-cli`
+  cask's wrapper layout (through the wrapper, once) and keeps the bundled catalog for
+  another cask name and an altered wrapper without running them; the plugin tests pin
+  the refreshed Codex 0.179.0 and agy 1.5.10 fallback catalogs, with no Antigravity
+  effort levels or default effort.
 - HS2-86MK1Y: `structured_failure.rs # hs2_86mk1y` reads the observed print-timeout
   line as no limit, maps limit statuses and codes by retryability, never counts text, and
   is strict about the prefix and JSON shape (last valid line wins); `tests.rs #

@@ -56,15 +56,20 @@ program = "codex"
 args = ["app-server"]
 content = "arg"
 interrupt = true
+# HS2-1W3FKC: the offline fallback mirrors the runtime `model/list` of codex-cli 0.179.0 on
+# a ChatGPT account (2026-12-26). That account rejects gpt-5.5, which the old list offered.
 models = [
+  { id = "gpt-6.3-astra", label = "GPT-6.3 Astra", effort_levels = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"] },
+  { id = "gpt-6.2-astra", label = "GPT-6.2 Astra", effort_levels = ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id = "gpt-6.2-sol", label = "GPT-6.2 Sol", effort_levels = ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id = "gpt-6.1-terra", label = "GPT-6.1 Terra", effort_levels = ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id = "gpt-6.1-sol", label = "GPT-6.1 Sol", effort_levels = ["low", "medium", "high", "xhigh", "max", "ultra"] },
   { id = "gpt-6-astra", label = "GPT-6 Astra", effort_levels = ["low", "medium", "high", "xhigh", "max", "ultra"] },
-  { id = "gpt-5.6-sol", label = "GPT-5.6 Sol", effort_levels = ["low", "medium", "high", "xhigh", "max", "ultra"] },
-  { id = "gpt-5.6-terra", label = "GPT-5.6 Terra", effort_levels = ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id = "gpt-6-sol", label = "GPT-6 Sol", effort_levels = ["low", "medium", "high", "xhigh", "max", "ultra"] },
+  { id = "gpt-6-luna", label = "GPT-6 Luna", effort_levels = ["low", "medium", "high", "xhigh", "max"] },
   { id = "gpt-5.6-luna", label = "GPT-5.6 Luna", effort_levels = ["low", "medium", "high", "xhigh", "max"] },
-  { id = "gpt-5.5", label = "GPT-5.5", effort_levels = ["low", "medium", "high", "xhigh"] },
-  { id = "gpt-5.3-codex-spark", label = "GPT-5.3 Codex Spark", effort_levels = ["low", "medium", "high", "xhigh"] },
 ]
-default_model = "gpt-6-astra"
+default_model = "gpt-6.3-astra"
 default_effort = "medium"
 session_options = ["model", "effort", "permission_mode"]
 # HS2-S1FEYY: `codex login status` exits 0 signed in and 1 signed out. Systems reads
