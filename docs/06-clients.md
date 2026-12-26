@@ -6640,7 +6640,12 @@ AI's proposal is ready, the conversation itself shows the proposed changes after
 last message and asks what to do, in the same card as the app's other AI questions;
 there is no separate review popup, and the conversation stays centered (HS2-YP9WXV).
 A human reviews the before and after text, kind, confidence, and any unavailable
-operation, then chooses **Close Without Applying** (ends the repair and closes the
+operation. In the After text only the added or replaced words are highlighted (a yellow
+mark that is also underlined, so the change does not rely on color alone); removed text is
+visible in Before. The comparison is a bounded word-level diff: it keeps line breaks,
+indentation and Markdown characters literal, diffs CJK text per character, never splits an
+emoji, and marks the whole differing middle of a very large rewrite rather than slowing down
+(HS2-P4ZW5Q). The person then chooses **Close Without Applying** (ends the repair and closes the
 conversation; the note is unchanged), **Discuss** (the question steps aside and the
 composer takes focus; after the AI's next reply the question returns with the newest
 proposal, keeping the last one when the reply is prose), or **Apply Changes** (saves,

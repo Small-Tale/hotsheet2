@@ -1,17 +1,13 @@
 import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
-import { foregroundColorVar } from '@kerfjs/ui/css-values';
 import { List } from '@kerfjs/ui/list';
 import { Row } from '@kerfjs/ui/row';
 import { Select } from '@kerfjs/ui/select';
-import { SunkenPanel } from '@kerfjs/ui/sunken-panel';
-import { Mark, Text } from '@kerfjs/ui/text';
+import { Text } from '@kerfjs/ui/text';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarText } from '@kerfjs/ui/toolbar-text';
 import { delegate, effect, signal } from 'kerfjs';
-import { action } from 'kerfjs/actions';
 import { createScope } from 'kerfjs/scope';
-import { CircleHelp } from 'lucide';
 
 import {
   type ConversationActivity,
@@ -26,7 +22,6 @@ import { wireAiConversation } from '../components/ai-conversation-interactions';
 import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
 import { NoteRepairProblemDialog } from '../components/note-repair-problem-dialog';
 import { NoteRepairReview } from '../components/note-repair-review';
-import { NotificationCard } from '../components/notification-card';
 import { syncControlledOpen } from '../controlled-open';
 import { expandedActivityGroups } from '../conversation-activity-disclosure';
 import { conversationContextMessageIds } from '../conversation-context-menu';
@@ -78,11 +73,9 @@ const repairProblem = signal('');
 const repairDetails = signal('');
 const repairDesignDraft = signal('');
 const repairDesignDiscussing = signal(false);
-const repairDesignActions = {
-  close: action('demo-close-note-repair-preview'),
-  discuss: action('demo-discuss-note-repair-preview'),
-  apply: action('demo-apply-note-repair-preview'),
-};
+/** HS2-P4ZW5Q: the synthetic note the production preview diffs; only `the` and `its` are new. */
+const REPAIR_DESIGN_BEFORE = 'Release check\n\nBuild package package and confirm signature.\n\nUpload after review.';
+const REPAIR_DESIGN_AFTER = 'Release check\n\nBuild the package and confirm its signature.\n\nUpload after review.';
 
 function RepairProblemDesign() {
   return (
@@ -104,71 +97,27 @@ function RepairProblemDesign() {
   );
 }
 
+/** The production repair question over the synthetic rewrite, with its changed spans marked (HS2-P4ZW5Q). */
 function RepairHighlightDesign() {
   return (
     <section data-note-repair-highlight-design="">
-      <NotificationCard
-        identity={aiConversationProviderLabel()}
+      <NoteRepairReview
+        noteId="synthetic-note"
+        tool={aiConversationProviderLabel()}
         projectName="Synthetic project"
-        summary={{
-          icon: CircleHelp,
-          iconName: 'circle-help',
-          label: 'AI waiting for your answer',
-          color: foregroundColorVar('--wa-color-brand-fill-loud'),
+        before={REPAIR_DESIGN_BEFORE}
+        beforeKind="regular"
+        preview={{
+          proposal: {
+            note_id: 'synthetic-note',
+            text: REPAIR_DESIGN_AFTER,
+            explanation: 'Removed the repeated word and clarified the sentence.',
+          },
+          unavailable: [],
+          patch: { note_id: 'synthetic-note', note: REPAIR_DESIGN_AFTER },
+          changed: true,
         }}
-        quietActions={
-          <Button size="compact" emphasis="plain" action={repairDesignActions.close.value}>
-            Close Without Applying
-          </Button>
-        }
-        endActions={
-          <Row gap="xs" vAlign="middle" hAlign="right" wrap>
-            <Button size="compact" emphasis="secondary" tone="neutral" action={repairDesignActions.discuss.value}>
-              Discuss
-            </Button>
-            <Button size="compact" emphasis="primary" tone="brand" action={repairDesignActions.apply.value}>
-              Apply Changes
-            </Button>
-          </Row>
-        }
-      >
-        <List gap="xs" textInsets="rl">
-          <Text weight="strong" flush>
-            Proposed changes
-          </Text>
-          <Text weight="strong" flush>
-            Before
-          </Text>
-          <SunkenPanel ariaLabel="Before">
-            <Text font="monospace" size="compact" wrap="anywhere" flush>
-              Release check
-              <br />
-              <br />
-              Build package package and confirm signature.
-              <br />
-              <br />
-              Upload after review.
-            </Text>
-          </SunkenPanel>
-          <Text weight="strong" flush>
-            After
-          </Text>
-          <SunkenPanel ariaLabel="After">
-            <Text font="monospace" size="compact" wrap="anywhere" flush>
-              Release check
-              <br />
-              <br />
-              Build <Mark>the package</Mark> and confirm <Mark>its signature</Mark>.<br />
-              <br />
-              Upload after review.
-            </Text>
-          </SunkenPanel>
-          <Text flush>Removed the repeated word and clarified the sentence.</Text>
-          <Text weight="strong" flush>
-            Apply these changes to the note?
-          </Text>
-        </List>
-      </NotificationCard>
+      />
     </section>
   );
 }
@@ -601,7 +550,7 @@ export function AIConversationSettings() {
           { value: 'saved', label: 'Saved Read-Only Transcript' },
           { value: 'repair-question', label: 'Note Repair Question' },
           { value: 'repair-problem-design', label: 'Note Repair Problem Prompt (Design v2)' },
-          { value: 'repair-highlight-design', label: 'Note Repair Highlighted Preview (Design v2)' },
+          { value: 'repair-highlight-design', label: 'Note Repair Highlighted Preview' },
         ]}
       />
       <DeviceSetting value={aiConversationDevice.value} />
@@ -695,7 +644,9 @@ function wireAiConversationDemo(root: HTMLElement): () => void {
   demoListeners.add(
     delegate(root, 'click', INSPECTOR_AND_EDITOR_ACTIONS.cancelNoteRepairProblem.selector, closeRepairDesign),
   );
-  demoListeners.add(delegate(root, 'click', repairDesignActions.close.selector, closeRepairDesign));
+  demoListeners.add(
+    delegate(root, 'click', INSPECTOR_AND_EDITOR_ACTIONS.dismissNoteRepair.selector, closeRepairDesign),
+  );
   demoListeners.add(
     delegate(root, 'click', INSPECTOR_AND_EDITOR_ACTIONS.continueNoteRepairProblem.selector, () => {
       if (!noteRepairProblemDescription(repairProblem.value, repairDetails.value)) return;
@@ -711,7 +662,7 @@ function wireAiConversationDemo(root: HTMLElement): () => void {
     }),
   );
   demoListeners.add(
-    delegate(root, 'click', repairDesignActions.discuss.selector, () => {
+    delegate(root, 'click', INSPECTOR_AND_EDITOR_ACTIONS.discussNoteRepair.selector, () => {
       repairDesignDiscussing.value = true;
       queueMicrotask(() =>
         root.querySelector<HTMLElement>('[data-dialog-component="ai-conversation"] textarea')?.focus(),
@@ -719,8 +670,8 @@ function wireAiConversationDemo(root: HTMLElement): () => void {
     }),
   );
   demoListeners.add(
-    delegate(root, 'click', repairDesignActions.apply.selector, () => {
-      sidebarEvent.value = 'Design mock: would apply the proposed note text.';
+    delegate(root, 'click', INSPECTOR_AND_EDITOR_ACTIONS.applyNoteRepair.selector, () => {
+      sidebarEvent.value = 'Demo: would apply the proposed note repair.';
       closeRepairDesign();
     }),
   );

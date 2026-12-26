@@ -2012,8 +2012,12 @@ icons; structural separators do not require icons.
   shared `NotificationCard` frame. It shows before/after text, note metadata, and
   unavailable-operation reasons, then offers Close Without Applying, Discuss, and Apply
   Changes; Apply is absent when the proposal cannot be applied (HS2-5E8Y9R, HS2-YP9WXV).
-  The demo covers proposed, rewritten-text, cannot-apply, no-proposal, and ticket-changed
-  states, and the `AIConversation` demo's Note Repair Question state shows it in place.
+  Before and After are named Kerf `SunkenPanel` regions with a bounded scrolling `List` and
+  monospace `Text`; the After text's added or replaced spans are Kerf `Mark` inside a native
+  `u`, so changes carry an underline as well as the warning-quiet fill (HS2-P4ZW5Q; marked
+  ranges in `ValuePreview` requested upstream as KF-Z6DKKA). The demo covers proposed,
+  rewritten-text, highlighted Markdown rewrite, long-note rewrite, cannot-apply, no-proposal,
+  and ticket-changed states, and the `AIConversation` demo's Note Repair Question state shows it in place.
   HS2-TTYCWS Design v2 is available in the AIConversation catalog as two mock-only
   states (Note Repair Problem Prompt and Note Repair Highlighted Preview). The
   problem prompt was approved and now reuses the production `NoteRepairProblemDialog`

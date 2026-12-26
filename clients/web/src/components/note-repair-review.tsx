@@ -1,12 +1,16 @@
 import './note-repair-review.css';
 
 import { Button } from '@kerfjs/ui/button';
-import { foregroundColorVar } from '@kerfjs/ui/css-values';
+import { foregroundColorVar, rem } from '@kerfjs/ui/css-values';
+import { List } from '@kerfjs/ui/list';
 import { Row } from '@kerfjs/ui/row';
 import { StateBanner } from '@kerfjs/ui/state-banner';
+import { SunkenPanel } from '@kerfjs/ui/sunken-panel';
+import { Mark, Text } from '@kerfjs/ui/text';
 import { CircleHelp } from 'lucide';
 
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
+import { noteRepairChangedSegments, type NoteRepairDiffSegment, noteRepairDisplayLines } from '../note-repair-diff';
 import type { NoteRepairPreview } from '../note-repair-proposal';
 import { NotificationCard } from './notification-card';
 
@@ -101,31 +105,29 @@ export function NoteRepairReview({
             />
           )}
           {proposal && (
-            <div class="note-repair-review__comparison">
-              <strong>Proposed changes</strong>
+            <>
+              <Text weight="strong" flush>
+                Proposed changes
+              </Text>
               {proposal.text !== undefined && proposal.text !== before ? (
                 <>
-                  <div>
-                    <strong>Before</strong>
-                    <pre>{before}</pre>
-                  </div>
-                  <div>
-                    <strong>After</strong>
-                    <pre>{proposal.text}</pre>
-                  </div>
+                  <NoteRepairVersion label="Before" segments={before ? [{ text: before, changed: false }] : []} />
+                  <NoteRepairVersion label="After" segments={noteRepairChangedSegments(before, proposal.text)} />
                 </>
               ) : (
-                <p>Text unchanged.</p>
+                <Text flush>Text unchanged.</Text>
               )}
               {proposal.kind !== undefined && (
-                <p>
+                <Text flush>
                   Type: {beforeKind} → {proposal.kind}
-                </p>
+                </Text>
               )}
-              {proposal.confidence !== undefined && <p>Confidence: {proposal.confidence ?? 'clear'}</p>}
-              {proposal.summary !== undefined && <p>Summary: {proposal.summary ?? 'clear'}</p>}
-              {proposal.response_to !== undefined && <p>Response link: {proposal.response_to ?? 'clear'}</p>}
-              {proposal.explanation && <p>{proposal.explanation}</p>}
+              {proposal.confidence !== undefined && <Text flush>Confidence: {proposal.confidence ?? 'clear'}</Text>}
+              {proposal.summary !== undefined && <Text flush>Summary: {proposal.summary ?? 'clear'}</Text>}
+              {proposal.response_to !== undefined && (
+                <Text flush>Response link: {proposal.response_to ?? 'clear'}</Text>
+              )}
+              {proposal.explanation ? <Text flush>{proposal.explanation}</Text> : null}
               {preview.unavailable.map((reason) => (
                 // Each reason is a distinct sentence, so its text keys the banner for Kerf's diff (HS2-3TNEJF).
                 <StateBanner
@@ -136,7 +138,7 @@ export function NoteRepairReview({
                   copyLayout="stacked"
                 />
               ))}
-            </div>
+            </>
           )}
           <strong>
             {applicable ? 'Apply these changes to the note?' : 'What would you like to do with this repair?'}
@@ -144,5 +146,51 @@ export function NoteRepairReview({
         </div>
       </NotificationCard>
     </section>
+  );
+}
+
+/**
+ * One labelled version of the note text (HS2-P4ZW5Q): a named SunkenPanel whose bounded List scrolls a
+ * monospace Text. Changed spans are a Kerf Mark inside a native `u`, so a change reads as an
+ * underlined span and not by its yellow fill alone. Lines and space runs are rendered explicitly
+ * because Text has no preserve-whitespace mode and ValuePreview cannot hold marks yet (KF-Z6DKKA).
+ * The unstyled block wrapper keeps WebKit from reusing the panel's pre-resize height (KF-N51ZQ8).
+ */
+function NoteRepairVersion({ label, segments }: { label: string; segments: readonly NoteRepairDiffSegment[] }) {
+  const lines = noteRepairDisplayLines(segments);
+  return (
+    <>
+      <Text weight="strong" flush>
+        {label}
+      </Text>
+      <div>
+        <SunkenPanel ariaLabel={label}>
+          <List scrollable maxHeight={rem(8)}>
+            <Text font="monospace" size="compact" wrap="anywhere" flush>
+              {segments.length ? (
+                lines.map((line, index) => (
+                  <>
+                    {index > 0 ? <br /> : null}
+                    {line.map((segment) =>
+                      segment.changed ? (
+                        <u>
+                          <Mark>{segment.text}</Mark>
+                        </u>
+                      ) : (
+                        segment.text
+                      ),
+                    )}
+                  </>
+                ))
+              ) : (
+                <Text variant="span" tone="quiet">
+                  Empty
+                </Text>
+              )}
+            </Text>
+          </List>
+        </SunkenPanel>
+      </div>
+    </>
   );
 }

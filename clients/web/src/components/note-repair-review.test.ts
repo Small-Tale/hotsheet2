@@ -35,7 +35,8 @@ describe('HS2-5E8Y9R repair review', () => {
       }),
     );
     expect(markup).toContain('Original synthetic note');
-    expect(markup).toContain('Rewritten synthetic note');
+    // HS2-P4ZW5Q: the replaced word is marked, so compare the After text without its markup.
+    expect(markup.replace(/<[^>]+>/gu, '')).toContain('Rewritten synthetic note');
     expect(markup).not.toContain('Text unchanged');
   });
 
@@ -117,5 +118,54 @@ describe('HS2-YP9WXV repair question in the conversation', () => {
     expect(markup).toContain('Could Not Apply');
     expect(markup).toContain('Type: regular');
     expect(actions(markup)).toContain('apply-note-repair');
+  });
+});
+
+describe('HS2-P4ZW5Q highlighted changes in the repair preview', () => {
+  const rewrite = (before: string, text: string) =>
+    String(
+      NoteRepairReview({
+        ...base,
+        before,
+        preview: { ...kindChange, proposal: { note_id: base.noteId, text } },
+      }),
+    );
+  const marks = (markup: string) =>
+    [...markup.matchAll(/<u><mark\b[^>]*>([^<]*)<\/mark><\/u>/gu)].map(([, text]) => text);
+
+  it('marks only the added or replaced After spans, as underlined Kerf Mark spans', () => {
+    const markup = rewrite(
+      'Release check\n\nBuild package package and confirm signature.',
+      'Release check\n\nBuild the package and confirm its signature.',
+    );
+    expect(marks(markup)).toEqual(['the', 'its']);
+    expect(markup).toMatch(/<mark class="kui-text__mark"/u);
+    expect(markup).toContain('aria-label="Before"');
+    expect(markup).toContain('aria-label="After"');
+    // Before stays unmarked: the removed repeated word is visible there.
+    const before = markup.slice(markup.indexOf('aria-label="Before"'), markup.indexOf('aria-label="After"'));
+    expect(before).toContain('Build package package and confirm signature.');
+    expect(before).not.toContain('<mark');
+    expect(markup).not.toContain('<pre');
+  });
+
+  it('keeps line breaks, indentation and Markdown characters literal and escaped', () => {
+    const markup = rewrite('- [ ] a <b>\n  - nested', '- [x] a <b>\n  - nested & more');
+    expect(marks(markup)).toEqual(['x', '&amp; more']);
+    expect(markup).toContain('&lt;b&gt;<br');
+    expect(markup).toContain('\u00a0\u00a0- nested');
+  });
+
+  it('marks nothing in After for a pure deletion and shows an empty Before as Empty', () => {
+    expect(marks(rewrite('Keep this extra text', 'Keep this text'))).toEqual([]);
+    const fromEmpty = rewrite('', 'New text');
+    expect(marks(fromEmpty)).toEqual(['New text']);
+    expect(fromEmpty).toContain('Empty');
+  });
+
+  it('shows Text unchanged and no panels when the text is the same', () => {
+    const markup = rewrite('Original synthetic note', 'Original synthetic note');
+    expect(markup).toContain('Text unchanged');
+    expect(markup).not.toContain('aria-label="After"');
   });
 });

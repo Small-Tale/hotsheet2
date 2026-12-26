@@ -17,6 +17,11 @@ const kindChange = {
   changed: true,
 };
 
+// HS2-P4ZW5Q: a long synthetic note with one changed line scrolls inside each bounded panel.
+const longLines = Array.from({ length: 24 }, (_, index) => `Synthetic step ${index + 1}: verify the release item.`);
+const longBefore = longLines.join('\n'),
+  longAfter = longLines.map((line, index) => (index === 11 ? `${line} Record the result.` : line)).join('\n');
+
 /** The conversation's question about a proposed repair, in each state it can ask in (HS2-YP9WXV). */
 export function NoteRepairReviewDemo() {
   return (
@@ -34,6 +39,27 @@ export function NoteRepairReviewDemo() {
               text: 'FEEDBACK NEEDED: choose a synthetic option.\n\nCHOICE: Which option?\n- Option A\n- Option B',
             },
           }}
+        />
+      </CatalogExample>
+      <CatalogExample label="Highlighted Markdown Rewrite" viewport={{ width: 'wide' }}>
+        <NoteRepairReview
+          {...base}
+          before={'Release check\n\n- [ ] Build package package\n  - confirm signature'}
+          preview={{
+            ...kindChange,
+            proposal: {
+              note_id: 'synthetic-note',
+              text: 'Release check\n\n- [x] Build the package\n  - confirm its signature',
+              explanation: 'Removed the repeated word and checked the finished step.',
+            },
+          }}
+        />
+      </CatalogExample>
+      <CatalogExample label="Long Note Rewrite" viewport={{ width: 'wide' }}>
+        <NoteRepairReview
+          {...base}
+          before={longBefore}
+          preview={{ ...kindChange, proposal: { note_id: 'synthetic-note', text: longAfter } }}
         />
       </CatalogExample>
       <CatalogExample label="Cannot Apply" viewport={{ width: 'wide' }}>

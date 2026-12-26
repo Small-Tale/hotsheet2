@@ -3920,12 +3920,22 @@ async function mockProject(
       }
       if (typeof body.content === 'string' && body.content.startsWith('Use the note-repair skill')) {
         const prompt = body.content as string;
-        const context = JSON.parse(prompt.slice(prompt.indexOf('\n\n') + 2)) as { note: { id: string } };
-        const proposal = JSON.stringify({
-          note_id: context.note.id,
-          kind: 'feedback_needed',
-          explanation: 'Correct the synthetic prompt type.',
-        });
+        const context = JSON.parse(prompt.slice(prompt.indexOf('\n\n') + 2)) as {
+          note: { id: string; text: string };
+          reported_problem?: string;
+        };
+        // HS2-P4ZW5Q: a duplicated-text report rewrites the note text instead of its kind.
+        const proposal = JSON.stringify(
+          context.reported_problem?.startsWith('Duplicated text')
+            ? {
+                note_id: context.note.id,
+                text: context.note.text
+                  .replace('package package', 'the package')
+                  .replace('confirm signature', 'confirm its signature'),
+                explanation: 'Remove the repeated synthetic word.',
+              }
+            : { note_id: context.note.id, kind: 'feedback_needed', explanation: 'Correct the synthetic prompt type.' },
+        );
         turnEvent(running, { type: 'output', content: proposal, truncated: false }, body.turn_id);
         const idle = { ...running, busy: false };
         toolConnections = toolConnections.map((item) => (item.id === id ? idle : item));
@@ -47805,6 +47815,104 @@ test('HS2-W3SJDZ HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the 
     await page.keyboard.press('Escape');
     await expect(problem).toBeHidden();
     await expect(repairedCard).toBeVisible();
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-P4ZW5Q highlights the changed note text in the repair preview and applies it through the real server', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const created = await server.request<FullTicket>('/tickets', 'POST', { title: 'Synthetic text repair' });
+    const text = 'Release check\n\n- Build package package and confirm signature.\n  - Upload after review.';
+    const withNote = await server.request<FullTicket>(`/tickets/${created.id}`, 'PATCH', {
+      note: text,
+      note_kind: 'regular',
+      actor: { role: 'ai', id: 'synthetic-session' },
+    });
+    const note = defined(withNote.notes[0]);
+    await mockProject(page);
+    for (const [pattern, base] of [
+      ['**/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout/**', `/checkouts/${server.checkoutId}`],
+      ['**/__hotsheet/project-api/demo-checkout/providers', '/providers'],
+    ] as const)
+      await page.route(pattern, async (route) => {
+        const incoming = new URL(route.request().url());
+        const path = pattern.endsWith('**')
+          ? incoming.pathname.replace('/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout', base)
+          : base;
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        });
+        await route.fulfill({ response });
+      });
+    await routeEmptyJobs(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.locator(`[data-ticket-slug="${created.slug}"]`).first().click();
+    const card = page.locator('#app-right-rail').locator(`article[data-note-id="${note.id}"]`);
+    await card.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'AI Fix This Note' }).click();
+    const problem = page.getByRole('dialog', { name: 'AI Fix This Note' });
+    await problem.getByRole('radio', { name: 'Duplicated text' }).check();
+    await problem.getByRole('button', { name: 'Continue' }).click();
+    const conversation = page.locator('[data-dialog-component="ai-conversation"]'),
+      review = conversation.locator('[data-key="ai-conversation-transcript"] [data-component="note-repair-review"]'),
+      before = review.getByRole('region', { name: 'Before', exact: true }),
+      after = review.getByRole('region', { name: 'After', exact: true });
+    await expect(review).toContainText('Remove the repeated synthetic word.');
+    // Only the added words are marked, inside an underline so the change does not rely on color alone.
+    await expect(after.locator('u mark')).toHaveText(['the', 'its']);
+    await expect(before.locator('mark')).toHaveCount(0);
+    await expect(before).toContainText('Build package package and confirm signature.');
+    await expect(after).toContainText('Build the package and confirm its signature.');
+    await expect(after.locator('br')).toHaveCount(3);
+    await expect(after.locator('u').first()).toHaveCSS('text-decoration-line', 'underline');
+    // Nothing is written before Apply.
+    expect((await server.request<FullTicket>(`/tickets/${created.id}`)).notes[0]?.text).toBe(text);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width] of [
+        ['wide', 1440],
+        ['medium', 900],
+        ['narrow', 390],
+        ['returned-wide', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        // Each lowered panel still holds its reflowed text after the resize (WebKit, KF-N51ZQ8).
+        for (const panel of [before, after])
+          expect(await panel.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+        // The marks stay inside the After panel at every width.
+        expect(
+          await after.evaluate((node) => {
+            const panel = node.getBoundingClientRect();
+            return [...node.querySelectorAll('mark')].every((mark) => {
+              const box = mark.getBoundingClientRect();
+              return box.left >= panel.left && box.right <= panel.right;
+            });
+          }),
+        ).toBe(true);
+        const apply = review.getByRole('button', { name: 'Apply Changes' });
+        await apply.scrollIntoViewIfNeeded();
+        await expect(apply).toBeInViewport({ ratio: 1 });
+        await page.screenshot({
+          path: `target/visual-captures/hs2-p4zw5q-${browserName}-${scheme}-${label}.png`,
+        });
+      }
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await review.getByRole('button', { name: 'Apply Changes' }).click();
+    await expect(conversation).toBeHidden();
+    await expect(page.locator('[data-app-toast]')).toContainText('Note repair applied.');
+    await expect
+      .poll(async () => (await server.request<FullTicket>(`/tickets/${created.id}`)).notes[0]?.text)
+      .toBe('Release check\n\n- Build the package and confirm its signature.\n  - Upload after review.');
   } finally {
     await server.stop(page);
   }

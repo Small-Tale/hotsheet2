@@ -9906,7 +9906,7 @@ test('HS2-TTYCWS mocks the note repair problem prompt and highlighted in-chat pr
         'Duplicated text. Keep the original meaning.',
       );
       await expect(preview).toContainText('Proposed changes');
-      await expect(preview.locator('mark')).toHaveText(['the package', 'its signature']);
+      await expect(preview.locator('u mark')).toHaveText(['the', 'its']);
       await expect(preview.getByRole('region', { name: 'Before', exact: true })).toContainText('Build package package');
       const handle = dialog.getByRole('separator', { name: 'Resize sheet' });
       await handle.focus();

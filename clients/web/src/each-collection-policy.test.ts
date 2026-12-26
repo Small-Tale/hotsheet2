@@ -95,6 +95,8 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/note-card.tsx#NoteCard': [1, 'bounded'],
   'components/note-delivery-popup.tsx#NoteDeliveryPopup': [1, 'dialog'],
   'components/note-repair-review.tsx#NoteRepairReview': [1, 'dialog'],
+  // HS2-P4ZW5Q: one note's lines and changed spans, shown only while its repair question is open.
+  'components/note-repair-review.tsx#NoteRepairVersion': [2, 'dialog'],
   'components/notification-center.tsx#NotificationCenter': [3, 'dialog'],
   'components/notification-navigation.tsx#notificationNavigationPanel': [1, 'static'],
   'components/notification-settings.tsx#NotificationSettings': [3, 'settings'],
