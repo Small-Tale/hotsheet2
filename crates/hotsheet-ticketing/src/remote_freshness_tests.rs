@@ -215,9 +215,16 @@ fn hs2_qfczfm_local_commits_ahead_do_not_read_as_a_remote_change() {
     // ref: the tip changed since the last fetch, whatever HEAD is.
     let head = git(checkout, &["rev-parse", "HEAD"]);
     let remote = git(checkout, &["remote", "get-url", "origin"]);
+    let tracking = git(checkout, &["rev-parse", "refs/remotes/origin/main"]);
     git(
         checkout,
         &["push", "--quiet", &remote, "HEAD:refs/heads/main"],
+    );
+    // Some Git versions update the tracking ref even for a push by URL (seen on Linux CI);
+    // put it back so the fixture models a push from another clone.
+    git(
+        checkout,
+        &["update-ref", "refs/remotes/origin/main", &tracking],
     );
     let (pushed, _) = checked(checkout, Some(&observation), 2);
     assert_eq!(pushed.state, FreshnessState::Changed);

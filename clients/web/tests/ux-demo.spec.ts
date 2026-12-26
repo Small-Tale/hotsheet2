@@ -1619,7 +1619,8 @@ test('represents the shared repository-status composition in the UX catalog', as
   expect(await refresh.evaluate((node) => getComputedStyle(node).color)).toBe(
     await compare.evaluate((node) => getComputedStyle(node).color),
   );
-  await expect(dialog.locator('.kui-value-table__row')).toHaveCount(4);
+  // HS2-QFCZFM added the Remote freshness row.
+  await expect(dialog.locator('.kui-value-table__row')).toHaveCount(5);
   await expect(headingActions.locator(':scope > [data-component="toolbar-control-group"]')).toHaveCount(2);
   await expect(
     headingActions.locator(

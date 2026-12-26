@@ -260,7 +260,9 @@ test('HS2-GN5VBP repository status file menus open and close from the keyboard @
   await page.route('**/repository/**', (route) => {
     const request = route.request(),
       url = new URL(request.url());
-    if (request.method() === 'POST') requests.push(`${url.pathname.split('/repository/')[1]} ${request.postData()}`);
+    // HS2-QFCZFM: Refresh first posts the remote freshness check; count only file actions.
+    if (request.method() === 'POST' && !url.pathname.endsWith('/repository/freshness'))
+      requests.push(`${url.pathname.split('/repository/')[1]} ${request.postData()}`);
     if (url.pathname.endsWith('/repository/status'))
       return route.fulfill({
         json: {

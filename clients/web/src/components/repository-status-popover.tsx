@@ -314,37 +314,31 @@ export function RepositoryStatusPopover({
   );
   const sidebar = (current: RepositoryStatus) => (
     <>
-      {/* Each table keeps its content height when the compact drill-down runs out of room; the
-          pane scrolls instead (HS2-QFCZFM; upstream KF-J95ADH, removal HS2-EJ97YH). */}
-      <List flex="none">
-        <ValueTable label="Repository identity">
-          <ValueTableRow label="Branch" value={branch} />
-          <ValueTableRow label="Upstream" value={upstream} />
-        </ValueTable>
-      </List>
-      <List flex="none">
-        <ValueTable label="Repository synchronization">
-          <ValueTableRow
-            label="Ahead"
-            value={
-              <>
-                <LucideIcon icon={ArrowUp} name="arrow-up" size={14.4} color={uiColor('text-quiet')} />
-                {current.ahead}
-              </>
-            }
-          />
-          <ValueTableRow
-            label="Behind"
-            value={
-              <>
-                <LucideIcon icon={ArrowDown} name="arrow-down" size={14.4} color={uiColor('text-quiet')} />
-                {current.behind}
-              </>
-            }
-          />
-          {remoteRow(current)}
-        </ValueTable>
-      </List>
+      <ValueTable label="Repository identity">
+        <ValueTableRow label="Branch" value={branch} />
+        <ValueTableRow label="Upstream" value={upstream} />
+      </ValueTable>
+      <ValueTable label="Repository synchronization">
+        <ValueTableRow
+          label="Ahead"
+          value={
+            <>
+              <LucideIcon icon={ArrowUp} name="arrow-up" size={14.4} color={uiColor('text-quiet')} />
+              {current.ahead}
+            </>
+          }
+        />
+        <ValueTableRow
+          label="Behind"
+          value={
+            <>
+              <LucideIcon icon={ArrowDown} name="arrow-down" size={14.4} color={uiColor('text-quiet')} />
+              {current.behind}
+            </>
+          }
+        />
+        {remoteRow(current)}
+      </ValueTable>
       <nav aria-label="Repository Views">
         <ListHeader label="Views" />
         {viewDefinitions.map((item) => (
