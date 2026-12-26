@@ -389,9 +389,10 @@ fn hs2_aebjyn_schema_two_migration_preserves_findings_code_ci_and_returned_evide
     // Schema four is dispatcher authority (HS2-TWZW7X) and five reviewed shared sections
     // (HS2-YHYNJ6), six is suspended integration (HS2-2D3099), seven next plans
     // (HS2-XCMAVT), eight integration strategies (HS2-NEY1QH) and nine worker
-    // preferences (HS2-6WFCZR), so ten is unknown.
+    // preferences (HS2-6WFCZR), ten admitted completion handoffs (HS2-H1CBM8), so eleven
+    // is unknown.
     let mut future = migrated;
-    future.version = 10;
+    future.version = 11;
     let bytes = serde_json::to_vec(&future).unwrap();
     fs::write(&path, &bytes).unwrap();
     assert!(

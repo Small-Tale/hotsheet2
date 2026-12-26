@@ -217,7 +217,7 @@ impl DefaultBranch {
 
 fn code_commit(assignment: &Assignment) -> Option<&str> {
     match assignment.handoff.as_ref() {
-        Some(HandoffEvidence::Code { commit }) => Some(commit.as_str()),
+        Some(HandoffEvidence::Code { commit, .. }) => Some(commit.as_str()),
         Some(HandoffEvidence::Findings { .. }) => None,
         None => assignment.commit.as_deref(),
     }
@@ -440,6 +440,7 @@ mod tests {
         operation.phase = Phase::Done;
         operation.handoff = Some(HandoffEvidence::Code {
             commit: source.clone(),
+            completion_operation: None,
         });
         let mut state = coordinator.state().unwrap();
         state.assignments.insert(operation.id.clone(), operation);

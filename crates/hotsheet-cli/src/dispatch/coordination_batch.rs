@@ -473,7 +473,7 @@ fn handoff_at(a: &Assignment) -> String {
 
 /// The declared scope plus every path the handoff commit changes since its base.
 fn changed_paths(project: &Path, a: &Assignment) -> Result<Vec<String>> {
-    let Some(HandoffEvidence::Code { commit }) = &a.handoff else {
+    let Some(HandoffEvidence::Code { commit, .. }) = &a.handoff else {
         bail!("assignment {} is not a code handoff", a.id);
     };
     let diff = git_output(

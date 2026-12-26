@@ -4231,8 +4231,21 @@ same facts as `batches`: the effective strategy, the tripped breaker's time and 
 and each unfinished batch's id, state, members (qualified ticket and slug), CI run,
 follow-ups and abort reason, without ledger internals such as paths, commits or
 generations (HS2-S76HW1).
-`scripts/main-integration-window.mjs` reads pool schemas 3 through 9, including
-HS2-6WFCZR's schema nine (HS2-JBAD2Z).
+`scripts/main-integration-window.mjs` reads pool schemas 3 through 10, including
+HS2-6WFCZR's schema nine (HS2-JBAD2Z) and HS2-H1CBM8's schema ten.
+
+A batch member's managed completion admission (HS2-H1CBM8) travels in its code
+handoff evidence as `completion_operation`, and `batch-open` copies it into the
+member's `completion_operation` (ledger version three). `HandoffEvidence` accepts
+unknown fields, so an older executable would drop the operation when it rewrote the
+pool. The pool therefore holds an admitted handoff only at schema ten, which every
+older executable refuses; a schema newer than this executable's is refused with
+"upgrade hotsheet-cli on this machine before using this pool". The first admitted
+handoff in an older pool requires `--all-participants-upgraded` once, after every
+machine that uses the pool runs this build; the schema fence rejects an admitted
+handoff below schema ten. Pools without admitted handoffs serialize exactly as before.
+The admission workflow is in docs/34-development-strategies.md (Batch member
+admission).
 
 #### CI-staged integration (HS2-GT57BQ)
 

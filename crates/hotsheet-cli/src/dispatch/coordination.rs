@@ -841,6 +841,22 @@ enum CoordinationCmd {
         /// uncommitted work for this worker. Pass it with `accepted` and `handoff`.
         #[arg(long)]
         worktree: Option<PathBuf>,
+        /// HS2-H1CBM8: the managed completion operation admitted with
+        /// `managed-admission admit` before the claim was released. The ticket remote
+        /// must hold that admission for this worker's exact claim attempt.
+        #[arg(long, requires = "commit")]
+        completion_operation: Option<hotsheet_model::Ulid>,
+        /// Full canonical Git ticket branch of the admission.
+        #[arg(
+            long,
+            default_value = "refs/heads/main",
+            requires = "completion_operation"
+        )]
+        ticket_branch: String,
+        /// Confirms every participant runs an executable that reads pool schema ten; needed
+        /// once, for the first admitted handoff in an older pool.
+        #[arg(long, requires = "completion_operation")]
+        all_participants_upgraded: bool,
     },
     /// Record serialized integration, pending CI, completion, or explicit blocked recovery.
     Mark {
@@ -1379,6 +1395,9 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             commit,
             findings_note,
             worktree,
+            completion_operation,
+            ticket_branch,
+            all_participants_upgraded,
         } => {
             // HS2-TRP2MJ: an existing directory, recorded by its resolved path.
             let worktree = worktree
@@ -1454,6 +1473,21 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
                             {
                                 review_commit_scope(&args.project, &a.base, sha, &a.scope)?;
                             }
+                            if let Some(operation) = completion_operation {
+                                let attempt =
+                                    hotsheet_ticketing::claim_gate::attempt_id(&ticket, &w.id)
+                                        .ok_or_else(|| {
+                                            anyhow::anyhow!("an admitted handoff needs this worker's claim attempt on the ticket")
+                                        })?;
+                                super::managed_completion::require_admitted_handoff(
+                                    &args.project,
+                                    &a.ticket,
+                                    &ticket_branch,
+                                    &w.id,
+                                    attempt,
+                                    operation,
+                                )?;
+                            }
                         }
                     }
                 }
@@ -1461,6 +1495,20 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             if let Some(note_id) = findings_note {
                 anyhow::ensure!(phase == Phase::Handoff, "findings note is only for handoff");
                 coordinator.worker_findings_transition(&w.id, &w.session, &assignment, note_id)?;
+            } else if let Some(operation) = completion_operation {
+                anyhow::ensure!(
+                    phase == Phase::Handoff,
+                    "a completion operation is only recorded with a code handoff"
+                );
+                coordinator.worker_admitted_handoff(
+                    &w.id,
+                    &w.session,
+                    &assignment,
+                    commit
+                        .ok_or_else(|| anyhow::anyhow!("an admitted handoff needs its commit"))?,
+                    operation,
+                    all_participants_upgraded,
+                )?;
             } else {
                 coordinator.worker_transition(&w.id, &w.session, &assignment, phase, commit)?;
             }

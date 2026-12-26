@@ -53,15 +53,22 @@ fn registered(
 
 #[test]
 fn hs2_6s70by_paired_resume_keeps_the_acquisition_after_lease_expiry() {
-    check_paired_operation(false);
+    check_paired_operation(false, false);
 }
 
 #[test]
 fn hs2_6s70by_paired_abandonment_keeps_the_exact_claim_and_pairing() {
-    check_paired_operation(true);
+    check_paired_operation(true, false);
 }
 
-fn check_paired_operation(abandon: bool) {
+/// HS2-H1CBM8: a paired owner finalizes an admitted batch member only with its paired
+/// Ready observation; the unpaired admitted path is refused before any write.
+#[test]
+fn hs2_h1cbm8_paired_owner_finalizes_an_admitted_member_with_its_ready_observation() {
+    check_paired_operation(false, true);
+}
+
+fn check_paired_operation(abandon: bool, admitted: bool) {
     let fixture = Fixture::new();
     let root = fixture._root.path();
     let source = fixture.successor.repository();
@@ -230,6 +237,39 @@ fn check_paired_operation(abandon: bool) {
             .unwrap())
         })
     };
+    if admitted {
+        serial
+            .admit_handoff(WORKER, attempt, operation, &admitted_at)
+            .unwrap();
+        ops::release(&local, &id, admitted_at.clone(), WORKER, false).unwrap();
+        command(source, &["push", "-q", "origin", "HEAD:main"]);
+        let released = fixture.snapshot();
+        assert!(
+            serial
+                .finalize_admitted_verified(&execution, verify, || retry_at.clone())
+                .is_err()
+        );
+        assert_eq!(fixture.snapshot(), released);
+        let finished = serial
+            .finalize_admitted_paired_verified(&reviewed, &execution, verify, || retry_at.clone())
+            .unwrap();
+        assert!(matches!(finished.cycle, ReceiptCycle::Current(_)));
+        assert!(ticket_gate.cas.read(&claim_ref).unwrap().is_none());
+        let current = store.refs(&[OWNER_REF]).unwrap()[OWNER_REF].clone();
+        let owner = store.read_owner(&current).unwrap();
+        assert_eq!(owner.state, OwnerState::Ready);
+        assert_eq!(owner.identity, acquisition.epoch());
+        assert_eq!(owner.paired.as_ref(), Some(&pairing));
+        let never = || panic!("a recorded receipt must not read CI");
+        assert_eq!(
+            serial
+                .finalize_admitted_paired_verified(&reviewed, &execution, never, || retry_at
+                    .clone())
+                .unwrap(),
+            finished
+        );
+        return;
+    }
     let never_read_ci = || panic!("an unowned or admitted operation must not read CI");
     let (foreign_checkout, foreign_ticket) =
         registered(&root.join("unowned.json"), &unowned, source, id);

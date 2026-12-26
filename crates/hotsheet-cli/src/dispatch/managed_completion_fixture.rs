@@ -302,6 +302,7 @@ exec git upload-pack "${0%/*}/code.git"
                 worker: WORKER.into(),
                 claim_attempt,
                 github_connection: Some("reviewed-source".into()),
+                admitted: false,
             },
             code_head,
         }
@@ -442,4 +443,93 @@ fn hs2_ydf0p6_native_operator_confirms_exact_ci_and_recovers_without_credentials
         git(&fixture.ticket_remote, &["rev-parse", BRANCH]),
         reopened_tip
     );
+}
+
+/// HS2-H1CBM8: the worker admits the completion while its claim is live, releases, and the
+/// handoff check finds the admission; the integrator then finalizes the admitted member
+/// through `managed-complete --admitted` after the release, exactly once.
+#[test]
+fn hs2_h1cbm8_admitted_handoff_is_verified_then_finalized_by_the_integrator() {
+    let mut fixture = OperatorFixture::new();
+    let actor = MutationActor::parse("human", Some("synthetic-operator".into())).unwrap();
+    let home = fixture.home.clone();
+    let project = fixture.root.path().join("code");
+    let tickets = fixture.root.path().join("tickets");
+    let operation = fixture.args.operation;
+    let attempt = fixture.args.claim_attempt;
+    let selector = hotsheet_ticketing::TicketRef {
+        connection_id: fixture.args.ticket.connection_id.clone(),
+        native_id: fixture.args.ticket.native_id.clone(),
+    };
+    let ticket_ref = fixture.args.ticket.clone();
+    let request = |action| ManagedAdmissionArgs {
+        ticket: ticket_ref.clone(),
+        ticket_branch: BRANCH.into(),
+        operation,
+        action,
+    };
+    let handoff = |attempt| {
+        require_admitted_handoff_at(
+            &home, &project, &selector, BRANCH, WORKER, attempt, operation,
+        )
+    };
+    let missing = handoff(attempt).unwrap_err();
+    assert!(
+        missing.to_string().contains("managed-admission"),
+        "{missing:#}"
+    );
+
+    let admitted = admission(
+        &request(AdmissionAction::Admit {
+            worker: WORKER.into(),
+            claim_attempt: attempt,
+        }),
+        &home,
+    )
+    .unwrap();
+    assert_eq!(admitted["operation"], json!(operation));
+
+    // The worker releases; the keyed claim stays and the handoff check accepts it.
+    let ticket = Ulid::from_string(&fixture.args.ticket.native_id).unwrap();
+    let local = FsStore::open(&tickets).unwrap().with_deferred_push();
+    ops::release(&local, &ticket, now_ts(), WORKER, false).unwrap();
+    git(&tickets, &["push", "-q", "origin", "HEAD:main"]);
+    handoff(attempt).unwrap();
+    assert!(handoff(Ulid::new()).is_err());
+    let shown = admission(
+        &request(AdmissionAction::Show {
+            worker: WORKER.into(),
+            claim_attempt: attempt,
+        }),
+        &home,
+    )
+    .unwrap();
+    assert_eq!(shown["admission"], admitted["admission"]);
+
+    // The live-claim operator cannot take the released, admitted member.
+    let base = git(&fixture.ticket_remote, &["rev-parse", BRANCH]);
+    assert!(
+        execute(&fixture.args, &actor, &fixture.home, |_, _, _, _| {
+            Ok(fixture.run(REPOSITORY_ID))
+        })
+        .is_err()
+    );
+    assert_eq!(git(&fixture.ticket_remote, &["rev-parse", BRANCH]), base);
+
+    fixture.args.admitted = true;
+    let completed = execute(&fixture.args, &actor, &fixture.home, |_, _, _, _| {
+        Ok(fixture.run(REPOSITORY_ID))
+    })
+    .unwrap();
+    assert!(matches!(&completed.cycle, ReceiptCycle::Current(_)));
+    let tip = git(&fixture.ticket_remote, &["rev-parse", BRANCH]);
+    assert_ne!(tip, base);
+    fixture.args.github_connection = None;
+    let replay = execute(&fixture.args, &actor, &fixture.home, |_, _, _, _| {
+        panic!("a recorded receipt must not access the provider")
+    })
+    .unwrap();
+    assert_eq!(replay, completed);
+    assert_eq!(git(&fixture.ticket_remote, &["rev-parse", BRANCH]), tip);
+    assert!(admission(&request(AdmissionAction::Abandon), &home).is_err());
 }

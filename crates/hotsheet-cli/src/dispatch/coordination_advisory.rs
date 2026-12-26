@@ -201,7 +201,7 @@ fn handoff_note(ticket: &hotsheet_model::Ticket, handoff: &HandoffEvidence) -> R
         .find(|note| {
             note.kind == NoteKind::Regular
                 && match handoff {
-                    HandoffEvidence::Code { commit } => {
+                    HandoffEvidence::Code { commit, .. } => {
                         note.text.lines().next() == Some("## Integration handoff")
                             && note.text.split_whitespace().any(|part| part == commit)
                     }
@@ -480,7 +480,7 @@ fn snapshot(
     let note_id = handoff_note(&ticket, &handoff)?;
     let request_note_id = requested_review(&ticket, &assigned, assignment, reviewer, generation)?;
     let tree = match &handoff {
-        HandoffEvidence::Code { commit } => {
+        HandoffEvidence::Code { commit, .. } => {
             ensure!(
                 full_sha(commit) && full_sha(&assigned.base),
                 "missing: full code commit and base are required"
@@ -708,7 +708,7 @@ pub(super) fn run(
         };
         let text = format!(
             "## Advisory review\nAssignment: {assignment}\nHandoff: {}\nHandoff note: {}\nRequest note: {}\nTree: {}\nSource base: {}\nReviewed main: {}\nTicket digest: {}\nReviewer: {reviewer}\nVerdict: {:?}\nReview record: {}\n{marker}\n\n{}\n\n{}\n\nAdvisory only; integrator verifies currentness and makes the final decision.",
-            match &evidence.handoff { HandoffEvidence::Code { commit } => commit, HandoffEvidence::Findings { note_id } => note_id },
+            match &evidence.handoff { HandoffEvidence::Code { commit, .. } => commit, HandoffEvidence::Findings { note_id } => note_id },
             evidence.handoff_note,
             evidence.request_note,
             evidence.tree.as_deref().unwrap_or("findings only"),
@@ -821,7 +821,7 @@ pub(super) fn inspect(
         "unsupported: advisory reviewer provenance is missing"
     );
     let tree = match &record.handoff {
-        HandoffEvidence::Code { commit } => Some(git_text(
+        HandoffEvidence::Code { commit, .. } => Some(git_text(
             project,
             &["rev-parse", &format!("{commit}^{{tree}}")],
         )?),

@@ -125,7 +125,7 @@ pub(super) fn stackable_commits<'a>(
     let native = dependency.to_string();
     state.assignments.values().filter_map(move |assignment| {
         let commit = match &assignment.handoff {
-            Some(HandoffEvidence::Code { commit }) => Some(commit),
+            Some(HandoffEvidence::Code { commit, .. }) => Some(commit),
             Some(HandoffEvidence::Findings { .. }) => None,
             None => assignment.commit.as_ref(),
         };
@@ -428,6 +428,7 @@ mod tests {
         let code = || {
             Some(HandoffEvidence::Code {
                 commit: handed.clone(),
+                completion_operation: None,
             })
         };
         for phase in [
@@ -456,6 +457,7 @@ mod tests {
         assert!(stacked(Phase::Handoff, findings, &handed).is_empty());
         let unknown = Some(HandoffEvidence::Code {
             commit: "f".repeat(40),
+            completion_operation: None,
         });
         assert!(stacked(Phase::Handoff, unknown, &handed).is_empty());
         // Another connection's ticket with the same native id is not this prerequisite.

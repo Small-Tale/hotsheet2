@@ -5,6 +5,11 @@ use std::collections::BTreeMap;
 use hotsheet_ticketing::TicketRef;
 use serde::{Deserialize, Serialize};
 
+/// The pool schema that first stores a code handoff's admitted completion operation
+/// (HS2-H1CBM8). `HandoffEvidence` accepts unknown fields, so an executable that predates
+/// it would silently drop the operation on rewrite; it refuses this schema instead.
+pub const COMPLETION_ADMISSION_SCHEMA: u32 = 10;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
@@ -174,8 +179,30 @@ pub struct AssignmentTransition {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HandoffEvidence {
-    Code { commit: String },
-    Findings { note_id: String },
+    Code {
+        commit: String,
+        /// The managed completion operation the worker admitted while its exact claim was
+        /// live (HS2-H1CBM8). Only pool schema ten holds it, so an older executable, which
+        /// would drop the field on rewrite, refuses the pool instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        completion_operation: Option<String>,
+    },
+    Findings {
+        note_id: String,
+    },
+}
+
+impl HandoffEvidence {
+    /// The admitted completion operation of a code handoff (HS2-H1CBM8).
+    pub fn completion_operation(&self) -> Option<&str> {
+        match self {
+            Self::Code {
+                completion_operation,
+                ..
+            } => completion_operation.as_deref(),
+            Self::Findings { .. } => None,
+        }
+    }
 }
 
 /// A failed required local gate pauses an already integrated, unpushed commit without

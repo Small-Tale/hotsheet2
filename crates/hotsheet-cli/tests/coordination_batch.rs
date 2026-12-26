@@ -1168,3 +1168,124 @@ fn hs2_rckzse_headless_train_status_and_depart() {
     assert_eq!(ledger["version"], 4);
     assert_eq!(ledger["train_departures"][0]["reason"], "ship it");
 }
+
+/// HS2-H1CBM8: a handoff naming a completion operation is refused unless the ticket
+/// remote holds that admission, and the refusal records nothing, so the same worker can
+/// still hand off plainly.
+#[test]
+fn hs2_h1cbm8_an_unadmitted_completion_operation_is_refused_before_the_pool_changes() {
+    let f = batch_fixture("2");
+    let ticket = f.ticket();
+    let base = git(&f.project, &["rev-parse", "main"]);
+    fs::write(f.project.join("admitted.txt"), "synthetic\n").unwrap();
+    git(&f.project, &["add", "admitted.txt"]);
+    git(&f.project, &["commit", "-qm", "synthetic admitted change"]);
+    let commit = git(&f.project, &["rev-parse", "HEAD"]);
+    git(&f.project, &["reset", "-q", "--hard", &base]);
+    json(
+        &f,
+        &[
+            "register",
+            "--role",
+            "worker",
+            "--id",
+            "worker-a",
+            "--session",
+            "worker-session",
+        ],
+    );
+    json(
+        &f,
+        &with_id(
+            "assign",
+            &[
+                "--worker",
+                "worker-a",
+                "--worker-session",
+                "worker-session",
+                "--operation",
+                "op-admitted",
+                "--connection",
+                &git_connection_id(&f.store),
+                "--native-id",
+                &ticket.id.to_string(),
+                "--slug",
+                &ticket.slug,
+                "--base",
+                &base,
+            ],
+        ),
+    );
+    f.cli(&[
+        "claim",
+        &ticket.slug,
+        "--worker",
+        "worker-a",
+        "--eta",
+        "10m",
+    ]);
+    let worker = [
+        "--id",
+        "worker-a",
+        "--session",
+        "worker-session",
+        "--assignment",
+        "op-admitted",
+    ];
+    json(
+        &f,
+        &[&["worker"][..], &worker, &["--phase", "accepted"]].concat(),
+    );
+    f.cli(&["release", &ticket.slug, "--worker", "worker-a"]);
+    f.cli(&[
+        "edit",
+        &ticket.slug,
+        "--note",
+        &format!("## Integration handoff\nVerified synthetic commit {commit}"),
+    ]);
+    let operation = hotsheet_model::Ulid::new().to_string();
+    refused(
+        &f,
+        &[
+            &["worker"][..],
+            &worker,
+            &[
+                "--phase",
+                "handoff",
+                "--commit",
+                &commit,
+                "--completion-operation",
+                &operation,
+                "--all-participants-upgraded",
+            ],
+        ]
+        .concat(),
+        "registered as a checkout",
+    );
+    // The upgrade acknowledgement is only meaningful with an operation.
+    refused(
+        &f,
+        &[
+            &["worker"][..],
+            &worker,
+            &[
+                "--phase",
+                "handoff",
+                "--commit",
+                &commit,
+                "--all-participants-upgraded",
+            ],
+        ]
+        .concat(),
+        "--completion-operation",
+    );
+    json(
+        &f,
+        &[
+            &["worker"][..],
+            &worker,
+            &["--phase", "handoff", "--commit", &commit],
+        ]
+        .concat(),
+    );
+}

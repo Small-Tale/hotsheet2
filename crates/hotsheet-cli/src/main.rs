@@ -15,7 +15,9 @@ use ai_defaults::{
 };
 use dispatch::coordination::CoordinationArgs;
 use dispatch::jobs::JobCmd;
-use dispatch::managed_completion::{ManagedCompletionArgs, ManagedHandoverArgs};
+use dispatch::managed_completion::{
+    ManagedAdmissionArgs, ManagedCompletionArgs, ManagedHandoverArgs,
+};
 use dispatch::notify::NotifyCmd;
 use dispatch::orchestration::OrchestrationArgs;
 use dispatch::providers::{
@@ -101,6 +103,9 @@ enum Cmd {
     /// Finalize one verified managed Git completion, or recover its existing receipt.
     #[command(display_order = root_help::COORDINATION)]
     ManagedComplete(ManagedCompletionArgs),
+    /// Admit, show or abandon a batch member's pending managed completion (HS2-H1CBM8).
+    #[command(display_order = root_help::COORDINATION)]
+    ManagedAdmission(ManagedAdmissionArgs),
     /// Transfer a paired managed Git owner through its exact Pending epoch.
     #[command(display_order = root_help::COORDINATION)]
     ManagedHandover(ManagedHandoverArgs),
@@ -1680,6 +1685,7 @@ fn writes_tickets(cmd: &Cmd) -> bool {
         && !matches!(
             cmd,
             Cmd::ManagedComplete(_)
+                | Cmd::ManagedAdmission(_)
                 | Cmd::ManagedHandover(_)
                 | Cmd::Ls { .. }
                 | Cmd::Show { .. }

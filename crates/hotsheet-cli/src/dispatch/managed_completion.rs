@@ -60,6 +60,48 @@ pub(crate) struct ManagedCompletionArgs {
     /// Reviewed GitHub source for a new admission. Omit for a recovery-only invocation.
     #[arg(long)]
     github_connection: Option<String>,
+    /// Finalize a batch member whose worker admitted this operation at handoff
+    /// (HS2-H1CBM8): the admitted claim attempt replaces the released live claim.
+    #[arg(long)]
+    admitted: bool,
+}
+
+/// HS2-H1CBM8: a batch member's pending completion admission.
+#[derive(Debug, Args)]
+pub(crate) struct ManagedAdmissionArgs {
+    /// Exact ticket selector in @project/connection:ULID form.
+    #[arg(long, value_parser = parse_ticket)]
+    ticket: ProjectTicketRef,
+    /// Full canonical Git ticket branch, such as refs/heads/main.
+    #[arg(long)]
+    ticket_branch: String,
+    /// The stable managed completion operation of this handoff.
+    #[arg(long)]
+    operation: Ulid,
+    #[command(subcommand)]
+    action: AdmissionAction,
+}
+
+#[derive(Debug, Subcommand)]
+enum AdmissionAction {
+    /// While the exact claim is live, admit the completion; then release the claim and
+    /// record the handoff with `--completion-operation`. A replay returns the admission.
+    Admit {
+        #[arg(long)]
+        worker: String,
+        #[arg(long)]
+        claim_attempt: Ulid,
+    },
+    /// Report the remote admission for the exact worker claim attempt.
+    Show {
+        #[arg(long)]
+        worker: String,
+        #[arg(long)]
+        claim_attempt: Ulid,
+    },
+    /// Retire the admission of a member that leaves batch integration. Refused once a
+    /// reservation or receipt exists.
+    Abandon,
 }
 
 #[derive(Debug, Args)]
@@ -134,6 +176,95 @@ pub(super) fn run(args: ManagedCompletionArgs, ctx: &Ctx) -> Result<()> {
         "{}",
         json!({ "cycle": cycle, "receipt": receipt, "publication": publication })
     );
+    Ok(())
+}
+
+pub(super) fn run_admission(args: ManagedAdmissionArgs, ctx: &Ctx) -> Result<()> {
+    ctx.actor
+        .as_ref()
+        .context("managed admission requires explicit --actor-role")?;
+    let report = admission(&args, &hotsheet_plugins::hotsheet_home())?;
+    println!("{report}");
+    Ok(())
+}
+
+fn admission(args: &ManagedAdmissionArgs, home: &Path) -> Result<Value> {
+    let checkout = reviewed_checkout(home, &args.ticket)?;
+    let store = checkout.verified_git_source(&args.ticket.connection_id)?;
+    let gate = ticket_gate_at(home, &store)?.ok_or(SerialCompletionError::Binding)?;
+    let serial = SerialCompletion::bind(&checkout, &args.ticket, &gate, &args.ticket_branch)?;
+    Ok(match &args.action {
+        AdmissionAction::Admit {
+            worker,
+            claim_attempt,
+        } => {
+            let admission =
+                serial.admit_handoff(worker, *claim_attempt, args.operation, &now_ts())?;
+            json!({ "operation": args.operation, "admission": admission })
+        }
+        AdmissionAction::Show {
+            worker,
+            claim_attempt,
+        } => {
+            let admission = serial.admitted_handoff(worker, *claim_attempt, args.operation)?;
+            json!({ "operation": args.operation, "admission": admission })
+        }
+        AdmissionAction::Abandon => {
+            serial.abandon_admitted(args.operation)?;
+            json!({ "operation": args.operation, "abandoned": true })
+        }
+    })
+}
+
+/// The handoff side of HS2-H1CBM8: before the pool records `operation`, the ticket remote
+/// must hold this ticket's admission for the worker's exact claim attempt.
+pub(super) fn require_admitted_handoff(
+    project: &Path,
+    ticket: &hotsheet_ticketing::TicketRef,
+    ticket_branch: &str,
+    worker: &str,
+    claim_attempt: Ulid,
+    operation: Ulid,
+) -> Result<()> {
+    let home = hotsheet_plugins::hotsheet_home();
+    require_admitted_handoff_at(
+        &home,
+        project,
+        ticket,
+        ticket_branch,
+        worker,
+        claim_attempt,
+        operation,
+    )
+}
+
+fn require_admitted_handoff_at(
+    home: &Path,
+    project: &Path,
+    ticket: &hotsheet_ticketing::TicketRef,
+    ticket_branch: &str,
+    worker: &str,
+    claim_attempt: Ulid,
+    operation: Ulid,
+) -> Result<()> {
+    let checkout = CheckoutRegistry::new(home.join("checkouts.json"))
+        .describe(&project.to_string_lossy())
+        .context("an admitted handoff needs this project registered as a checkout")?;
+    let qualified = ProjectTicketRef {
+        project_id: checkout.id.clone(),
+        connection_id: ticket.connection_id.clone(),
+        native_id: ticket.native_id.clone(),
+    };
+    let store = checkout.verified_git_source(&qualified.connection_id)?;
+    let gate = ticket_gate_at(home, &store)?.ok_or(SerialCompletionError::Binding)?;
+    let serial = SerialCompletion::bind(&checkout, &qualified, &gate, ticket_branch)?;
+    serial
+        .admitted_handoff(worker, claim_attempt, operation)?
+        .with_context(|| {
+            format!(
+                "the ticket remote holds no admission of operation {operation}; run `hotsheet-cli managed-admission ... admit` while the claim is live, then release it"
+            )
+        })?;
     Ok(())
 }
 
@@ -234,20 +365,20 @@ fn execute(
         run_id: args.run_id,
         run_attempt: args.run_attempt,
     };
-    Ok(serial.finalize_paired_verified(
-        &origin,
-        &operation,
-        || {
-            serial.verify_publication(&origin, &check, |repository, run_id| {
-                let source = args
-                    .github_connection
-                    .as_deref()
-                    .ok_or(SerialCompletionError::ProviderBinding)?;
-                provider(&checkout, source, repository, run_id)
-            })
-        },
-        now_ts,
-    )?)
+    let verify = || {
+        serial.verify_publication(&origin, &check, |repository, run_id| {
+            let source = args
+                .github_connection
+                .as_deref()
+                .ok_or(SerialCompletionError::ProviderBinding)?;
+            provider(&checkout, source, repository, run_id)
+        })
+    };
+    Ok(if args.admitted {
+        serial.finalize_admitted_paired_verified(&origin, &operation, verify, now_ts)?
+    } else {
+        serial.finalize_paired_verified(&origin, &operation, verify, now_ts)?
+    })
 }
 
 fn reviewed_run(

@@ -28,6 +28,8 @@ mod batch_tests;
 pub mod checkout_location;
 #[cfg(test)]
 mod checkout_location_tests;
+#[cfg(test)]
+mod completion_admission_tests;
 pub mod contract;
 pub mod development_strategy;
 #[cfg(test)]
@@ -89,10 +91,10 @@ use sha2::{Digest, Sha256};
 pub use assignment::DirectAssignment;
 pub use authority::{CAPABILITIES, Capabilities};
 pub use contract::{
-    Assignment, AssignmentTransition, Authority, CoverageGap, CoverageGapReason, HandoffEvidence,
-    IntegrationReport, IntegrationSuspension, NextPlanEntry, Phase, PlanEvent, PlanEventKind,
-    PlannedTicket, PrerequisiteGate, ReturnRoute, Role, Session, Snapshot, State, TransitionActor,
-    TransitionKind, WaitRequest,
+    Assignment, AssignmentTransition, Authority, COMPLETION_ADMISSION_SCHEMA, CoverageGap,
+    CoverageGapReason, HandoffEvidence, IntegrationReport, IntegrationSuspension, NextPlanEntry,
+    Phase, PlanEvent, PlanEventKind, PlannedTicket, PrerequisiteGate, ReturnRoute, Role, Session,
+    Snapshot, State, TransitionActor, TransitionKind, WaitRequest,
 };
 pub use development_strategy::{DevelopmentPolicy, DevelopmentPreset};
 pub use error::CoordinationError;
@@ -299,9 +301,11 @@ impl Coordinator {
         // integrator suspends a gate-blocked integration (HS2-2D3099); schema eight only once
         // an integrator records a non-serial strategy (HS2-NEY1QH); schema nine only once a
         // worker states ticket preferences (HS2-6WFCZR). Newer is refused.
-        if !matches!(state.version, 1..=9) {
+        // schema ten only once a worker hands off an admitted managed completion
+        // (HS2-H1CBM8).
+        if !matches!(state.version, 1..=contract::COMPLETION_ADMISSION_SCHEMA) {
             return Err(CoordinationError::UnsupportedVersion(format!(
-                "incompatible coordination state: pool schema {} is not supported by this executable",
+                "incompatible coordination state: pool schema {} is not supported by this executable; upgrade hotsheet-cli on this machine before using this pool",
                 state.version,
             ))
             .into());
@@ -315,6 +319,7 @@ impl Coordinator {
                 if let Some(commit) = assignment.commit.as_ref() {
                     assignment.handoff = Some(HandoffEvidence::Code {
                         commit: commit.clone(),
+                        completion_operation: None,
                     });
                 }
             }
@@ -1043,7 +1048,38 @@ impl Coordinator {
             generation,
             id,
             phase,
-            commit.map(|commit| HandoffEvidence::Code { commit }),
+            commit.map(|commit| HandoffEvidence::Code {
+                commit,
+                completion_operation: None,
+            }),
+            false,
+        )
+    }
+
+    /// A code handoff whose managed completion the worker admitted before releasing its
+    /// claim (HS2-H1CBM8). The caller verifies the remote admission first. The pool
+    /// carries the operation only at schema ten; the first such handoff raises an older
+    /// pool once every participant runs this build, acknowledged with
+    /// `all_participants_upgraded`.
+    pub fn worker_admitted_handoff(
+        &self,
+        worker: &str,
+        generation: &str,
+        id: &str,
+        commit: String,
+        operation: hotsheet_model::Ulid,
+        all_participants_upgraded: bool,
+    ) -> Result<(), CoordinationError> {
+        self.worker_handoff_transition(
+            worker,
+            generation,
+            id,
+            Phase::Handoff,
+            Some(HandoffEvidence::Code {
+                commit,
+                completion_operation: Some(operation.to_string()),
+            }),
+            all_participants_upgraded,
         )
     }
 
@@ -1060,6 +1096,7 @@ impl Coordinator {
             id,
             Phase::Handoff,
             Some(HandoffEvidence::Findings { note_id }),
+            false,
         )
     }
 
@@ -1115,6 +1152,7 @@ impl Coordinator {
         id: &str,
         phase: Phase,
         handoff: Option<HandoffEvidence>,
+        all_participants_upgraded: bool,
     ) -> Result<(), CoordinationError> {
         let local_store = (phase == Phase::Accepted
             && self
@@ -1152,10 +1190,33 @@ impl Coordinator {
                 }
                 if phase == Phase::Handoff {
                     match handoff.as_ref() {
-                        Some(HandoffEvidence::Code { commit }) if !valid_full_sha(commit) => {
+                        Some(HandoffEvidence::Code { commit, .. }) if !valid_full_sha(commit) => {
                             return Err(CoordinationError::Conflict(
                                 "code handoff requires full verified commit SHA".into(),
                             ));
+                        }
+                        Some(HandoffEvidence::Code {
+                            completion_operation: Some(operation),
+                            ..
+                        }) => {
+                            hotsheet_model::Ulid::from_string(operation)
+                                .ok()
+                                .filter(|ulid| ulid.to_string() == *operation)
+                                .ok_or_else(|| {
+                                    CoordinationError::Conflict(
+                                        "the completion operation must be an exact ULID".into(),
+                                    )
+                                })?;
+                            if state.version < contract::COMPLETION_ADMISSION_SCHEMA {
+                                ensure_coordination!(
+                                    all_participants_upgraded,
+                                    CoordinationError::Conflict(format!(
+                                        "an admitted completion handoff needs pool schema {}; stop old participants, upgrade hotsheet-cli on every machine that uses this pool, then pass --all-participants-upgraded once",
+                                        contract::COMPLETION_ADMISSION_SCHEMA
+                                    ))
+                                );
+                                state.version = contract::COMPLETION_ADMISSION_SCHEMA;
+                            }
                         }
                         Some(HandoffEvidence::Code { .. }) => {}
                         Some(HandoffEvidence::Findings { note_id }) => {
@@ -1174,7 +1235,7 @@ impl Coordinator {
                     ));
                 }
                 a.commit = match handoff.as_ref() {
-                    Some(HandoffEvidence::Code { commit }) => Some(commit.clone()),
+                    Some(HandoffEvidence::Code { commit, .. }) => Some(commit.clone()),
                     _ => None,
                 };
                 a.phase = phase;

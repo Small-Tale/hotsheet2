@@ -959,7 +959,11 @@ impl Coordinator {
                         "batch member {assignment} must be a ready handoff"
                     ))
                 );
-                let Some(HandoffEvidence::Code { commit }) = &a.handoff else {
+                let Some(HandoffEvidence::Code {
+                    commit,
+                    completion_operation,
+                }) = &a.handoff
+                else {
                     return Err(CoordinationError::Conflict(format!(
                         "batch member {assignment} is not a code handoff"
                     )));
@@ -984,8 +988,9 @@ impl Coordinator {
                     source_commit: commit.clone(),
                     paths: paths.clone(),
                     shipping_commits: Vec::new(),
-                    // Admission at handoff records the intent (HS2-Q0SN8S follow-up wiring).
-                    completion_operation: None,
+                    // HS2-H1CBM8: the operation the worker admitted at handoff. The ledger
+                    // holding it is written as version three.
+                    completion_operation: completion_operation.clone(),
                 });
             }
             for member in &requested {

@@ -306,7 +306,7 @@ fn hs2_r745nb_identity_repair_preserves_corrupt_and_newer_pool_bytes() {
         .unwrap_err()
         .to_string();
     let newer_diagnostic = format!(
-        "incompatible coordination state: pool schema {} is not supported by this executable",
+        "incompatible coordination state: pool schema {} is not supported by this executable; upgrade hotsheet-cli on this machine before using this pool",
         newer.version
     );
     for (bytes, code, status, message) in [

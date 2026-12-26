@@ -1915,7 +1915,13 @@ prepares an isolated terminal Git object and checks whether a historical receipt
 still covers the current completion cycle. `managed_completion_admission.rs`
 (HS2-QPHVC6) adds the pending batch-member admission at handoff, its serial
 finalization at batch green or promotion and its abandonment;
-`managed_admission_tests.rs` pins it. The runnable serial integration entry
+`managed_admission_tests.rs` pins it. HS2-H1CBM8 wires it into the serial
+adapter (`admit_handoff`, `admitted_handoff`, `abandon_admitted`,
+`finalize_admitted_verified` and its paired variant; `managed_admitted_serial_tests.rs`),
+keeps an admitted claim marker on a deliberate release (`claim_gate::after_write`), and adds
+`hotsheet-cli managed-admission`, `managed-complete --admitted` and
+`coordination worker --completion-operation` (pool schema ten,
+`COMPLETION_ADMISSION_SCHEMA`). The runnable serial integration entry
 point and code-publication proof binding are tracked in HS2-RZ7DB9.
 `ops.rs` guards ordinary lifecycle changes to managed tickets.
 `provider.rs` checks source retirement before a provider Move may create a

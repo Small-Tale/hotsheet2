@@ -10,6 +10,9 @@ const EXPIRY: u64 = 20_000;
 #[path = "managed_admission_tests.rs"]
 mod admission;
 
+#[path = "managed_admitted_serial_tests.rs"]
+mod admitted_serial;
+
 #[path = "managed_handover_tests.rs"]
 mod handover;
 

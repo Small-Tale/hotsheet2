@@ -512,8 +512,12 @@ pub(super) fn publish(
             "the published note belongs to a different claim attempt; inspect claim history",
         )?;
         match (&evidence.outcome, &assigned.handoff) {
-            (Outcome::Code { commit, .. }, Some(HandoffEvidence::Code { commit: recorded }))
-                if assigned.phase == Phase::Handoff && commit == recorded => {}
+            (
+                Outcome::Code { commit, .. },
+                Some(HandoffEvidence::Code {
+                    commit: recorded, ..
+                }),
+            ) if assigned.phase == Phase::Handoff && commit == recorded => {}
             (Outcome::Findings { .. }, Some(HandoffEvidence::Findings { note_id }))
                 if assigned.phase == Phase::Handoff && *note_id == existing.id.to_string() => {}
             (_, None) if assigned.phase == Phase::Accepted => {

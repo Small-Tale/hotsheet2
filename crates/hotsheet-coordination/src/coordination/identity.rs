@@ -197,9 +197,12 @@ impl Coordinator {
             Err(error) => return Err(error.into()),
         };
         let mut state = serde_json::from_slice::<State>(&bytes)?;
-        if !matches!(state.version, 1..=9) {
+        if !matches!(
+            state.version,
+            1..=super::contract::COMPLETION_ADMISSION_SCHEMA
+        ) {
             return Err(CoordinationError::UnsupportedVersion(format!(
-                "incompatible coordination state: pool schema {} is not supported by this executable",
+                "incompatible coordination state: pool schema {} is not supported by this executable; upgrade hotsheet-cli on this machine before using this pool",
                 state.version,
             )));
         }

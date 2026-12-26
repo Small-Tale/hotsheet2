@@ -1291,6 +1291,7 @@ mod publication;
 #[path = "managed_completion_serial.rs"]
 mod serial;
 use admission::ClaimCheck;
+pub(crate) use admission::admission_ref;
 pub use admission::{AdmissionRequest, CompletionAdmission};
 pub use publication::{
     CodeOwnerAcquisition, GithubCodeOrigin, GithubRepository, GithubRun, PublicationCheck,

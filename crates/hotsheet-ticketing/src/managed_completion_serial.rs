@@ -9,6 +9,7 @@ use hotsheet_model::{
 use hotsheet_sync::paths::canonicalize;
 use serde::{Deserialize, Serialize};
 
+use super::admission::{AdmissionRequest, ClaimCheck, CompletionAdmission, admission_ref};
 use super::{
     CompletionError, CompletionReceipt, CompletionRequest, CompletionReservation, CompletionStore,
     GithubCodeOrigin, GithubRun, OwnerState, PairedOwnerObservation, PublicationCheck, publication,
@@ -272,7 +273,130 @@ impl<'a> SerialCompletion<'a> {
         verify: impl FnOnce() -> Result<publication::VerifiedPublication, SerialCompletionError>,
         clock: impl Fn() -> Timestamp,
     ) -> Result<VerifiedCompletion, SerialCompletionError> {
-        self.finalize_with_authority(operation, None, verify, clock)
+        self.finalize_with_authority(operation, None, verify, clock, false)
+    }
+
+    /// Worker side of a batch handoff (HS2-H1CBM8): admit this ticket's completion while
+    /// the exact claim attempt is live on the canonical ticket and the shared claim gate.
+    /// Nothing is bound to an owner, base or publication. Replaying the same admission,
+    /// including after the claim was released or expired, returns it without a write.
+    pub fn admit_handoff(
+        &self,
+        worker: &str,
+        claim_attempt: Ulid,
+        operation: Ulid,
+        now: &Timestamp,
+    ) -> Result<CompletionAdmission, SerialCompletionError> {
+        if let Some(admission) = self.admitted_handoff(worker, claim_attempt, operation)? {
+            return Ok(admission);
+        }
+        let (_, ticket) = self.current_ticket()?;
+        if ticket.status != Status::Started
+            || ticket.completed_at.is_some()
+            || ticket.verified_at.is_some()
+            || now.instant().is_none()
+        {
+            return Err(CompletionError::Invalid.into());
+        }
+        if ticket.claimed_by.as_deref() != Some(worker)
+            || attempt_id(&ticket, worker) != Some(claim_attempt)
+        {
+            return Err(CompletionError::ClaimChanged.into());
+        }
+        let (claim, _) = self
+            .gate
+            .cas
+            .read(&GitRefCas::ticket_ref(&self.ticket))
+            .map_err(|_| CompletionError::RemoteUnconfirmed)?
+            .filter(|(_, marker)| {
+                marker.claim_id == claim_attempt.to_string()
+                    && self.gate.owns(&marker.worker, worker)
+                    && marker.is_live(millis(now))
+            })
+            .ok_or(CompletionError::ClaimChanged)?;
+        let request = AdmissionRequest {
+            operation,
+            ticket: self.ticket,
+            claim,
+        };
+        Ok(self.store.admit(&request, || millis(now))?)
+    }
+
+    /// The remote admission of `operation` when it belongs to this ticket and the exact
+    /// worker claim attempt (HS2-H1CBM8). The handoff command checks it after the release,
+    /// so the pool never names an operation the ticket remote does not hold.
+    pub fn admitted_handoff(
+        &self,
+        worker: &str,
+        claim_attempt: Ulid,
+        operation: Ulid,
+    ) -> Result<Option<CompletionAdmission>, SerialCompletionError> {
+        Ok(self
+            .admission_entry(worker, claim_attempt, operation)?
+            .map(|(_, admission)| admission))
+    }
+
+    fn admission_entry(
+        &self,
+        worker: &str,
+        claim_attempt: Ulid,
+        operation: Ulid,
+    ) -> Result<Option<(String, CompletionAdmission)>, SerialCompletionError> {
+        let Some((anchor, admission)) = self.store.admission(operation)? else {
+            return Ok(None);
+        };
+        if admission.request.ticket != self.ticket {
+            return Err(CompletionError::OperationConflict.into());
+        }
+        let admitted: RefMarker = self
+            .store
+            .read_marker(&admission_ref(operation), &admission.admitted_claim)?;
+        if admitted.claim_id != claim_attempt.to_string()
+            || !self.gate.owns(&admitted.worker, worker)
+        {
+            return Err(CompletionError::ClaimChanged.into());
+        }
+        Ok(Some((anchor, admission)))
+    }
+
+    /// Retire this ticket's admission when its member leaves batch integration
+    /// (HS2-H1CBM8). The canonical branch is untouched; a reservation or receipt refuses.
+    pub fn abandon_admitted(&self, operation: Ulid) -> Result<(), SerialCompletionError> {
+        let (_, admission) = self
+            .store
+            .admission(operation)?
+            .ok_or(CompletionError::MissingReservation)?;
+        if admission.request.ticket != self.ticket {
+            return Err(CompletionError::OperationConflict.into());
+        }
+        Ok(self.store.abandon_admission(operation)?)
+    }
+
+    /// Finalize an admitted batch member at batch green or staged promotion (HS2-H1CBM8).
+    /// The admitted claim identity stands in for the live lease and the canonical
+    /// `claimed_by`, which the worker released at handoff. The candidate is prepared on
+    /// the current canonical branch, so a member finalized after another one is rebuilt on
+    /// the new tip. An existing reservation or receipt is finished or returned as recorded.
+    pub fn finalize_admitted_verified(
+        &self,
+        operation: &SerialExecution<'_>,
+        verify: impl FnOnce() -> Result<publication::VerifiedPublication, SerialCompletionError>,
+        clock: impl Fn() -> Timestamp,
+    ) -> Result<VerifiedCompletion, SerialCompletionError> {
+        self.finalize_with_authority(operation, None, verify, clock, true)
+    }
+
+    /// [`Self::finalize_admitted_verified`] under a paired owner: the paired Ready
+    /// observation authorizes the admitted reservation, as for a serial paired operation.
+    pub fn finalize_admitted_paired_verified(
+        &self,
+        code: &GithubCodeOrigin,
+        operation: &SerialExecution<'_>,
+        verify: impl FnOnce() -> Result<publication::VerifiedPublication, SerialCompletionError>,
+        clock: impl Fn() -> Timestamp,
+    ) -> Result<VerifiedCompletion, SerialCompletionError> {
+        code.require_checkout_root(self.checkout_root)?;
+        self.finalize_with_authority(operation, Some(code), verify, clock, true)
     }
 
     /// Execute an exact paired operation with the locally held code authority.
@@ -285,7 +409,7 @@ impl<'a> SerialCompletion<'a> {
         clock: impl Fn() -> Timestamp,
     ) -> Result<VerifiedCompletion, SerialCompletionError> {
         code.require_checkout_root(self.checkout_root)?;
-        self.finalize_with_authority(operation, Some(code), verify, clock)
+        self.finalize_with_authority(operation, Some(code), verify, clock, false)
     }
 
     fn finalize_with_authority(
@@ -294,6 +418,7 @@ impl<'a> SerialCompletion<'a> {
         code: Option<&GithubCodeOrigin>,
         verify: impl FnOnce() -> Result<publication::VerifiedPublication, SerialCompletionError>,
         clock: impl Fn() -> Timestamp,
+        admitted: bool,
     ) -> Result<VerifiedCompletion, SerialCompletionError> {
         if let Some(recovered) = self.recover_verified(operation)? {
             return Ok(recovered);
@@ -311,10 +436,15 @@ impl<'a> SerialCompletion<'a> {
             {
                 return Err(CompletionError::OwnerChanged.into());
             }
+            // HS2-H1CBM8: an admitted member is checked before CI is read.
+            let admission = admitted.then(|| self.admission_of(operation)).transpose()?;
             let verified = verify()?;
             self.check_publication(operation, verified.evidence())?;
             let publication = verified.check_remote_commits(self.checkout_root)?;
-            let prepared = self.prepare(operation.worker, operation.actor, &clock())?;
+            let prepared = match &admission {
+                Some(_) => self.prepare_admitted(operation, &clock())?,
+                None => self.prepare(operation.worker, operation.actor, &clock())?,
+            };
             if prepared.branch_base != publication.ticket_base {
                 return Err(SerialCompletionError::Evidence);
             }
@@ -327,7 +457,7 @@ impl<'a> SerialCompletion<'a> {
                 claim: prepared.claim,
                 publication: self.store.marker(&publication, &[])?,
             };
-            self.check_request_claim(operation, &request)?;
+            self.check_request_claim(operation, &request, admission.is_some())?;
             if let Some(proof) = &ready {
                 proof.code.require_paired_publication(
                     &proof.observed.binding,
@@ -336,12 +466,18 @@ impl<'a> SerialCompletion<'a> {
                 )?;
                 proof.recheck()?;
             }
-            self.store.reserve_inner(
-                &request,
-                || millis(&clock()),
-                true,
-                ready.as_ref().map(|proof| &proof.observed),
-            )?
+            let paired = ready.as_ref().map(|proof| &proof.observed);
+            match &admission {
+                Some((anchor, admission)) => self.store.reserve_checked(
+                    &request,
+                    ClaimCheck::Admitted::<fn() -> u64> { anchor, admission },
+                    true,
+                    paired,
+                )?,
+                None => self
+                    .store
+                    .reserve_inner(&request, || millis(&clock()), true, paired)?,
+            }
         };
         let publication = self.check_retained_publication(operation, &recorded, &anchor)?;
         let authority = code
@@ -420,6 +556,59 @@ impl<'a> SerialCompletion<'a> {
         Ok(Some(VerifiedCompletion { cycle, publication }))
     }
 
+    /// The admission an admitted finalization needs: this ticket's, keyed by the exact
+    /// worker claim attempt (HS2-H1CBM8).
+    fn admission_of(
+        &self,
+        operation: &SerialExecution<'_>,
+    ) -> Result<(String, CompletionAdmission), SerialCompletionError> {
+        Ok(self
+            .admission_entry(
+                operation.worker,
+                operation.claim_attempt,
+                operation.operation,
+            )?
+            .ok_or(CompletionError::MissingReservation)?)
+    }
+
+    /// Prepare an admitted member's candidate from the current canonical branch
+    /// (HS2-H1CBM8). The worker released its claim at handoff, so the claim attempt is
+    /// proven by the canonical history and the keyed Git-ref claim, whose lease may have
+    /// expired; a new claimant fences it.
+    fn prepare_admitted(
+        &self,
+        operation: &SerialExecution<'_>,
+        now: &Timestamp,
+    ) -> Result<PreparedTicketCommit, SerialCompletionError> {
+        let (branch_base, ticket) = self.current_ticket()?;
+        if ticket.status != Status::Started
+            || ticket.started_phase != Some(StartedPhase::FinalTesting)
+            || ticket.completed_at.is_some()
+            || ticket.verified_at.is_some()
+            || now.instant().is_none()
+        {
+            return Err(CompletionError::Invalid.into());
+        }
+        if ticket.claimed_by.is_some()
+            || attempt_id(&ticket, operation.worker) != Some(operation.claim_attempt)
+        {
+            return Err(CompletionError::ClaimChanged.into());
+        }
+        let key = operation.operation.to_string();
+        let (claim, _) = self
+            .gate
+            .cas
+            .read(&GitRefCas::ticket_ref(&self.ticket))
+            .map_err(|_| CompletionError::RemoteUnconfirmed)?
+            .filter(|(_, marker)| {
+                marker.claim_id == operation.claim_attempt.to_string()
+                    && self.gate.owns(&marker.worker, operation.worker)
+                    && marker.metadata.get(COMPLETION_RESERVATION_KEY) == Some(&key)
+            })
+            .ok_or(CompletionError::ClaimChanged)?;
+        self.completed_candidate(branch_base, ticket, claim, operation.actor, now)
+    }
+
     fn check_publication(
         &self,
         operation: &SerialExecution<'_>,
@@ -452,10 +641,13 @@ impl<'a> SerialCompletion<'a> {
         Ok(())
     }
 
+    /// `admitted` (HS2-H1CBM8): the worker released the canonical claim at handoff, so
+    /// only its exact attempt in the canonical history and the keyed claim marker count.
     fn check_request_claim(
         &self,
         operation: &SerialExecution<'_>,
         request: &CompletionRequest,
+        admitted: bool,
     ) -> Result<RefMarker, SerialCompletionError> {
         if request.owner != operation.owner
             || request.operation != operation.operation
@@ -467,7 +659,12 @@ impl<'a> SerialCompletion<'a> {
         let claim: RefMarker = self
             .store
             .read_marker(&GitRefCas::ticket_ref(&self.ticket), &request.claim)?;
-        if base.claimed_by.as_deref() != Some(operation.worker)
+        let holder = if admitted {
+            base.claimed_by.is_none()
+        } else {
+            base.claimed_by.as_deref() == Some(operation.worker)
+        };
+        if !holder
             || attempt_id(&base, operation.worker) != Some(operation.claim_attempt)
             || claim.claim_id != operation.claim_attempt.to_string()
             || !self.gate.owns(&claim.worker, operation.worker)
@@ -485,11 +682,21 @@ impl<'a> SerialCompletion<'a> {
     ) -> Result<PublicationEvidence, SerialCompletionError> {
         let request = &reservation.request;
         let parents = stdout(self.store.graph_git(&["show", "-s", "--format=%P", anchor]));
-        let expected = [
+        // HS2-H1CBM8: an admitted reservation names its admission as the fourth parent.
+        let admission = self.store.admission(request.operation)?;
+        if let Some((_, admission)) = &admission
+            && admission.request.ticket != request.ticket
+        {
+            return Err(SerialCompletionError::Evidence);
+        }
+        let mut expected = vec![
             request.completed_ticket.as_str(),
             reservation.admitted_claim.as_str(),
             request.publication.as_str(),
         ];
+        if let Some((oid, _)) = &admission {
+            expected.push(oid);
+        }
         let claim_parent = stdout(self.store.graph_git(&[
             "show",
             "-s",
@@ -501,7 +708,7 @@ impl<'a> SerialCompletion<'a> {
         {
             return Err(SerialCompletionError::Evidence);
         }
-        let mut claim = self.check_request_claim(operation, request)?;
+        let mut claim = self.check_request_claim(operation, request, admission.is_some())?;
         claim.metadata.insert(
             COMPLETION_RESERVATION_KEY.into(),
             operation.operation.to_string(),
@@ -525,7 +732,7 @@ impl<'a> SerialCompletion<'a> {
         actor: &MutationActor,
         now: &Timestamp,
     ) -> Result<PreparedTicketCommit, SerialCompletionError> {
-        let (branch_base, mut ticket) = self.current_ticket()?;
+        let (branch_base, ticket) = self.current_ticket()?;
         if ticket.status != Status::Started
             || ticket.started_phase != Some(StartedPhase::FinalTesting)
             || ticket.completed_at.is_some()
@@ -549,6 +756,19 @@ impl<'a> SerialCompletion<'a> {
                     && marker.is_live(millis(now))
             })
             .ok_or(CompletionError::ClaimChanged)?;
+        self.completed_candidate(branch_base, ticket, claim, actor, now)
+    }
+
+    /// The scored completion candidate shared by the live-claim and admitted paths.
+    /// Both callers verify the remote commits before preparing it.
+    fn completed_candidate(
+        &self,
+        branch_base: String,
+        mut ticket: Ticket,
+        claim: String,
+        actor: &MutationActor,
+        now: &Timestamp,
+    ) -> Result<PreparedTicketCommit, SerialCompletionError> {
         actor::check_completion(
             Some(actor),
             &ticket.slug,

@@ -62,7 +62,7 @@ pub(super) enum ClaimCheck<'a, F> {
     },
 }
 
-pub(super) fn admission_ref(operation: Ulid) -> String {
+pub(crate) fn admission_ref(operation: Ulid) -> String {
     format!("refs/hotsheet/completion-admissions/{operation}")
 }
 

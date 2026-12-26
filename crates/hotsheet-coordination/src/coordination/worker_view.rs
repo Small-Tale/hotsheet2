@@ -402,6 +402,7 @@ impl WorkerView {
                             .as_ref()
                             .map(|commit| HandoffEvidence::Code {
                                 commit: commit.clone(),
+                                completion_operation: None,
                             })
                     }),
                     integration_suspension: assignment.suspension.clone(),
@@ -1166,6 +1167,7 @@ mod tests {
         let mut handoff = assignment("worker-a", "gen-2", "B", Phase::Ci);
         handoff.handoff = Some(HandoffEvidence::Code {
             commit: "a".repeat(40),
+            completion_operation: None,
         });
         handoff.suspension = Some(IntegrationSuspension {
             main_commit: "b".repeat(40),
@@ -1214,6 +1216,7 @@ mod tests {
                 && row.handoff
                     == Some(HandoffEvidence::Code {
                         commit: "a".repeat(40),
+                        completion_operation: None,
                     })
                 && row
                     .integration_suspension
@@ -2104,6 +2107,7 @@ mod tests {
         returned.commit = Some("a".repeat(40));
         returned.handoff = Some(HandoffEvidence::Code {
             commit: "a".repeat(40),
+            completion_operation: None,
         });
         returned.recovery_note = Some("note-r".into());
         assert!(returned.returned_for_review());

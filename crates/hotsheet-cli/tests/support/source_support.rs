@@ -168,7 +168,10 @@ fn hs2_fg7zmf_preserved_foreign_records_cannot_replay_accept_handoff_recover_ver
             base: sha.into(),
             phase: Phase::Handoff,
             commit: Some(sha.into()),
-            handoff: Some(HandoffEvidence::Code { commit: sha.into() }),
+            handoff: Some(HandoffEvidence::Code {
+                commit: sha.into(),
+                completion_operation: None,
+            }),
             return_route: ReturnRoute::HumanRelay,
             recovery_note: None,
             suspension: None,

@@ -81,6 +81,62 @@ fn check_exact_command() {
     };
     assert_eq!(args.ticket.qualified(), qualified);
     assert!(matches!(args.action, HandoverAction::Finish { .. }));
+
+    // HS2-H1CBM8: the admission operator selects the exact ticket like the others.
+    let cli = crate::Cli::try_parse_from([
+        "hotsheet-cli",
+        "managed-admission",
+        "--ticket",
+        &qualified,
+        "--ticket-branch",
+        "refs/heads/main",
+        "--operation",
+        TICKET,
+        "admit",
+        "--worker",
+        "synthetic-worker",
+        "--claim-attempt",
+        TICKET,
+    ])
+    .expect("parse the exact admission route");
+    assert!(!cli.command.resolves_store_path());
+    assert!(!cli.command.refreshes_worklists());
+    assert!(!crate::writes_tickets(&cli.command));
+    let crate::Cmd::ManagedAdmission(args) = cli.command else {
+        panic!("managed admission must route to the native operator");
+    };
+    assert_eq!(args.ticket.qualified(), qualified);
+    assert!(matches!(args.action, AdmissionAction::Admit { .. }));
+    let cli = crate::Cli::try_parse_from([
+        "hotsheet-cli",
+        "managed-complete",
+        "--ticket",
+        &qualified,
+        "--ticket-branch",
+        "refs/heads/main",
+        "--operation",
+        TICKET,
+        "--owner",
+        TICKET,
+        "--repository-id",
+        "25",
+        "--code-marker",
+        "0123456789012345678901234567890123456789",
+        "--run-id",
+        "42",
+        "--run-attempt",
+        "1",
+        "--worker",
+        "synthetic-worker",
+        "--claim-attempt",
+        TICKET,
+        "--admitted",
+    ])
+    .expect("parse the admitted finalization");
+    let crate::Cmd::ManagedComplete(args) = cli.command else {
+        panic!("managed completion must route to the native operator");
+    };
+    assert!(args.admitted);
 }
 
 #[test]

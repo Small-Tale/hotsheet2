@@ -3093,3 +3093,41 @@ fn hs2_0m383c_a_bound_claim_lost_to_another_machine_is_marked() {
     );
     assert!(refusal(ops::renew(&f.a, &id, now(), lease(60), "worker-a")).contains("'worker-b'"));
 }
+
+/// HS2-H1CBM8: a batch worker admits its completion and then releases deliberately. The
+/// admitted marker survives that release for the integrator, while the same release of a
+/// serial reservation still fences it (HS2-2949EJ above).
+#[test]
+fn hs2_h1cbm8_deliberate_release_keeps_an_admitted_batch_marker() {
+    use crate::managed_completion::{AdmissionRequest, CompletionStore};
+
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    let id = f.tickets[0];
+    claim(&f.a, &id, "worker-a").unwrap();
+    git(f.a.root(), &["push", "origin", "main"]);
+    let gate = ticket_gate(&f.a).unwrap().unwrap();
+    let claim_ref = GitRefCas::ticket_ref(&id);
+    let (claim_oid, _) = gate.cas.read(&claim_ref).unwrap().unwrap();
+    let store = CompletionStore::new(&gate.cas, "refs/heads/main").unwrap();
+    let operation = Ulid::new();
+    let admission = store
+        .admit(
+            &AdmissionRequest {
+                operation,
+                ticket: id,
+                claim: claim_oid,
+            },
+            || millis(&now()),
+        )
+        .unwrap();
+    let released = ops::release(&f.a, &id, now(), "worker-a", false).unwrap();
+    assert!(released.claimed_by.is_none());
+    let (kept, marker) = gate.cas.read(&claim_ref).unwrap().unwrap();
+    assert_eq!(kept, admission.admitted_claim);
+    assert_eq!(
+        marker
+            .metadata
+            .get(crate::gitref_cas::COMPLETION_RESERVATION_KEY),
+        Some(&operation.to_string())
+    );
+}

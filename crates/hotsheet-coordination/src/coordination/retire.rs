@@ -205,7 +205,7 @@ impl Coordinator {
             return Ok(note.id.to_string());
         }
         let evidence = match (&a.handoff, &a.commit) {
-            (Some(HandoffEvidence::Code { commit }), _) | (None, Some(commit)) => {
+            (Some(HandoffEvidence::Code { commit, .. }), _) | (None, Some(commit)) => {
                 format!("code commit {commit}")
             }
             (Some(HandoffEvidence::Findings { note_id }), _) => format!("findings note {note_id}"),

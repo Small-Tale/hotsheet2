@@ -265,6 +265,37 @@ reservation or receipt exists, only the serial abandonment or the receipt
 decides the operation. A live serial reservation cannot take an admitted
 operation or a claim keyed to another member's pending admission.
 
+Worker and integrator wiring (HS2-H1CBM8):
+
+- **Worker.** While the claim is still live, the worker runs
+  `hotsheet-cli managed-admission --ticket @project/connection:ULID --ticket-branch refs/heads/main --operation <ulid> admit --worker <id> --claim-attempt <ulid>`.
+  The serial adapter requires the registered Git source, the canonical ticket
+  Started and claimed by that worker on that exact attempt, and the live Git-ref
+  claim. The worker then releases the claim; the release keeps a marker keyed to an
+  admission, while a deliberate release still fences a serial reservation
+  (HS2-2949EJ). It records the handoff with
+  `coordination worker --phase handoff --commit <sha> --completion-operation <ulid>`
+  (`--ticket-branch` defaults to `refs/heads/main`). Before writing the pool, the
+  command reads the remote admission and requires this ticket and the worker's
+  exact claim attempt. The pool carries the operation only at schema ten
+  (docs/05-ai-tool-plugins.md §5.9.1). `managed-admission ... show` reports the
+  admission and `abandon` retires the admission of a member that leaves batch
+  integration.
+- **Integrator.** `batch-open` copies each member's operation into the ledger.
+  `hotsheet-cli managed-complete --admitted` finalizes an admitted member with its
+  verified publication. The admitted claim attempt replaces the released lease and
+  canonical holder. The candidate is prepared on the current canonical branch, the
+  reservation names the admission as its fourth parent, and a paired owner passes
+  its Ready observation. A replay returns the receipt without reading CI, and the
+  live-claim operator refuses an admitted operation. An aborted batch keeps its
+  members' admissions, because they return to handoff for a later batch.
+- **Not yet wired.** The publication verifier binds one completion intent per
+  code-owner marker, so only one member of a multi-member batch push can produce
+  verified evidence today. Automatic finalization at batch green or promotion waits
+  on a batch publication binding (HS2-133KP1). Abandonment for members that leave
+  batch integration (red follow-ups, review return, recovery) is HS2-K3D6CP, and
+  the fresh-clone ledger rebuild is HS2-Z24GMK.
+
 The serial managed writer can prepare publication evidence with
 `scripts/push.sh --completion-intent <reviewed-file>` and the normal exact
 `--gate-arg --ticket --gate-arg <connection>:<native-id>` selection (HS2-RZ7DB9).

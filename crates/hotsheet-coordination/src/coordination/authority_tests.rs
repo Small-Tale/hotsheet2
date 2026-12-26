@@ -576,8 +576,8 @@ fn hs2_twzw7x_newer_schemas_and_smuggled_fields_are_refused() {
     raw["authority"] = "dispatcher".into();
     fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
     assert!(error(c.state()).contains("enabling dispatcher authority"));
-    // Schema nine is the newest this executable reads (HS2-6WFCZR); ten is refused.
-    raw["version"] = 10.into();
+    // Schema ten is the newest this executable reads (HS2-H1CBM8); eleven is refused.
+    raw["version"] = 11.into();
     fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
     let project = root.path().join("project");
     let store = root.path().join("store");

@@ -596,6 +596,23 @@ fn restore_own_projection(
     })
 }
 
+/// Whether the remote marker of this exact attempt is keyed to an operation whose batch
+/// completion admission exists (HS2-H1CBM8).
+fn admitted_marker(cas: &GitRefCas, refname: &str, attempt: &Ulid) -> bool {
+    let Ok(Some((_, marker))) = cas.read(refname) else {
+        return false;
+    };
+    marker.claim_id == attempt.to_string()
+        && marker
+            .metadata
+            .get(crate::gitref_cas::COMPLETION_RESERVATION_KEY)
+            .and_then(|operation| Ulid::from_string(operation).ok())
+            .is_some_and(|operation| {
+                cas.remote_oid(&crate::managed_completion::admission_ref(operation))
+                    .is_ok_and(|oid| oid.is_some())
+            })
+}
+
 /// After a ticket write: when the write ended a claim, delete that attempt's marker.
 /// Best effort; a marker left behind lapses at its lease.
 pub fn after_write(store: &FsStore, ticket: &Ticket) {
@@ -617,9 +634,13 @@ pub fn after_write(store: &FsStore, ticket: &Ticket) {
     };
     clear_provisional(store, ticket.id);
     if let Ok(Some(gate)) = ticket_gate(store) {
-        let _ = gate
-            .cas
-            .release(&GitRefCas::ticket_ref(&ticket.id), &attempt.to_string());
+        let refname = GitRefCas::ticket_ref(&ticket.id);
+        // HS2-H1CBM8: a batch worker releases right after admitting its completion, and
+        // the admitted marker must survive for the integrator. A deliberate release still
+        // fences a serial reservation (HS2-2949EJ), which has no admission.
+        if !admitted_marker(&gate.cas, &refname, &attempt) {
+            let _ = gate.cas.release(&refname, &attempt.to_string());
+        }
     }
     // HS2-VPZGJK: a store bound through the port releases the worker's backend claim.
     if let Ok(Some(port)) = crate::claim_port::port_gate(store) {

@@ -67,6 +67,19 @@ impl Coordinator {
     /// Schema three must stay exactly what a schema-three artifact writes, and schema four
     /// exactly what a schema-four artifact can read without dropping shared sections.
     pub(super) fn schema_fence(state: &State) -> Result<(), CoordinationError> {
+        if state.version < super::contract::COMPLETION_ADMISSION_SCHEMA
+            && state.assignments.values().any(|a| {
+                a.handoff
+                    .as_ref()
+                    .and_then(HandoffEvidence::completion_operation)
+                    .is_some()
+            })
+        {
+            return Err(CoordinationError::Conflict(format!(
+                "an admitted completion handoff requires schema {}; upgrade every participant first",
+                super::contract::COMPLETION_ADMISSION_SCHEMA
+            )));
+        }
         if state.version < super::preferences::PREFERENCES_SCHEMA
             && state
                 .integrator

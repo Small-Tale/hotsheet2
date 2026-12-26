@@ -800,7 +800,10 @@ fn hs2_a1f615_version_one_code_records_migrate_without_losing_ci() {
     assert_eq!(state.assignments["old-code"].commit.as_deref(), Some(SHA));
     assert_eq!(
         state.assignments["old-code"].handoff,
-        Some(HandoffEvidence::Code { commit: SHA.into() })
+        Some(HandoffEvidence::Code {
+            commit: SHA.into(),
+            completion_operation: None
+        })
     );
     reopened
         .mark("i", "generation-1", NOW, "old-code", Phase::Integrating)

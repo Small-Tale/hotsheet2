@@ -63,8 +63,8 @@ test('HS2-67N8SJ an id mismatch names the exact repair-identity command; a schem
     /Incompatible coordination pool or ticket source; .*`hotsheet-cli -C '\/stores\/tickets' coordination --project '\/checkouts\/hotsheet2' repair-identity --dry-run`/;
   assert.throws(stale({ ...state(), project_id: 'hotsheet2-56cb7cbc08b0' }), repair);
   assert.throws(stale({ ...state(), source_id: 'b'.repeat(64) }), repair);
-  assert.throws(stale({ ...state(), version: 10 }), (error) => {
-    assert.match(error.message, /Incompatible coordination pool schema 10/);
+  assert.throws(stale({ ...state(), version: 11 }), (error) => {
+    assert.match(error.message, /Incompatible coordination pool schema 11/);
     assert.doesNotMatch(error.message, /repair-identity/);
     return true;
   });
@@ -94,8 +94,8 @@ test('HS2-9G0M3V a batch push needs a batch integrator and exactly the integrati
   pool.assignments['op-2'].phase = 'ci';
   assert.throws(() => authorize(pool, batch), /exactly the integrating/);
   pool.assignments['op-2'].phase = 'integrating';
-  // Schemas seven through nine are read; ten is not.
-  pool.version = 10;
+  // Schemas seven through ten are read; eleven is not.
+  pool.version = 11;
   assert.throws(() => authorize(pool, batch), /Incompatible/);
   pool.version = 7;
   pool.integrator.strategy = undefined;
@@ -130,8 +130,31 @@ test('HS2-JBAD2Z the push wrapper reads a schema-nine pool with worker preferenc
   pool.integrator = { id: 'i', generation: 'g', expires_at: now + 1 };
   pool.assignments = { 'op-1': code('op-1') };
   assert.equal(authorize(pool, { ...value, identity: { id: 'i', session: 'g' }, assignment: 'op-1' }), 'integrator');
-  pool.version = 10;
+  pool.version = 11;
   assert.throws(() => authorize(pool, batch), /Incompatible/);
+});
+
+test('HS2-H1CBM8 the push wrapper reads a schema-ten pool with admitted completion handoffs', ROOT_TEST_OPTIONS, () => {
+  // Schema ten adds `completion_operation` beside a code handoff's commit; the wrapper reads
+  // only the handoff kind, so an admitted batch authorizes unchanged.
+  const pool = { ...state(), version: 10 };
+  pool.integrator = { id: 'i', generation: 'g', expires_at: now + 1, strategy: 'batch' };
+  const code = (id) => ({
+    id,
+    phase: 'integrating',
+    handoff: { kind: 'code', commit: 'b'.repeat(40), completion_operation: '01MA58V598J21WQDF6W877NB3N' },
+  });
+  pool.assignments = { 'op-1': code('op-1'), 'op-2': code('op-2') };
+  const batch = {
+    ...value,
+    identity: { id: 'i', session: 'g' },
+    gateArgs: ['--smoke'],
+    assignment: 'op-1',
+    assignments: ['op-1', 'op-2'],
+  };
+  assert.equal(authorize(pool, batch), 'integrator');
+  pool.version = 11;
+  assert.throws(() => authorize(pool, batch), /Incompatible coordination pool schema 11/);
 });
 
 test('HS2-GT57BQ a ci-staged integrator stages, promotes only a green staged SHA and reaches main serially only when tripped', ROOT_TEST_OPTIONS, () => {

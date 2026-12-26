@@ -328,8 +328,9 @@ export function authorizeMainState(state, value, projectId, sourceId, now, ledge
     !Number.isInteger(state.version) ||
     state.version < 3 ||
     // HS2-9G0M3V: schema seven adds next plans and eight integrator strategies; HS2-JBAD2Z:
-    // nine adds worker preferences (HS2-6WFCZR). None changes the fields read here.
-    state.version > 9
+    // nine adds worker preferences (HS2-6WFCZR); HS2-H1CBM8: ten adds a code handoff's
+    // admitted completion operation beside its commit. None changes the fields read here.
+    state.version > 10
   )
     throw new Error(`Incompatible coordination pool schema ${state.version}`);
   if (state.project_id !== projectId || state.source_id !== sourceId)
