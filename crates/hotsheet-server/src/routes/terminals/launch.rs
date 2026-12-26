@@ -308,7 +308,7 @@ struct PreparedTerminalLaunch {
     args: Vec<String>,
     env: Vec<(String, String)>,
     /// The session-push adapter for a push-capable AI launch (HS2-PEJ962).
-    push: Option<std::sync::Arc<dyn hotsheet_aitools::session_push::SessionPush>>,
+    push: Option<std::sync::Arc<dyn hotsheet_ai_drive::session_push::SessionPush>>,
     broker_push: Option<hotsheet_terminals::BrokerPushState>,
     codex_bootstrap: bool,
 }
@@ -378,7 +378,7 @@ fn terminal_launch(
                 &plugin,
                 alias,
                 &program,
-                hotsheet_aitools::claude_status_line::verify_native_profile,
+                hotsheet_ai_drive::claude_status_line::verify_native_profile,
             )?;
             (Some(program), env)
         }
@@ -471,7 +471,7 @@ fn terminal_launch(
         .manifest
         .session_push
         .as_ref()
-        .is_some_and(|spec| spec.mechanism == hotsheet_aitools::session_push::OPENCODE_HTTP)
+        .is_some_and(|spec| spec.mechanism == hotsheet_ai_drive::session_push::OPENCODE_HTTP)
         && opencode_major_version(&program)? == 2;
     let mut env = terminal_permission_route_env(state, req, terminal_id);
     env.push(("HOTSHEET_AGENT".to_string(), tool.to_string()));
@@ -525,7 +525,7 @@ fn terminal_launch(
         .manifest
         .session_push
         .as_ref()
-        .is_some_and(|spec| spec.mechanism == hotsheet_aitools::session_push::CODEX_QUEUE);
+        .is_some_and(|spec| spec.mechanism == hotsheet_ai_drive::session_push::CODEX_QUEUE);
     if let Some(prepared) = &push {
         args.extend(prepared.args.iter().cloned());
         env.extend(prepared.env.iter().cloned());

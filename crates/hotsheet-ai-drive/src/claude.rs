@@ -21,12 +21,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::drive::{
+use hotsheet_aitools::drive::{
     ClaudeChannelClient, DoneReason, Drive, DriveCtx, DriveError, DriveInfo, Target, Transport,
     TurnControl, TurnEvent, TurnHandle,
 };
-use crate::ports::{ProcessSignals, RpcReader, RpcTransport, RpcWriter};
-use crate::procio::{StopOutcome, StreamChild, stop_process};
+use hotsheet_aitools::ports::{ProcessSignals, RpcReader, RpcTransport, RpcWriter};
+use hotsheet_aitools::procio::{StopOutcome, StreamChild, stop_process};
 
 /// How long a turn may wait without a new event before its process is stopped.
 const TURN_TIMEOUT: Duration = Duration::from_secs(600);
@@ -298,7 +298,7 @@ struct ClaudeTurn {
     /// Token usage aggregated from this turn's `result` events (HS2-TJ8FGR). A result that
     /// reports no model work (zero tokens and no cost) contributes nothing, so a turn never
     /// reports `0 tokens` while it consumed some (HS2-M5GN19).
-    usage: Option<crate::drive::Usage>,
+    usage: Option<hotsheet_aitools::drive::Usage>,
     pending: std::collections::VecDeque<TurnEvent>,
     /// Claude may repeat a complete `assistant` stream record while changing or omitting
     /// its provider message id. Track both identified repeats and the immediately preceding
@@ -499,7 +499,7 @@ fn claude_native(mut payload: Value, v: &Value) -> TurnEvent {
         payload["parent_tool_use_id"] = Value::String(parent.to_string());
     }
     TurnEvent::NativeActivity {
-        source: crate::tool_progress::CLAUDE_HOOKS_SOURCE.into(),
+        source: hotsheet_aitools::tool_progress::CLAUDE_HOOKS_SOURCE.into(),
         payload,
     }
 }
@@ -591,7 +591,7 @@ fn task_notification_event(v: &Value) -> Option<TurnEvent> {
 /// separate OTLP collector). Lenient: `None` when the event reports no usage, so a schema
 /// tweak degrades quietly. Field names and cost were live-verified in HS2-CQ6B96; the
 /// result may omit `model`, so model attribution remains optional.
-pub fn claude_result_usage(result: &Value) -> Option<crate::drive::Usage> {
+pub fn claude_result_usage(result: &Value) -> Option<hotsheet_aitools::drive::Usage> {
     let usage = result.get("usage")?;
     let u64_at = |keys: &[&str]| {
         keys.iter()
@@ -614,7 +614,7 @@ pub fn claude_result_usage(result: &Value) -> Option<crate::drive::Usage> {
         .get("total_cost_usd")
         .or_else(|| result.get("cost_usd"))
         .and_then(Value::as_f64);
-    Some(crate::drive::Usage {
+    Some(hotsheet_aitools::drive::Usage {
         model,
         tokens_in,
         tokens_out,
@@ -628,7 +628,10 @@ pub fn claude_result_usage(result: &Value) -> Option<crate::drive::Usage> {
 /// `total_cost_usd` cumulatively for the session, so tokens add and cost keeps the maximum;
 /// the turn subtracts its starting baseline in `usage()` (HS2-4JPDJA).
 /// A result without model work (no tokens, no cost) is ignored.
-fn absorb_usage(total: &mut Option<crate::drive::Usage>, usage: Option<crate::drive::Usage>) {
+fn absorb_usage(
+    total: &mut Option<hotsheet_aitools::drive::Usage>,
+    usage: Option<hotsheet_aitools::drive::Usage>,
+) {
     let Some(usage) = usage else {
         return;
     };
@@ -637,7 +640,7 @@ fn absorb_usage(total: &mut Option<crate::drive::Usage>, usage: Option<crate::dr
     }
     let merged = match total.take() {
         None => usage,
-        Some(previous) => crate::drive::Usage {
+        Some(previous) => hotsheet_aitools::drive::Usage {
             model: usage.model.or(previous.model),
             tokens_in: previous.tokens_in + usage.tokens_in,
             tokens_out: previous.tokens_out + usage.tokens_out,
@@ -948,7 +951,7 @@ impl TurnHandle for ClaudeTurn {
         self.pull()
     }
 
-    fn usage(&mut self) -> Option<crate::drive::Usage> {
+    fn usage(&mut self) -> Option<hotsheet_aitools::drive::Usage> {
         let mut usage = self.usage.clone()?;
         usage.cost_usd = turn_cost(usage.cost_usd, self.cost_baseline);
         Some(usage)
@@ -1048,7 +1051,7 @@ impl ClaudeStreamTransport {
         program: &str,
         cwd: &Path,
         options: ClaudeStreamSpawnOptions<'_>,
-        context: Option<crate::procio::ProcessContext>,
+        context: Option<hotsheet_aitools::procio::ProcessContext>,
     ) -> std::io::Result<Box<Self>> {
         let args = stream_args(&options);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -1569,7 +1572,7 @@ mod usage_tests {
     #[test]
     fn turn_usage_skips_empty_results_adds_tokens_and_keeps_cumulative_cost() {
         let usage = |tokens_in, tokens_out, cost_usd, model: Option<&str>| {
-            Some(crate::drive::Usage {
+            Some(hotsheet_aitools::drive::Usage {
                 model: model.map(str::to_string),
                 tokens_in,
                 tokens_out,

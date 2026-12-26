@@ -1120,7 +1120,7 @@ hotsheet-aitools/test-permission-vault`, then run `cargo nextest run -p hotsheet
   `agy models`) with their real credentials and network access. `.cargo/config.toml`
   forces `HOTSHEET_AI_TOOL_PROBES=off`, so discovery still detects installed tools on
   `PATH` but keeps their bundled offline catalogs and executes nothing.
-  `crates/hotsheet-aitools/tests/probe_isolation.rs` fails if the guard is removed. Tests
+  `crates/hotsheet-ai-drive/tests/probe_isolation.rs` fails if the guard is removed. Tests
   that probe their own fixture tools (`antigravity_discovery.rs`, the `graceful_shutdown`
   slow-discovery fixtures) remove the variable explicitly. A spawned process with probes
   back on also gets a fixture `HOME` and `CODEX_HOME`. Otherwise its provider-usage

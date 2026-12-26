@@ -25,13 +25,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::model_catalog::{RuntimeModelCatalog, RuntimeModelSpec};
-use crate::permission::{Decision, SharedPermissionBridge};
-use crate::ports::{
+use hotsheet_aitools::model_catalog::{RuntimeModelCatalog, RuntimeModelSpec};
+use hotsheet_aitools::permission::Decision;
+use hotsheet_aitools::ports::{
     AppServerClient, AppServerError, AppServerOutcome, AppServerTurn, RpcReader, RpcTransport,
     RpcWriter,
 };
-use crate::procio::StreamChild;
+use hotsheet_aitools::procio::StreamChild;
 
 mod allowance;
 mod turn_limit;
@@ -40,24 +40,9 @@ pub use allowance::{
     CodexAllowanceUpdates,
 };
 
-/// How a Codex approval ServerRequest is decided (`docs/05` §5.7, HS2-0QGW07 → HS2-Q1F6HV):
-/// the shared [`SharedPermissionBridge`] answers from its allow-rules; anything it can't
-/// auto-resolve **blocks the turn** for a human answering over the server's route-back
-/// (`POST /permissions/{id}`), up to `timeout`, then falls back to `default` (typically
-/// `Deny`) so an unattended run can't hang.
-#[derive(Clone)]
-pub struct PermissionPolicy {
-    pub bridge: Arc<SharedPermissionBridge>,
-    /// Stable project identity used to isolate remembered rules.
-    pub project: String,
-    /// The live connection id attributed on requests (so a client shows which running tool
-    /// is asking).
-    pub connection: String,
-    /// The safe fallback applied when no human answers within `timeout`.
-    pub default: Decision,
-    /// How long to block for a human before falling back to `default`.
-    pub timeout: Duration,
-}
+/// How an approval is decided; moved to the host's permission module because ACP uses it
+/// too (HS2-45SNE9).
+pub use hotsheet_aitools::permission::PermissionPolicy;
 
 /// How long to wait for a single request's response before giving up.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -324,7 +309,7 @@ fn resolve_decision(
 ) -> Decision {
     let action = approval_action(params);
     p.bridge.request_blocking_timeout_with_pending(
-        crate::permission::PermissionAsk {
+        hotsheet_aitools::permission::PermissionAsk {
             project: p.project.clone(),
             connection: p.connection.clone(),
             tool: method.into(),
@@ -679,10 +664,10 @@ struct CodexTurn {
     cursor: usize,
     done: Option<AppServerOutcome>,
     /// Token usage captured from `turn/completed`, if the turn reported any (HS2-0WCRZY).
-    usage: Option<crate::drive::Usage>,
+    usage: Option<hotsheet_aitools::drive::Usage>,
     /// Rich, turn-scoped transcript items captured from `item/completed` in protocol
     /// order. `is_running` may poll ahead, so queue rather than dropping them.
-    pending: std::collections::VecDeque<crate::drive::TurnEvent>,
+    pending: std::collections::VecDeque<hotsheet_aitools::drive::TurnEvent>,
     /// Agent-message item ids already emitted through delta notifications. Codex also
     /// repeats the complete text in `item/completed`; suppress that duplicate while
     /// retaining the completion fallback for versions/transports that omit deltas.
@@ -737,7 +722,7 @@ fn completed_outcome(
 /// camelCase event handled by [`token_usage_updated`]. This fallback is lenient about field names
 /// (`input_tokens`/`prompt_tokens`, `output_tokens`/`completion_tokens`) so a protocol
 /// tweak degrades to `None` rather than crashing.
-pub fn turn_usage(turn: &Value) -> Option<crate::drive::Usage> {
+pub fn turn_usage(turn: &Value) -> Option<hotsheet_aitools::drive::Usage> {
     let usage = turn.get("usage")?;
     let pick = |keys: &[&str]| {
         keys.iter()
@@ -757,7 +742,7 @@ pub fn turn_usage(turn: &Value) -> Option<crate::drive::Usage> {
         .get("cost_usd")
         .or_else(|| turn.get("cost_usd"))
         .and_then(Value::as_f64);
-    Some(crate::drive::Usage {
+    Some(hotsheet_aitools::drive::Usage {
         model,
         tokens_in,
         tokens_out,
@@ -775,7 +760,7 @@ fn token_usage_updated(
     notification: &Value,
     thread_id: &str,
     turn_id: Option<&str>,
-) -> Option<crate::drive::Usage> {
+) -> Option<hotsheet_aitools::drive::Usage> {
     if notification.get("method").and_then(Value::as_str) != Some("thread/tokenUsage/updated") {
         return None;
     }
@@ -794,13 +779,13 @@ fn token_usage_updated(
 /// Parse the usage payload from a recorded/live Codex token-usage notification without
 /// applying turn routing. Useful for protocol-contract replay; live turns use the routed
 /// wrapper above so another thread's usage cannot bleed across connections.
-pub fn notification_usage(notification: &Value) -> Option<crate::drive::Usage> {
+pub fn notification_usage(notification: &Value) -> Option<hotsheet_aitools::drive::Usage> {
     if notification.get("method").and_then(Value::as_str) != Some("thread/tokenUsage/updated") {
         return None;
     }
     let token_usage = notification.get("params")?.get("tokenUsage")?;
     let usage = token_usage.get("last")?;
-    Some(crate::drive::Usage {
+    Some(hotsheet_aitools::drive::Usage {
         model: None,
         tokens_in: usage.get("inputTokens")?.as_u64()?,
         tokens_out: usage
@@ -819,14 +804,16 @@ pub fn notification_usage(notification: &Value) -> Option<crate::drive::Usage> {
 /// HS2-6ZBZ9V: `last.totalTokens` is the conversation's current context, `modelContextWindow`
 /// its optional ceiling, and `total` the session's usage. A counter Codex does not report
 /// stays absent; none is derived.
-fn conversation_context(token_usage: &Value) -> Option<crate::drive::ConversationContext> {
+fn conversation_context(
+    token_usage: &Value,
+) -> Option<hotsheet_aitools::drive::ConversationContext> {
     let count = |section: &str, key: &str| {
         token_usage
             .get(section)
             .and_then(|value| value.get(key))
             .and_then(Value::as_u64)
     };
-    let context = crate::drive::ConversationContext {
+    let context = hotsheet_aitools::drive::ConversationContext {
         used_tokens: count("last", "totalTokens"),
         context_window_tokens: token_usage
             .get("modelContextWindow")
@@ -834,7 +821,7 @@ fn conversation_context(token_usage: &Value) -> Option<crate::drive::Conversatio
         total_input_tokens: count("total", "inputTokens"),
         total_output_tokens: count("total", "outputTokens"),
     };
-    (context != crate::drive::ConversationContext::default()).then_some(context)
+    (context != hotsheet_aitools::drive::ConversationContext::default()).then_some(context)
 }
 
 /// Extract one completed transcript item belonging to this turn. Codex 0.152.1's
@@ -852,7 +839,7 @@ fn started_tool_item(
     turn_id: Option<&str>,
 ) -> Option<Value> {
     turn_item(notification, "item/started", thread_id, turn_id)
-        .filter(|item| crate::tool_progress::codex_tool_name(item).is_some())
+        .filter(|item| hotsheet_aitools::tool_progress::codex_tool_name(item).is_some())
 }
 
 /// The `item` of a `method` notification routed to this thread and, when known, this turn.
@@ -945,12 +932,12 @@ impl CodexTurn {
             {
                 self.streamed_agent_items.insert(item_id);
                 self.pending
-                    .push_back(crate::drive::TurnEvent::Output(delta));
+                    .push_back(hotsheet_aitools::drive::TurnEvent::Output(delta));
             }
             if let Some(payload) = started_tool_item(n, &self.thread_id, self.turn_id.as_deref()) {
                 self.pending
-                    .push_back(crate::drive::TurnEvent::NativeActivity {
-                        source: crate::tool_progress::CODEX_ITEM_STARTED_SOURCE.into(),
+                    .push_back(hotsheet_aitools::drive::TurnEvent::NativeActivity {
+                        source: hotsheet_aitools::tool_progress::CODEX_ITEM_STARTED_SOURCE.into(),
                         payload,
                     });
             }
@@ -966,11 +953,11 @@ impl CodexTurn {
                         .unwrap_or_default();
                     if !text.is_empty() && !self.streamed_agent_items.contains(item_id) {
                         self.pending
-                            .push_back(crate::drive::TurnEvent::Output(text.to_owned()));
+                            .push_back(hotsheet_aitools::drive::TurnEvent::Output(text.to_owned()));
                     }
                 } else {
                     self.pending
-                        .push_back(crate::drive::TurnEvent::NativeActivity {
+                        .push_back(hotsheet_aitools::drive::TurnEvent::NativeActivity {
                             source: "codex-transcript".into(),
                             payload,
                         });
@@ -1025,7 +1012,7 @@ impl AppServerTurn for CodexTurn {
     fn wait(&mut self) -> AppServerOutcome {
         loop {
             match self.next_event() {
-                Some(crate::drive::TurnEvent::Done(_)) | None => {
+                Some(hotsheet_aitools::drive::TurnEvent::Done(_)) | None => {
                     return self.done.clone().unwrap_or_else(|| {
                         AppServerOutcome::Failed("app-server event stream ended".into())
                     });
@@ -1050,7 +1037,7 @@ impl AppServerTurn for CodexTurn {
         self.done = Some(AppServerOutcome::Interrupted);
     }
 
-    fn next_event(&mut self) -> Option<crate::drive::TurnEvent> {
+    fn next_event(&mut self) -> Option<hotsheet_aitools::drive::TurnEvent> {
         let deadline = Instant::now() + TURN_TIMEOUT;
         loop {
             self.poll();
@@ -1062,7 +1049,9 @@ impl AppServerTurn for CodexTurn {
                     return None;
                 }
                 self.done_emitted = true;
-                return Some(crate::drive::TurnEvent::Done(outcome.done_reason()));
+                return Some(hotsheet_aitools::drive::TurnEvent::Done(
+                    outcome.done_reason(),
+                ));
             }
             if self.inner.closed.load(Ordering::SeqCst) {
                 self.done = Some(AppServerOutcome::Failed(
@@ -1089,7 +1078,7 @@ impl AppServerTurn for CodexTurn {
         }
     }
 
-    fn usage(&mut self) -> Option<crate::drive::Usage> {
+    fn usage(&mut self) -> Option<hotsheet_aitools::drive::Usage> {
         self.poll(); // ensure a just-arrived `turn/completed` has been scanned
         self.usage.clone()
     }
@@ -1140,7 +1129,7 @@ impl StdioTransport {
         program: &str,
         cwd: &Path,
         env: &[(String, String)],
-        context: Option<crate::procio::ProcessContext>,
+        context: Option<hotsheet_aitools::procio::ProcessContext>,
     ) -> std::io::Result<Box<Self>> {
         Ok(Box::new(Self(StreamChild::spawn_with_context(
             program,
@@ -1163,10 +1152,10 @@ impl StdioTransport {
         cwd: &Path,
         env: &[(String, String)],
         deadline: std::time::Duration,
-    ) -> std::io::Result<(Box<Self>, crate::probe::ProbeGroup)> {
+    ) -> std::io::Result<(Box<Self>, hotsheet_aitools::probe::ProbeGroup)> {
         // HS2-9820JG: the transport owns the leader's `Child`; the guard signals and reaps
         // it only through that handle.
-        let (child, guard) = crate::probe::ProbeGroup::spawn(
+        let (child, guard) = hotsheet_aitools::probe::ProbeGroup::spawn(
             || StreamChild::spawn_with(program, &["app-server"], cwd, env, true),
             StreamChild::probe_leader,
             deadline,
@@ -1666,8 +1655,8 @@ fn daemon_failure_detail(stdout: &[u8], stderr: &[u8]) -> Option<String> {
 /// so a generic caller warms the daemon without importing this module. Carries the `codex`
 /// program name and an optional per-project isolated `CODEX_HOME` (HS2-B7C66H).
 ///
-/// [`BackingService`]: crate::drive::BackingService
-/// [`Drive::service`]: crate::drive::Drive::service
+/// [`BackingService`]: hotsheet_aitools::drive::BackingService
+/// [`Drive::service`]: hotsheet_aitools::drive::Drive::service
 #[derive(Debug, Clone)]
 pub struct CodexDaemonService {
     program: String,
@@ -1695,7 +1684,7 @@ impl CodexDaemonService {
     }
 }
 
-impl crate::drive::BackingService for CodexDaemonService {
+impl hotsheet_aitools::drive::BackingService for CodexDaemonService {
     fn name(&self) -> &str {
         "codex-app-server"
     }
@@ -2074,7 +2063,7 @@ pub(crate) mod scripted {
 #[cfg(test)]
 mod approval_tests {
     use super::*;
-    use crate::permission::{Decision, PermissionBridge, Rule, SharedPermissionBridge};
+    use hotsheet_aitools::permission::{Decision, PermissionBridge, Rule, SharedPermissionBridge};
 
     struct NullWriter;
     impl RpcWriter for NullWriter {
@@ -2351,7 +2340,11 @@ mod approval_tests {
             std::thread::yield_now();
         };
         bridge
-            .resolve(id, Decision::Allow, crate::permission::Scope::Once)
+            .resolve(
+                id,
+                Decision::Allow,
+                hotsheet_aitools::permission::Scope::Once,
+            )
             .unwrap();
         assert_eq!(
             waiter.join().unwrap()["decision"],
@@ -2524,7 +2517,7 @@ mod usage_tests {
             .unwrap();
         assert_eq!(
             context,
-            crate::drive::ConversationContext {
+            hotsheet_aitools::drive::ConversationContext {
                 used_tokens: Some(1000),
                 context_window_tokens: Some(272000),
                 total_input_tokens: Some(5000),
@@ -2568,7 +2561,7 @@ mod daemon_tests {
 #[cfg(test)]
 mod failure_tests {
     use super::*;
-    use crate::drive::{DoneReason, TurnEvent};
+    use hotsheet_aitools::drive::{DoneReason, TurnEvent};
 
     struct NullWriter;
     impl RpcWriter for NullWriter {

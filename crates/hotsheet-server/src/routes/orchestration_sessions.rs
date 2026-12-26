@@ -9,7 +9,7 @@ use crate::AppState;
 use crate::routes::terminals::{OpenTerminalReq, try_live_terminal_infos};
 use axum::Json;
 use axum::extract::{Path, State};
-use hotsheet_aitools::session_push::{PushError, PushMessage};
+use hotsheet_ai_drive::session_push::{PushError, PushMessage};
 use hotsheet_orchestration::{
     HostLaunch, HostSessionState, Launched, PushAttempt, SessionHost, SessionHostError, ToolSetup,
     plugin_reports_start, plugin_role_paths, target_tool_setup,

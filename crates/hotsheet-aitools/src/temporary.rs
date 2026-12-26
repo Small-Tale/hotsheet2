@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 const PREFIXES: [&str; 2] = ["hs2-shim-", "hotsheet-ai-probe-"];
 
-pub(crate) fn directory(prefix: &str) -> std::io::Result<tempfile::TempDir> {
+pub fn directory(prefix: &str) -> std::io::Result<tempfile::TempDir> {
     let root = std::env::temp_dir();
     sweep(&root, crate::launch_safety::process_alive);
     create_in(&root, prefix)

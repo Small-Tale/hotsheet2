@@ -1,5 +1,5 @@
 use axum::{Router, body::Body, http::Request, response::Response};
-use hotsheet_aitools::claude_status_line::parse_status_line;
+use hotsheet_ai_drive::claude_status_line::parse_status_line;
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -41,7 +41,7 @@ fn report(session: &str, used: u64, at: u64) -> Value {
 
 #[tokio::test]
 async fn hs2_1f2yab_codex_rollout_context_reaches_only_the_bound_terminal_session() {
-    use hotsheet_aitools::codex_rollout_watch::ContextReading;
+    use hotsheet_ai_drive::codex_rollout_watch::ContextReading;
     let tmp = tempfile::tempdir().unwrap();
     let store = FsStore::init(tmp.path().join("tickets"), &StoreMetadata::new("HS")).unwrap();
     let state = AppState::new(store, "synthetic-secret".into())
@@ -177,7 +177,7 @@ async fn hs2_1f2yab_codex_rollout_context_reaches_only_the_bound_terminal_sessio
 /// the old watch's late readings; stopping a restored watch drops its reading.
 #[tokio::test]
 async fn hs2_1bk0ts_a_restored_codex_watch_keeps_its_session_context_reading() {
-    use hotsheet_aitools::codex_rollout_watch::ContextReading;
+    use hotsheet_ai_drive::codex_rollout_watch::ContextReading;
     let tmp = tempfile::tempdir().unwrap();
     let store = FsStore::init(tmp.path().join("tickets"), &StoreMetadata::new("HS")).unwrap();
     let state = AppState::new(store, "synthetic-secret".into())
@@ -382,7 +382,7 @@ async fn hs2_1bk0ts_a_restored_codex_watch_keeps_its_session_context_reading() {
 /// HS2-1BK0TS: a restored Codex watch's reading never survives another provider's report.
 #[tokio::test]
 async fn hs2_1bk0ts_another_providers_report_replaces_a_restored_reading() {
-    use hotsheet_aitools::codex_rollout_watch::ContextReading;
+    use hotsheet_ai_drive::codex_rollout_watch::ContextReading;
     let tmp = tempfile::tempdir().unwrap();
     let store = FsStore::init(tmp.path().join("tickets"), &StoreMetadata::new("HS")).unwrap();
     let state = AppState::new(store, "synthetic-secret".into())
@@ -473,7 +473,7 @@ async fn hs2_1bk0ts_another_providers_report_replaces_a_restored_reading() {
 
 /// A Claude Code status line in the documented shape (`rate_limits.five_hour` and
 /// `seven_day` with `used_percentage` and `resets_at` in Unix seconds, as parsed by
-/// `hotsheet_aitools::claude_status_line`), with synthetic values and identifiers.
+/// `hotsheet_ai_drive::claude_status_line`), with synthetic values and identifiers.
 fn windows_report(session: &str, five_hour_used: u64, weekly_used: u64, at: u64) -> Value {
     let resets = at / 1000 + 3600;
     let input = json!({

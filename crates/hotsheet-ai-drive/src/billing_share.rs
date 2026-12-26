@@ -11,8 +11,8 @@ use hotsheet_ticketing::FileLock;
 use hotsheet_ticketing::provider_usage::billing::ApiBillingReport;
 use serde::{Deserialize, Serialize};
 
-use crate::api_throughput::ApiProvider;
 use crate::openai_billing::opaque_label;
+use hotsheet_aitools::api_throughput::ApiProvider;
 
 const FILE: &str = "provider-billing-shares.json";
 const MAX_BYTES: u64 = 64 * 1024;

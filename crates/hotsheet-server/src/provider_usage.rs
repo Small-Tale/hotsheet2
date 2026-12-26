@@ -7,10 +7,10 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use axum::{Extension, Json, extract::State, http::StatusCode};
-use hotsheet_aitools::api_throughput::{self, ApiProvider};
-use hotsheet_aitools::codex::{
+use hotsheet_ai_drive::codex::{
     CodexAccountReadings, CodexAllowanceEventKind, CodexAllowanceReading, CodexAppServer,
 };
+use hotsheet_aitools::api_throughput::{self, ApiProvider};
 use hotsheet_aitools::provider_usage::{antigravity_allowance, merge_codex_allowance_update};
 use hotsheet_plugins::{Plugin, SubscriptionAllowanceSource};
 use hotsheet_sync::LockExt;
@@ -273,7 +273,7 @@ fn observe(state: &AppState, plugin: &Plugin, source: SubscriptionAllowanceSourc
     };
     match source {
         SubscriptionAllowanceSource::CodexAppServer => {
-            let profile = hotsheet_aitools::launch_safety::default_codex_home();
+            let profile = hotsheet_ai_drive::codex_home::default_codex_home();
             drop(observe_codex(
                 state,
                 plugin.id(),
@@ -536,7 +536,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use hotsheet_aitools::codex::CodexAllowanceReading;
+    use hotsheet_ai_drive::codex::CodexAllowanceReading;
 
     fn fixture() -> (tempfile::TempDir, AppState) {
         let directory = tempfile::tempdir().unwrap();

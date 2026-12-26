@@ -12,7 +12,7 @@ use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use hotsheet_aitools::session_push::{
+use hotsheet_ai_drive::session_push::{
     HttpPort, HttpRequest, OpenCodeV2Push, PushMessage, SessionPush, UreqHttp, basic_auth_header,
 };
 use serde_json::{Value, json};
@@ -182,7 +182,7 @@ fn create_session(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hotsheet_aitools::session_push::HttpResponse;
+    use hotsheet_ai_drive::session_push::HttpResponse;
     use std::sync::Mutex;
 
     #[derive(Default)]

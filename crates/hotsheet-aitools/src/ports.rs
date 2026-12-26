@@ -68,11 +68,9 @@ pub trait AcpClient {
 // ---- codex app-server (persistent daemon) ----------------------------------------
 
 /// A connection to a running **codex app-server** daemon (JSON-RPC over its control
-/// socket; `codex 0.148 app-server daemon`). Injected so the [`AppServerDrive`] is
+/// socket; `codex 0.148 app-server daemon`). Injected so `hotsheet_ai_drive::AppServerDrive` is
 /// testable without a live daemon. `open_thread` maps to `thread/start` (new) or
 /// `thread/resume`; `start_turn` maps to `turn/start`.
-///
-/// [`AppServerDrive`]: crate::AppServerDrive
 pub trait AppServerClient {
     /// Start a new thread (`resume = None`) or resume an existing one; returns the
     /// thread id.
@@ -170,7 +168,7 @@ pub enum AppServerError {
 // ---- the JSON-RPC byte transport under the real client ---------------------------
 
 /// A newline-delimited JSON-RPC **duplex** to a codex app-server. This is the lowest
-/// seam: the real client (`crate::codex`) speaks the `initialize`/`thread/*`/`turn/*`
+/// seam: the real client (`hotsheet_ai_drive::codex`) speaks the `initialize`/`thread/*`/`turn/*`
 /// protocol over it, while tests inject a **scripted daemon** so the entire protocol
 /// engine is exercised with no live `codex` (`docs/05` §5.10). The real transport bridges
 /// `codex app-server proxy` stdio to the running daemon's control socket.

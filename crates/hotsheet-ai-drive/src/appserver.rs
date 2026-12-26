@@ -14,17 +14,17 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::catalog_diagnostics::{
+use crate::codex::{CodexAppServer, CodexDaemonService, StdioTransport};
+use hotsheet_aitools::catalog_diagnostics::{
     CatalogProbeOutcome, CatalogProbeReport, CatalogProbeStage, CatalogSource,
 };
-use crate::codex::{CodexAppServer, CodexDaemonService, StdioTransport};
-use crate::drive::{
+use hotsheet_aitools::drive::{
     BackingService, DoneReason, Drive, DriveCtx, DriveError, DriveInfo, Target, Transport,
     TurnHandle,
 };
-use crate::model_catalog::{RuntimeModelCatalog, RuntimeModelCatalogSource};
-use crate::ports::{AppServerError, AppServerTurn};
-use crate::probe::{self, ProbeFailure};
+use hotsheet_aitools::model_catalog::{RuntimeModelCatalog, RuntimeModelCatalogSource};
+use hotsheet_aitools::ports::{AppServerError, AppServerTurn};
+use hotsheet_aitools::probe::{self, ProbeFailure};
 
 const MODEL_CATALOG_REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -474,18 +474,18 @@ impl TurnHandle for AppServerTurnHandle {
         }
     }
 
-    fn next_event(&mut self) -> Option<crate::drive::TurnEvent> {
+    fn next_event(&mut self) -> Option<hotsheet_aitools::drive::TurnEvent> {
         if self.done.is_some() {
             return None;
         }
         let event = self.turn.next_event()?;
-        if let crate::drive::TurnEvent::Done(reason) = &event {
+        if let hotsheet_aitools::drive::TurnEvent::Done(reason) = &event {
             self.done = Some(reason.clone());
         }
         Some(event)
     }
 
-    fn usage(&mut self) -> Option<crate::drive::Usage> {
+    fn usage(&mut self) -> Option<hotsheet_aitools::drive::Usage> {
         self.turn.usage()
     }
 }
@@ -587,7 +587,7 @@ mod catalog_probe_tests {
         {
             assert_gone(pid);
         }
-        assert_eq!(crate::probe::in_flight_probes(), 0);
+        assert_eq!(hotsheet_aitools::probe::in_flight_probes(), 0);
     }
 
     #[test]
@@ -598,12 +598,12 @@ mod catalog_probe_tests {
         let error = catalog.discover(dir.path()).unwrap_err();
         assert!(error.contains("initialize"), "{error}");
         assert!(!pid_file.exists());
-        assert_eq!(crate::probe::in_flight_probes(), 0);
+        assert_eq!(hotsheet_aitools::probe::in_flight_probes(), 0);
     }
 
     #[test]
     fn stopping_probes_kills_a_catalog_app_server_mid_listing_and_refuses_new_ones() {
-        if crate::probe::isolated_probe_test(
+        if hotsheet_aitools::probe::isolated_probe_test(
             "appserver::catalog_probe_tests::stopping_probes_kills_a_catalog_app_server_mid_listing_and_refuses_new_ones",
         ) {
             return;
@@ -618,14 +618,14 @@ mod catalog_probe_tests {
         let pid = app_server_pid(&pid_file);
         // HS2-RR9Q42: the child can write its PID before the parent registers its probe.
         let registration_deadline = Instant::now() + Duration::from_secs(5);
-        while crate::probe::in_flight_probes() == 0 {
+        while hotsheet_aitools::probe::in_flight_probes() == 0 {
             assert!(
                 Instant::now() < registration_deadline,
                 "the fake app-server was never registered as a probe"
             );
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(crate::probe::stop_probes() >= 1);
+        assert!(hotsheet_aitools::probe::stop_probes() >= 1);
         assert_gone(pid);
         assert!(listing.join().unwrap().is_err());
         // A listing that starts after the stop never spawns an app-server.

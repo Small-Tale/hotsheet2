@@ -61,7 +61,7 @@ it.each([
   }
 });
 
-const aiDriveManifest = new URL('../../../crates/hotsheet-aitools/bundled/ai-drive/manifest.toml', import.meta.url);
+const aiDriveManifest = new URL('../../../crates/hotsheet-ai-drive/bundled/ai-drive/manifest.toml', import.meta.url);
 
 it.each([
   ['darwin', 'arm64', ''],
@@ -74,8 +74,8 @@ it.each([
     const release = resolve(root, 'target/release');
     const resources = resolve(root, 'resources');
     mkdirSync(release, { recursive: true });
-    mkdirSync(resolve(root, 'crates/hotsheet-aitools/bundled/ai-drive'), { recursive: true });
-    cpSync(aiDriveManifest, resolve(root, 'crates/hotsheet-aitools/bundled/ai-drive/manifest.toml'));
+    mkdirSync(resolve(root, 'crates/hotsheet-ai-drive/bundled/ai-drive'), { recursive: true });
+    cpSync(aiDriveManifest, resolve(root, 'crates/hotsheet-ai-drive/bundled/ai-drive/manifest.toml'));
     const files = aiDrivePackage(
       root,
       release,
@@ -105,7 +105,7 @@ it.each([
 
 it('HS2-FDNC72 desktop prepare builds and stages the ai_drive executable', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-aitools --bins/);
+  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-ai-drive --bins/);
   const prepare = readFileSync(new URL('./prepare-desktop.mjs', import.meta.url), 'utf8');
   expect(prepare).toContain("aiDrivePackage(root, resolve(root, 'target/release'), resolve(resources, 'ai-drives')");
 });

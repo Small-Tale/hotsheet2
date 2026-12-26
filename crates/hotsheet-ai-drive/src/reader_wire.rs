@@ -11,7 +11,6 @@ use hotsheet_plugin_protocol::v1::{
 use hotsheet_ticketing::metrics::ClaudeTokenCategories;
 use time::{OffsetDateTime, UtcOffset};
 
-use super::wire::{io_error, io_kind_name};
 use crate::claude_transcript_usage::{
     PricingCounters, TranscriptMessage, TranscriptRead, TranscriptRow,
 };
@@ -19,7 +18,8 @@ use crate::codex_rollout_watch::{
     AskedPrompt, AskedQuestion, ContextReading, ResponseUsage, RolloutRead, RolloutSignal,
     RolloutState,
 };
-use crate::drive::Usage;
+use hotsheet_aitools::ai_drive_plugin::wire::{io_error, io_kind_name};
+use hotsheet_aitools::drive::Usage;
 
 /// A path as the wire carries it; `None` when it is not UTF-8, which the host then reads
 /// in process.

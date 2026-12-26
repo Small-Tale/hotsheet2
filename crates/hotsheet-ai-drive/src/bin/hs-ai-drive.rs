@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use hotsheet_aitools::ai_drive_plugin::{AiDriveHandler, PLUGIN_ONLY_ENV};
+use hotsheet_ai_drive::AiDriveHandler;
+use hotsheet_aitools::ai_drive_plugin::PLUGIN_ONLY_ENV;
 use hotsheet_plugin_protocol::serve::{ServeOptions, serve};
 use hotsheet_plugin_protocol::{Transport, ai_drive, v1};
 
@@ -14,6 +15,8 @@ fn main() {
         // starts any, so nothing can read the environment concurrently.
         unsafe { std::env::remove_var(name) };
     }
+    // HS2-45SNE9: the Claude-channel and app-server transports live in this crate.
+    hotsheet_ai_drive::install();
     let options = ServeOptions {
         version: env!("CARGO_PKG_VERSION").to_string(),
         capabilities: vec![v1::Capability {

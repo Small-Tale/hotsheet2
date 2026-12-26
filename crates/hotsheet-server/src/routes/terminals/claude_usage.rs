@@ -20,8 +20,8 @@ use crate::{ApiError, AppState};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use hotsheet_aitools::ai_drive_plugin::UsageReaders;
-use hotsheet_aitools::claude_transcript_usage::{
+use hotsheet_ai_drive::UsageReaders;
+use hotsheet_ai_drive::claude_transcript_usage::{
     MessageUsage, TranscriptFollower, TranscriptWatch, watch_transcript,
 };
 use hotsheet_model::Timestamp;
@@ -557,7 +557,7 @@ fn start_follow(state: &AppState, inner: FollowInner) -> ClaudeUsageFollow {
     };
     // HS2-1Z17A4: a test's in-process stream, when set, stands in for the platform's.
     let watch = match &state.transcript_stream {
-        Some(stream) => hotsheet_aitools::claude_transcript_usage::watch_transcript_with(
+        Some(stream) => hotsheet_ai_drive::claude_transcript_usage::watch_transcript_with(
             &transcript,
             on_change,
             stream.start_stream(),

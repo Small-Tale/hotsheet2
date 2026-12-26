@@ -471,7 +471,7 @@ client adapter, never a server dependency; other clients can inject another
   and `task_updated` (a bare status `patch` sent just before the matching
   `task_notification`) is skipped so a finished task is narrated once. A live Claude Code
   2.1.302 capture (HS2-NTP52W,
-  `crates/hotsheet-aitools/tests/fixtures/claude-2.1.302-stream-subagent.json`) confirmed
+  `crates/hotsheet-ai-drive/tests/fixtures/claude-2.1.302-stream-subagent.json`) confirmed
   these shapes and pins them beside the original synthetic cassette. The sub-agent tool is
   `Agent`. It runs in the background by default: its `tool_result` ("Async agent launched")
   arrives at once, and sub-agent records also carry `agent_id`, `subagent_type`, and

@@ -58,6 +58,8 @@ fn no_bare_git_command_outside_the_shared_constructor() {
 /// Crates whose production code launches processes for users and agents (HS2-J79CZF).
 const LAUNCHING_CRATES: &[&str] = &[
     "hotsheet-aitools/src",
+    // HS2-45SNE9: the Claude and Codex drives moved here from `hotsheet-aitools`.
+    "hotsheet-ai-drive/src",
     "hotsheet-server/src",
     "hotsheet-cli/src",
     "hotsheet-terminals/src",
@@ -229,7 +231,7 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
     (
         // HS2-BNDRYP: the version probe runs in the scan's private workspace; the
         // program is resolved to an absolute path first, so the cwd change is safe.
-        "hotsheet-aitools/src/appserver.rs",
+        "hotsheet-ai-drive/src/appserver.rs",
         "cwd=1 env_dynamic=1",
         Verdict::Resolved,
     ),
@@ -237,18 +239,18 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         // HS2-MP8ZRQ: an `ai_drive` plugin starts the shared Codex daemon with the host's
         // environment in place of its own cleared one; the program is resolved against that
         // PATH first (`git::launch_resolved`).
-        "hotsheet-aitools/src/codex.rs",
+        "hotsheet-ai-drive/src/codex.rs",
         "env_clear=1 env_dynamic=1",
         Verdict::Resolved,
     ),
     (
         // HS2-62M866: the isolated auth-status probe resolves the program before changing cwd.
-        "hotsheet-aitools/src/claude_status_line.rs",
+        "hotsheet-ai-drive/src/claude_status_line.rs",
         "cwd=1",
         Verdict::Resolved,
     ),
     (
-        "hotsheet-aitools/src/launch_safety.rs",
+        "hotsheet-ai-drive/src/codex_home.rs",
         "cwd=1",
         Verdict::Safe("bare `git` without a PATH change"),
     ),

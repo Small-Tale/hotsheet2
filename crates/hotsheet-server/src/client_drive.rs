@@ -73,6 +73,8 @@ struct NativePreparedDrive(SafeTrigger);
 
 impl ClientDriveBackend for NativeClientDriveBackend {
     fn prepare(&self, request: PrepareDrive) -> Result<Arc<dyn PreparedClientDrive>, String> {
+        // HS2-45SNE9: the Claude-channel and app-server transports, for native turns.
+        hotsheet_ai_drive::install();
         let trigger = prepare_trigger_with_home(
             &request.store_path,
             &request.tool,
@@ -83,7 +85,7 @@ impl ClientDriveBackend for NativeClientDriveBackend {
                 // The shared daemon uses a Unix-domain control socket. Windows uses the
                 // direct app-server transport while preserving the same client API/session.
                 shared_daemon: cfg!(unix),
-                persistent_codex_home: request.persistent_home,
+                persistent_tool_home: request.persistent_home,
                 permission_mode: request.permission_mode,
                 ai_drive: request.ai_drive,
                 ..TriggerOptions::default()

@@ -48,7 +48,7 @@
 //! observed local format, not a public contract: an unrecognized or unverified record fails
 //! closed (no signal).
 
-use crate::ai_drive_plugin::UsageReaders;
+use crate::readers::UsageReaders;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs::File;
@@ -759,7 +759,7 @@ pub fn watch_rollout_with(
         let mut current = None;
         let mut settle_at: Option<Instant> = None;
         #[cfg(target_os = "macos")]
-        let mut _appends: Option<crate::vnode_watch::VnodeWatch> = None;
+        let mut _appends: Option<hotsheet_aitools::vnode_watch::VnodeWatch> = None;
         // Starting a native stream can take seconds under load, so signals already written
         // are delivered before it starts rather than after. The reader keeps its offset, so
         // the read after subscribing returns only what was appended since.
@@ -786,10 +786,11 @@ pub fn watch_rollout_with(
                         if let Some(Target::Rollout(path)) = &current {
                             let wake = append_wake.clone();
                             // Without it the FSEvents subscription still reports closes.
-                            _appends = crate::vnode_watch::VnodeWatch::start(path, move || {
-                                let _ = wake.send(Wake::Changed); // the receiver may be gone; nothing to tell
-                            })
-                            .ok();
+                            _appends =
+                                hotsheet_aitools::vnode_watch::VnodeWatch::start(path, move || {
+                                    let _ = wake.send(Wake::Changed); // the receiver may be gone; nothing to tell
+                                })
+                                .ok();
                         }
                         settle_at = Some(Instant::now() + STREAM_SETTLE);
                         continue;

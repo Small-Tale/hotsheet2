@@ -277,10 +277,8 @@ pub enum DriveError {
 
 /// A live, persistent `claude` session driven by the channel transport — a turn is one
 /// user message injected into the running stream-json process (`docs/13` §13.6, the
-/// interface's acceptance shape). Injected into [`DriveCtx`] so [`ClaudeChannelDrive`] is
+/// interface's acceptance shape). Injected into [`DriveCtx`] so `hotsheet_ai_drive::ClaudeChannelDrive` is
 /// testable against a scripted claude, never a real process.
-///
-/// [`ClaudeChannelDrive`]: crate::claude::ClaudeChannelDrive
 pub trait ClaudeChannelClient {
     /// The running session id (from the `system/init` event), for `Target`/resume; `None`
     /// until it's been observed.

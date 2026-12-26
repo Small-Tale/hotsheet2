@@ -13,11 +13,6 @@ rust-version.workspace = true
 # Production builds do not enable this feature and retain the OS Keychain backend.
 test-permission-vault = ["hotsheet-ticketing/test-credentials"]
 
-[[bin]]
-# HS2-8Q4K4S: the first-party ai_drive plugin executable (docs/38 §38.9).
-name = "hs-ai-drive"
-path = "src/bin/hs-ai-drive.rs"
-
 [dependencies]
 hotsheet-sync.workspace = true
 # HS2-8Q4K4S: the ai_drive plugin capability, host and plugin sides.
@@ -36,31 +31,21 @@ sha2.workspace = true
 getrandom.workspace = true
 ring.workspace = true
 regex.workspace = true
-# IsolatedCodexHome (launch safety) makes a throwaway CODEX_HOME at runtime, not just tests.
+# Launch safety's temporary shim directory and the Claude-format MCP config pin.
 tempfile.workspace = true
-# IsolatedCodexHome writes the isolated `config.toml` (MCP-free) for a driven codex.
-toml.workspace = true
-# The shared-daemon transport (UdsWsTransport): the codex app-server control socket
-# speaks a plain WebSocket carrying text-frame JSON-RPC, so we frame over a Unix socket.
+# The permission bridge's async waiter and the registry's change feed.
 tokio = { workspace = true, features = ["time"] }
 # Bounded tool probes kill a hung probe's whole process group (HS2-BH3M53).
 libc.workspace = true
-tokio-tungstenite.workspace = true
-futures-util.workspace = true
-# Session push (HS2-PEJ962): loopback HTTP calls into a launched tool's own session API.
 tracing.workspace = true
-ureq.workspace = true
-url.workspace = true
-hotsheet-http.workspace = true
+# The permission vault's key encoding.
 base64.workspace = true
-# The Codex rollout watch (HS2-CYHAWB) follows a session file by change notification and
-# compares its RFC 3339 record times with the moment the session reported. HS2-654VBY: it
-# and the Claude transcript follower start their file watcher through the shared one.
-hotsheet-jobs.workspace = true
+# RFC 3339 times in the provider usage and API throughput helpers.
 time.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+toml.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

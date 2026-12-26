@@ -34,8 +34,9 @@ pub struct SafeTrigger {
     permission_bridge: Option<std::sync::Arc<crate::permission::SharedPermissionBridge>>,
     // Kept alive so the shim dir survives every turn; dropped when the SafeTrigger is.
     _shim: launch_safety::ShimDir,
-    // The throwaway codex CODEX_HOME (app-server tools only), kept alive for every turn.
-    _codex_home: Option<launch_safety::IsolatedCodexHome>,
+    // The transport's isolated tool home (a registered transport's launch home, e.g. an
+    // MCP-free config home), kept alive for every turn (HS2-YRDQNX, HS2-45SNE9).
+    _launch_home: Option<Box<dyn std::any::Any + Send + Sync>>,
     // Claude's launch-scoped MCP config pins the same home as its CLI child.
     _mcp_config_file: Option<tempfile::NamedTempFile>,
     // The packaged `ai_drive` plugin a routed turn runs through (HS2-FDNC72).
@@ -63,8 +64,8 @@ pub fn prepare_trigger(
             envs,
             shared_daemon,
             journal_home: Some(hotsheet_plugins::hotsheet_home()),
-            persistent_codex_home: None,
-            source_codex_home: None,
+            persistent_tool_home: None,
+            source_tool_home: None,
             plugin_dirs: None,
             // HS2-FDNC72: the package staged beside this CLI, on this command's own
             // supervisor. Without an approved package every turn stays native.
@@ -88,12 +89,14 @@ pub struct TriggerOptions {
     pub envs: Vec<String>,
     /// Drive through the shared app-server daemon (Unix control socket).
     pub shared_daemon: bool,
-    /// A stable isolated `CODEX_HOME` instead of a throwaway one.
-    pub persistent_codex_home: Option<PathBuf>,
+    /// A stable isolated tool home instead of a throwaway one, for a transport that
+    /// isolates the tool's own home (the app-server's `CODEX_HOME`).
+    pub persistent_tool_home: Option<PathBuf>,
     /// Explicit machine home for process provenance; tests may leave it absent.
     pub journal_home: Option<PathBuf>,
-    /// Optional source for Codex auth in an isolated home; defaults to the signed-in home.
-    pub source_codex_home: Option<PathBuf>,
+    /// Optional source for the tool's sign-in in an isolated home; defaults to the tool's
+    /// signed-in home.
+    pub source_tool_home: Option<PathBuf>,
     /// Where to find the tool's plugin; defaults to the installed plugin directories. A
     /// server passes its own (injected in tests) so it starts the plugins it discovered.
     pub plugin_dirs: Option<Vec<PathBuf>>,
@@ -152,9 +155,9 @@ pub fn prepare_trigger_with_home(
         permission_mode,
         envs,
         shared_daemon,
-        persistent_codex_home,
+        persistent_tool_home,
         journal_home,
-        source_codex_home,
+        source_tool_home,
         plugin_dirs,
         ai_drive,
     } = options;
@@ -192,59 +195,32 @@ pub fn prepare_trigger_with_home(
     // ---- HS2-103 launch safety (baked in so a bare `trigger`/`work` is safe) ----
     launch_safety::assert_trigger_project_safe(&cwd, store_path)?;
 
-    // Codex (`app-server`) reads its MCP servers from `$CODEX_HOME`, so the `--mcp-config`
-    // isolation below can't reach it. Instead, unless the caller pinned a `CODEX_HOME`, hand
-    // it a throwaway MCP-free home whose only server is the Hot Sheet shim (HS2-YRDQNX) — so
-    // a bare `trigger codex` can't load the user's global MCP servers (e.g. an HS1 channel).
+    // A registered transport may isolate the tool's own configuration home: the app-server
+    // gets a throwaway MCP-free home whose only server is the Hot Sheet shim (HS2-YRDQNX), so
+    // a bare `trigger` can't load the user's global MCP servers (e.g. an HS1 channel).
     let transport = plugin
         .manifest
         .drive
         .as_ref()
-        .map(|d| d.transport.as_str())
-        .unwrap_or("");
-    let is_app_server = transport == "app-server";
-    let codex_home = if is_app_server && !env.iter().any(|(k, _)| k == "CODEX_HOME") {
-        let store_abs = hotsheet_sync::paths::canonicalize(store_path).with_context(|| {
-            format!(
-                "store path does not exist: {} (run `hotsheet-cli init` first)",
-                store_path.display()
-            )
-        })?;
-        let command = launch_safety::mcp_command(&plugin.manifest.mcp.command);
-        let args = plugin.mcp_args(&store_abs.to_string_lossy());
-        let source = source_codex_home.unwrap_or_else(launch_safety::default_codex_home);
-        let name = &plugin.manifest.mcp.server_name;
-        // For the shared daemon, the home must be daemon-ready (packages symlinked, short
-        // socket path); otherwise the plain isolated home is enough for a direct app-server.
-        let home = if let Some(path) = persistent_codex_home {
-            let program = shared_daemon
-                .then(|| plugin.manifest.drive.as_ref().map(|d| d.program.as_str()))
-                .flatten();
-            launch_safety::IsolatedCodexHome::create_persistent_for_daemon(
-                &path, &source, name, &command, &args, program,
-            )?
-        } else if shared_daemon {
-            let program = plugin.manifest.drive.as_ref().map(|d| d.program.as_str());
-            launch_safety::IsolatedCodexHome::create_for_daemon(
-                &source,
-                name,
-                &command,
-                &args,
-                program.unwrap_or("codex"),
-            )?
-        } else {
-            launch_safety::IsolatedCodexHome::create(&source, name, &command, &args)?
-        };
-        home.allow_linked_store_write(&store_abs)?;
-        home.set_mcp_hotsheet_home(name, &hotsheet_home, tool)?;
-        env.push((
-            "CODEX_HOME".to_string(),
-            home.path().to_string_lossy().into_owned(),
-        ));
-        Some(home)
-    } else {
-        None
+        .and_then(|d| crate::tool_transport::find(&d.transport));
+    let launch_home = match transport {
+        Some(transport) => transport.launch_home(crate::tool_transport::LaunchHomeRequest {
+            tool,
+            plugin: &plugin,
+            store: store_path,
+            hotsheet_home: &hotsheet_home,
+            env: &env,
+            shared_daemon,
+            persistent_home: persistent_tool_home.as_deref(),
+            source_home: source_tool_home.as_deref(),
+        })?,
+        None => None,
     };
+    let launch_home = launch_home.map(|home| {
+        env.extend(home.env);
+        home.guard
+    });
+    let isolates_mcp = transport.is_some_and(|transport| transport.isolates_mcp());
 
     // Put a `hotsheet` → `hotsheet-cli` shim (and the CLI's own dir) at the front of the
     // launched tool's PATH, so a bare `hotsheet` hits our safe CLI (not an HS1 launcher).
@@ -270,10 +246,9 @@ pub fn prepare_trigger_with_home(
 
     // MCP isolation: restrict the tool to only the Hot Sheet shim by defaulting
     // `--mcp-config` to the tool's project config (Claude gets `--strict-mcp-config`).
-    // This requires the tool to have been set up in the project. Codex (`app-server`)
-    // isolates via its throwaway `CODEX_HOME/config.toml` above, not `--mcp-config`, so it
-    // needs no project setup here.
-    let mcp_config = if is_app_server {
+    // This requires the tool to have been set up in the project. A transport that isolates
+    // the tool's MCP servers through its launch home above needs no project setup here.
+    let mcp_config = if isolates_mcp {
         None
     } else {
         match mcp_config {
@@ -323,7 +298,7 @@ pub fn prepare_trigger_with_home(
         shared_daemon,
         permission_bridge: None,
         _shim: shim,
-        _codex_home: codex_home,
+        _launch_home: launch_home,
         _mcp_config_file: mcp_config_file,
         ai_drive,
     })
@@ -350,6 +325,17 @@ impl SafeTrigger {
     /// The permission mode turns run under unless a turn overrides it (HS2-NHRDMW).
     pub fn permission_mode(&self) -> &str {
         &self.permission_mode
+    }
+
+    /// The environment every turn's tool launches with (HS2-45SNE9: a plugin crate's tests
+    /// read the launch home it set).
+    pub fn launch_env(&self) -> &[(String, String)] {
+        &self.env
+    }
+
+    /// The MCP config every turn's tool is restricted to, if any.
+    pub fn mcp_config(&self) -> Option<&Path> {
+        self.mcp_config.as_deref()
     }
 
     /// The plugin id being driven.
@@ -532,92 +518,7 @@ impl SafeTrigger {
 
 #[cfg(test)]
 mod tests {
-    use super::{TriggerOptions, launch_permission_mode, prepare_trigger_with_home};
-
-    #[test]
-    fn hs2_2knvv0_trigger_pins_explicit_home_in_codex_and_claude_mcp_configs() {
-        let root = tempfile::tempdir().unwrap();
-        let project = root.path().join("project");
-        let store = root.path().join("project.hs2");
-        let codex_source = root.path().join("codex-source");
-        let selected_home = root.path().join("selected-home");
-        std::fs::create_dir(&project).unwrap();
-        std::fs::create_dir(&codex_source).unwrap();
-        hotsheet_ticketing::FsStore::init(&store, &hotsheet_ticketing::StoreMetadata::new("TST"))
-            .unwrap();
-        let git = hotsheet_ticketing::git::launch("git")
-            .args(["init", "--quiet"])
-            .current_dir(&store)
-            .output()
-            .unwrap();
-        assert!(git.status.success());
-        std::fs::write(
-            project.join(".mcp.json"),
-            r#"{"mcpServers":{"hotsheet":{"command":"hotsheet-mcp","args":[],"env":{}}}}"#,
-        )
-        .unwrap();
-
-        for tool in ["codex", "claude"] {
-            let trigger = prepare_trigger_with_home(
-                &store,
-                tool,
-                TriggerOptions {
-                    project: Some(project.clone()),
-                    envs: vec![format!("HOTSHEET_HOME={}", selected_home.display())],
-                    journal_home: Some(root.path().join("wrong-journal-home")),
-                    source_codex_home: Some(codex_source.clone()),
-                    ..TriggerOptions::default()
-                },
-            )
-            .unwrap();
-            assert!(trigger.env.iter().any(|(key, value)| {
-                key == "HOTSHEET_HOME" && value == selected_home.to_str().unwrap()
-            }));
-            if tool == "codex" {
-                let home = trigger._codex_home.as_ref().unwrap();
-                let config: toml::Value = std::fs::read_to_string(home.path().join("config.toml"))
-                    .unwrap()
-                    .parse()
-                    .unwrap();
-                assert_eq!(
-                    config["mcp_servers"]["hotsheet"]["env"]["HOTSHEET_HOME"].as_str(),
-                    selected_home.to_str()
-                );
-                assert_eq!(
-                    config["mcp_servers"]["hotsheet"]["env"]["HOTSHEET_ACTOR_ID"].as_str(),
-                    Some("codex")
-                );
-            } else {
-                let config: serde_json::Value = serde_json::from_slice(
-                    &std::fs::read(trigger.mcp_config.as_ref().unwrap()).unwrap(),
-                )
-                .unwrap();
-                assert_eq!(
-                    config["mcpServers"]["hotsheet"]["env"]["HOTSHEET_HOME"].as_str(),
-                    selected_home.to_str()
-                );
-                assert_eq!(
-                    config["mcpServers"]["hotsheet"]["env"]["HOTSHEET_ACTOR_ID"].as_str(),
-                    Some("claude")
-                );
-            }
-        }
-
-        let trigger = prepare_trigger_with_home(
-            &store,
-            "codex",
-            TriggerOptions {
-                project: Some(project),
-                journal_home: Some(selected_home.clone()),
-                source_codex_home: Some(codex_source),
-                ..TriggerOptions::default()
-            },
-        )
-        .unwrap();
-        assert!(trigger.env.iter().any(|(key, value)| {
-            key == "HOTSHEET_HOME" && value == selected_home.to_str().unwrap()
-        }));
-    }
+    use super::launch_permission_mode;
 
     #[test]
     fn launch_mode_prefers_the_request_then_the_plugin_default() {

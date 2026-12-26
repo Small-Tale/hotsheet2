@@ -90,7 +90,7 @@ const SANCTIONED_RENAMES: &[(&str, &str, &str)] = &[
         "renames an attachment to a new name; it replaces nothing",
     ),
     (
-        "hotsheet-aitools/src/launch_safety.rs",
+        "hotsheet-ai-drive/src/codex_home.rs",
         "std::fs::rename(storage, &runtime)",
         "moves a CODEX_HOME directory",
     ),

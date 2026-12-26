@@ -19,7 +19,7 @@ const STOP: usize = 1;
 
 /// Calls its callback after each write to, extension of, or removal of one file, from a
 /// background thread. Dropping it stops and joins that thread.
-pub(crate) struct VnodeWatch {
+pub struct VnodeWatch {
     queue: OwnedFd,
     // Held open (event-only) for the registration; closed after the thread ends.
     _file: OwnedFd,
@@ -27,10 +27,7 @@ pub(crate) struct VnodeWatch {
 }
 
 impl VnodeWatch {
-    pub(crate) fn start(
-        path: &Path,
-        mut on_change: impl FnMut() + Send + 'static,
-    ) -> io::Result<Self> {
+    pub fn start(path: &Path, mut on_change: impl FnMut() + Send + 'static) -> io::Result<Self> {
         let c_path = CString::new(path.as_os_str().as_bytes())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
         // SAFETY: `c_path` is a NUL-terminated string that outlives the call.

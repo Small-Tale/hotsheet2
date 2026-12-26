@@ -56,7 +56,7 @@ pub fn stop_process(signals: &mut dyn ProcessSignals, grace: Duration) -> StopOu
 }
 
 /// A spawned tool process whose stdio carries newline-delimited JSON.
-pub(crate) struct StreamChild {
+pub struct StreamChild {
     /// Shared with the reader half and any [`ProcessSignals`] handle, so the process can be
     /// signalled after the split (HS2-V0SWSM).
     child: Arc<Mutex<Child>>,
@@ -131,7 +131,7 @@ fn new_stop_scope() -> String {
 }
 
 #[derive(Clone)]
-pub(crate) struct ProcessContext {
+pub struct ProcessContext {
     pub journal: ProcessJournal,
     pub project_id: String,
     pub session_id: String,
@@ -140,7 +140,7 @@ pub(crate) struct ProcessContext {
 
 impl StreamChild {
     /// Spawn `program args…` in `cwd` (with extra env), piping stdin/stdout for JSON.
-    pub(crate) fn spawn(
+    pub fn spawn(
         program: &str,
         args: &[&str],
         cwd: &Path,
@@ -151,7 +151,7 @@ impl StreamChild {
 
     /// [`StreamChild::spawn`], optionally leading its own process group so a short-lived
     /// probe (and anything it starts) can be killed as one (HS2-BJ7A59).
-    pub(crate) fn spawn_with(
+    pub fn spawn_with(
         program: &str,
         args: &[&str],
         cwd: &Path,
@@ -161,7 +161,7 @@ impl StreamChild {
         Self::spawn_with_context(program, args, cwd, envs, own_group, None)
     }
 
-    pub(crate) fn spawn_with_context(
+    pub fn spawn_with_context(
         program: &str,
         args: &[&str],
         cwd: &Path,
@@ -302,19 +302,19 @@ impl StreamChild {
 
     /// Whether this child is held by its own job object (Windows tests, HS2-E1S5C3).
     #[cfg(all(test, windows))]
-    pub(crate) fn in_job(&self) -> bool {
+    pub fn in_job(&self) -> bool {
         self.job.is_some()
     }
 
     /// The child's process id (Unix tests; a probe registers [`Self::probe_leader`]).
     #[cfg(all(test, unix))]
-    pub(crate) fn id(&self) -> u32 {
+    pub fn id(&self) -> u32 {
         self.pid
     }
 
     /// HS2-9820JG: this child as a probe leader whose handle this stream owns, so a probe
     /// guard signals its group and reaps it only through that handle.
-    pub(crate) fn probe_leader(&self) -> crate::probe::Leader {
+    pub fn probe_leader(&self) -> crate::probe::Leader {
         crate::probe::Leader {
             pid: self.pid,
             handle: Some(self.child.clone() as Arc<dyn crate::probe::ProbeLeader>),
@@ -322,7 +322,7 @@ impl StreamChild {
     }
 
     /// A handle that can signal this process; it stays valid after [`Self::into_halves`].
-    pub(crate) fn signals(&self) -> Box<dyn ProcessSignals> {
+    pub fn signals(&self) -> Box<dyn ProcessSignals> {
         Box::new(ChildSignals {
             child: self.child.clone(),
             exit_hint: self.exit_hint.clone(),
@@ -333,7 +333,7 @@ impl StreamChild {
     }
 
     /// Split into the write half and the read half (the latter keeps the [`Child`] alive).
-    pub(crate) fn into_halves(self) -> (Box<dyn RpcWriter>, Box<dyn RpcReader>) {
+    pub fn into_halves(self) -> (Box<dyn RpcWriter>, Box<dyn RpcReader>) {
         (
             Box::new(PipeWriter {
                 stdin: Some(self.stdin),

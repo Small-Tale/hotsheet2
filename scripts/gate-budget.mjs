@@ -11,7 +11,7 @@ export const contractInputsChanged = (changes) =>
 /** HS2-RRNZYN: server/client state boundaries need a shipped-flow check in addition to direct suites. */
 export const highImpactBrowserChange = (changes) =>
   changes.some((path) =>
-    /^(?:crates\/(?:hotsheet-server|hotsheet-ticketing|hotsheet-cli|hotsheet-aitools)\/src|clients\/web\/src)\/.*(?:auth|claim|sync|shared[-_.]state|session|checkout)/i.test(
+    /^(?:crates\/(?:hotsheet-server|hotsheet-ticketing|hotsheet-cli|hotsheet-aitools|hotsheet-ai-drive)\/src|clients\/web\/src)\/.*(?:auth|claim|sync|shared[-_.]state|session|checkout)/i.test(
       path,
     ),
   );

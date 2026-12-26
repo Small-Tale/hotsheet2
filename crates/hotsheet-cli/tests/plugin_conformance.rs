@@ -134,6 +134,8 @@ fn check_mcp(p: &Plugin, id: &str) {
 }
 
 fn check_drive(p: &Plugin, id: &str) {
+    // HS2-45SNE9: the host binaries register the plugin crate's transports at startup.
+    hotsheet_ai_drive::install();
     let Some(drive) = &p.manifest.drive else {
         // Absent = not drivable (an editor tool, or a transport not built) — allowed.
         assert!(

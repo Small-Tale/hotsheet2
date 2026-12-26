@@ -211,7 +211,7 @@ const NOT_SECRET: &[(&str, &str, &str, &str)] = &[
         "plain-String twin that proves SecretString keeps the serde format (HS2-N1JXBZ)",
     ),
     (
-        "hotsheet-aitools/tests/opencode_session_push.rs",
+        "hotsheet-ai-drive/tests/opencode_session_push.rs",
         "Seen",
         "authorization",
         "test fake recording a synthetic header it must assert on (HS2-N1JXBZ)",

@@ -448,6 +448,7 @@ fn completed_turn(observed: &Observed) {
 
 #[test]
 fn hs2_mp8zrq_approvals_reach_the_host_bridge_and_its_decision_reaches_codex() {
+    hotsheet_ai_drive::install();
     let allowed = conformance(
         &approvals(),
         || Some((Person::Answers(Decision::Allow), Vec::new())),
@@ -498,6 +499,7 @@ fn hs2_mp8zrq_approvals_reach_the_host_bridge_and_its_decision_reaches_codex() {
 
 #[test]
 fn hs2_mp8zrq_an_unanswered_approval_times_out_to_a_denial() {
+    hotsheet_ai_drive::install();
     let observed = conformance(
         &approvals()[..1],
         || Some((Person::Silent, Vec::new())),
@@ -514,6 +516,7 @@ fn hs2_mp8zrq_an_unanswered_approval_times_out_to_a_denial() {
 
 #[test]
 fn hs2_mp8zrq_a_withdrawn_request_is_declined_and_leaves_no_prompt() {
+    hotsheet_ai_drive::install();
     let observed = conformance(&approvals(), || Some((Person::Cancels, Vec::new())), None);
     completed_turn(&observed);
     assert_eq!(observed.shown, shown_both());
@@ -531,6 +534,7 @@ fn hs2_mp8zrq_a_withdrawn_request_is_declined_and_leaves_no_prompt() {
 
 #[test]
 fn hs2_mp8zrq_a_headless_turn_declines_and_a_rule_answers_without_a_prompt() {
+    hotsheet_ai_drive::install();
     // No bridge: declined in the plugin as in process (HS2-0G1FP6); nobody is asked.
     let headless = conformance(&approvals()[..1], || None, None);
     completed_turn(&headless);
@@ -571,6 +575,7 @@ fn hs2_mp8zrq_a_headless_turn_declines_and_a_rule_answers_without_a_prompt() {
 /// its own decision: request ids and connections never cross.
 #[test]
 fn hs2_mp8zrq_interleaved_prompts_of_two_turns_are_answered_out_of_order() {
+    hotsheet_ai_drive::install();
     for wire in [Wire::Json, Wire::Protobuf] {
         for route in [Route::InProcess, Route::Plugin] {
             let root = tempfile::tempdir().expect("temp dir");
@@ -727,6 +732,7 @@ fn scripted_daemon(socket: std::path::PathBuf, replies: Arc<Mutex<Vec<Value>>>) 
 #[cfg(unix)]
 #[test]
 fn hs2_mp8zrq_a_shared_daemon_turn_starts_and_attaches_from_the_plugin() {
+    hotsheet_ai_drive::install();
     use std::os::unix::fs::PermissionsExt;
 
     // A short directory: the control socket path must fit a Unix socket address.
@@ -735,7 +741,7 @@ fn hs2_mp8zrq_a_shared_daemon_turn_starts_and_attaches_from_the_plugin() {
     std::fs::create_dir_all(codex_home.join("app-server-control")).expect("control dir");
     let replies = Arc::new(Mutex::new(Vec::new()));
     scripted_daemon(
-        hotsheet_aitools::codex_control_socket_path(&codex_home),
+        hotsheet_ai_drive::codex_control_socket_path(&codex_home),
         Arc::clone(&replies),
     );
     // A `codex app-server daemon start` stand-in that records what it was started with.

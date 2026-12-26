@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use hotsheet_aitools::session_push::PushMessage;
+use hotsheet_ai_drive::session_push::PushMessage;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::Settings;
 use hotsheet_ticketing::sync_ai::{
@@ -154,6 +154,8 @@ impl AiReach for ServerReach {
             envs.push(format!("HOTSHEET_SERVER={url}"));
             envs.push(format!("HOTSHEET_SECRET={}", state.secret.expose()));
         }
+        // HS2-45SNE9: the Claude-channel and app-server transports, for native turns.
+        hotsheet_ai_drive::install();
         let trigger = hotsheet_aitools::prepare_trigger_with_home(
             &self.store_root,
             tool,

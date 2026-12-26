@@ -27,7 +27,7 @@ test('HS2-RRNZYN identifies auth, claims, sync and shared-state boundaries for b
     'crates/hotsheet-ticketing/src/sync.rs',
     'crates/hotsheet-cli/src/dispatch/claims.rs',
     'crates/hotsheet-cli/src/claim_process.rs',
-    'crates/hotsheet-aitools/src/session_push/mod.rs',
+    'crates/hotsheet-ai-drive/src/session_push/mod.rs',
     'clients/web/src/features/shared-state.ts',
     'clients/web/src/features/shared_state.ts',
   ])

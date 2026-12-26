@@ -93,7 +93,7 @@ export function edgeAllowances(now: number): ProviderUsageSnapshot {
 /**
  * HS2-6Q98HJ: Claude Code's session-scoped reading in the server's shape: the newest bound session's
  * status-line windows (bucket `claude_code`, windows `five_hour` of 300 minutes and `seven_day` of 10080
- * minutes, as `crates/hotsheet-aitools/src/claude_status_line.rs` builds them), beside Codex's account
+ * minutes, as `crates/hotsheet-ai-drive/src/claude_status_line.rs` builds them), beside Codex's account
  * reading. With `reported` false, no bound session has reported, so the reading is unavailable.
  */
 export function sessionAllowances(now: number, reported = true): ProviderUsageSnapshot {

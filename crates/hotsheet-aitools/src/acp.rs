@@ -17,10 +17,10 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::codex::PermissionPolicy;
 use crate::drive::{DoneReason, PermReq, TurnEvent};
 use crate::drive::{Drive, DriveCtx, DriveError, DriveInfo, Target, Transport, TurnHandle, Usage};
 use crate::model_catalog::{CommandModelCatalog, RuntimeModelCatalogSource};
+use crate::permission::PermissionPolicy;
 use crate::permission::{Decision, PermissionAsk};
 use crate::ports::{AcpClient, RpcReader, RpcTransport, RpcWriter};
 use crate::procio::StreamChild;

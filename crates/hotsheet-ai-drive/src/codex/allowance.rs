@@ -15,7 +15,7 @@ use super::{
     CodexAppServer, Inner, RpcReply, RpcTransport, StdioTransport, UdsWsTransport,
     codex_control_socket_path,
 };
-use crate::provider_usage::{
+use hotsheet_aitools::provider_usage::{
     CodexAllowanceAuth, CodexAllowanceUpdate, codex_allowance_auth, codex_allowance_read,
     codex_allowance_update,
 };
@@ -121,7 +121,7 @@ pub(super) struct ObserverState {
 impl CodexAppServer {
     /// Attach to the existing app-server for a configured profile without starting it.
     pub fn connect_existing_allowance(profile: &Path) -> Option<Self> {
-        if !crate::model_catalog::ai_tool_probes_enabled() {
+        if !hotsheet_aitools::model_catalog::ai_tool_probes_enabled() {
             return None;
         }
         let transport =
@@ -142,7 +142,7 @@ impl CodexAppServer {
     /// HS2-62M866: a named native profile must prove its home during initialization,
     /// before the first account request. The caller also fences the registry generation.
     pub fn connect_verified_allowance(profile: &Path) -> Option<Self> {
-        if !crate::model_catalog::ai_tool_probes_enabled() {
+        if !hotsheet_aitools::model_catalog::ai_tool_probes_enabled() {
             return None;
         }
         let transport =
@@ -157,11 +157,12 @@ impl CodexAppServer {
         identity_policy: Option<&str>,
         profile: &Path,
     ) -> Option<CodexAccountReadings> {
-        if !crate::model_catalog::ai_tool_probes_enabled() {
+        if !hotsheet_aitools::model_catalog::ai_tool_probes_enabled() {
             return None;
         }
-        let program = crate::model_catalog::trusted_program(program, identity_policy).ok()?;
-        let workspace = crate::probe::probe_workspace().ok()?;
+        let program =
+            hotsheet_aitools::model_catalog::trusted_program(program, identity_policy).ok()?;
+        let workspace = hotsheet_aitools::probe::probe_workspace().ok()?;
         let env = [("CODEX_HOME".into(), profile.to_str()?.to_owned())];
         let (transport, _guard) =
             StdioTransport::spawn_probe(program.to_str()?, workspace.path(), &env, PROBE_LIMIT)
@@ -176,11 +177,12 @@ impl CodexAppServer {
         program: &str,
         identity_policy: Option<&str>,
     ) -> Option<CodexAccountReadings> {
-        if !crate::model_catalog::ai_tool_probes_enabled() {
+        if !hotsheet_aitools::model_catalog::ai_tool_probes_enabled() {
             return None;
         }
-        let program = crate::model_catalog::trusted_program(program, identity_policy).ok()?;
-        let workspace = crate::probe::probe_workspace().ok()?;
+        let program =
+            hotsheet_aitools::model_catalog::trusted_program(program, identity_policy).ok()?;
+        let workspace = hotsheet_aitools::probe::probe_workspace().ok()?;
         let (transport, _guard) =
             StdioTransport::spawn_probe(program.to_str()?, workspace.path(), &[], PROBE_LIMIT)
                 .ok()?;
@@ -342,7 +344,7 @@ mod tests {
 
     use super::*;
     use crate::codex::scripted::{AllowanceMode, ScriptedDaemon};
-    use crate::provider_usage::merge_codex_allowance_update;
+    use hotsheet_aitools::provider_usage::merge_codex_allowance_update;
 
     #[test]
     fn hs2_zdx4wa_rate_limits_reply_keeps_its_reader_observation_time() {

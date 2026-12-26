@@ -2,7 +2,7 @@
 //!
 //! Hot Sheet's Codex terminals host their own session (`--no-daemon`, HS2-4J7WCV), so the
 //! server follows the session's own rollout file under the reported `CODEX_HOME`
-//! ([`hotsheet_aitools::codex_rollout_watch`]). A turn that completed with an error records the
+//! ([`hotsheet_ai_drive::codex_rollout_watch`]). A turn that completed with an error records the
 //! same terminal halt Claude's `StopFailure` hook reports; the next turn clears it. Each model
 //! response's numeric usage is recorded once, attributed to the terminal session's unique live
 //! claim at turn start.
@@ -28,8 +28,8 @@ use super::signals::{
 };
 use super::usage_store::{UsageTarget, terminal_usage_checkout, usage_target_for_checkout};
 use crate::{AppState, now};
-use hotsheet_aitools::ai_drive_plugin::UsageReaders;
-use hotsheet_aitools::codex_rollout_watch::{RolloutSignal, RolloutWatch, watch_rollout_with};
+use hotsheet_ai_drive::UsageReaders;
+use hotsheet_ai_drive::codex_rollout_watch::{RolloutSignal, RolloutWatch, watch_rollout_with};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::{FsStore, metrics};
 use serde::{Deserialize, Serialize};
@@ -489,7 +489,7 @@ fn is_uuid(id: &str) -> bool {
 /// A Codex rollout context reading as a session usage observation: the used tokens and, only
 /// when Codex reports it, the window. No percentage is inferred (HS2-1F2YAB).
 pub(super) fn codex_context_observation(
-    reading: &hotsheet_aitools::codex_rollout_watch::ContextReading,
+    reading: &hotsheet_ai_drive::codex_rollout_watch::ContextReading,
 ) -> hotsheet_ticketing::provider_usage::session::SessionUsageObservation {
     use hotsheet_ticketing::provider_usage::UsageAvailability;
     use hotsheet_ticketing::provider_usage::session::{

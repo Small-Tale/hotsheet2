@@ -2111,7 +2111,7 @@ args = ["--synthetic"]
     struct RecordingPush(Arc<Mutex<Vec<String>>>);
 
     #[cfg(unix)] // HS2-NEHY0F: used only by the Unix-only terminal tests
-    impl hotsheet_aitools::session_push::SessionPush for RecordingPush {
+    impl hotsheet_ai_drive::session_push::SessionPush for RecordingPush {
         fn mechanism(&self) -> &'static str {
             "synthetic"
         }
@@ -2120,15 +2120,15 @@ args = ["--synthetic"]
         }
         fn message(
             &self,
-            message: &hotsheet_aitools::session_push::PushMessage,
+            message: &hotsheet_ai_drive::session_push::PushMessage,
         ) -> Result<
-            hotsheet_aitools::session_push::PushReceipt,
-            hotsheet_aitools::session_push::PushError,
+            hotsheet_ai_drive::session_push::PushReceipt,
+            hotsheet_ai_drive::session_push::PushError,
         > {
-            if let hotsheet_aitools::session_push::PushMessage::Prompt { text, .. } = message {
+            if let hotsheet_ai_drive::session_push::PushMessage::Prompt { text, .. } = message {
                 self.0.lock().unwrap().push(text.clone());
             }
-            Ok(hotsheet_aitools::session_push::PushReceipt {
+            Ok(hotsheet_ai_drive::session_push::PushReceipt {
                 mechanism: "synthetic",
                 session_id: None,
                 confirmed: true,

@@ -467,6 +467,8 @@ pub(crate) fn run_private_turn(
         envs.push(format!("HOTSHEET_SERVER={url}"));
         envs.push(format!("HOTSHEET_SECRET={}", state.secret.expose()));
     }
+    // HS2-45SNE9: the Claude-channel and app-server transports, for native turns.
+    hotsheet_ai_drive::install();
     let trigger = hotsheet_aitools::prepare_trigger_with_home(
         request.store_root,
         tool,

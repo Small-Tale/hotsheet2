@@ -52,7 +52,7 @@ for (const extension of ['', '.exe']) {
     const driveExecutable = join(drive, 'bin', `hs-ai-drive${extension}`);
     assert.equal(
       readFileSync(join(drive, 'manifest.toml'), 'utf8'),
-      readFileSync(join(repo, 'crates/hotsheet-aitools/bundled/ai-drive/manifest.toml'), 'utf8'),
+      readFileSync(join(repo, 'crates/hotsheet-ai-drive/bundled/ai-drive/manifest.toml'), 'utf8'),
     );
     assert.equal(readFileSync(driveExecutable, 'utf8'), 'hs-ai-drive');
     if (process.platform !== 'win32') assert.equal(statSync(driveExecutable).mode & 0o111, 0o111);

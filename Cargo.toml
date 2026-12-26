@@ -12,6 +12,9 @@ members = [
     "crates/hotsheet-index",
     "crates/hotsheet-plugins",
     "crates/hotsheet-aitools",
+    # HS2-45SNE9: the first-party ai_drive plugin crate (Claude and Codex drives, readers,
+    # session push, billing clients) that the plugin executable and host binaries link.
+    "crates/hotsheet-ai-drive",
     "crates/hotsheet-terminals",
     "crates/hotsheet-tls",
     "crates/hotsheet-extsync",
@@ -127,6 +130,7 @@ hotsheet-ticketing = { path = "crates/hotsheet-ticketing" }
 hotsheet-index = { path = "crates/hotsheet-index" }
 hotsheet-plugins = { path = "crates/hotsheet-plugins" }
 hotsheet-aitools = { path = "crates/hotsheet-aitools" }
+hotsheet-ai-drive = { path = "crates/hotsheet-ai-drive" }
 hotsheet-terminals = { path = "crates/hotsheet-terminals" }
 hotsheet-tls = { path = "crates/hotsheet-tls" }
 hotsheet-extsync = { path = "crates/hotsheet-extsync" }

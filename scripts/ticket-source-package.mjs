@@ -31,7 +31,7 @@ export function aiDrivePackage(root, binaries, resources, extension) {
   const destination = resolve(resources, 'ai-drive');
   return [
     {
-      source: resolve(root, 'crates/hotsheet-aitools/bundled/ai-drive/manifest.toml'),
+      source: resolve(root, 'crates/hotsheet-ai-drive/bundled/ai-drive/manifest.toml'),
       destination: resolve(destination, 'manifest.toml'),
     },
     {

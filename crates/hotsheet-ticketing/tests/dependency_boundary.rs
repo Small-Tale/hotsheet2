@@ -61,6 +61,7 @@ fn hs2_fr0pae_ticketing_is_separable_from_plugins_and_terminals() {
             assert!(
                 !name.starts_with("hotsheet-plugin")
                     && ![
+                        "hotsheet-ai-drive",
                         "hotsheet-aitools",
                         "hotsheet-extsync",
                         "hotsheet-notify",

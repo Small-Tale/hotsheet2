@@ -10,12 +10,13 @@ use hotsheet_plugin_protocol::serve::{CallContext, Handler};
 use hotsheet_plugin_protocol::{Payload, PluginError, v1};
 use hotsheet_sync::LockExt;
 
-use super::{reader_wire, wire};
-use crate::drive::TurnControl;
-use crate::host::drive_for_spec;
-use crate::live::{ActivityMapping, permission_timeout, run_declared};
-use crate::permission::{Scope, SharedPermissionBridge};
-use crate::registry::ConnectionRegistry;
+use crate::reader_wire;
+use hotsheet_aitools::ai_drive_plugin::wire;
+use hotsheet_aitools::drive::TurnControl;
+use hotsheet_aitools::host::drive_for_spec;
+use hotsheet_aitools::live::{ActivityMapping, permission_timeout, run_declared};
+use hotsheet_aitools::permission::{Scope, SharedPermissionBridge};
+use hotsheet_aitools::registry::ConnectionRegistry;
 
 /// How long a plugin-local connection counts as busy after its last event. The host keeps
 /// the authoritative registry; this one only lets the shared trigger code run unchanged.
@@ -27,10 +28,19 @@ const HOST_ANSWER_GRACE: Duration = Duration::from_secs(60);
 
 /// Answers `ai_drive.Info`, `ai_drive.Run`, `ai_drive.Interrupt` and
 /// `ai_drive.AnswerPermission` with the built-in drive transports.
-#[derive(Default)]
 pub struct AiDriveHandler {
     /// The running turns, by connection id.
     turns: Mutex<HashMap<String, RunningTurn>>,
+}
+
+impl Default for AiDriveHandler {
+    /// A handler whose process can drive this crate's transports (HS2-45SNE9).
+    fn default() -> Self {
+        crate::install();
+        Self {
+            turns: Mutex::default(),
+        }
+    }
 }
 
 struct RunningTurn {

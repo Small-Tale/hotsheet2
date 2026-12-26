@@ -218,6 +218,7 @@ fn script(flags: &str) -> Vec<(String, String)> {
 
 #[test]
 fn hs2_8q4k4s_a_spawn_turn_completes_and_fails_the_same_through_the_plugin() {
+    hotsheet_ai_drive::install();
     let done = conformance(
         "spawn",
         false,
@@ -253,6 +254,7 @@ fn hs2_8q4k4s_a_spawn_turn_completes_and_fails_the_same_through_the_plugin() {
 
 #[test]
 fn hs2_8q4k4s_the_tool_sees_the_same_environment_and_directory() {
+    hotsheet_ai_drive::install();
     // A variable only the host process has: the plugin process itself never inherits it.
     let inherited = std::env::var("CARGO_MANIFEST_DIR").expect("set by the test runner");
     let observed = conformance(
@@ -281,6 +283,7 @@ fn hs2_8q4k4s_the_tool_sees_the_same_environment_and_directory() {
 
 #[test]
 fn hs2_8q4k4s_a_claude_channel_turn_streams_output_usage_and_session() {
+    hotsheet_ai_drive::install();
     let observed = conformance(
         "claude-channel",
         false,
@@ -350,6 +353,7 @@ fn hs2_8q4k4s_a_claude_channel_turn_streams_output_usage_and_session() {
 
 #[test]
 fn hs2_8q4k4s_a_stop_reaches_the_tool_through_the_plugin() {
+    hotsheet_ai_drive::install();
     let observed = conformance(
         "claude-channel",
         false,
@@ -379,6 +383,7 @@ fn hs2_8q4k4s_a_stop_reaches_the_tool_through_the_plugin() {
 
 #[test]
 fn hs2_8q4k4s_a_launch_failure_keeps_its_error_and_registers_nothing() {
+    hotsheet_ai_drive::install();
     let missing = std::env::temp_dir().join("hs2-8q4k4s-no-such-tool");
     for wire in [Wire::Json, Wire::Protobuf] {
         let f = fixture(wire);
@@ -425,6 +430,7 @@ fn hs2_8q4k4s_a_launch_failure_keeps_its_error_and_registers_nothing() {
 
 #[test]
 fn hs2_8q4k4s_a_lost_plugin_fails_the_turn_and_one_connection_runs_one_turn() {
+    hotsheet_ai_drive::install();
     for wire in [Wire::Json, Wire::Protobuf] {
         let f = fixture(wire);
         let program = fixture_program::path();
@@ -511,6 +517,7 @@ fn hs2_8q4k4s_a_lost_plugin_fails_the_turn_and_one_connection_runs_one_turn() {
 /// through the plugin as in process.
 #[test]
 fn hs2_mp8zrq_a_permission_bridge_turn_reaches_the_plugin() {
+    hotsheet_ai_drive::install();
     for wire in [Wire::Json, Wire::Protobuf] {
         let f = fixture(wire);
         let program = fixture_program::path();

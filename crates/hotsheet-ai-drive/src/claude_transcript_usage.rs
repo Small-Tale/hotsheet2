@@ -4,8 +4,8 @@
 //! JSONL row shape is not a hook contract, so unknown or malformed rows are ignored and no
 //! conversation content is retained. Repeated rows for one assistant message count once.
 
-use crate::ai_drive_plugin::UsageReaders;
-use crate::drive::Usage;
+use crate::readers::UsageReaders;
+use hotsheet_aitools::drive::Usage;
 use hotsheet_ticketing::metrics::ClaudeTokenCategories;
 use hotsheet_ticketing::pricing::Prices;
 use serde_json::Value;

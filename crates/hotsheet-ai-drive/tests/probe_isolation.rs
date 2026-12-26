@@ -1,10 +1,12 @@
-//! HS2-7W3D7V: tests never execute the developer's installed AI tools.
+//! HS2-7W3D7V: tests never execute the developer's installed AI tools. It lives with the
+//! Codex app-server drive, whose model catalog discovery probes (HS2-45SNE9).
 
 #[cfg(unix)]
 #[test]
 fn hs2_7w3d7v_test_discovery_detects_tools_without_executing_them() {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    hotsheet_ai_drive::install();
 
     // `.cargo/config.toml` forces the switch for every process cargo or nextest starts;
     // removing that guard fails here before any tool could run.

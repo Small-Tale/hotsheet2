@@ -7,8 +7,9 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::Result;
-use hotsheet_aitools::ai_drive_plugin::{AiDriveRoute, UsageReaders};
-use hotsheet_aitools::claude_status_line::ClaudeStatusLineReport;
+use hotsheet_ai_drive::UsageReaders;
+use hotsheet_ai_drive::claude_status_line::ClaudeStatusLineReport;
+use hotsheet_aitools::ai_drive_plugin::AiDriveRoute;
 use hotsheet_cli::launched_env;
 use hotsheet_terminals::native_profile::{
     PROFILE_DIRECTORY_ENV, PROFILE_TOKEN_ENV, PROFILE_TOKEN_HEADER,

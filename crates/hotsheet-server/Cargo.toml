@@ -23,6 +23,9 @@ hotsheet-index.workspace = true
 hotsheet-plugin-host.workspace = true
 hotsheet-plugins.workspace = true
 hotsheet-aitools.workspace = true
+# HS2-45SNE9: the tool-specific drives (registered as the native fallback), readers,
+# session push and billing clients, linked from the first-party ai_drive plugin crate.
+hotsheet-ai-drive.workspace = true
 hotsheet-terminals.workspace = true
 hotsheet-process-journal.workspace = true
 hotsheet-tls.workspace = true

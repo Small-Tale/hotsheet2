@@ -1605,6 +1605,10 @@ fn main() -> Result<()> {
     hotsheet_cli::init_logging();
     // HS2-VPZGJK: a Git store bound to an external or Upstash backend claims through it.
     hotsheet_resource_claims::store_claims::install();
+    // HS2-45SNE9: drive Claude-channel and app-server tools in process when no approved
+    // ai_drive package takes the turn (the FDNC72 native fallback), and read their model
+    // catalogs.
+    hotsheet_ai_drive::install();
     // HS2-9TV6A2: this executable implements `merge-driver`; stores it syncs, creates, or
     // links register it as their semantic ticket merge driver.
     if let Ok(program) = std::env::current_exe() {

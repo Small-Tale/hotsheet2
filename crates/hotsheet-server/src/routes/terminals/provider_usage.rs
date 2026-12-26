@@ -8,7 +8,7 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
 };
-use hotsheet_aitools::claude_status_line::ClaudeStatusLineReport;
+use hotsheet_ai_drive::claude_status_line::ClaudeStatusLineReport;
 use hotsheet_sync::LockExt;
 use hotsheet_terminals::native_profile::{NativeProfileLaunch, PROFILE_TOKEN_HEADER};
 use hotsheet_ticketing::provider_usage::session::{SessionUsageObservation, SessionUsageSnapshot};

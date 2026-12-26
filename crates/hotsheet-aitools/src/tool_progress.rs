@@ -71,7 +71,7 @@ fn claude_transition(payload: &Value) -> Option<ToolTransition> {
 }
 
 /// The display name of a Codex tool-like transcript item, or `None` for message items.
-pub(crate) fn codex_tool_name(item: &Value) -> Option<String> {
+pub fn codex_tool_name(item: &Value) -> Option<String> {
     let kind = item.get("type").and_then(Value::as_str)?;
     Some(match kind {
         "commandExecution" => "Shell".to_owned(),

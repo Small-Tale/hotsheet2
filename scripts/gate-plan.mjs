@@ -343,6 +343,7 @@ const GIT_SPAWN_POLICY = 'crates/hotsheet-ticketing/tests/no_bare_git_spawn.rs';
 // fake-agent fixture in the terminals tree.
 const LAUNCHING_RUST_SOURCES = [
   'crates/hotsheet-aitools/src/',
+  'crates/hotsheet-ai-drive/src/',
   'crates/hotsheet-cli/src/',
   'crates/hotsheet-server/src/',
   'crates/hotsheet-terminals/src/',

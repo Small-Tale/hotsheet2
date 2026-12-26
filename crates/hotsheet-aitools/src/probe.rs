@@ -38,7 +38,7 @@ type LeaderHandle = Option<Arc<dyn ProbeLeader>>;
 /// that handle is held and says its leader is unreaped, so the pid cannot have been handed
 /// out again in between; the leader is reaped only through the handle. Lock order: the
 /// in-flight registry, then the handle.
-pub(crate) trait ProbeLeader: Send + Sync {
+pub trait ProbeLeader: Send + Sync {
     /// Run `signal` while holding the handle, if the leader is still unreaped. Whether it ran.
     fn while_unreaped(&self, signal: &mut dyn FnMut()) -> bool;
     /// Wait for the leader through the handle; its status if it can still be read.
@@ -62,14 +62,14 @@ impl ProbeLeader for Mutex<Child> {
 
 /// A probe child to register: its pid, and the handle that owns it when the caller keeps
 /// one that can reap it (see [`ProbeLeader`]).
-pub(crate) struct Leader {
-    pub(crate) pid: u32,
-    pub(crate) handle: Option<Arc<dyn ProbeLeader>>,
+pub struct Leader {
+    pub pid: u32,
+    pub handle: Option<Arc<dyn ProbeLeader>>,
 }
 
 impl Leader {
     /// A leader only this module reaps.
-    pub(crate) fn pid(pid: u32) -> Self {
+    pub fn pid(pid: u32) -> Self {
         Self { pid, handle: None }
     }
 }
@@ -188,7 +188,7 @@ impl ProbeGroup {
     /// its kill snapshot; it can never finish in the gap between the two (HS2-F6S04C).
     /// `leader` names the child, and the handle that owns it when the caller keeps one
     /// that can reap it (HS2-9820JG).
-    pub(crate) fn spawn<T>(
+    pub fn spawn<T>(
         spawn: impl FnOnce() -> std::io::Result<T>,
         leader: impl Fn(&T) -> Leader,
         deadline: Duration,
@@ -220,7 +220,7 @@ impl ProbeGroup {
     }
 
     /// Stops the owned probe and reports whether its leader was reaped.
-    pub(crate) fn cleanup(mut self) -> bool {
+    pub fn cleanup(mut self) -> bool {
         drop(self.disarm.take());
         finish(self.pid, &self.finished, &self.record)
     }
@@ -341,7 +341,7 @@ pub fn probe_workspace() -> std::io::Result<tempfile::TempDir> {
 }
 
 /// The name prefix of every [`probe_workspace`].
-pub(crate) const PROBE_WORKSPACE_PREFIX: &str = "hotsheet-ai-probe-";
+pub const PROBE_WORKSPACE_PREFIX: &str = "hotsheet-ai-probe-";
 
 /// Claude Code's setting for its own scratch root. Without it, Claude makes a per-cwd
 /// tree under its system temp root for every run, and nothing removes it (HS2-Q6MEYE).
@@ -351,7 +351,7 @@ const CLAUDE_SCRATCH_ENV: &str = "CLAUDE_CODE_TMPDIR";
 /// the workspace does (HS2-Q6MEYE). Only a command whose working directory is a
 /// [`probe_workspace`] is changed, and a caller's explicit setting wins. Claude
 /// requires the directory to be private, which a probe workspace already is.
-pub(crate) fn confine_tool_scratch(command: &mut Command) {
+pub fn confine_tool_scratch(command: &mut Command) {
     let Some(directory) = command.get_current_dir().map(std::path::Path::to_path_buf) else {
         return;
     };
@@ -380,7 +380,7 @@ pub fn run_probe_within(command: &mut Command, timeout: Duration) -> Result<Outp
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ProbeFailure {
+pub enum ProbeFailure {
     Stopping,
     Launch(std::io::ErrorKind),
     Wait,
@@ -388,15 +388,12 @@ pub(crate) enum ProbeFailure {
 }
 
 #[derive(Debug)]
-pub(crate) struct ProbeError {
-    pub(crate) failure: ProbeFailure,
-    pub(crate) message: String,
+pub struct ProbeError {
+    pub failure: ProbeFailure,
+    pub message: String,
 }
 
-pub(crate) fn run_probe_typed(
-    command: &mut Command,
-    timeout: Duration,
-) -> Result<Output, ProbeError> {
+pub fn run_probe_typed(command: &mut Command, timeout: Duration) -> Result<Output, ProbeError> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -550,8 +547,10 @@ fn kill_group(pid: u32) {
 
 /// Destructive probe tests need their own process: the stop flag is permanent, and
 /// killing the global in-flight set can otherwise reach another parallel test's child.
-#[cfg(all(test, unix))]
-pub(crate) fn isolated_probe_test(test_name: &str) -> bool {
+/// Public for the plugin crate's probe tests (HS2-45SNE9).
+#[cfg(unix)]
+#[doc(hidden)]
+pub fn isolated_probe_test(test_name: &str) -> bool {
     const ISOLATED: &str = "HOTSHEET_ISOLATED_PROBE_TEST";
     if std::env::var(ISOLATED).ok().as_deref() == Some(test_name) {
         return false;

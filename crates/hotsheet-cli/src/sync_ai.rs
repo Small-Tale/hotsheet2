@@ -207,6 +207,8 @@ pub fn run_repair(
         .filter(|record| record.stall == stall && record.outcome == AiHelpOutcome::Started)
         .and_then(|record| record.tool)
         .ok_or_else(|| format!("{stall} is not this store's started repair session"))?;
+    // HS2-45SNE9: the Claude-channel and app-server transports, for native turns.
+    hotsheet_ai_drive::install();
     let result = hotsheet_aitools::prepare_trigger(
         store,
         &tool,

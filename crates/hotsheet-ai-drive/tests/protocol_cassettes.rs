@@ -4,7 +4,7 @@
 fn recorded_codex_0148_token_usage_matches_the_production_parser() {
     let message: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/codex-0.148-token-usage.json")).unwrap();
-    let usage = hotsheet_aitools::codex_notification_usage(&message).unwrap();
+    let usage = hotsheet_ai_drive::codex_notification_usage(&message).unwrap();
     assert_eq!(
         usage.tokens_in, 1314,
         "input already includes cached tokens"
@@ -18,7 +18,7 @@ fn recorded_codex_0148_token_usage_matches_the_production_parser() {
 fn recorded_claude_21241_result_matches_the_production_parser() {
     let message: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/claude-2.1.241-result.json")).unwrap();
-    let usage = hotsheet_aitools::claude_result_usage(&message).unwrap();
+    let usage = hotsheet_ai_drive::claude_result_usage(&message).unwrap();
     assert_eq!(usage.tokens_in, 960, "base + cache read + cache creation");
     assert_eq!(usage.tokens_out, 55);
     assert_eq!(usage.model, None);
@@ -104,7 +104,7 @@ fn synthetic_claude_subagent_stream_maps_results_and_attributes_sub_agent_work()
         "fixtures/claude-stream-subagent-synthetic.json"
     ))
     .unwrap();
-    let events = hotsheet_aitools::claude_stream_events(&records);
+    let events = hotsheet_ai_drive::claude_stream_events(&records);
 
     let outputs = events
         .iter()
@@ -220,7 +220,7 @@ fn synthetic_claude_subagent_stream_maps_results_and_attributes_sub_agent_work()
 #[test]
 fn recorded_codex_01621_session_queue_matches_the_push_adapter() {
     // HS2-FKM97G: the SessionStart hook's `session_id` is the thread id `codex queue` takes.
-    use hotsheet_aitools::session_push::{codex_error_line, queued_message_id};
+    use hotsheet_ai_drive::session_push::{codex_error_line, queued_message_id};
     let cassette: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/codex-0.162.1-session-queue.json")).unwrap();
     let thread = cassette["session_start_hook_stdin"]["session_id"]
@@ -264,7 +264,7 @@ fn recorded_claude_21302_subagent_stream_maps_results_and_attributes_sub_agent_w
     use hotsheet_aitools::tool_progress::{ToolTransition, tool_transition};
     let records: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("fixtures/claude-2.1.302-stream-subagent.json")).unwrap();
-    let events = hotsheet_aitools::claude_stream_events(&records);
+    let events = hotsheet_ai_drive::claude_stream_events(&records);
 
     let outputs = events
         .iter()
@@ -390,7 +390,7 @@ fn recorded_claude_21302_subagent_stream_maps_results_and_attributes_sub_agent_w
 fn recorded_claude_21302_inbox_lines_match_the_session_push_frame() {
     // HS2-M15CHN: the lines a live 2.1.302 session accepted as a new turn are exactly what the
     // `claude-inbox` session-push adapter writes for the same token, session, and text.
-    use hotsheet_aitools::session_push as push;
+    use hotsheet_ai_drive::session_push as push;
     let cassette: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/claude-2.1.302-inbox-message.json")).unwrap();
     let env = &cassette["session_start_env"];

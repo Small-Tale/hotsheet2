@@ -145,7 +145,7 @@ fn stage_package(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(package.join("bin")).unwrap();
     std::fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../hotsheet-aitools/bundled/ai-drive/manifest.toml"),
+            .join("../hotsheet-ai-drive/bundled/ai-drive/manifest.toml"),
         package.join("manifest.toml"),
     )
     .unwrap();
@@ -511,7 +511,7 @@ fn hs2_mp8zrq_server_driven_codex_approvals_are_answered_over_the_route_back() {
 /// HS2-K6GW4E: the shared synthetic usage fixtures of `hotsheet-aitools`.
 fn usage_fixture(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../hotsheet-aitools/tests/fixtures/usage")
+        .join("../hotsheet-ai-drive/tests/fixtures/usage")
         .join(path)
 }
 

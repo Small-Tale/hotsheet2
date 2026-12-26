@@ -39,7 +39,7 @@ impl Install {
         stage_bin::stage(&real_drive, &program).expect("stage hs-ai-drive");
         fs::copy(
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../hotsheet-aitools/bundled/ai-drive/manifest.toml"),
+                .join("../hotsheet-ai-drive/bundled/ai-drive/manifest.toml"),
             package.join("manifest.toml"),
         )
         .expect("stage manifest");
@@ -265,7 +265,7 @@ fn hs2_k6gw4e_installed_cli_reads_the_status_line_through_the_approved_package()
     let install = Install::new();
     let input = fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../hotsheet-aitools/tests/fixtures/usage/status-line/limits.json"),
+            .join("../hotsheet-ai-drive/tests/fixtures/usage/status-line/limits.json"),
     )
     .expect("status-line fixture");
     let status_line = || {

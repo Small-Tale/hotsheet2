@@ -1,7 +1,7 @@
 //! The **message session** operation (HS2-PEJ962, `docs/13` §13.12): push a prompt or a
 //! UI command into a live AI terminal session through that tool's session-push adapter.
 //!
-//! The per-tool protocol lives behind `hotsheet_aitools::session_push::SessionPush`; this
+//! The per-tool protocol lives behind `hotsheet_ai_drive::session_push::SessionPush`; this
 //! module only keeps the per-terminal adapters, wires a supported tool's launch so its
 //! session is reachable, and maps the operation onto HTTP.
 
@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use hotsheet_aitools::session_push::{
+use hotsheet_ai_drive::session_push::{
     self, PushError, PushLaunch, PushMessage, PushReceipt, SessionPush, UreqHttp,
 };
 use hotsheet_sync::LockExt;
@@ -523,7 +523,7 @@ pub(crate) fn restore_broker_push(
         model: push.model,
         launched_at_ms: push.launched_at_ms,
     };
-    let adapter = hotsheet_aitools::session_push::OpenCodeHttpPush::restored(
+    let adapter = hotsheet_ai_drive::session_push::OpenCodeHttpPush::restored(
         launch,
         push.session_id,
         Arc::new(UreqHttp::default()),

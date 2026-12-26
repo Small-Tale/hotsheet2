@@ -12,7 +12,7 @@ use crate::{AppState, terminal_names};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use hotsheet_aitools::session_push::PushMessage;
+use hotsheet_ai_drive::session_push::PushMessage;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::Settings;
 use serde::{Deserialize, Serialize};
@@ -242,7 +242,7 @@ pub(crate) async fn answer_terminal_question(
     Path(id): Path<String>,
     Json(body): Json<TerminalQuestionAnswerReq>,
 ) -> Result<StatusCode, ApiError> {
-    use hotsheet_aitools::session_push::PushError;
+    use hotsheet_ai_drive::session_push::PushError;
     // HS2-D0QTGB: a Codex answer still has to be queued to its session after the lock is gone.
     let Some((text, identity)) = record_question_answer(&state, &id, body)? else {
         return Ok(StatusCode::NO_CONTENT);
@@ -470,7 +470,7 @@ fn codex_answer_text(
         (title, answer.as_str())
     });
     if current.structured_codex_reply
-        && let Some(reply) = hotsheet_aitools::session_push::codex_question_reply(
+        && let Some(reply) = hotsheet_ai_drive::session_push::codex_question_reply(
             &current.tool_use_id,
             replies.clone(),
         )
@@ -492,7 +492,7 @@ pub(crate) fn record_codex_question(
     id: &str,
     session_id: &str,
     codex_home: Option<&std::path::Path>,
-    asked: hotsheet_aitools::codex_rollout_watch::AskedQuestion,
+    asked: hotsheet_ai_drive::codex_rollout_watch::AskedQuestion,
 ) {
     let Ok(at) = asked.at.to_offset(time::UtcOffset::UTC).format(&Rfc3339) else {
         return;
@@ -2247,8 +2247,8 @@ pub(crate) async fn revoke_permission_rule(
 mod codex_question_tests {
     //! HS2-D0QTGB: Codex questions read from a rollout, answered in the app or the terminal.
     use super::*;
-    use hotsheet_aitools::codex_rollout_watch::{AskedPrompt, AskedQuestion};
-    use hotsheet_aitools::session_push::{PushError, PushMessage, PushReceipt, SessionPush};
+    use hotsheet_ai_drive::codex_rollout_watch::{AskedPrompt, AskedQuestion};
+    use hotsheet_ai_drive::session_push::{PushError, PushMessage, PushReceipt, SessionPush};
     use std::sync::{Arc, Mutex};
 
     struct FakePush {

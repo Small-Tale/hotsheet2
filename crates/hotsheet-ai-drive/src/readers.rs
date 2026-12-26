@@ -17,11 +17,11 @@ use hotsheet_plugin_protocol::ai_drive::method;
 use hotsheet_plugin_protocol::v1;
 use time::OffsetDateTime;
 
-use super::AiDriveRoute;
-use super::reader_wire as wire;
 use crate::claude_status_line::{ClaudeStatusLineReport, parse_status_line};
 use crate::claude_transcript_usage::{TranscriptRead, read_transcript_rows, subagent_transcripts};
 use crate::codex_rollout_watch::{RolloutRead, RolloutState, read_rollout_signals};
+use crate::reader_wire as wire;
+use hotsheet_aitools::ai_drive_plugin::AiDriveRoute;
 
 /// The readers a follow uses: in process, or the approved `ai-drive` plugin.
 #[derive(Clone, Default)]

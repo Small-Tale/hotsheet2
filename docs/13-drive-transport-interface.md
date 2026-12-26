@@ -564,7 +564,7 @@ point, and only Hot Sheet-owned `stream-json` processes could be messaged.
 ### OpenCode v1 (`opencode-http`)
 
 Pinned against opencode 1.17.18 by a spike (TUI under a PTY) and a live Hot Sheet run; the
-sanitized capture is `crates/hotsheet-aitools/tests/fixtures/opencode-1.17.18-session-push.json`.
+sanitized capture is `crates/hotsheet-ai-drive/tests/fixtures/opencode-1.17.18-session-push.json`.
 
 - The TUI is a client of its own HTTP server. Launched with `--port <p>` and
   `OPENCODE_SERVER_PASSWORD`, it serves `127.0.0.1:<p>` behind HTTP Basic auth (user
@@ -613,7 +613,7 @@ does not block prompt delivery. The v1 adapter and its protocol remain for v1 in
 ### Codex (`codex-queue`, a reported mechanism)
 
 Pinned against codex 0.162.1 by a live TUI spike and a live Hot Sheet run; the sanitized
-capture is `crates/hotsheet-aitools/tests/fixtures/codex-0.162.1-session-queue.json`.
+capture is `crates/hotsheet-ai-drive/tests/fixtures/codex-0.162.1-session-queue.json`.
 
 - **Address.** A fresh Hot Sheet-owned TUI gets a one-shot PTY bootstrap adapter. The Codex
   `SessionStart` hook then reports `session_id`, which is the thread id, and
@@ -651,7 +651,7 @@ capture is `crates/hotsheet-aitools/tests/fixtures/codex-0.162.1-session-queue.j
 Pinned against Claude Code 2.1.302 by a PTY spike and a live Hot Sheet run. In that run a
 temp-store `hotsheet-server` launched interactive `claude` in a terminal; its `SessionStart`
 hook reported the inbox, and the posted message started a turn that the session answered. The
-sanitized capture is `crates/hotsheet-aitools/tests/fixtures/claude-2.1.302-inbox-message.json`.
+sanitized capture is `crates/hotsheet-ai-drive/tests/fixtures/claude-2.1.302-inbox-message.json`.
 
 - **Address.** Claude Code 2.1.224+ binds a per-session Unix socket for
   [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging). It

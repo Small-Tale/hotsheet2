@@ -178,6 +178,10 @@ async fn main() -> Result<()> {
         return opencode_v2_terminal::run(std::env::args_os().skip(2));
     }
     let cli = Cli::parse();
+    // HS2-45SNE9: drive Claude-channel and app-server tools in process when no approved
+    // ai_drive package takes the turn (the FDNC72 native fallback), and read their model
+    // catalogs.
+    hotsheet_ai_drive::install();
     // HS2-9TV6A2: hosted stores register the installed `hotsheet-cli merge-driver` as their
     // semantic ticket merge driver before any sync integrates.
     if let Ok(program) = hotsheet_aitools::launch_safety::hotsheet_cli() {

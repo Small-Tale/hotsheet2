@@ -1,0 +1,61 @@
+[package]
+name = "hotsheet-ai-drive"
+description = "Hot Sheet 2 first-party ai_drive plugin: the Claude and Codex drives, their usage readers, session push and provider billing clients (HS2-45SNE9)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+# HS2-R8S894: integration-test dependents use the same in-memory vault as unit tests.
+test-permission-vault = ["hotsheet-aitools/test-permission-vault"]
+
+[[bin]]
+# HS2-8Q4K4S: the first-party ai_drive plugin executable (docs/38 §38.9).
+name = "hs-ai-drive"
+path = "src/bin/hs-ai-drive.rs"
+
+[dependencies]
+# HS2-45SNE9: the generic host interface this crate's transports register with.
+hotsheet-aitools.workspace = true
+hotsheet-sync.workspace = true
+hotsheet-plugin-protocol.workspace = true
+hotsheet-plugin-host.workspace = true
+hotsheet-process-journal.workspace = true
+hotsheet-plugins.workspace = true
+hotsheet-ticketing.workspace = true
+hotsheet-http.workspace = true
+hotsheet-jobs.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2.workspace = true
+# Billing share links use random tokens.
+getrandom.workspace = true
+# The isolated CODEX_HOME is a throwaway directory at runtime, not just in tests.
+tempfile.workspace = true
+# The isolated CODEX_HOME's `config.toml` (MCP-free) for a driven codex.
+toml.workspace = true
+# The shared-daemon transport (UdsWsTransport): the codex app-server control socket
+# speaks a plain WebSocket carrying text-frame JSON-RPC, so we frame over a Unix socket.
+tokio = { workspace = true, features = ["time"] }
+libc.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+# Session push (HS2-PEJ962): loopback HTTP calls into a launched tool's own session API.
+tracing.workspace = true
+ureq.workspace = true
+url.workspace = true
+base64.workspace = true
+# The Codex rollout watch (HS2-CYHAWB) compares RFC 3339 record times.
+time.workspace = true
+
+[dev-dependencies]
+hotsheet-tls.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

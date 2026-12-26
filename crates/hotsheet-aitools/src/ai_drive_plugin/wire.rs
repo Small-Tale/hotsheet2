@@ -14,7 +14,7 @@ use crate::live::{LiveError, LiveTrigger, TurnDone};
 use crate::registry::Role;
 
 /// The `[drive]` fields a turn uses, as the host sends them.
-pub(crate) fn declaration(tool: &str, spec: &DriveSpec) -> v1::AiDriveDeclaration {
+pub fn declaration(tool: &str, spec: &DriveSpec) -> v1::AiDriveDeclaration {
     v1::AiDriveDeclaration {
         tool_id: tool.to_string(),
         transport: spec.transport.clone(),
@@ -31,7 +31,7 @@ pub(crate) fn declaration(tool: &str, spec: &DriveSpec) -> v1::AiDriveDeclaratio
 
 /// The declaration back as the loader's own `[drive]` type, with every other field at its
 /// manifest default.
-pub(crate) fn drive_spec(declaration: &v1::AiDriveDeclaration) -> Result<DriveSpec, String> {
+pub fn drive_spec(declaration: &v1::AiDriveDeclaration) -> Result<DriveSpec, String> {
     serde_json::from_value(serde_json::json!({
         "transport": declaration.transport,
         "program": declaration.program,
@@ -46,7 +46,7 @@ pub(crate) fn drive_spec(declaration: &v1::AiDriveDeclaration) -> Result<DriveSp
     .map_err(|error| format!("invalid drive declaration: {error}"))
 }
 
-pub(crate) fn transport_name(transport: Transport) -> &'static str {
+pub fn transport_name(transport: Transport) -> &'static str {
     match transport {
         Transport::ClaudeChannel => "claude_channel",
         Transport::Spawn => "spawn",
@@ -56,7 +56,7 @@ pub(crate) fn transport_name(transport: Transport) -> &'static str {
     }
 }
 
-pub(crate) fn parse_transport(name: &str) -> Option<Transport> {
+pub fn parse_transport(name: &str) -> Option<Transport> {
     [
         Transport::ClaudeChannel,
         Transport::Spawn,
@@ -94,7 +94,7 @@ fn env_pairs(pairs: &[(String, String)]) -> Vec<v1::AiDriveEnv> {
 
 /// The host's launch inputs for one turn. `inherited_env` is what a tool launched by the
 /// host itself would inherit.
-pub(crate) fn run_request(
+pub fn run_request(
     declaration: v1::AiDriveDeclaration,
     t: &LiveTrigger,
     inherited_env: &[(String, String)],
@@ -137,7 +137,7 @@ pub(crate) fn run_request(
 
 /// A pending approval of the plugin's turn as a stream item (HS2-MP8ZRQ). Only what is
 /// asked crosses: the host scopes it to its own project and connection.
-pub(crate) fn permission_request_item(request: &crate::permission::Request) -> v1::AiDriveRunItem {
+pub fn permission_request_item(request: &crate::permission::Request) -> v1::AiDriveRunItem {
     v1::AiDriveRunItem {
         event: Some(Event::PermissionRequest(v1::AiDrivePermissionRequest {
             request_id: request.id,
@@ -149,7 +149,7 @@ pub(crate) fn permission_request_item(request: &crate::permission::Request) -> v
 }
 
 /// A withdrawn approval of the plugin's turn as a stream item (HS2-MP8ZRQ).
-pub(crate) fn permission_withdrawn_item(request_id: u64) -> v1::AiDriveRunItem {
+pub fn permission_withdrawn_item(request_id: u64) -> v1::AiDriveRunItem {
     v1::AiDriveRunItem {
         event: Some(Event::PermissionWithdrawn(v1::AiDrivePermissionWithdrawn {
             request_id,
@@ -160,7 +160,7 @@ pub(crate) fn permission_withdrawn_item(request_id: u64) -> v1::AiDriveRunItem {
 const ALLOW: &str = "allow";
 const DENY: &str = "deny";
 
-pub(crate) fn decision_name(decision: crate::permission::Decision) -> &'static str {
+pub fn decision_name(decision: crate::permission::Decision) -> &'static str {
     match decision {
         crate::permission::Decision::Allow => ALLOW,
         crate::permission::Decision::Deny => DENY,
@@ -169,7 +169,7 @@ pub(crate) fn decision_name(decision: crate::permission::Decision) -> &'static s
 
 /// A decision's wire name back. Anything but `allow` denies, so a malformed answer never
 /// grants.
-pub(crate) fn parse_decision(name: &str) -> crate::permission::Decision {
+pub fn parse_decision(name: &str) -> crate::permission::Decision {
     if name == ALLOW {
         crate::permission::Decision::Allow
     } else {
@@ -181,7 +181,7 @@ pub(crate) fn parse_decision(name: &str) -> crate::permission::Decision {
 /// with each explicit pair applied after it; an inherited variable that a pair also names
 /// is left out, so a lookup of the first pair by name finds the explicit value, as it does
 /// in the host.
-pub(crate) fn live_trigger(request: &v1::AiDriveRunRequest) -> Result<LiveTrigger, String> {
+pub fn live_trigger(request: &v1::AiDriveRunRequest) -> Result<LiveTrigger, String> {
     let role =
         parse_role(&request.role).ok_or_else(|| format!("unknown role {:?}", request.role))?;
     let explicit: std::collections::HashSet<&str> =
@@ -262,7 +262,7 @@ fn usage_from(usage: v1::AiDriveUsage) -> Usage {
 }
 
 /// A streamed event, or `None` for [`TurnEvent::Done`], which travels in `finished`.
-pub(crate) fn event_item(event: &TurnEvent) -> Option<v1::AiDriveRunItem> {
+pub fn event_item(event: &TurnEvent) -> Option<v1::AiDriveRunItem> {
     let event = match event {
         TurnEvent::Output(text) => Event::Output(text.clone()),
         TurnEvent::PermissionAsked(request) => Event::PermissionAsked(v1::AiDrivePermissionAsked {
@@ -282,7 +282,7 @@ pub(crate) fn event_item(event: &TurnEvent) -> Option<v1::AiDriveRunItem> {
 }
 
 /// A streamed non-terminal event back as the host's [`TurnEvent`].
-pub(crate) fn turn_event(event: Event) -> Option<TurnEvent> {
+pub fn turn_event(event: Event) -> Option<TurnEvent> {
     Some(match event {
         Event::Output(text) => TurnEvent::Output(text),
         Event::PermissionAsked(request) => TurnEvent::PermissionAsked(PermReq {
@@ -328,7 +328,7 @@ fn done_message(reason: &DoneReason) -> v1::AiDriveDone {
 }
 
 /// The plugin's outcome. A missing reason is a protocol fault, reported as a failure.
-pub(crate) fn done_reason(done: Option<v1::AiDriveDone>) -> DoneReason {
+pub fn done_reason(done: Option<v1::AiDriveDone>) -> DoneReason {
     match done.and_then(|done| done.reason) {
         Some(Reason::Completed(_)) => DoneReason::Completed,
         Some(Reason::Interrupted(_)) => DoneReason::Interrupted,
@@ -344,7 +344,7 @@ pub(crate) fn done_reason(done: Option<v1::AiDriveDone>) -> DoneReason {
     }
 }
 
-pub(crate) fn finished_item(done: &TurnDone) -> v1::AiDriveRunItem {
+pub fn finished_item(done: &TurnDone) -> v1::AiDriveRunItem {
     v1::AiDriveRunItem {
         event: Some(Event::Finished(v1::AiDriveTurnFinished {
             done: Some(done_message(&done.reason)),
@@ -354,7 +354,7 @@ pub(crate) fn finished_item(done: &TurnDone) -> v1::AiDriveRunItem {
     }
 }
 
-pub(crate) fn turn_done(finished: v1::AiDriveTurnFinished) -> TurnDone {
+pub fn turn_done(finished: v1::AiDriveTurnFinished) -> TurnDone {
     TurnDone {
         reason: done_reason(finished.done),
         session_id: finished.session_id,
@@ -390,11 +390,11 @@ const IO_KINDS: &[std::io::ErrorKind] = &[
     std::io::ErrorKind::InvalidFilename,
 ];
 
-pub(crate) fn io_kind_name(kind: std::io::ErrorKind) -> String {
+pub fn io_kind_name(kind: std::io::ErrorKind) -> String {
     format!("{kind:?}")
 }
 
-pub(crate) fn io_error(kind: &str, message: String) -> std::io::Error {
+pub fn io_error(kind: &str, message: String) -> std::io::Error {
     let kind = IO_KINDS
         .iter()
         .copied()
@@ -405,7 +405,7 @@ pub(crate) fn io_error(kind: &str, message: String) -> std::io::Error {
 
 /// A failed launch as a stream item. `registered` says whether the turn's connection was
 /// registered before it failed, as a drive refusal after registration leaves it.
-pub(crate) fn failure_item(error: &LiveError, registered: bool) -> v1::AiDriveRunItem {
+pub fn failure_item(error: &LiveError, registered: bool) -> v1::AiDriveRunItem {
     let failure =
         |kind: &str, program: &str, message: String, io_kind: String| v1::AiDriveRunFailure {
             kind: kind.to_string(),
@@ -447,7 +447,7 @@ pub(crate) fn failure_item(error: &LiveError, registered: bool) -> v1::AiDriveRu
 }
 
 /// The plugin's launch failure back as the host's [`LiveError`].
-pub(crate) fn live_error(failure: v1::AiDriveRunFailure) -> LiveError {
+pub fn live_error(failure: v1::AiDriveRunFailure) -> LiveError {
     let v1::AiDriveRunFailure {
         kind,
         program,

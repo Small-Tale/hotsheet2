@@ -3,7 +3,7 @@ use crate::provider_usage::{snapshot, unavailable_codex};
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{Request, StatusCode};
-use hotsheet_aitools::codex::CodexAllowanceReading;
+use hotsheet_ai_drive::codex::CodexAllowanceReading;
 use hotsheet_ticketing::provider_usage::{AllowanceBucket, AllowanceWindow, ProviderUsageSnapshot};
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 use http_body_util::BodyExt;
@@ -175,7 +175,7 @@ async fn read_host(state: &AppState) -> ProviderUsageSnapshot {
 #[cfg(unix)]
 mod daemon {
     use super::*;
-    use hotsheet_aitools::codex::{CodexAppServer, UdsWsTransport};
+    use hotsheet_ai_drive::codex::{CodexAppServer, UdsWsTransport};
     use serde_json::{Value, json};
     use std::os::unix::net::UnixListener;
     use std::path::{Path, PathBuf};

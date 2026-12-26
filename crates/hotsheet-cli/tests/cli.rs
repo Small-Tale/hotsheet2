@@ -110,12 +110,12 @@ fn hs2_f1qj03_note_doctor_reads_real_store_and_filters_notes() {
 #[test]
 fn hs2_2knvv0_mcp_child_cli_registers_only_in_its_pinned_home() {
     let root = tempfile::tempdir().unwrap();
-    let source_codex_home = root.path().join("codex-source");
+    let source_tool_home = root.path().join("codex-source");
     let isolated_home = root.path().join("isolated-hotsheet-home");
     let default_home = root.path().join("different-user-home");
     let project = root.path().join("project");
     let store_path = root.path().join("project.hs2");
-    std::fs::create_dir_all(&source_codex_home).unwrap();
+    std::fs::create_dir_all(&source_tool_home).unwrap();
     std::fs::create_dir_all(&default_home).unwrap();
     std::fs::create_dir_all(&project).unwrap();
     hotsheet_ticketing::FsStore::init_git(
@@ -124,8 +124,8 @@ fn hs2_2knvv0_mcp_child_cli_registers_only_in_its_pinned_home() {
     )
     .unwrap();
 
-    let codex_home = hotsheet_aitools::launch_safety::IsolatedCodexHome::create(
-        &source_codex_home,
+    let codex_home = hotsheet_ai_drive::codex_home::IsolatedCodexHome::create(
+        &source_tool_home,
         "hotsheet",
         "hotsheet-mcp",
         &[],

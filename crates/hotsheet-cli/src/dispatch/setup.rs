@@ -708,6 +708,7 @@ pub(crate) fn cmd_trigger(store_path: &Path, args: TriggerArgs) -> Result<()> {
         shared_daemon,
     } = args;
     use hotsheet_aitools::{ConnectionRegistry, DoneReason, prepare_trigger};
+    hotsheet_ai_drive::install();
 
     let (tool, safe) = match tool {
         Some(tool) => {
@@ -785,6 +786,7 @@ pub(crate) fn cmd_work(store_path: &Path, args: WorkArgs) -> Result<()> {
         shared_daemon,
     } = args;
     use hotsheet_aitools::{ConnectionRegistry, DoneReason, prepare_trigger};
+    hotsheet_ai_drive::install();
     use hotsheet_cli::workloop::{Stall, queue_signature};
 
     let store = FsStore::open(store_path)?;
@@ -2794,7 +2796,7 @@ pub(crate) fn connection_body(
         if let Some(token) = env("CLAUDE_CODE_MESSAGING_TOKEN").filter(|token| !token.is_empty()) {
             body["messaging_token"] = token.into();
         }
-        if let Some(version) = hotsheet_aitools::session_push::claude_version_from_env(
+        if let Some(version) = hotsheet_ai_drive::session_push::claude_version_from_env(
             env("AI_AGENT").as_deref(),
             env("CLAUDE_CODE_EXECPATH").as_deref(),
         ) {

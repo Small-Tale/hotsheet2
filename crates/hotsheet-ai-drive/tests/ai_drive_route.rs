@@ -198,6 +198,7 @@ fn claude_script(world: &World) -> String {
 
 #[test]
 fn hs2_fdnc72_a_claude_channel_turn_routes_only_through_an_approved_package() {
+    hotsheet_ai_drive::install();
     for wire in [Wire::Json, Wire::Protobuf] {
         let world = World::new();
         let script = claude_script(&world);
@@ -252,6 +253,7 @@ fn hs2_fdnc72_a_claude_channel_turn_routes_only_through_an_approved_package() {
 
 #[test]
 fn hs2_fdnc72_a_changed_missing_or_unanswering_package_keeps_the_native_drive() {
+    hotsheet_ai_drive::install();
     let world = World::new();
     let script = claude_script(&world);
     let native = turn(&world.trigger("fakeclaude", &script, None), None);
@@ -293,6 +295,7 @@ fn hs2_fdnc72_a_changed_missing_or_unanswering_package_keeps_the_native_drive() 
 /// decided by the trigger's permission bridge on both paths.
 #[test]
 fn hs2_mp8zrq_a_codex_turn_and_its_approval_route_only_through_an_approved_package() {
+    hotsheet_ai_drive::install();
     use hotsheet_aitools::{PermissionDecision, PermissionScope, SharedPermissionBridge};
     use std::sync::Arc;
 
@@ -325,7 +328,7 @@ fn hs2_mp8zrq_a_codex_turn_and_its_approval_route_only_through_an_approved_packa
                     )],
                     permission_mode: Some("on-request".into()),
                     journal_home: Some(world.home.clone()),
-                    source_codex_home: Some(codex_source.clone()),
+                    source_tool_home: Some(codex_source.clone()),
                     plugin_dirs: Some(vec![world.plugins.clone()]),
                     ai_drive: route,
                     ..TriggerOptions::default()

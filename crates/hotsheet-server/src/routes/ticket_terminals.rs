@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use axum::Json;
 use axum::extract::{Path, State};
 use futures_util::future::BoxFuture;
-use hotsheet_aitools::session_push::{PushError, PushMessage};
+use hotsheet_ai_drive::session_push::{PushError, PushMessage};
 use hotsheet_model::Ulid;
 use hotsheet_orchestration::plugin_role_paths;
 use hotsheet_sync::LockExt;

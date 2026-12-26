@@ -17,7 +17,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use hotsheet_aitools::session_push::PushMessage;
+use hotsheet_ai_drive::session_push::PushMessage;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::FsStore;
 use hotsheet_ticketing::claim_gate::{
@@ -422,7 +422,7 @@ mod tests {
         confirmed: bool,
     }
 
-    impl hotsheet_aitools::session_push::SessionPush for RecordingPush {
+    impl hotsheet_ai_drive::session_push::SessionPush for RecordingPush {
         fn mechanism(&self) -> &'static str {
             "codex-queue"
         }
@@ -433,13 +433,13 @@ mod tests {
             &self,
             message: &PushMessage,
         ) -> Result<
-            hotsheet_aitools::session_push::PushReceipt,
-            hotsheet_aitools::session_push::PushError,
+            hotsheet_ai_drive::session_push::PushReceipt,
+            hotsheet_ai_drive::session_push::PushError,
         > {
             if let PushMessage::Prompt { text, .. } = message {
                 self.sent.lock().unwrap().push(text.clone());
             }
-            Ok(hotsheet_aitools::session_push::PushReceipt {
+            Ok(hotsheet_ai_drive::session_push::PushReceipt {
                 mechanism: "codex-queue",
                 session_id: None,
                 confirmed: self.confirmed,

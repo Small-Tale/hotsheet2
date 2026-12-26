@@ -588,11 +588,12 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
     request, together with the launch inputs and the environment a host-launched tool
     would inherit. `AiDriveRunRequest` and `AiDriveEnv` never print values in debug
     output.
-  - **Plugin side.** `hs-ai-drive` (in `hotsheet-aitools`) serves the built-in
-    transports.
+  - **Plugin side.** `hs-ai-drive` serves the built-in transports. Since HS2-45SNE9 it is
+    built from the first-party crate `hotsheet-ai-drive`, together with the Claude and
+    Codex drive code.
   - **Host side.** `hotsheet_aitools::ai_drive_plugin::run_plugin_trigger` drives it.
     Conformance against `hs-fake-agent` (spawn and scripted Claude stream-json) runs
-    over both transports in `crates/hotsheet-aitools/tests/ai_drive_plugin.rs`.
+    over both transports in `crates/hotsheet-ai-drive/tests/ai_drive_plugin.rs`.
   - **Route activation (HS2-FDNC72).** The first-party package `ai-drive` ships beside
     the ticket sources: `share/hotsheet2/ai-drives/ai-drive/` in a headless prefix and
     `ai-drives/ai-drive/` among the desktop resources. Discovery grants no consent.
@@ -685,6 +686,14 @@ Shared machinery also stays in the host:
 | `hotsheet-plugin-conformance`                         | per-capability conformance suites                                                                                                |
 | `plugins/<id>/` crates (e.g. `plugins/github-source`) | first-party plugin executables, built and shipped beside the CLI and server                                                      |
 
+**Path of first-party plugin crates (HS2-45SNE9).** The first-party `ai_drive` crate is
+`crates/hotsheet-ai-drive`, not `plugins/ai-drive`. The workspace tooling maps Rust crates
+under `crates/`: release versioning (`scripts/release-version.mjs`), the local gate planner
+and the source policies. `plugins/` holds the declarative AI-tool manifests that
+`hotsheet-plugins` embeds. The crate builds `hs-ai-drive` and holds
+`bundled/ai-drive/manifest.toml`. The host binaries link it for the native fallback, and
+the HS2-WXBD02 policy keeps `hotsheet-aitools` free of it.
+
 During extraction (HS2-5P32MR), `hotsheet-extsync` builds the three first-party
 ticket-source binaries and holds the matching `bundled/<id>/manifest.toml` files.
 Desktop preparation stages them under the app resource directory at
@@ -698,14 +707,14 @@ To assemble the standalone artifact from a matching release build, run these fro
 the checkout root. The staging directory must be new and its parent must exist.
 
 ```sh
-cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-aitools --bins
+cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-ai-drive --bins
 node scripts/stage-headless.mjs target/release /path/to/new-install-prefix
 ```
 
 The relocatable prefix contains `bin/hotsheet-cli`, `bin/hotsheet-server`, and
 `share/hotsheet2/ticket-sources/<id>/` with each plugin's manifest and executable.
 It also contains `share/hotsheet2/ai-drives/ai-drive/`, the packaged `ai_drive`
-plugin (§38.9, HS2-FDNC72), which needs `-p hotsheet-aitools` in the build above.
+plugin (§38.9, HS2-FDNC72), which needs `-p hotsheet-ai-drive` in the build above.
 The server finds that resource tree from the real path to its executable. To verify
 a staged provider explicitly, run `hotsheet-cli plugin install <provider-directory>`
 and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installation

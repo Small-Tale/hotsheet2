@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use hotsheet_aitools::codex::{CodexAccountReadings, CodexAppServer};
+use hotsheet_ai_drive::codex::{CodexAccountReadings, CodexAppServer};
 use hotsheet_jobs::watch::{BackgroundWatcher, RecursiveMode};
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;

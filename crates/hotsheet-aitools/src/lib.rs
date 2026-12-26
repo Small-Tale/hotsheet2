@@ -4,34 +4,23 @@
 //! I/O (via injected ports), starting with the **drive/transport** interface
 //! (`docs/13`).
 //!
-//! v1 (HS2-106): the [`Drive`] trait + the [`SpawnDrive`] shape (Codex `exec`), over an
-//! injected [`ProcessSpawner`] so it is fully testable against a fake. The
-//! persistent-channel (Claude) drive, permission bridge, connection registry, and the
-//! async `TurnEvent` stream land next.
+//! It builds the generic drive shapes: [`SpawnDrive`] (spawn per turn) and [`AcpDrive`]
+//! (the open Agent Client Protocol), over injected ports so they test against fakes. A
+//! transport only one tool speaks, and that tool's readers, session push and billing
+//! clients, live in the first-party `hotsheet-ai-drive` crate, which registers its
+//! transports through [`tool_transport`] (HS2-45SNE9). This crate names no tool or
+//! provider (HS2-WXBD02, pinned by `tests/host_boundary.rs`).
 
 pub mod acp;
 pub mod ai_drive_plugin;
-pub mod anthropic_billing;
 pub mod api_throughput;
-pub mod appserver;
-pub mod billing_share;
 pub mod catalog_diagnostics;
-pub mod claude;
-pub mod claude_status_line;
-pub mod claude_transcript_usage;
-pub mod codex;
-pub mod codex_rollout_watch;
 pub mod drive;
-/// HS2-JP9ZBH (HS2-9GGNQQ): the FSEvents round-trip pre-flight of the real-stream smoke test.
-#[cfg(test)]
-#[path = "../../test-support/fsevents_preflight.rs"]
-mod fsevents_preflight;
 pub mod host;
 pub mod launch_safety;
 pub mod launched_env;
 pub mod live;
 pub mod model_catalog;
-pub mod openai_billing;
 pub mod permission;
 pub mod permission_pattern;
 pub mod permission_suggestions;
@@ -53,32 +42,26 @@ pub fn enable_test_permission_vault() {
 }
 pub mod ports;
 pub mod probe;
-mod procio;
+/// Process I/O shared with the first-party plugin crates' transports (HS2-45SNE9).
+#[doc(hidden)]
+pub mod procio;
 pub mod provider_usage;
 pub mod registry;
 pub mod safe_trigger;
-pub mod session_push;
 pub mod spawn;
 pub mod structured_failure;
 pub mod system;
-mod temporary;
+#[doc(hidden)]
+pub mod temporary;
 pub mod tool_progress;
+pub mod tool_transport;
 pub mod usage_resets;
+/// The macOS vnode watch a plugin crate's file follows wake on (HS2-45SNE9).
 #[cfg(target_os = "macos")]
-mod vnode_watch;
+#[doc(hidden)]
+pub mod vnode_watch;
 
 pub use acp::{AcpDrive, AcpSession, AcpStdio, usage as acp_usage, validate_opencode_transcript};
-pub use appserver::AppServerDrive;
-pub use claude::{
-    ChannelTiming, ClaudeChannel, ClaudeChannelDrive, ClaudeStreamSpawnOptions,
-    ClaudeStreamTransport, claude_result_usage, claude_stream_events,
-};
-pub use codex::{
-    CodexAppServer, CodexDaemonService, PermissionPolicy, ProxyTransport, StdioTransport,
-    UdsWsTransport, codex_control_socket_path, ensure_codex_daemon, ensure_codex_daemon_in,
-    ensure_codex_daemon_launched, notification_usage as codex_notification_usage,
-    stop_codex_daemon_in, turn_usage as codex_turn_usage,
-};
 pub use drive::{
     BackingService, ClaudeChannelClient, ConversationContext, DoneReason, Drive, DriveCtx,
     DriveError, DriveInfo, PermReq, Target, Transport, TurnControl, TurnEvent, TurnHandle, Usage,
@@ -95,11 +78,11 @@ pub use model_catalog::{
 pub use permission::{
     DEFAULT_PERMISSION_TIMEOUT, Decision as PermissionDecision, ORCHESTRATOR_TOOL, OrchestratorAsk,
     OrchestratorRule, Outcome as PermissionOutcome, PermissionAsk, PermissionBridge,
-    Request as PermissionRequest, Resolved as PermissionResolved, Rule as PermissionRule,
-    RuleInfo as PermissionRuleInfo, SETUP_REFRESH_TOOL, Scope as PermissionScope, SetupRefreshAsk,
-    SharedPermissionBridge, StoredRule as StoredPermissionRule,
-    action_key_for as permission_action_key_for, append_rule as append_permission_rule,
-    count_legacy_rules as count_legacy_permission_rules,
+    PermissionPolicy, Request as PermissionRequest, Resolved as PermissionResolved,
+    Rule as PermissionRule, RuleInfo as PermissionRuleInfo, SETUP_REFRESH_TOOL,
+    Scope as PermissionScope, SetupRefreshAsk, SharedPermissionBridge,
+    StoredRule as StoredPermissionRule, action_key_for as permission_action_key_for,
+    append_rule as append_permission_rule, count_legacy_rules as count_legacy_permission_rules,
     discard_legacy_rules as discard_legacy_permission_rules,
     ensure_rules_file as ensure_permission_rules_file,
     load_existing_rules_with_key as load_existing_permission_rules_with_key,

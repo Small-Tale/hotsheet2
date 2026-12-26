@@ -30,6 +30,25 @@ use crate::permission_pattern::{PatternKind, PatternSpec};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+/// How a driven tool's approval request is decided, for app-server and ACP turns
+/// (`docs/05` §5.7, HS2-0QGW07 → HS2-Q1F6HV, moved here by HS2-45SNE9): the shared [`SharedPermissionBridge`] answers from its allow-rules; anything it can't
+/// auto-resolve **blocks the turn** for a human answering over the server's route-back
+/// (`POST /permissions/{id}`), up to `timeout`, then falls back to `default` (typically
+/// `Deny`) so an unattended run can't hang.
+#[derive(Clone)]
+pub struct PermissionPolicy {
+    pub bridge: std::sync::Arc<SharedPermissionBridge>,
+    /// Stable project identity used to isolate remembered rules.
+    pub project: String,
+    /// The live connection id attributed on requests (so a client shows which running tool
+    /// is asking).
+    pub connection: String,
+    /// The safe fallback applied when no human answers within `timeout`.
+    pub default: Decision,
+    /// How long to block for a human before falling back to `default`.
+    pub timeout: Duration,
+}
+
 const LEGACY_FINGERPRINT_PREFIX: &str = "sha256:v1:";
 const ACTION_FINGERPRINT_PREFIX: &str = "hmac-sha256:v2:";
 pub type ActionKey = [u8; 32];

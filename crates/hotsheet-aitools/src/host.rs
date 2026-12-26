@@ -8,15 +8,14 @@
 use hotsheet_plugins::{DriveSpec, Plugin};
 
 use crate::acp::AcpDrive;
-use crate::appserver::AppServerDrive;
-use crate::claude::ClaudeChannelDrive;
 use crate::drive::{Drive, DriveCtx, DriveError, Target, TurnHandle};
 use crate::model_catalog::CommandModelCatalog;
 use crate::registry::{Connection, ConnectionRegistry, Role};
 use crate::spawn::{ContentMode, SpawnConfig, SpawnDrive};
 
 /// Build a [`Drive`] from a plugin's `[drive]` declaration, or `None` if the plugin
-/// isn't drivable (no `[drive]`) or declares a transport not built yet.
+/// isn't drivable (no `[drive]`) or declares a transport that is neither built into the host
+/// nor registered ([`crate::tool_transport`]).
 pub fn drive_for(plugin: &Plugin) -> Option<Box<dyn Drive>> {
     drive_for_spec(plugin.manifest.drive.as_ref()?)
 }
@@ -25,13 +24,6 @@ pub fn drive_for(plugin: &Plugin) -> Option<Box<dyn Drive>> {
 /// from the host instead of the whole AI-tool plugin (HS2-8Q4K4S).
 pub fn drive_for_spec(spec: &DriveSpec) -> Option<Box<dyn Drive>> {
     match spec.transport.as_str() {
-        // Persistent daemon — a turn on a resumed thread (Codex). The drive uses the
-        // injected `AppServerClient`; `program`/`args` aren't its launch line, but `program`
-        // is the daemon prestart binary exposed via `Drive::service`.
-        "app-server" => Some(Box::new(AppServerDrive::with_daemon(spec.program.clone()))),
-        // Persistent channel — a turn injected into a running `claude` session. Uses the
-        // injected `ClaudeChannelClient`; `program`/`args` aren't its launch line.
-        "claude-channel" => Some(Box::new(ClaudeChannelDrive)),
         // Spawn-per-run (agy, `codex exec` fallback): a fresh process per turn.
         "spawn" => Some(Box::new(SpawnDrive::new(SpawnConfig {
             program: spec.program.clone(),
@@ -68,7 +60,9 @@ pub fn drive_for_spec(spec: &DriveSpec) -> Option<Box<dyn Drive>> {
                 .with_identity_policy(spec.model_catalog_identity.clone()),
             ))
         }),
-        _ => None,
+        // A transport only one tool speaks is served by the plugin crate that registered
+        // it (HS2-45SNE9); an unregistered one is not drivable.
+        other => crate::tool_transport::find(other).map(|transport| transport.drive(spec)),
     }
 }
 

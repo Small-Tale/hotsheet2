@@ -58,10 +58,10 @@ impl ClaudeStatusLineReport {
 /// the selected native directory. It does not export authentication method, email,
 /// raw output or provider errors. A logged-out profile can still be opened for login.
 pub fn verify_native_profile(program: &std::path::Path, expected: &std::path::Path) -> bool {
-    if !crate::ai_tool_probes_enabled() {
+    if !hotsheet_aitools::ai_tool_probes_enabled() {
         return false;
     }
-    let Ok(workspace) = crate::probe::probe_workspace() else {
+    let Ok(workspace) = hotsheet_aitools::probe::probe_workspace() else {
         return false;
     };
     let mut command = hotsheet_ticketing::git::launch_resolved(
@@ -73,7 +73,7 @@ pub fn verify_native_profile(program: &std::path::Path, expected: &std::path::Pa
         .args(["auth", "status"])
         .env("CLAUDE_CONFIG_DIR", expected)
         .current_dir(workspace.path());
-    let Ok(output) = crate::probe::run_probe(&mut command) else {
+    let Ok(output) = hotsheet_aitools::probe::run_probe(&mut command) else {
         return false;
     };
     matches!(output.status.code(), Some(0 | 1)) && profile_home_matches(&output.stdout, expected)

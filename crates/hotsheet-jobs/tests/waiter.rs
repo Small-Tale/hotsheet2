@@ -283,7 +283,13 @@ fn hs2_n1qdzw_waiters_start_the_platform_watcher_only_through_the_shared_one() {
         }
         files
     };
-    let files = sources(&["hotsheet-jobs", "hotsheet-cli", "hotsheet-aitools"]);
+    // HS2-45SNE9: the transcript and rollout follows moved to hotsheet-ai-drive.
+    let files = sources(&[
+        "hotsheet-jobs",
+        "hotsheet-cli",
+        "hotsheet-aitools",
+        "hotsheet-ai-drive",
+    ]);
     assert!(files.len() > 50, "scanned too few sources: {}", files.len());
     let sanctioned = crates.join("hotsheet-jobs/src/watch.rs");
     let needles = ["recommended_watcher", "RecommendedWatcher", "PollWatcher"];
@@ -301,7 +307,7 @@ fn hs2_n1qdzw_waiters_start_the_platform_watcher_only_through_the_shared_one() {
         "start file watchers through hotsheet_jobs::watch::PathWatcher: {offenders:?}"
     );
     // These crates have no watcher library of their own to call.
-    for package in ["hotsheet-cli", "hotsheet-aitools"] {
+    for package in ["hotsheet-cli", "hotsheet-aitools", "hotsheet-ai-drive"] {
         let manifest = std::fs::read_to_string(crates.join(package).join("Cargo.toml")).unwrap();
         assert!(
             !manifest.lines().any(|line| line.starts_with("notify")),
@@ -375,6 +381,7 @@ fn hs2_236xy3_the_linux_tree_watcher_is_started_only_by_the_shared_watcher() {
         "hotsheet-jobs",
         "hotsheet-cli",
         "hotsheet-aitools",
+        "hotsheet-ai-drive",
         "hotsheet-server",
     ] {
         rust_sources(&crates.join(package).join("src"), &mut files);

@@ -16,9 +16,10 @@ mod workspace_bin;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use hotsheet_aitools::ai_drive_plugin::{AiDriveRoute, UsageReaders};
-use hotsheet_aitools::claude_transcript_usage::{MessageUsage, TranscriptFollower};
-use hotsheet_aitools::codex_rollout_watch::{RolloutReader, RolloutSignal, RolloutState};
+use hotsheet_ai_drive::UsageReaders;
+use hotsheet_ai_drive::claude_transcript_usage::{MessageUsage, TranscriptFollower};
+use hotsheet_ai_drive::codex_rollout_watch::{RolloutReader, RolloutSignal, RolloutState};
+use hotsheet_aitools::ai_drive_plugin::AiDriveRoute;
 use hotsheet_plugin_host::{HostConfig, PluginStatus};
 use hotsheet_plugin_protocol::Transport as Wire;
 use hotsheet_ticketing::pricing::Prices;
@@ -396,7 +397,7 @@ fn hs2_k6gw4e_codex_rollouts_read_the_same_through_the_plugin_on_both_wires() {
             .collect();
         let models: Vec<_> = usage.iter().map(|u| u.model.as_deref()).collect();
         assert_eq!(models, [Some("gpt-k6"), Some("gpt-k6"), None]);
-        let sum = |f: fn(&&hotsheet_aitools::codex_rollout_watch::ResponseUsage) -> u64| {
+        let sum = |f: fn(&&hotsheet_ai_drive::codex_rollout_watch::ResponseUsage) -> u64| {
             usage.iter().map(f).sum::<u64>()
         };
         assert_eq!(

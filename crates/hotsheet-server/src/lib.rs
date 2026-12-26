@@ -683,6 +683,8 @@ impl AppState {
     /// State over a store + a prepared index, guarded by `secret`. The caller decides
     /// whether the index is in-memory or file-backed (`Index::open_reconciled`).
     pub fn with_index(store: FsStore, secret: String, index: Index) -> Self {
+        // HS2-45SNE9: every server, embedded ones included, drives these tools natively.
+        hotsheet_ai_drive::install();
         let store = store.with_deferred_push().with_background_autocommit();
         let primary_instance_id = store
             .metadata()
@@ -1916,7 +1918,7 @@ impl AppState {
         self.default_codex_home
             .as_deref()
             .cloned()
-            .unwrap_or_else(hotsheet_aitools::launch_safety::default_codex_home)
+            .unwrap_or_else(hotsheet_ai_drive::codex_home::default_codex_home)
     }
 
     /// Observe a project open's background setup refresh and worklist regeneration

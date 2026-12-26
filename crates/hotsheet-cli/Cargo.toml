@@ -31,6 +31,9 @@ hotsheet-plugin-protocol.workspace = true
 hotsheet-notify.workspace = true
 hotsheet-resource-claims.workspace = true
 hotsheet-aitools.workspace = true
+# HS2-45SNE9: the tool-specific drives (registered as the native fallback), readers,
+# session push and billing clients, linked from the first-party ai_drive plugin crate.
+hotsheet-ai-drive.workspace = true
 hotsheet-process-journal.workspace = true
 hotsheet-jobs.workspace = true
 hotsheet-tls.workspace = true

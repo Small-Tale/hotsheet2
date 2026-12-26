@@ -326,6 +326,7 @@ fn drive_one_ticket(
     ctx: &LiveDriveCtx,
 ) -> anyhow::Result<WorkOutcome> {
     use hotsheet_aitools::{ConnectionRegistry, prepare_trigger_with_home};
+    hotsheet_ai_drive::install();
     let before = store.read_ticket(id)?;
     let ticket_slug = before.slug.clone();
     // Inject the server's URL+secret so a driven tool's permission hook can reach the
@@ -354,7 +355,7 @@ fn drive_one_ticket(
         hotsheet_aitools::TriggerOptions {
             envs,
             journal_home: ctx.journal_home.clone(),
-            persistent_codex_home: persistent_home,
+            persistent_tool_home: persistent_home,
             plugin_dirs: ctx.plugin_dirs.clone(),
             ai_drive: ctx.ai_drive.clone(),
             ..hotsheet_aitools::TriggerOptions::default()

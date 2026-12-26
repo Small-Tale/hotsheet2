@@ -82,7 +82,7 @@ pub struct CatalogProbeReport {
 }
 
 impl CatalogProbeReport {
-    pub(crate) fn new(tool: &str) -> Self {
+    pub fn new(tool: &str) -> Self {
         Self {
             tool: tool.to_owned(),
             source: CatalogSource::Manifest,
@@ -94,7 +94,7 @@ impl CatalogProbeReport {
         }
     }
 
-    pub(crate) fn record(
+    pub fn record(
         &mut self,
         stage: CatalogProbeStage,
         outcome: CatalogProbeOutcome,

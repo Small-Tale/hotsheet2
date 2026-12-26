@@ -1878,16 +1878,16 @@ Decision per piece of `hotsheet-aitools`. A piece stays in the host when it is a
 shape that manifest-only plugins select by declaration, or shared machinery the docs/38
 §38.12 list keeps in core. A piece moves when only one tool speaks it.
 
-| Piece                                                                                                                      | Decision            | Why                                                                                                               |
-| -------------------------------------------------------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `drive.rs` types, `registry.rs`, `host.rs`, the `live.rs` pump and busy heartbeats                                         | Stays               | The host-side interface every drive, in process or plugin, reports through.                                       |
-| `spawn.rs` (spawn per turn)                                                                                                | Stays               | A generic shape fully described by manifest data (`program`, `args`, `content`, `resume_flag`, `error_line`).     |
-| `acp.rs` (Agent Client Protocol)                                                                                           | Stays               | An open protocol several vendors speak (OpenCode, Goose, Kiro); a new ACP tool stays declarative.                 |
-| Permission bridge, vault, patterns and suggestions                                                                         | Stays               | Shared machinery (§5.7); plugins ask the host, never keep decisions.                                              |
-| `procio`, `system`, `ports`, `launched_env`, `CommandModelCatalog`, `provider_usage`, `usage_resets`, `structured_failure` | Stays               | Tool-neutral process, metrics and failure helpers.                                                                |
-| `claude.rs`, `claude_status_line.rs`, `claude_transcript_usage.rs`                                                         | Moves               | Claude's stream-json channel and its private files.                                                               |
-| `codex.rs`, `codex/`, `codex_rollout_watch.rs`, `appserver.rs`, the Codex home in `launch_safety`                          | Moves               | Only Codex speaks the app-server thread/turn protocol, so `AppServerDrive` is Codex's drive, not a generic shape. |
-| `session_push/{claude,codex,opencode*}`, `anthropic_billing`, `openai_billing`                                             | Moves (later stage) | Tool- or provider-specific clients; decided per mechanism in HS2-45SNE9.                                          |
+| Piece                                                                                                                      | Decision | Why                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| `drive.rs` types, `registry.rs`, `host.rs`, the `live.rs` pump and busy heartbeats                                         | Stays    | The host-side interface every drive, in process or plugin, reports through.                                       |
+| `spawn.rs` (spawn per turn)                                                                                                | Stays    | A generic shape fully described by manifest data (`program`, `args`, `content`, `resume_flag`, `error_line`).     |
+| `acp.rs` (Agent Client Protocol)                                                                                           | Stays    | An open protocol several vendors speak (OpenCode, Goose, Kiro); a new ACP tool stays declarative.                 |
+| Permission bridge, vault, patterns and suggestions                                                                         | Stays    | Shared machinery (§5.7); plugins ask the host, never keep decisions.                                              |
+| `procio`, `system`, `ports`, `launched_env`, `CommandModelCatalog`, `provider_usage`, `usage_resets`, `structured_failure` | Stays    | Tool-neutral process, metrics and failure helpers.                                                                |
+| `claude.rs`, `claude_status_line.rs`, `claude_transcript_usage.rs`                                                         | Moved    | Claude's stream-json channel and its private files.                                                               |
+| `codex.rs`, `codex/`, `codex_rollout_watch.rs`, `appserver.rs`, the Codex home in `launch_safety`                          | Moved    | Only Codex speaks the app-server thread/turn protocol, so `AppServerDrive` is Codex's drive, not a generic shape. |
+| `session_push/{claude,codex,opencode*}`, `anthropic_billing`, `openai_billing`                                             | Moved    | Tool- or provider-specific clients. They still run in process in the server and CLI (HS2-45SNE9, HS2-1EWG1G).     |
 
 **Built (stage 1).** The `ai_drive` contract, `hotsheet_aitools::ai_drive_plugin`, and
 the first-party `hs-ai-drive` executable:
@@ -1907,7 +1907,7 @@ the first-party `hs-ai-drive` executable:
 **Built (stage 2, HS2-FDNC72): Claude route activation and packaging.**
 
 - **Package.** `hs-ai-drive` ships as the first-party package `ai-drive`, a manifest
-  (`crates/hotsheet-aitools/bundled/ai-drive/manifest.toml`, capability `ai_drive`,
+  (`crates/hotsheet-ai-drive/bundled/ai-drive/manifest.toml`, capability `ai_drive`,
   `.exe` targets for both Windows architectures) beside its executable. It is staged at
   `share/hotsheet2/ai-drives/ai-drive/` in a headless prefix (`scripts/stage-headless.mjs`,
   the release headless archive) and at `Resources/ai-drives/ai-drive/` in the desktop app.
@@ -2009,12 +2009,42 @@ the first-party `hs-ai-drive` executable:
   each status-line run admits the package and starts it once. A debug build measured
   56 ms natively and 276 ms routed; HS2-GN3Q5M measures a release build.
 - **Fixtures.** Shared synthetic fixtures in
-  `crates/hotsheet-aitools/tests/fixtures/usage` cover a Claude session with subagents,
+  `crates/hotsheet-ai-drive/tests/fixtures/usage` cover a Claude session with subagents,
   a Codex parent and child rollout with a limit halt, status-line inputs and a price
   table. Their recorded totals pin the move, and HS2-R3Y8Z7 and HS2-V8K7FH reuse them.
   A rate-limits-only token count and a status line without `rate_limits` give no
   reading, so no limit signal is invented.
-- **Remaining stage:** HS2-45SNE9, the physical code move and the HS2-WXBD02 policy.
+  **Built (stage 5, HS2-45SNE9): the physical move and the host-boundary policy.**
+
+- **The plugin crate.** Every "Moved" row of the table above now lives in
+  `crates/hotsheet-ai-drive`: the Claude and Codex drives, the isolated `CODEX_HOME`
+  (`codex_home.rs`), the usage readers and their routing (`UsageReaders`), session push, the
+  billing clients, and the plugin side of `ai_drive` (`AiDriveHandler`). The crate builds
+  `hs-ai-drive` and holds the package manifest (`bundled/ai-drive/manifest.toml`). Its path
+  deviates from docs/38 §38.13, which says why.
+- **The host stays tool-neutral.** `hotsheet-aitools` builds only the generic shapes
+  (spawn and ACP). A transport that only one tool speaks is a `ToolTransport`
+  (`tool_transport.rs`): a drive, a live connection, an optional isolated tool home, and
+  whether that home isolates the tool's MCP servers. A first-party crate registers it.
+  `hotsheet_ai_drive::install()` registers `claude-channel` and `app-server`. The CLI and
+  server call it at startup and before preparing a trigger, and the plugin executable calls
+  it before serving. Without that registration a transport is not drivable, exactly like an
+  unknown one.
+- **Native fallback kept.** Because the host binaries link the crate, a turn without an
+  approved package still drives in process with the same code the plugin runs (stage 2's
+  rule). Model catalog discovery and `plugin verify` see the same drives.
+- **Still in process.** Session push, Codex account readings, the usage follows and billing
+  are still called directly by `hotsheet-server` and `hotsheet-cli`. HS2-1EWG1G routes them
+  through plugins and makes those crates tool-neutral too.
+- **Policy (HS2-WXBD02).** `crates/hotsheet-aitools/tests/host_boundary.rs` pins three
+  things:
+  - `hotsheet-aitools` reaches no tool- or provider-specific crate;
+  - only `hotsheet-cli` and `hotsheet-server` link `hotsheet-ai-drive`;
+  - no aitools module or binary is named for a tool or provider.
+
+  Items named for a tool inside generic host modules (the Codex and Antigravity allowance
+  adapters, the activity-source parsers, a few drive-interface names) are capped per file,
+  and the counts only decrease. HS2-HSPDJM moves them.
 
 ## 5.6 Connection registry & busy tracking (list connections; track busy-ness)
 

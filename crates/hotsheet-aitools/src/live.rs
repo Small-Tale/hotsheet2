@@ -9,11 +9,6 @@ use std::path::PathBuf;
 use hotsheet_plugins::{DriveSpec, Plugin};
 
 use crate::acp::{AcpSession, AcpStdio};
-use crate::claude::{ClaudeChannel, ClaudeStreamSpawnOptions, ClaudeStreamTransport};
-use crate::codex::{
-    CodexAppServer, StdioTransport, UdsWsTransport, codex_control_socket_path,
-    ensure_codex_daemon_in,
-};
 use crate::drive::{DoneReason, DriveCtx, TurnControl, TurnEvent};
 use crate::host::{TriggerError, TriggerRequest, trigger_declared};
 use crate::registry::{ConnectionRegistry, Role};
@@ -152,7 +147,8 @@ pub fn run_trigger_controlled(
 
 /// How native activity events leave a driven turn (HS2-8Q4K4S).
 #[derive(Clone, Copy)]
-pub(crate) enum ActivityMapping<'a> {
+#[doc(hidden)]
+pub enum ActivityMapping<'a> {
     /// The host's mapping: observable only under the AI-tool plugin's declared source.
     Declared(Option<&'a str>),
     /// An `ai_drive` plugin passes each event through; its host applies the mapping.
@@ -166,7 +162,8 @@ pub(crate) enum ActivityMapping<'a> {
     clippy::too_many_arguments,
     reason = "HS2-8Q4K4S: the plugin-side entry shares the in-process trigger's inputs"
 )]
-pub(crate) fn run_declared(
+#[doc(hidden)]
+pub fn run_declared(
     tool: &str,
     spec: &DriveSpec,
     activity: ActivityMapping<'_>,
@@ -192,92 +189,6 @@ pub(crate) fn run_declared(
     // Build the tool-specific live connection, then a DriveCtx, then drive within scope so
     // the connection outlives the turn.
     match spec.transport.as_str() {
-        "claude-channel" => {
-            let transport = ClaudeStreamTransport::spawn_with_context(
-                &program,
-                &t.cwd,
-                ClaudeStreamSpawnOptions {
-                    resume: t.resume.as_deref(),
-                    mcp_config: t.mcp_config.as_deref(),
-                    permission_mode: t.permission_mode.as_deref(),
-                    model: t.model.as_deref(),
-                    effort: t.effort.as_deref(),
-                    env: &t.env,
-                },
-                process_context(hotsheet_process_journal::Purpose::AiChannel),
-            )
-            .map_err(|source| LiveError::Launch {
-                program: program.clone(),
-                source,
-            })?;
-            // One process per turn: drain it to exit so nothing runs unobserved (HS2-M5GN19).
-            let channel = ClaudeChannel::connect_single_turn(transport);
-            if t.resume.is_some() {
-                channel.set_session_cost_baseline(t.session_cost_baseline_usd);
-            }
-            // Stop ends the process even while the turn waits for Claude (HS2-V0SWSM).
-            if let Some(control) = control {
-                channel.wake_on_interrupt(control);
-            }
-            let ctx = DriveCtx {
-                cwd: t.cwd.clone(),
-                model: t.model.clone(),
-                effort: t.effort.clone(),
-                spawner: &spawner,
-                env: t.env.clone(),
-                app_server: None,
-                channel: Some(&channel),
-                acp: None,
-            };
-            drive_and_stream(
-                tool, spec, activity, t, &ctx, registry, control, on_started, on_event,
-            )
-        }
-        "app-server" => {
-            // Two shapes of the persistent app-server (docs/13 §13.5):
-            //  - default: spawn `codex app-server` direct — one process for this connection;
-            //  - shared_daemon: attach to the daemon for this connection's CODEX_HOME over a
-            //    WebSocket, so many connections/turns reuse ONE codex instance (HS2-B7C66H).
-            let app = if t.shared_daemon {
-                connect_shared_daemon(&program, &t.env, t.plugin_launch.as_ref())?
-            } else {
-                let transport = StdioTransport::spawn_with_context(
-                    &program,
-                    &t.cwd,
-                    &t.env,
-                    process_context(hotsheet_process_journal::Purpose::AiAppServer),
-                )
-                .map_err(|source| LiveError::Launch {
-                    program: program.clone(),
-                    source,
-                })?;
-                CodexAppServer::connect(transport)
-                    .map_err(|e| LiveError::Connect(program.clone(), e.to_string()))?
-            };
-            // Attach the live permission bridge (if any): approvals now BLOCK the turn for a
-            // human answering over the server route-back instead of auto-approving
-            // (HS2-Q1F6HV). Without one, every approval is declined, never granted
-            // (HS2-0G1FP6).
-            // The chat's selected approval policy (HS2-NHRDMW); the sandbox stays
-            // workspace-write whatever the policy.
-            app.set_approval_policy(t.permission_mode.as_deref());
-            if let Some(policy) = permission_policy(t) {
-                app.set_permission_policy(policy);
-            }
-            let ctx = DriveCtx {
-                cwd: t.cwd.clone(),
-                model: t.model.clone(),
-                effort: t.effort.clone(),
-                spawner: &spawner,
-                env: t.env.clone(),
-                app_server: Some(&app),
-                channel: None,
-                acp: None,
-            };
-            drive_and_stream(
-                tool, spec, activity, t, &ctx, registry, control, on_started, on_event,
-            )
-        }
         "acp" => {
             let transport = AcpStdio::spawn_with_context(
                 &program,
@@ -328,15 +239,35 @@ pub(crate) fn run_declared(
                 tool, spec, activity, t, &ctx, registry, control, on_started, on_event,
             )
         }
-        _ => Err(LiveError::NotDrivable(tool.to_string())),
+        // A transport only one tool speaks is served by the plugin crate that registered
+        // it (HS2-45SNE9). It connects the tool and drives the turn through the same pump.
+        other => {
+            let transport = crate::tool_transport::find(other)
+                .ok_or_else(|| LiveError::NotDrivable(tool.to_string()))?;
+            transport.run(
+                crate::tool_transport::LiveTurn {
+                    tool,
+                    spec,
+                    trigger: t,
+                    control,
+                    spawner: &spawner,
+                    process_context: &process_context,
+                },
+                &mut |ctx| {
+                    drive_and_stream(
+                        tool, spec, activity, t, ctx, registry, control, on_started, on_event,
+                    )
+                },
+            )
+        }
     }
 }
 
 /// The live permission policy for a trigger that carries a bridge: unanswered asks block
 /// the turn for a human and fall back to a one-time denial (HS2-Q1F6HV, HS2-K6HH96).
-fn permission_policy(t: &LiveTrigger) -> Option<crate::codex::PermissionPolicy> {
+pub fn permission_policy(t: &LiveTrigger) -> Option<crate::permission::PermissionPolicy> {
     let bridge = t.permission_bridge.as_ref()?;
-    Some(crate::codex::PermissionPolicy {
+    Some(crate::permission::PermissionPolicy {
         bridge: bridge.clone(),
         project: permission_project(t),
         connection: t.conn_id.clone(),
@@ -346,7 +277,8 @@ fn permission_policy(t: &LiveTrigger) -> Option<crate::codex::PermissionPolicy> 
 }
 
 /// How long an approval of `t` waits for a person (HS2-MP8ZRQ).
-pub(crate) fn permission_timeout(t: &LiveTrigger) -> std::time::Duration {
+#[doc(hidden)]
+pub fn permission_timeout(t: &LiveTrigger) -> std::time::Duration {
     t.permission_timeout
         .unwrap_or(crate::permission::DEFAULT_PERMISSION_TIMEOUT)
 }
@@ -358,49 +290,6 @@ pub(crate) fn permission_project(t: &LiveTrigger) -> String {
         .find_map(|(name, value)| (name == "HOTSHEET_PERMISSION_PROJECT").then_some(value.as_str()))
         .unwrap_or_else(|| t.cwd.to_str().unwrap_or_default())
         .to_string()
-}
-
-/// Attach to the shared codex daemon for the `CODEX_HOME` in `env`: start it (idempotent)
-/// and connect its WebSocket control socket. Requires `CODEX_HOME` to be set — the caller
-/// (`hotsheet-cli`) points it at a **daemon-ready isolated home** so MCP isolation holds
-/// while one instance is reused (HS2-B7C66H). In an `ai_drive` plugin, `launch` gives the
-/// daemon start the host's environment and journal instead of the plugin's own
-/// (HS2-MP8ZRQ).
-fn connect_shared_daemon(
-    program: &str,
-    env: &[(String, String)],
-    launch: Option<&PluginLaunch>,
-) -> Result<CodexAppServer, LiveError> {
-    let codex_home = env
-        .iter()
-        .find(|(k, _)| k == "CODEX_HOME")
-        .map(|(_, v)| PathBuf::from(v))
-        .ok_or_else(|| {
-            LiveError::Connect(
-                program.to_string(),
-                "--shared-daemon needs a CODEX_HOME (none in env)".into(),
-            )
-        })?;
-    let started = match launch {
-        None => ensure_codex_daemon_in(program, &codex_home),
-        Some(launch) => crate::codex::ensure_codex_daemon_launched(
-            program,
-            &codex_home,
-            &launch.inherited_env,
-            launch.machine_home.as_deref(),
-        ),
-    };
-    started.map_err(|source| LiveError::Launch {
-        program: program.to_string(),
-        source,
-    })?;
-    let socket = codex_control_socket_path(&codex_home);
-    let transport = UdsWsTransport::connect(&socket).map_err(|source| LiveError::Launch {
-        program: program.to_string(),
-        source,
-    })?;
-    CodexAppServer::connect(transport)
-        .map_err(|e| LiveError::Connect(program.to_string(), e.to_string()))
 }
 
 #[allow(
@@ -500,7 +389,8 @@ pub(crate) fn map_activity(
 /// app-server: no events) falls back to the terminal wait — it registered busy at trigger
 /// time and goes idle here. Pure over the injected `clock`, so the busy feed is testable
 /// with a fake `TurnHandle` + a scripted clock, no real tool.
-pub(crate) fn pump_turn(
+#[doc(hidden)]
+pub fn pump_turn(
     turn: &mut dyn crate::drive::TurnHandle,
     conn_id: &str,
     registry: &mut ConnectionRegistry,
@@ -773,57 +663,6 @@ mod pump_tests {
         requester.join().unwrap();
 
         assert_eq!(reason, DoneReason::Interrupted);
-        assert!(!reg.is_busy("c1", 1_001));
-    }
-
-    /// The live Claude wiring (HS2-V0SWSM): a Stop request while the per-turn process is
-    /// silent wakes the pump's blocked `next_event`, ends the process, and reports
-    /// `Interrupted` — the same composition `run_trigger_controlled` builds.
-    #[test]
-    fn controlled_claude_turn_stops_its_process_while_waiting_for_events() {
-        use crate::claude::scripted::{ClaudeMode, ScriptedClaude};
-        use crate::claude::{ChannelTiming, ClaudeChannel};
-        use crate::drive::ClaudeChannelClient;
-
-        let claude = ScriptedClaude::new(ClaudeMode::Hang);
-        let signals = claude.signal_log();
-        let channel = ClaudeChannel::connect_single_turn_with(
-            claude,
-            ChannelTiming {
-                turn_timeout: std::time::Duration::from_secs(30),
-                background_turn_timeout: std::time::Duration::from_secs(90),
-                terminate_grace: std::time::Duration::from_secs(5),
-            },
-        );
-        let control = TurnControl::default();
-        channel.wake_on_interrupt(&control);
-        let mut turn = channel.start_turn("long job").unwrap();
-        let request = control.clone();
-        let requester = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            request.request_interrupt();
-        });
-        let mut reg = reg_with("c1");
-        let mut seen = Vec::new();
-        let reason = pump_turn(
-            turn.as_mut(),
-            "c1",
-            &mut reg,
-            &mut || 1_000,
-            Some(&control),
-            &mut |event| seen.push(event.clone()),
-        );
-        requester.join().unwrap();
-
-        assert_eq!(reason, DoneReason::Interrupted);
-        assert_eq!(*signals.lock().unwrap(), vec!["TERM"]);
-        assert_eq!(
-            seen,
-            vec![
-                TurnEvent::Output("working: long job".into()),
-                TurnEvent::Done(DoneReason::Interrupted)
-            ]
-        );
         assert!(!reg.is_busy("c1", 1_001));
     }
 }
