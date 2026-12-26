@@ -538,6 +538,8 @@ describe('UX demo catalog', () => {
         'Selection menu of the cataloged RemoteDevicesSettings (HS2-6348BN), demoed by right-clicking its Interactive rows.',
       'registered-projects-settings-menu':
         'Selection menu of the cataloged RegisteredProjectsSettings (HS2-622N6C), demoed by right-clicking its Interactive rows.',
+      'orchestration-template-settings-menu':
+        'Selection menu of the cataloged OrchestrationSettings Templates (HS2-0HST1D), demoed by right-clicking its Interactive template rows.',
       'ticket-sources-settings-menu':
         'Selection menu of the cataloged TicketSourcesSettings (HS2-PWVG2Q), demoed by right-clicking its Connected Sources rows.',
       'ticket-group-settings-menu':

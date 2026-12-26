@@ -1,16 +1,19 @@
 import { Badge } from '@kerfjs/ui/badge';
-import { Button } from '@kerfjs/ui/button';
-import { rem } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { List } from '@kerfjs/ui/list';
-import { ListActionRow } from '@kerfjs/ui/list-action-row';
+import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
-import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
-import { Archive, LayoutTemplate, MoreHorizontal, Pencil, Plus } from 'lucide';
+import { LayoutTemplate } from 'lucide';
 
-import { ORCHESTRATION_SETTINGS_ACTIONS as ACTIONS } from '../interaction-attrs/orchestration-settings';
+import type { TriggeredMenuState } from '../context-menu-position';
+import { SETTINGS_SELECTION_ACTIONS } from '../interaction-attrs/settings-selection';
 import { templateSummary } from '../orchestration-template-editor';
+import {
+  ORCHESTRATION_TEMPLATES_SETTINGS_PAGE,
+  OrchestrationTemplateSettingsMenu,
+} from './orchestration-template-settings-menu';
+import { SettingsItemList } from './settings-item-list';
 
 /** One checked-in template as the settings list shows it. */
 export interface TemplateSettingsRow {
@@ -29,6 +32,10 @@ export interface OrchestrationTemplateSettingsProps {
   error?: string;
   /** Templates with a retire on its way. */
   busy?: readonly string[];
+  /** The selected template ids (HS2-0HST1D). */
+  selectedIds?: readonly string[];
+  /** The open selection menu's position, while it is open. */
+  menu?: TriggeredMenuState;
 }
 
 /** The settings rows of the server's template list: active templates first, each group by name. */
@@ -50,20 +57,24 @@ export function templateSettingsRows(templates: readonly Record<string, unknown>
     .sort((a, b) => Number(a.retired) - Number(b.retired) || a.name.localeCompare(b.name));
 }
 
-const menuIcon = <LucideIcon icon={MoreHorizontal} name="more-horizontal" />;
 const templateIcon = <LucideIcon icon={LayoutTemplate} name="layout-template" />;
 
 /**
- * HS2-1XCW6N: Settings › Orchestration › Templates. The checked-in plan templates Use Template… applies,
- * each a row that opens the visual editor, with Retire Template… in its menu; New Template opens a blank
- * one. Built like the Projects section above it.
+ * HS2-1XCW6N: Settings › Orchestration › Templates. The checked-in plan templates Use Template… applies.
+ * Rows select like any settings list (HS2-0HST1D, HS2-JK2XD0): a double-click opens the visual editor,
+ * and right-click, Shift+F10 or the workspace toolbar's "…" open the selection menu (Edit Template…,
+ * Retire Template…). The toolbar's New Template… pill opens a blank one.
  */
 export function OrchestrationTemplateSettings({
   rows = [],
   loading = false,
   error,
   busy = [],
+  selectedIds = [],
+  menu,
 }: OrchestrationTemplateSettingsProps) {
+  const selected = new Set(selectedIds),
+    selectedRows = rows.filter((row) => selected.has(row.templateId));
   return (
     <section aria-label="Templates" data-component="orchestration-template-settings">
       <List gap="m">
@@ -76,86 +87,66 @@ export function OrchestrationTemplateSettings({
             .hotsheet2/orchestration-templates.json.
           </Text>
         </List>
-        <Row>
-          <Button
-            emphasis="secondary"
-            icon={<LucideIcon icon={Plus} name="plus" />}
-            action={ACTIONS.newTemplate.value}
-            disabled={loading && rows.length === 0}
-          >
-            New Template
-          </Button>
-        </Row>
         {error ? (
           <Text tone="danger" size="compact" role="alert" flush>
             {error}
           </Text>
         ) : null}
         {loading && rows.length === 0 ? (
-          <List gap={rem(0.125)}>
-            <ListActionRow
-              label="Loading"
-              action={ACTIONS.editTemplate.value}
-              placeholder
-              trailingMenu={{ label: 'Template Actions', icon: menuIcon, items: [] }}
-            />
-          </List>
+          <SettingsItemList density="multiline">
+            <ListItem label="Loading" placeholder />
+          </SettingsItemList>
         ) : rows.length === 0 ? (
           <EmptyState
             icon={templateIcon}
             title="No templates yet."
-            detail="Create one here, or save a goal’s plan with Save a Goal as Template… in Use Template…."
+            detail="Create one with New Template…, or save a goal’s plan with Save a Goal as Template… in Use Template…."
             rootAttributes={{ 'data-orchestration-templates-empty': '' }}
           />
         ) : (
-          <List gap={rem(0.125)}>
-            {rows.map((row) => {
-              const attributes = { 'data-template-id': row.templateId };
-              return (
-                <ListActionRow
-                  label={row.name}
-                  description={[row.summary, row.description].filter(Boolean).join(' · ')}
-                  status={
-                    row.retired ? (
-                      <Badge tone="neutral" appearance="quiet" size="compact">
-                        Retired
-                      </Badge>
-                    ) : undefined
-                  }
-                  icon={templateIcon}
-                  iconTile="neutral"
-                  action={ACTIONS.editTemplate.value}
-                  itemId={row.templateId}
-                  busy={busy.includes(row.templateId)}
-                  rootAttributes={{ 'data-orchestration-template': row.templateId }}
-                  trailingMenu={{
-                    label: `Actions for ${row.name}`,
-                    icon: menuIcon,
-                    items: [
-                      {
-                        label: row.retired ? 'Show Template' : 'Edit Template…',
-                        action: ACTIONS.editTemplate.value,
-                        icon: <LucideIcon icon={Pencil} name="pencil" />,
-                        attributes,
-                      },
-                      { kind: 'divider' },
-                      {
-                        label: 'Retire Template…',
-                        action: ACTIONS.retireTemplate.value,
-                        tone: 'danger',
-                        icon: <LucideIcon icon={Archive} name="archive" />,
-                        disabled: row.retired || busy.includes(row.templateId),
-                        disabledReason: row.retired ? 'This template is already retired.' : undefined,
-                        attributes,
-                      },
-                    ],
-                  }}
-                />
-              );
-            })}
-          </List>
+          <SettingsItemList density="multiline" rootAttributes={{ 'data-orchestration-template-list': '' }}>
+            {rows.map((row) => (
+              <ListItem
+                action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+                itemId={row.templateId}
+                multiline
+                pressed={selected.has(row.templateId)}
+                accessibleLabel={row.name}
+                label={row.name}
+                description={[row.summary, row.description].filter(Boolean).join(' · ')}
+                status={
+                  row.retired ? (
+                    <Badge tone="neutral" appearance="quiet" size="compact">
+                      Retired
+                    </Badge>
+                  ) : undefined
+                }
+                icon={templateIcon}
+                iconTile="neutral"
+                busy={busy.includes(row.templateId)}
+                rootAttributes={{
+                  'data-orchestration-template': row.templateId,
+                  'data-settings-selectable': 'true',
+                  'data-settings-page': ORCHESTRATION_TEMPLATES_SETTINGS_PAGE,
+                  'data-settings-item-id': row.templateId,
+                }}
+              />
+            ))}
+          </SettingsItemList>
         )}
       </List>
+      {menu && selectedRows.length > 0 ? (
+        <OrchestrationTemplateSettingsMenu
+          x={menu.x}
+          y={menu.y}
+          selected={selectedRows.map((row) => ({
+            templateId: row.templateId,
+            name: row.name,
+            retired: row.retired,
+            busy: busy.includes(row.templateId),
+          }))}
+        />
+      ) : null}
     </section>
   );
 }

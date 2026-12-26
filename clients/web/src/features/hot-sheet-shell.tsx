@@ -234,6 +234,8 @@ export interface HotSheetShellDependencies {
   settingsCategory: () => SettingsCategory;
   /** Settings → Orchestration's selected project detail, shown in the inspector (HS2-W27N1D). */
   settingsInspector?: (current: Project) => SidebarPanelParts | undefined;
+  /** Why Settings › Orchestration's New Template… pill is disabled, or undefined when it may add (HS2-0HST1D). */
+  orchestrationTemplateAddDisabledReason?: (projectId: string) => string | undefined;
   /** A settings page's selection that another store owns, such as Milestones' inspected card (HS2-S0AC2V). */
   ownedSettingsSelection?: (projectId: string, page: string) => readonly string[] | undefined;
   /** Whether a project's command settings have loaded (HS2-A6K8D5). */
@@ -377,6 +379,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     settingsCategory,
     settingsInspector,
     ownedSettingsSelection,
+    orchestrationTemplateAddDisabledReason,
     commandSettingsReady,
     deviceEnrollmentDisabledReason,
     notificationSettingsAdd,
@@ -906,7 +909,14 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                                   size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
                                   disabledReason: backupProviderAddDisabledReason(),
                                 }
-                              : undefined;
+                              : settingsCategory() === 'orchestration' && orchestrationTemplateAddDisabledReason
+                                ? // Settings › Orchestration's New Template… (HS2-0HST1D).
+                                  {
+                                    kind: 'new-orchestration-template',
+                                    size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
+                                    disabledReason: orchestrationTemplateAddDisabledReason(current.id),
+                                  }
+                                : undefined;
     const headingAction: TicketViewActionSpec | undefined = ![
       'settings',
       'notifications',

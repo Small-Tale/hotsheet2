@@ -143,6 +143,8 @@ import { OrchestrationDecisionsDialog } from '../components/orchestration-decisi
 import { orchestrationInspectorPanel } from '../components/orchestration-inspector';
 import { OrchestrationTemplateDialog } from '../components/orchestration-template-dialog';
 import { OrchestrationTemplateEditor } from '../components/orchestration-template-editor';
+import { templateSettingsRows } from '../components/orchestration-template-settings';
+import { ORCHESTRATION_TEMPLATES_SETTINGS_PAGE } from '../components/orchestration-template-settings-menu';
 import { OrchestrationToolbar } from '../components/orchestration-toolbar';
 import { OrchestrationTriggerDialog } from '../components/orchestration-trigger-dialog';
 import { phaseReportQuery, type PhaseReportRange, type PhaseReportState } from '../components/phase-report';
@@ -7757,6 +7759,24 @@ export async function startHotSheetWebClient(
     showToast,
     personId: () => orchestrationPersonId(localStorage),
   });
+  // HS2-0HST1D: Settings › Orchestration's template ids, in display order (active first, by name).
+  const orchestrationTemplateIds = (projectId: string): readonly string[] =>
+    templateSettingsRows(orchestrationSurface.templates.lists.value[projectId]?.templates ?? []).map(
+      (row) => row.templateId,
+    );
+  // HS2-0HST1D: templates that leave the checked-in list leave the Templates selection.
+  effect(() => {
+    const current = project();
+    if (!current) return;
+    setSettingsSelection(
+      current.id,
+      ORCHESTRATION_TEMPLATES_SETTINGS_PAGE,
+      pruneSettingsSelection(
+        settingsSelectionOf(current.id, ORCHESTRATION_TEMPLATES_SETTINGS_PAGE),
+        orchestrationTemplateIds(current.id),
+      ),
+    );
+  });
   orchestrationSurfaceRef.current = orchestrationSurface;
   const milestoneInspector = (projectId: string) => {
     const milestone = milestoneWorkspace.selectedMilestone(projectId);
@@ -9032,6 +9052,11 @@ export async function startHotSheetWebClient(
     minimizedTickets: () => minimizedDialogs.items(),
     minimizedTicketGroups: () =>
       minimizedDialogs.groups().map((group) => ({ label: group.label, tickets: group.items })),
+    // HS2-0HST1D: New Template… waits for the template list's first read.
+    orchestrationTemplateAddDisabledReason: (projectId) => {
+      const list = orchestrationSurface.templates.lists.value[projectId];
+      return (list?.loading ?? true) && !list?.templates.length ? 'Templates are loading.' : undefined;
+    },
     // HS2-S0AC2V: Milestones' one selected card, which the inspector shows, is the toolbar "…"'s selection.
     ownedSettingsSelection: (projectId, page) =>
       page === MILESTONE_SETTINGS_PAGE ? milestoneSettingsSelectedIds(projectId) : undefined,
@@ -9734,6 +9759,8 @@ export async function startHotSheetWebClient(
       if (current && page === AI_BACKUP_SETTINGS_PAGE) return backupProviderIds();
       // HS2-PWVG2Q: the project's ticket sources, in display order.
       if (current && page === TICKET_SOURCES_SETTINGS_PAGE) return ticketSourceIds(current.id);
+      // HS2-0HST1D: Settings › Orchestration's templates, in display order.
+      if (current && page === ORCHESTRATION_TEMPLATES_SETTINGS_PAGE) return orchestrationTemplateIds(current.id);
       // HS2-8VAEM7: the project's commands, in display order.
       if (current && page === COMMAND_SETTINGS_PAGE)
         return commandSettingsDefinitions(current.id).map((command) => command.id);
@@ -9765,6 +9792,10 @@ export async function startHotSheetWebClient(
       const notification = page === NOTIFICATION_SETTINGS_PAGE ? notificationItemOf(id) : undefined;
       if (notification?.kind === 'channel') notificationSettings.openChannelEditor(notification.id);
       else if (notification) notificationSettings.openRuleEditor(notification.id);
+      // HS2-0HST1D: double-click opens a template in the editor.
+      const current = project();
+      if (current && page === ORCHESTRATION_TEMPLATES_SETTINGS_PAGE)
+        orchestrationSurface.templates.openEdit(current.id, id);
     },
   });
   const disposeMilestoneSettings = wireMilestoneSettings(appRoot, {

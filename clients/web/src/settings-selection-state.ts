@@ -62,6 +62,8 @@ export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>
   sources: 'Sources',
   // HS2-S0AC2V: Milestones selects one card, which also fills the inspector.
   milestones: 'Milestone',
+  // HS2-0HST1D: Settings › Orchestration's Templates.
+  orchestration: 'Templates',
 };
 
 /**

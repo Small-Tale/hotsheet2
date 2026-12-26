@@ -8483,10 +8483,15 @@ Refusals read through the shared refusal map.
 Settings › Orchestration lists the checked-in templates between Projects and Policy
 (`clients/web/src/components/orchestration-template-settings.tsx`): each template is a row
 with its input and step counts, version and description, retired ones last with a
-**Retired** badge. **New Template** opens a blank template (one search-first step in the
-first declared project); a row, or **Edit Template…** in its menu, opens the template;
-**Retire Template…** in the menu asks first (it can no longer be applied, its id is never
-reused, applied work keeps its work) and then calls `retire`. The list is read when the
+**Retired** badge. The workspace toolbar's **New Template…** pill (compact **Template…**;
+disabled while the list first loads) opens a blank template (one search-first step in the
+first declared project). Rows select like any settings list (HS2-0HST1D, HS2-JK2XD0):
+click, Cmd/Ctrl-click and Shift-click select, and no row has its own "…". Double-click, or
+**Edit Template…** (**Show Template** for a retired one) in the selection menu that
+right-click, Shift+F10 or the menu key and the toolbar's "…" (**More Actions for Selected
+Templates**) open, opens the template; **Retire Template…** in that menu asks first (it can
+no longer be applied, its id is never reused, applied work keeps its work) and then calls
+`retire`. Both act on one template, so several selected templates see them disabled. The list is read when the
 category shows and again on the project's `orchestration_changed` event; nothing polls.
 
 The editor (`clients/web/src/components/orchestration-template-editor.tsx`) is a Kerf
