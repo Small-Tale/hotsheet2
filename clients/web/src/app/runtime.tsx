@@ -155,6 +155,7 @@ import {
   quickTicketComposerPanel,
   showQuickTicketComposer,
 } from '../components/quick-ticket-composer';
+import { REGISTERED_PROJECTS_SETTINGS_PAGE } from '../components/registered-projects-settings';
 import { wireRemoteChangeSettings } from '../components/remote-change-settings-interactions';
 import type { CompactionPreviewState, RepositorySizeState } from '../components/repository-size';
 import { SavedViewContextMenu } from '../components/saved-view-context-menu';
@@ -485,6 +486,7 @@ import {
   SELECTABLE_SETTINGS_PAGES,
   setSettingsSelection,
   settingsSelectionMenu,
+  settingsSelectionMenuOf,
   settingsSelectionOf,
 } from '../settings-selection-state';
 import { createSidebarHostCpu, createSidebarHostFeed, sidebarCpuHostKey } from '../sidebar-host-cpu';
@@ -2661,6 +2663,19 @@ export async function startHotSheetWebClient(
     if (shown && !registeredProjectsShown) registeredProjects.start();
     else if (!shown && registeredProjectsShown) registeredProjects.stop();
     registeredProjectsShown = shown;
+  });
+  // HS2-622N6C: a reload that drops removed projects drops them from the page's selection too.
+  effect(() => {
+    const listed = registeredProjects.list.value;
+    if (!listed) return;
+    setSettingsSelection(
+      '',
+      REGISTERED_PROJECTS_SETTINGS_PAGE,
+      pruneSettingsSelection(
+        settingsSelectionOf('', REGISTERED_PROJECTS_SETTINGS_PAGE),
+        listed.map((item) => item.id),
+      ),
+    );
   });
   let notificationSettingsShown = false;
   effect(() => {
@@ -7866,6 +7881,8 @@ export async function startHotSheetWebClient(
       list: registeredProjects.list.value,
       message: registeredProjects.message.value,
       busy: registeredProjects.busy.value,
+      selectedIds: settingsSelectionOf('', REGISTERED_PROJECTS_SETTINGS_PAGE).ids,
+      menu: settingsSelectionMenuOf('', REGISTERED_PROJECTS_SETTINGS_PAGE),
     }),
     permissionAutomation,
     permissionRules,
@@ -9597,6 +9614,8 @@ export async function startHotSheetWebClient(
   const disposeSettingsSelection = wireSettingsSelection(document.body, {
     items: (page) => {
       const current = project();
+      if (page === REGISTERED_PROJECTS_SETTINGS_PAGE)
+        return (registeredProjects.list.value ?? []).map((item) => item.id);
       return current && page === 'groups' ? ticketGroupSettings.listedIds(current.id) : [];
     },
     selection: (page) => {

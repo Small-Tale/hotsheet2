@@ -7,9 +7,10 @@ import { openDemoProject } from './mobile-project-fixture';
 import { waitForSettledMotion } from './settled-motion';
 
 /**
- * HS2-GN5VBP: four row menus open from a visible trailing "…" button rather than a keyboard
- * context-menu route: command settings rows, App Settings → Projects, App Settings → Devices and the
- * repository status file rows. Kerf's PopupMenu contract (accessibility.md, PopupMenu and
+ * HS2-GN5VBP: three row menus open from a visible trailing "…" button rather than a keyboard
+ * context-menu route: command settings rows, App Settings → Devices and the repository status file
+ * rows. App Settings → Projects left this list when its rows became selectable (HS2-622N6C); its
+ * keyboard menu route is pinned in `registered-projects-settings.spec.ts`. Kerf's PopupMenu contract (accessibility.md, PopupMenu and
  * ListActionRow) is the menu-button pattern: the button follows the row's primary control in Tab
  * order with a focus ring, Enter or Space opens on the first command, the arrow keys move, Enter
  * chooses, and Escape returns focus to the button. This pins that contract on the shipped parents
@@ -164,7 +165,7 @@ const DEVICE = {
   expired: false,
 };
 
-test('HS2-GN5VBP command, project and device row menus open and close from the keyboard @ci-webkit', async ({
+test('HS2-GN5VBP command and device row menus open and close from the keyboard @ci-webkit', async ({
   page,
   browserName,
 }) => {
@@ -196,19 +197,6 @@ test('HS2-GN5VBP command, project and device row menus open and close from the k
       });
     },
   });
-  await page.route('**/__hotsheet/registered-projects**', (route) => {
-    const request = route.request();
-    if (request.method() === 'GET')
-      return route.fulfill({
-        json: [
-          { id: 'api-1a2b3c4d5e6f', alias: 'api', root: '/Users/synthetic/Projects/api', available: true },
-          { id: 'web-4c1d2e3f4a5b', alias: 'web', root: '/Users/synthetic/Projects/web', available: true },
-        ],
-      });
-    changes.push(`${request.method()} ${new URL(request.url()).pathname}`);
-    return route.fulfill({ json: { removed: true } });
-  });
-
   await page.getByLabel('Settings View').click();
 
   // Command settings: Edit, then Delete; choosing Edit opens the command's editor.
@@ -236,25 +224,6 @@ test('HS2-GN5VBP command, project and device row menus open and close from the k
   await expect(commands.menu).toBeHidden();
   await expect(editor.locator('[data-editing="true"]')).toHaveAttribute('data-command-id', 'lint');
   await page.keyboard.press('Escape');
-
-  // App Settings → Projects: one command, so ArrowDown stays on it; choosing it removes the project.
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
-  const projectsSettings = page.locator('[data-component="registered-projects-settings"]');
-  const projectRow = projectsSettings.locator('[data-registered-project="api-1a2b3c4d5e6f"]');
-  await expect(projectRow).toBeVisible();
-  await settled(page);
-  const projects: Surface = {
-    primary: projectRow.locator('button').first(),
-    trigger: projectRow.getByRole('button', { name: 'Actions for api' }),
-    menu: page.getByRole('menu', { name: 'Actions for api' }),
-    first: 'Remove from Hot Sheet',
-    next: 'Remove from Hot Sheet',
-  };
-  await openFromContextKeys(page, projects.primary, projects.menu, projects.first, 'projects');
-  await openAndDismiss(page, projects, 'projects', browserName);
-  await chooseNext(page, projects);
-  await expect.poll(() => changes).toContain('DELETE /__hotsheet/registered-projects/api-1a2b3c4d5e6f');
-  await expectTriggerFocused(page, projects.trigger);
 
   // App Settings → Devices: Renew, then Make Read-Only past the divider.
   await page.locator('[data-item-id="devices"]').click();

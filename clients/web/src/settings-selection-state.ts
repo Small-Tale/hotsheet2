@@ -9,7 +9,14 @@ import { EMPTY_SETTINGS_SELECTION, type SettingsSelection } from './settings-sel
  */
 export const settingsSelections = signal<Readonly<Partial<Record<string, SettingsSelection>>>>({});
 
-const selectionKey = (projectId: string, page: string) => `${projectId}\u0000${page}`;
+/**
+ * App Settings pages list things of this computer, not of one project (HS2-622N6C), so their selection
+ * is kept once for the app: switching projects keeps it, and the toolbar's "…" acts on it in any tab.
+ */
+export const APP_SCOPED_SETTINGS_PAGES: ReadonlySet<string> = new Set(['projects']);
+
+const selectionKey = (projectId: string, page: string) =>
+  `${APP_SCOPED_SETTINGS_PAGES.has(page) ? '' : projectId}\u0000${page}`;
 
 export function settingsSelectionOf(projectId: string, page: string): SettingsSelection {
   return settingsSelections.value[selectionKey(projectId, page)] ?? EMPTY_SETTINGS_SELECTION;
@@ -34,12 +41,21 @@ export interface SettingsSelectionMenuState extends TriggeredMenuState {
 }
 export const settingsSelectionMenu = signal<SettingsSelectionMenuState | undefined>(undefined);
 
+/** The open selection menu when it belongs to `page` as shown in `projectId`'s settings, else undefined. */
+export function settingsSelectionMenuOf(projectId: string, page: string): SettingsSelectionMenuState | undefined {
+  const menu = settingsSelectionMenu.value;
+  return menu?.page === page && selectionKey(menu.projectId, page) === selectionKey(projectId, page) ? menu : undefined;
+}
+
 /**
  * The settings pages whose list is selectable, with the plural noun the workspace toolbar's "…" names
  * their selection by (HS2-D66S3D). A page joins by rendering rows `wireSettingsSelection` handles and
  * its selection menu under `SETTINGS_SELECTION_MENU_SURFACE`.
  */
-export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>> = { groups: 'Groups' };
+export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>> = {
+  groups: 'Groups',
+  projects: 'Projects',
+};
 
 /** The toolbar's view of the shown settings page's selection, or undefined for a page without one. */
 export function settingsPageSelection(

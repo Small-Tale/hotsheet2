@@ -120,7 +120,6 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   setClientCertificateRole: action('set-client-certificate-role'),
   revokeClientCertificate: action('revoke-client-certificate'),
   renewHostCertificate: action('renew-host-certificate'),
-  openRegisteredProjectActions: action('open-registered-project-actions'),
   removeRegisteredProject: action('remove-registered-project'),
 } as const;
 

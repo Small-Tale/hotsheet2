@@ -56,8 +56,12 @@ async function settled(page: Page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
+/** HS2-622N6C: right-clicking a row selects just it and opens the selection menu, whose entry removes it. */
 async function remove(page: Page, name: string) {
-  await page.getByRole('button', { name: `Actions for ${name}` }).click();
+  const row = page.locator('[data-registered-project]', { hasText: name }).first();
+  await row.click({ button: 'right' });
+  // The row is the ListItem's own button.
+  await expect(row).toHaveAttribute('aria-pressed', 'true');
   const menu = page.getByRole('menu', { name: `Actions for ${name}` });
   await menu.getByRole('menuitem', { name: 'Remove from Hot Sheet' }).click();
   await expect(menu).toBeHidden();
@@ -140,12 +144,72 @@ test('HS2-SWDSPZ toasts removal results in App Settings → Projects', async ({ 
   await settled(page);
   await page.screenshot({ path: test.info().outputPath('hs2-swdspz-removed-wide.png') });
 
-  // Right-clicking a row opens the same menu.
-  await rows.nth(0).click({ button: 'right' });
-  await expect(page.getByRole('menuitem', { name: 'Remove from Hot Sheet' })).toBeVisible();
-  await page.keyboard.press('Escape');
-
+  // HS2-622N6C: no row carries its own "…".
+  await expect(settings.getByRole('button', { name: /^Actions for / })).toHaveCount(0);
   await expect(rows).toHaveCount(2);
+});
+
+// HS2-622N6C: Projects rows select like any desktop list, and the selection's Remove from Hot Sheet opens
+// from the workspace toolbar's "…", Shift+F10 on a focused row, and right-click, through the shipped parent.
+test('HS2-622N6C selects projects and removes several from the toolbar "…"', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await installTerminalFixture(page);
+  const { requests } = await routeRegisteredProjects(page);
+  const settings = await openProjectsSettings(page);
+  const rows = settings.locator('[data-registered-project]'),
+    toast = page.locator('[data-app-toast]'),
+    more = page.getByRole('button', { name: 'More Actions for Selected Projects' });
+  const row = (name: string) => rows.filter({ hasText: name }).first(),
+    control = row;
+  await expect(rows).toHaveCount(3);
+  // Nothing is selected, so the toolbar's "…" waits.
+  await expect(more).toBeDisabled();
+
+  await control('api').click();
+  await expect(control('api')).toHaveAttribute('aria-pressed', 'true');
+  await expect(more).toBeEnabled();
+  // Shift-click extends to archive; Cmd/Ctrl-click toggles web in and back out.
+  await control('archive').click({ modifiers: ['Shift'] });
+  await control('web').click({ modifiers: ['ControlOrMeta'] });
+  await expect(settings.locator('[data-registered-project][aria-pressed="true"]')).toHaveCount(3);
+  await control('web').click({ modifiers: ['ControlOrMeta'] });
+  await expect(control('web')).toHaveAttribute('aria-pressed', 'false');
+  await settled(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-622n6c-two-selected-wide.png') });
+
+  // Shift+F10 on a selected row keeps the selection and names it.
+  await control('archive').focus();
+  await page.keyboard.press('Shift+F10');
+  const several = page.getByRole('menu', { name: 'Actions for 2 Selected Projects' });
+  await expect(several.getByRole('menuitem', { name: 'Remove 2 Projects from Hot Sheet' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(several).toBeHidden();
+
+  // The toolbar's "…" opens the same menu below itself; its entry removes both, with one toast.
+  await more.click();
+  await expect(several).toBeVisible();
+  await settled(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-622n6c-toolbar-menu-wide.png') });
+  await several.getByRole('menuitem', { name: 'Remove 2 Projects from Hot Sheet' }).click();
+  await expect(toast).toHaveText('2 projects removed from Hot Sheet.');
+  await expect(rows).toHaveCount(1);
+  await expect(row('web')).toBeVisible();
+  // The removed projects leave the selection, so the toolbar's "…" waits again.
+  await expect(more).toBeDisabled();
+  expect(requests).toEqual([
+    'GET /__hotsheet/registered-projects',
+    'DELETE /__hotsheet/registered-projects/api-1a2b3c4d5e6f',
+    'DELETE /__hotsheet/registered-projects/archive-9f8e7d6c5b4a',
+    'GET /__hotsheet/registered-projects',
+  ]);
+
+  // Wide to narrow to wide keeps the remaining row inside the workspace.
+  for (const width of [820, 390, 1280]) {
+    await page.setViewportSize({ width, height: 860 });
+    await settled(page);
+    const fits = await settings.evaluate((node) => node.scrollWidth <= node.clientWidth + 1);
+    expect(fits, `projects settings fits at ${String(width)}px`).toBe(true);
+  }
 });
 
 test('HS2-SWDSPZ keeps list errors inline before and after a removal', async ({ page }) => {

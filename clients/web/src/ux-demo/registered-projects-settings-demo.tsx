@@ -1,12 +1,20 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
+import { signal } from 'kerfjs';
+import { createScope } from 'kerfjs/scope';
 
+import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import {
+  REGISTERED_PROJECTS_SETTINGS_PAGE,
   RegisteredProjectsSettings,
   type RegisteredProjectsSettingsProps,
 } from '../components/registered-projects-settings';
 import { wireRegisteredProjectsSettings } from '../components/registered-projects-settings-interactions';
+import { wireSettingsSelection } from '../components/settings-selection-interactions';
+import { revealContextPopupMenu, type TriggeredMenuState } from '../context-menu-position';
 import { createRegisteredProjects } from '../features/registered-projects';
 import type { RegisteredProject } from '../registered-projects-model';
+import { EMPTY_SETTINGS_SELECTION, pruneSettingsSelection, type SettingsSelection } from '../settings-selection';
+import { SETTINGS_SELECTION_MENU_SURFACE } from '../settings-selection-state';
 import type { DemoModule } from './demo-module';
 
 const OPEN_PROJECT = 'web-4c1d2e3f4a5b';
@@ -53,6 +61,8 @@ function createDemoHost() {
     projects,
     reset: () => {
       list = fixtureList();
+      selection.value = EMPTY_SETTINGS_SELECTION;
+      menu.value = undefined;
       projects.reset();
       projects.start();
     },
@@ -60,6 +70,11 @@ function createDemoHost() {
 }
 
 const host = createDemoHost();
+/** The Interactive example's selection and open menu (HS2-622N6C), over the production wiring. */
+const selection = signal<SettingsSelection>(EMPTY_SETTINGS_SELECTION),
+  menu = signal<TriggeredMenuState | undefined>(undefined);
+
+const listedIds = () => (host.projects.list.value ?? []).map((project) => project.id);
 
 export function RegisteredProjectsSettingsDemo() {
   return (
@@ -70,6 +85,8 @@ export function RegisteredProjectsSettingsDemo() {
           list={host.projects.list.value}
           message={host.projects.message.value}
           busy={host.projects.busy.value}
+          selectedIds={pruneSettingsSelection(selection.value, listedIds()).ids}
+          menu={menu.value}
         />
       </CatalogExample>
       <CatalogExample label="Loading">
@@ -83,6 +100,7 @@ export function RegisteredProjectsSettingsDemo() {
           state="ready"
           list={fixtureList()}
           message="web is open in a window; close it before removing it."
+          selectedIds={[OPEN_PROJECT]}
         />
       </CatalogExample>
       <CatalogExample label="Load Failure">
@@ -107,11 +125,42 @@ export const demoModule: DemoModule = {
     },
   },
   wire: (root) => {
+    const scope = createScope();
     host.projects.start();
-    const unwire = wireRegisteredProjectsSettings(root, host.projects);
-    return () => {
-      unwire();
+    scope.add(wireRegisteredProjectsSettings(root, host.projects));
+    // The production selection wiring over the demo's own selection and menu signals (HS2-622N6C).
+    scope.add(
+      wireSettingsSelection(root, {
+        items: listedIds,
+        selection: () => pruneSettingsSelection(selection.value, listedIds()),
+        select: (_page, next) => {
+          selection.value = next;
+        },
+        openMenu: (_page, at) => {
+          menu.value = at;
+          revealContextPopupMenu(SETTINGS_SELECTION_MENU_SURFACE, at, root);
+        },
+        currentPage: () => REGISTERED_PROJECTS_SETTINGS_PAGE,
+      }),
+    );
+    scope.add(
+      wireContextMenuDismissal(root, [
+        {
+          surface: SETTINGS_SELECTION_MENU_SURFACE,
+          isOpen: () => Boolean(menu.value),
+          stateToken: () => menu.value,
+          close: () => {
+            menu.value = undefined;
+          },
+          hide: true,
+        },
+      ]),
+    );
+    scope.add(() => {
       host.projects.stop();
+    });
+    return () => {
+      scope.dispose();
     };
   },
 };

@@ -186,6 +186,75 @@ describe('HS2-R806FZ registered projects controller', () => {
   });
 });
 
+describe('HS2-622N6C removing several selected projects', () => {
+  const third: RegisteredProject = { id: 'cli-3', alias: 'cli', root: '/synthetic/cli', available: true };
+  function threeProjectHost(refuse?: string) {
+    const host = fakeHost(refuse ? { refuse } : {});
+    const request: typeof fetch = async (input, init) => {
+      const response = await host.request(input, init);
+      if ((init?.method ?? 'GET') !== 'GET') return response;
+      const listed = (await response.json()) as RegisteredProject[];
+      return Response.json(
+        host.calls.includes(`DELETE ${REGISTERED_PROJECTS_PATH}/cli-3`) ? listed : [...listed, third],
+      );
+    };
+    return { ...host, request };
+  }
+
+  it('removes each, toasts once, and reloads once', async () => {
+    const host = threeProjectHost();
+    const notices: string[] = [];
+    const projects = createRegisteredProjects({ request: host.request, notify: (message) => notices.push(message) });
+    projects.start();
+    await settle();
+    const pending = projects.removeMany(['api-1', 'cli-3', 'api-1']);
+    expect(projects.busy.value).toEqual(['api-1', 'cli-3']);
+    expect(await pending).toBe(2);
+    expect(notices).toEqual(['2 projects removed from Hot Sheet.']);
+    expect(projects.busy.value).toEqual([]);
+    expect(projects.message.value).toBe('');
+    expect(projects.list.value?.map((item) => item.id)).toEqual(['web-2']);
+    expect(host.calls).toEqual([
+      `GET ${REGISTERED_PROJECTS_PATH}`,
+      `DELETE ${REGISTERED_PROJECTS_PATH}/api-1`,
+      `DELETE ${REGISTERED_PROJECTS_PATH}/cli-3`,
+      `GET ${REGISTERED_PROJECTS_PATH}`,
+    ]);
+  });
+
+  it('keeps going past a refusal and keeps the refusal inline', async () => {
+    const host = threeProjectHost('web-2');
+    const notices: string[] = [];
+    const projects = createRegisteredProjects({ request: host.request, notify: (message) => notices.push(message) });
+    projects.start();
+    await settle();
+    expect(await projects.removeMany(['web-2', 'api-1'])).toBe(1);
+    expect(notices).toEqual(['Removed 1 of 2 projects. web: web-2 is open in a window']);
+    expect(projects.message.value).toBe('web: web-2 is open in a window');
+    expect(projects.list.value?.map((item) => item.id)).toEqual(['cli-3', 'web-2']);
+  });
+
+  it('reloads nothing when every removal is refused, and treats one id as remove', async () => {
+    const host = fakeHost({ refuse: 'web-2' });
+    const notices: string[] = [];
+    const projects = createRegisteredProjects({ request: host.request, notify: (message) => notices.push(message) });
+    projects.start();
+    await settle();
+    expect(await projects.removeMany([])).toBe(0);
+    expect(await projects.removeMany(['web-2'])).toBe(0);
+    expect(notices).toEqual(['Could not remove the project. web-2 is open in a window']);
+    expect(await projects.removeMany(['api-1'])).toBe(1);
+    expect(notices.at(-1)).toBe('API removed from Hot Sheet.');
+    const before = host.calls.length;
+    expect(await projects.removeMany(['web-2', 'web-2', 'missing'])).toBe(1);
+    expect(host.calls.slice(before)).toEqual([
+      `DELETE ${REGISTERED_PROJECTS_PATH}/web-2`,
+      `DELETE ${REGISTERED_PROJECTS_PATH}/missing`,
+      `GET ${REGISTERED_PROJECTS_PATH}`,
+    ]);
+  });
+});
+
 describe('registered projects reset ownership (HS2-HZC9Y4, HS2-K40115)', () => {
   function sourceTree(path: string) {
     return ts.createSourceFile(
@@ -272,7 +341,14 @@ describe('registered projects reset ownership (HS2-HZC9Y4, HS2-K40115)', () => {
     );
     expect(declaration(statements, 'host')?.getText()).toBe('createDemoHost()');
     const hostReset = callbackExpressions(objectProperty(returnedExpression(demoHost), 'reset'));
-    expect(hostReset).toEqual(['list=fixtureList()', 'projects.reset()', 'projects.start()']);
+    // HS2-622N6C: the Interactive example's selection and open menu reset with the fixture.
+    expect(hostReset).toEqual([
+      'list=fixtureList()',
+      'selection.value=EMPTY_SETTINGS_SELECTION',
+      'menu.value=undefined',
+      'projects.reset()',
+      'projects.start()',
+    ]);
     const entries = objectProperty(declaration(statements, 'demoModule'), 'entries');
     const catalogEntry = objectProperty(entries, 'registered-projects-settings');
     expect(callbackExpressions(objectProperty(catalogEntry, 'reset'))).toEqual(['host.reset()']);

@@ -2334,11 +2334,16 @@ commands`, and the server's command saves). Switching between Archive and Delete
   project registered with Hot Sheet on this computer, sorted by name, each with its folder
   path (`components/registered-projects-settings.tsx`). A folder that is deleted or on a
   volume that is not mounted shows a Folder Missing badge and a folder-x icon; the remote
-  project picker hides such projects instead (HS2-HFP3HM). Each row's "…" menu, also opened
-  by the row and by right-click, holds Remove from Hot Sheet. That unregisters the project
-  through the server's `DELETE /checkouts/{id}` workflow (docs/04 §4.4, HS2-X4RZ73) and never
-  deletes its files or ticket store. The app toast announces the removal outcome when the
-  host responds (HS2-SWDSPZ). The server's refusal reason, such as a project being open in a
+  project picker hides such projects instead (HS2-HFP3HM). Rows are a selectable settings
+  list (HS2-622N6C, HS2-JK2XD0): click, Cmd/Ctrl-click and Shift-click select, and no row has
+  its own "…". Right-click, Shift+F10 or the context-menu key on a row, and the workspace
+  toolbar's "…" ("More Actions for Selected Projects"), open the selection menu. It holds
+  Remove from Hot Sheet, or Remove N Projects from Hot Sheet for several. The selection
+  belongs to the app, not to the open project, and a reload drops removed projects from it.
+  Removing unregisters each project through the server's `DELETE /checkouts/{id}` workflow
+  (docs/04 §4.4, HS2-X4RZ73), one at a time, and never deletes files or ticket stores. The
+  app toast announces the outcome once when the host responds (HS2-SWDSPZ); for several
+  projects it counts them and names any refusal. The server's refusal reason, such as a project being open in a
   window, also stays above the list until the next removal. List read errors appear inline
   separately from the action's outcome. `features/registered-projects.ts` loads the list from the
   host-only bridge route `GET /__hotsheet/registered-projects` each time the category opens

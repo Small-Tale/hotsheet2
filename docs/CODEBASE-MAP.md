@@ -1728,7 +1728,8 @@ mTLS certificate banner and its Download Renewed Certificate… dialog (HS2-9RNV
 `components/device-certificate-banner.tsx`, `components/device-certificate-dialog.tsx`,
 `components/device-certificate-interactions.ts`, `features/device-certificate-renewal.ts` and
 `device-certificate-model.ts`. App Settings → Projects (HS2-R806FZ) is
-`components/registered-projects-settings.tsx`, `components/registered-projects-settings-interactions.ts`,
+`components/registered-projects-settings.tsx`, its selection menu `components/registered-projects-settings-menu.tsx`
+(HS2-622N6C), `components/registered-projects-settings-interactions.ts`,
 `features/registered-projects.ts`, `registered-projects-model.ts`, and the host-only
 `/__hotsheet/registered-projects` routes in `dev-server.ts` over
 `project-bridge.ts` `listRegisteredProjects`/`removeRegisteredProject`. See [04](04-core-server-cli.md) §4.6.1 and
