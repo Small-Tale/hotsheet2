@@ -259,7 +259,8 @@ fn run(
     let replied = output.to_ascii_lowercase().contains(expected);
     // A `spawn` drive leaves the tool's stdout to the host process and streams no reply
     // (HS2-93YCV5), so only its exit status can count.
-    let streams_reply = hotsheet_plugins::find(tool)
+    // Built-in plugins only: the matrix never reads this machine's plugin dirs (HS2-SDPD95).
+    let streams_reply = hotsheet_plugins::find_in(tool, &[])
         .and_then(|plugin| plugin.manifest.drive.map(|drive| drive.transport))
         .is_none_or(|transport| transport != "spawn");
     match done {
@@ -312,7 +313,7 @@ fn status(passed: bool) -> &'static str {
 }
 
 fn matrix_tool(tool: &str) -> Value {
-    let Some(plugin) = hotsheet_plugins::find(tool) else {
+    let Some(plugin) = hotsheet_plugins::find_in(tool, &[]) else {
         return json!({"tool": tool, "status": "unknown_tool"});
     };
     let Some(drive) = plugin.manifest.drive.as_ref() else {
@@ -327,12 +328,13 @@ fn matrix_tool(tool: &str) -> Value {
     // writer. Claude's `.mcp.json` is already written (see `World::new`), and Codex's
     // app-server isolates its MCP servers through its own launch home.
     if !matches!(tool, "claude" | "codex") {
-        let setup = hotsheet_plugins::setup::run_setup(
+        let setup = hotsheet_plugins::setup::run_setup_in(
             &world.store,
             &world.project,
             Some(tool),
             false,
             None,
+            &[],
         );
         capabilities.insert(
             "setup".into(),
