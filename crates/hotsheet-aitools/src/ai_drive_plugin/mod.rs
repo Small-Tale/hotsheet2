@@ -7,8 +7,10 @@
 //! effects and interrupt behavior as the in-process
 //! [`run_trigger_controlled`](crate::run_trigger_controlled).
 //!
-//! [`AiDriveRoute`] selects this path for `claude-channel` turns once the packaged
-//! `ai-drive` plugin is approved (HS2-FDNC72); every other turn keeps the native drive.
+//! [`AiDriveRoute`] selects this path for `claude-channel` turns (HS2-FDNC72) and Codex
+//! `app-server` turns (HS2-MP8ZRQ) once the packaged `ai-drive` plugin is approved; every
+//! other turn keeps the native drive. A turn's approvals are decided by the host's shared
+//! permission bridge over `AnswerPermission`.
 
 mod client;
 mod route;

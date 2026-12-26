@@ -1936,11 +1936,43 @@ the first-party `hs-ai-drive` executable:
 - **Journal context.** `journal_home` and the process purposes travel in `Run`, so tools
   the plugin starts are journaled as they are in process.
 - **No user-visible change.** Launches, permission prompts (the Claude permission hook),
-  usage metrics and feedback flows see the same events and outcome. Codex app-server and
-  ACP turns stay native until HS2-MP8ZRQ.
+  usage metrics and feedback flows see the same events and outcome.
+
+**Built (stage 3, HS2-MP8ZRQ): Codex app-server and the permission round trip.**
+
+- **Routing.** `app-server` joins `claude-channel` among the routed transports, with the
+  same admission and native fallback as stage 2. ACP and spawn stay native: they are
+  generic host transports (table above).
+- **Approvals.** The host keeps the shared permission bridge and vault (§5.7):
+  - `Run` says whether the host has a bridge for the turn, and how long it waits for a
+    person.
+  - The plugin gives the turn a bridge of its own with no rules, so the Codex and ACP
+    drive code blocks on each approval exactly as in process. Its pending hook streams a
+    `permission_request` (tool, action, agent). Its removed hook (the tool stopped
+    waiting) streams `permission_withdrawn`.
+  - The host asks its own bridge on a separate thread for each request. It scopes the
+    request to its own permission project and connection; a plugin never chooses them.
+    Remembered rules, a person's answer over `POST /permissions/{id}`, a host cancel or
+    the host's timeout decide, and the decision goes back with
+    `AnswerPermission{connection_id, request_id, decision}`. The plugin applies it once.
+    Its own wait is a safety net 60 s longer than the host's.
+  - A request may arrive before `started`. When the turn ends or the plugin is lost,
+    every request still open is withdrawn, so no prompt is left behind.
+  - Without a bridge (a bare headless run) the plugin declines every approval itself, as
+    in process (HS2-0G1FP6).
+- **Shared daemon** (`--shared-daemon`, HS2-B7C66H). The plugin runs
+  `codex app-server daemon start` and attaches over `UdsWsTransport`. The daemon start
+  gets exactly the environment a host launch would (the host-inherited variables plus
+  `CODEX_HOME`), never the plugin's cleared one. It is journaled under the host's machine
+  home (`LiveTrigger.plugin_launch`).
+- **Isolated `CODEX_HOME`.** The host's launch safety (`SafeTrigger`) still builds the
+  isolated home, and it reaches the plugin as `CODEX_HOME` in the `Run` environment, so
+  the isolation is unchanged. Moving the Codex parts of `launch_safety` into the plugin
+  crate is part of the physical move (HS2-45SNE9).
+- **Native limits kept as they are.** While Codex waits on an approval, its reader thread
+  is blocked, so a Stop takes effect after the approval is answered. This happens in
+  process and through the plugin alike.
 - **Remaining stages:**
-  - HS2-MP8ZRQ: Codex app-server plus the permission round trip. Until then a trigger that
-    carries a permission bridge for `app-server` or `acp` is refused;
   - HS2-K6GW4E: usage and transcript watchers;
   - HS2-45SNE9: the physical code move and the HS2-WXBD02 policy.
 

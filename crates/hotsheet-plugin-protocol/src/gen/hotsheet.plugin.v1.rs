@@ -1633,6 +1633,22 @@ pub mod host_methods {
     );
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDrivePermissionAnswer {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub request_id: u64,
+    /// "allow" or "deny".
+    #[prost(string, tag = "3")]
+    pub decision: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AiDrivePermissionAnswerReply {
+    /// Whether the request was still waiting and took this decision.
+    #[prost(bool, tag = "1")]
+    pub found: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AiDriveInterruptRequest {
     #[prost(string, tag = "1")]
     pub connection_id: ::prost::alloc::string::String,
@@ -1733,6 +1749,39 @@ pub struct AiDriveRunRequest {
     pub shared_daemon: bool,
     #[prost(uint64, tag = "17")]
     pub now_ms: u64,
+    /// The host has a shared permission bridge for this turn (HS2-MP8ZRQ): the plugin streams
+    /// each approval as a `permission_request` and waits for `AnswerPermission`. Without one
+    /// the plugin declines every approval itself, as a headless run does (HS2-0G1FP6).
+    #[prost(bool, tag = "18")]
+    pub permission_bridge: bool,
+    /// How long the host waits for a person before it answers with a denial. The plugin keeps
+    /// a longer safety net of its own, so the host's answer decides.
+    #[prost(uint64, optional, tag = "19")]
+    pub permission_timeout_ms: ::core::option::Option<u64>,
+    /// The host's machine home, for the process journal of helpers the plugin starts outside
+    /// a turn's own tool (the shared Codex daemon).
+    #[prost(string, optional, tag = "20")]
+    pub machine_home: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// An approval the tool asks for (HS2-MP8ZRQ). The host scopes it to its own project and
+/// connection; the plugin names only what is asked.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDrivePermissionRequest {
+    /// Unique within the turn.
+    #[prost(uint64, tag = "1")]
+    pub request_id: u64,
+    #[prost(string, tag = "2")]
+    pub tool: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub action: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "4")]
+    pub agent: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// The tool no longer waits on that request (the turn stopped or its connection closed).
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AiDrivePermissionWithdrawn {
+    #[prost(uint64, tag = "1")]
+    pub request_id: u64,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AiDriveUsage {
@@ -1834,7 +1883,7 @@ pub struct AiDriveRunFailure {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AiDriveRunItem {
-    #[prost(oneof = "ai_drive_run_item::Event", tags = "1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof = "ai_drive_run_item::Event", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
     pub event: ::core::option::Option<ai_drive_run_item::Event>,
 }
 /// Nested message and enum types in `AiDriveRunItem`.
@@ -1856,6 +1905,10 @@ pub mod ai_drive_run_item {
         /// The turn was sent; the host registers the connection busy from here.
         #[prost(message, tag = "7")]
         Started(super::Empty),
+        #[prost(message, tag = "8")]
+        PermissionRequest(super::AiDrivePermissionRequest),
+        #[prost(message, tag = "9")]
+        PermissionWithdrawn(super::AiDrivePermissionWithdrawn),
     }
 }
 pub mod ai_drive_methods {
@@ -1871,4 +1924,8 @@ pub mod ai_drive_methods {
         super::AiDriveInterruptRequest,
         super::AiDriveInterruptReply,
     > = UnaryMethod::new("ai_drive.Interrupt");
+    pub const ANSWER_PERMISSION: UnaryMethod<
+        super::AiDrivePermissionAnswer,
+        super::AiDrivePermissionAnswerReply,
+    > = UnaryMethod::new("ai_drive.AnswerPermission");
 }

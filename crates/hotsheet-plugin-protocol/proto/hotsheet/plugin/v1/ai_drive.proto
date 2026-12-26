@@ -19,6 +19,22 @@ service AiDrive {
   // Asks the running turn of `connection_id` to stop. The turn still streams to its end,
   // and its `finished` item reports `interrupted` when the drive acted.
   rpc Interrupt(AiDriveInterruptRequest) returns (AiDriveInterruptReply);
+  // Answers a `permission_request` the running turn of `connection_id` streamed
+  // (HS2-MP8ZRQ). The host decides with its shared permission bridge and vault; the plugin
+  // hands the decision to the tool. A request the plugin already withdrew is not found.
+  rpc AnswerPermission(AiDrivePermissionAnswer) returns (AiDrivePermissionAnswerReply);
+}
+
+message AiDrivePermissionAnswer {
+  string connection_id = 1;
+  uint64 request_id = 2;
+  // "allow" or "deny".
+  string decision = 3;
+}
+
+message AiDrivePermissionAnswerReply {
+  // Whether the request was still waiting and took this decision.
+  bool found = 1;
 }
 
 message AiDriveInterruptRequest {
@@ -85,6 +101,31 @@ message AiDriveRunRequest {
   string project_id = 15;
   bool shared_daemon = 16;
   uint64 now_ms = 17;
+  // The host has a shared permission bridge for this turn (HS2-MP8ZRQ): the plugin streams
+  // each approval as a `permission_request` and waits for `AnswerPermission`. Without one
+  // the plugin declines every approval itself, as a headless run does (HS2-0G1FP6).
+  bool permission_bridge = 18;
+  // How long the host waits for a person before it answers with a denial. The plugin keeps
+  // a longer safety net of its own, so the host's answer decides.
+  optional uint64 permission_timeout_ms = 19;
+  // The host's machine home, for the process journal of helpers the plugin starts outside
+  // a turn's own tool (the shared Codex daemon).
+  optional string machine_home = 20;
+}
+
+// An approval the tool asks for (HS2-MP8ZRQ). The host scopes it to its own project and
+// connection; the plugin names only what is asked.
+message AiDrivePermissionRequest {
+  // Unique within the turn.
+  uint64 request_id = 1;
+  string tool = 2;
+  string action = 3;
+  optional string agent = 4;
+}
+
+// The tool no longer waits on that request (the turn stopped or its connection closed).
+message AiDrivePermissionWithdrawn {
+  uint64 request_id = 1;
 }
 
 message AiDriveUsage {
@@ -160,5 +201,7 @@ message AiDriveRunItem {
     AiDriveRunFailure failed = 6;
     // The turn was sent; the host registers the connection busy from here.
     Empty started = 7;
+    AiDrivePermissionRequest permission_request = 8;
+    AiDrivePermissionWithdrawn permission_withdrawn = 9;
   }
 }

@@ -1873,6 +1873,8 @@ fn live(prompt: &str, cwd: &std::path::Path) -> LiveTrigger {
         project_id: hotsheet_tls::project_id(cwd),
         shared_daemon: false,
         permission_bridge: None,
+        permission_timeout: None,
+        plugin_launch: None,
         now_ms: 1_000,
     }
 }

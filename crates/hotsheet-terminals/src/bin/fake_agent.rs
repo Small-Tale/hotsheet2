@@ -46,6 +46,10 @@
 //!   --claude-reply text   # print a Claude stream-json assistant message with this text
 //!   --claude-result 0.25  # print a successful Claude `result` with fixed usage and this cost
 //!   --claude-error        # print a failed Claude `result` (`error_during_execution`)
+//!   --codex-app-server    # serve one scripted Codex app-server session on stdio (HS2-MP8ZRQ):
+//!   --codex-approval m:a,b  # during the turn, ask approval method m for command `a b`
+//!   --codex-record f      # append every JSON-RPC message the client sends to file f
+//!   --codex-reply text    # the turn's agent message, streamed after every approval is answered
 //!   --                    # end of the script; later arguments are positional ({arg:1}, …)
 //! ```
 //!
@@ -392,6 +396,11 @@ fn main() {
                 let _ = writeln!(w, "{record}");
                 i += 1;
             }
+            "--codex-app-server" => {
+                let _ = w.flush(); // the session owns stdout from here
+                std::process::exit(serve_codex_app_server(&all));
+            }
+            "--codex-approval" | "--codex-record" | "--codex-reply" => i += 1,
             "--claude-error" => {
                 let record = serde_json::json!({
                     "type": "result", "subtype": "error_during_execution", "is_error": true,
@@ -408,6 +417,131 @@ fn main() {
     }
     let _ = w.flush();
     std::process::exit(exit_code);
+}
+
+/// HS2-MP8ZRQ: a scripted Codex app-server session over stdio JSON-RPC lines, shaped like
+/// codex-cli 0.172: `initialize`, `thread/start` or `thread/resume`, then `turn/start`.
+/// The turn streams one agent-message delta and raises every `--codex-approval` as a
+/// server request (`approval-1`, …), interleaved with deltas; once each is answered it
+/// streams `--codex-reply`, token usage and `turn/completed`. `turn/interrupt` completes the
+/// turn as interrupted. Every client message is appended to `--codex-record`. Returns the
+/// exit status.
+fn serve_codex_app_server(all: &[String]) -> i32 {
+    use serde_json::{Value, json};
+    use std::io::BufRead;
+
+    let values = |name: &str| -> Vec<String> {
+        all.windows(2)
+            .filter(|pair| pair[0] == name)
+            .map(|pair| pair[1].clone())
+            .collect()
+    };
+    let approvals: Vec<(String, Vec<String>)> = values("--codex-approval")
+        .into_iter()
+        .map(|spec| {
+            let (method, command) = spec.split_once(':').unwrap_or((spec.as_str(), ""));
+            (
+                method.to_string(),
+                command.split(',').map(str::to_string).collect(),
+            )
+        })
+        .collect();
+    let record = values("--codex-record").pop();
+    let reply = values("--codex-reply")
+        .pop()
+        .unwrap_or_else(|| "done".to_string());
+    let mut out = std::io::stdout();
+    let mut send = |message: Value| {
+        // A closed client ends the session at its next read.
+        let _ = writeln!(out, "{message}").and_then(|()| out.flush());
+    };
+    let mut thread = "thread-1".to_string();
+    let mut answered = 0usize;
+    let mut turn_running = false;
+    let delta = |thread: &str, text: &str| {
+        json!({ "jsonrpc": "2.0", "method": "item/agentMessage/delta",
+            "params": { "threadId": thread, "turnId": "turn-1", "itemId": "item-answer",
+                "delta": text } })
+    };
+    let completed = |thread: &str, status: &str| {
+        json!({ "jsonrpc": "2.0", "method": "turn/completed",
+            "params": { "threadId": thread, "turn": { "id": "turn-1", "status": status } } })
+    };
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        if let Some(path) = &record
+            && let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+        {
+            // The recording is what the test reads; a failed write shows as a missing line.
+            let _ = writeln!(file, "{line}");
+        }
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let method = message.get("method").and_then(Value::as_str).unwrap_or("");
+        let id = message.get("id").cloned();
+        let respond = |result: Value| json!({ "jsonrpc": "2.0", "id": id, "result": result });
+        match method {
+            "initialize" => send(respond(json!({ "userAgent": "hs-fake-agent" }))),
+            "initialized" => {}
+            "thread/start" => send(respond(json!({ "thread": { "id": thread } }))),
+            "thread/resume" => {
+                if let Some(resumed) = message.pointer("/params/threadId").and_then(Value::as_str) {
+                    thread = resumed.to_string();
+                }
+                send(respond(json!({ "thread": { "id": thread } })));
+            }
+            "turn/start" => {
+                send(respond(
+                    json!({ "turn": { "id": "turn-1", "status": "inProgress" } }),
+                ));
+                turn_running = true;
+                send(delta(&thread, "asking"));
+                for (n, (approval, command)) in approvals.iter().enumerate() {
+                    send(
+                        json!({ "jsonrpc": "2.0", "id": format!("approval-{}", n + 1),
+                        "method": approval,
+                        "params": { "threadId": thread, "turnId": "turn-1",
+                            "itemId": format!("item-{}", n + 1), "command": command } }),
+                    );
+                }
+            }
+            "turn/interrupt" => {
+                send(respond(json!({})));
+                if turn_running {
+                    turn_running = false;
+                    send(completed(&thread, "interrupted"));
+                }
+            }
+            "" if id
+                .as_ref()
+                .and_then(Value::as_str)
+                .is_some_and(|id| id.starts_with("approval-")) =>
+            {
+                answered += 1;
+            }
+            _ => {
+                if id.is_some() {
+                    send(respond(json!({})));
+                }
+            }
+        }
+        if turn_running && answered == approvals.len() {
+            turn_running = false;
+            send(delta(&thread, &reply));
+            send(
+                json!({ "jsonrpc": "2.0", "method": "thread/tokenUsage/updated",
+                "params": { "threadId": thread, "turnId": "turn-1",
+                    "tokenUsage": { "last": { "inputTokens": 1200, "cachedInputTokens": 250,
+                        "outputTokens": 340, "totalTokens": 1540 } } } }),
+            );
+            send(completed(&thread, "completed"));
+        }
+    }
+    0
 }
 
 /// HS2-6EW369: replace each `--run <text>` with the whitespace-separated words of `<text>`.

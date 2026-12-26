@@ -116,6 +116,8 @@ fn trigger(cwd: &Path, prompt: &str, env: Vec<(String, String)>) -> LiveTrigger 
         project_id: "project-1".to_string(),
         shared_daemon: false,
         permission_bridge: None,
+        permission_timeout: None,
+        plugin_launch: None,
         now_ms: 1_000,
     }
 }
@@ -503,28 +505,26 @@ fn hs2_8q4k4s_a_lost_plugin_fails_the_turn_and_one_connection_runs_one_turn() {
     }
 }
 
+/// HS2-MP8ZRQ retired stage 1's refusal: a trigger that carries the shared permission
+/// bridge reaches the plugin, which answers its approvals through `AnswerPermission`
+/// (`tests/ai_drive_codex.rs`). An ACP tool that is not an ACP agent fails the same way
+/// through the plugin as in process.
 #[test]
-fn hs2_8q4k4s_a_permission_bridge_is_not_sent_to_a_plugin() {
-    let f = fixture(Wire::Json);
-    let program = fixture_program::path();
-    let plugin = tool(&f.root.path().join("tool"), "acp", &program, false);
-    let mut t = trigger(f.root.path(), "hello", vec![]);
-    t.permission_bridge = Some(Arc::new(hotsheet_aitools::SharedPermissionBridge::default()));
-    let mut registry = ConnectionRegistry::new(BUSY_WINDOW_MS);
-    let error = run_plugin_trigger(
-        &f.host,
-        DRIVE,
-        &plugin,
-        &t,
-        &mut registry,
-        None,
-        &mut |_| {},
-    )
-    .expect_err("refused");
-    assert!(
-        matches!(&error, LiveError::Connect(id, _) if id == DRIVE),
-        "{error:?}"
-    );
-    // Refused before the plugin started.
-    assert_eq!(f.host.status(DRIVE), Some(PluginStatus::Stopped));
+fn hs2_mp8zrq_a_permission_bridge_turn_reaches_the_plugin() {
+    for wire in [Wire::Json, Wire::Protobuf] {
+        let f = fixture(wire);
+        let program = fixture_program::path();
+        let plugin = tool(&f.root.path().join("tool"), "acp", &program, false);
+        let mut t = trigger(f.root.path(), "--exit 0", vec![]);
+        t.permission_bridge = Some(Arc::new(hotsheet_aitools::SharedPermissionBridge::default()));
+        let native = observe(&f, Route::InProcess, &plugin, &t, false);
+        let plugged = observe(&f, Route::Plugin, &plugin, &t, false);
+        assert_eq!(plugged, native, "{wire:?}");
+        assert!(plugged.outcome.is_err(), "{plugged:?}");
+        assert!(
+            matches!(f.host.status(DRIVE), Some(PluginStatus::Running { .. })),
+            "the plugin took the turn"
+        );
+        f.host.shutdown_all();
+    }
 }

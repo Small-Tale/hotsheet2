@@ -2,7 +2,8 @@
 //!
 //! A [`AiDriveRoute`] names the first-party `ai-drive` package and the supervisor that runs
 //! it: the server's lifetime supervisor, or one of a CLI command's own. A turn takes the
-//! route only when its tool declares the `claude-channel` transport and the package is
+//! route only when its tool declares the `claude-channel` or `app-server` (HS2-MP8ZRQ)
+//! transport and the package is
 //! runnable and matches a machine approval at that moment (docs/38 §38.7). Anything else
 //! keeps the native in-process drive, so an install without an approved package behaves
 //! exactly as before.
@@ -16,9 +17,10 @@ use hotsheet_plugin_host::manifest::{
 use hotsheet_plugin_host::{HostConfig, PluginHost};
 use hotsheet_plugins::Plugin;
 
-/// The transports routed through the plugin. Codex app-server and ACP keep the native path
-/// until the permission round trip crosses the boundary (HS2-MP8ZRQ).
-const ROUTED_TRANSPORTS: &[&str] = &["claude-channel"];
+/// The transports routed through the plugin: the Claude channel (HS2-FDNC72) and the Codex
+/// app-server, whose approvals reach the host's permission bridge over `AnswerPermission`
+/// (HS2-MP8ZRQ). ACP and spawn are generic host transports (docs/05 §5.5) and stay native.
+const ROUTED_TRANSPORTS: &[&str] = &["claude-channel", "app-server"];
 
 /// The packaged `ai-drive` plugin and the supervisor that runs it.
 #[derive(Clone)]

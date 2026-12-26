@@ -1577,18 +1577,50 @@ pub fn codex_control_socket_path(codex_home: &Path) -> PathBuf {
 /// `CODEX_HOME`; see [`ensure_codex_daemon_in`] to target a specific home. Live-only
 /// (BackingService, `docs/13` §13.5).
 pub fn ensure_codex_daemon(program: &str) -> std::io::Result<()> {
-    run_daemon_start(program, None)
+    run_daemon_start(program, None, None)
 }
 
 /// Like [`ensure_codex_daemon`], but starts the daemon for a specific `CODEX_HOME` — so a
 /// per-project **isolated** home gets its own shared daemon (HS2-B7C66H), keeping MCP
 /// isolation while still reusing one codex instance across a run's turns.
 pub fn ensure_codex_daemon_in(program: &str, codex_home: &Path) -> std::io::Result<()> {
-    run_daemon_start(program, Some(codex_home))
+    run_daemon_start(program, Some(codex_home), None)
 }
 
-fn run_daemon_start(program: &str, codex_home: Option<&Path>) -> std::io::Result<()> {
-    let mut cmd = hotsheet_ticketing::git::launch(program);
+/// [`ensure_codex_daemon_in`] from an `ai_drive` plugin, whose own environment is cleared
+/// (HS2-MP8ZRQ): `daemon start` runs with exactly `env` (what a host launch inherits) plus
+/// `CODEX_HOME`, and is journaled under the host's `machine_home`.
+pub fn ensure_codex_daemon_launched(
+    program: &str,
+    codex_home: &Path,
+    env: &[(String, String)],
+    machine_home: Option<&Path>,
+) -> std::io::Result<()> {
+    run_daemon_start(program, Some(codex_home), Some((env, machine_home)))
+}
+
+/// The environment and machine home a daemon start uses instead of this process's own.
+type DaemonLaunch<'a> = (&'a [(String, String)], Option<&'a Path>);
+
+fn run_daemon_start(
+    program: &str,
+    codex_home: Option<&Path>,
+    launch: Option<DaemonLaunch<'_>>,
+) -> std::io::Result<()> {
+    let mut cmd = match launch {
+        None => hotsheet_ticketing::git::launch(program),
+        Some((env, _)) => {
+            let search = hotsheet_ticketing::git::child_path(
+                env.iter()
+                    .map(|(name, value)| (name.as_str(), value.as_str())),
+            );
+            let mut cmd =
+                hotsheet_ticketing::git::launch_resolved(program, search.as_deref(), None);
+            cmd.env_clear()
+                .envs(env.iter().map(|(name, value)| (name, value)));
+            cmd
+        }
+    };
     cmd.args(["app-server", "daemon", "start"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1596,8 +1628,11 @@ fn run_daemon_start(program: &str, codex_home: Option<&Path>) -> std::io::Result
     if let Some(home) = codex_home {
         cmd.env("CODEX_HOME", home);
     }
+    let journal_home = launch
+        .and_then(|(_, home)| home.map(Path::to_path_buf))
+        .unwrap_or_else(hotsheet_plugins::hotsheet_home);
     let output = hotsheet_process_journal::LaunchContext {
-        journal: hotsheet_process_journal::ProcessJournal::at(hotsheet_plugins::hotsheet_home()),
+        journal: hotsheet_process_journal::ProcessJournal::at(journal_home),
         supervisor: "hotsheet",
         purpose: hotsheet_process_journal::Purpose::CodexDaemon,
         project_id: None,

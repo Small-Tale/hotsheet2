@@ -234,6 +234,14 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         Verdict::Resolved,
     ),
     (
+        // HS2-MP8ZRQ: an `ai_drive` plugin starts the shared Codex daemon with the host's
+        // environment in place of its own cleared one; the program is resolved against that
+        // PATH first (`git::launch_resolved`).
+        "hotsheet-aitools/src/codex.rs",
+        "env_clear=1 env_dynamic=1",
+        Verdict::Resolved,
+    ),
+    (
         // HS2-62M866: the isolated auth-status probe resolves the program before changing cwd.
         "hotsheet-aitools/src/claude_status_line.rs",
         "cwd=1",

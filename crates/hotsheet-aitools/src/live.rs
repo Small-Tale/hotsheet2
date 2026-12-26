@@ -58,8 +58,25 @@ pub struct LiveTrigger {
     /// ACP asks refused (HS2-K6HH96), never granted. The app-server (codex) and ACP
     /// (OpenCode) transports consult it.
     pub permission_bridge: Option<std::sync::Arc<crate::permission::SharedPermissionBridge>>,
+    /// How long an approval waits for a person before it is denied; `None` is
+    /// [`DEFAULT_PERMISSION_TIMEOUT`](crate::permission::DEFAULT_PERMISSION_TIMEOUT).
+    pub permission_timeout: Option<std::time::Duration>,
+    /// Set when this process's own environment is not the one launched tools inherit: an
+    /// `ai_drive` plugin runs with a cleared environment (HS2-MP8ZRQ). `None` in the host.
+    pub plugin_launch: Option<PluginLaunch>,
     /// Injected clock.
     pub now_ms: u64,
+}
+
+/// What an `ai_drive` plugin launches helpers with outside a turn's own tool, so they see
+/// what a host launch would have given them (HS2-MP8ZRQ).
+#[derive(Clone, Debug, Default)]
+pub struct PluginLaunch {
+    /// The environment a host-launched process would inherit, without the turn's explicit
+    /// pairs.
+    pub inherited_env: Vec<(String, String)>,
+    /// The host's machine home, for the process journal.
+    pub machine_home: Option<PathBuf>,
 }
 
 /// The result of one driven turn: why it ended, plus the tool's session/thread id (when it
@@ -222,7 +239,7 @@ pub(crate) fn run_declared(
             //  - shared_daemon: attach to the daemon for this connection's CODEX_HOME over a
             //    WebSocket, so many connections/turns reuse ONE codex instance (HS2-B7C66H).
             let app = if t.shared_daemon {
-                connect_shared_daemon(&program, &t.env)?
+                connect_shared_daemon(&program, &t.env, t.plugin_launch.as_ref())?
             } else {
                 let transport = StdioTransport::spawn_with_context(
                     &program,
@@ -319,27 +336,40 @@ pub(crate) fn run_declared(
 /// the turn for a human and fall back to a one-time denial (HS2-Q1F6HV, HS2-K6HH96).
 fn permission_policy(t: &LiveTrigger) -> Option<crate::codex::PermissionPolicy> {
     let bridge = t.permission_bridge.as_ref()?;
-    let project = t
-        .env
-        .iter()
-        .find_map(|(name, value)| (name == "HOTSHEET_PERMISSION_PROJECT").then_some(value.as_str()))
-        .unwrap_or_else(|| t.cwd.to_str().unwrap_or_default());
     Some(crate::codex::PermissionPolicy {
         bridge: bridge.clone(),
-        project: project.to_string(),
+        project: permission_project(t),
         connection: t.conn_id.clone(),
         default: crate::permission::Decision::Deny,
-        timeout: crate::permission::DEFAULT_PERMISSION_TIMEOUT,
+        timeout: permission_timeout(t),
     })
+}
+
+/// How long an approval of `t` waits for a person (HS2-MP8ZRQ).
+pub(crate) fn permission_timeout(t: &LiveTrigger) -> std::time::Duration {
+    t.permission_timeout
+        .unwrap_or(crate::permission::DEFAULT_PERMISSION_TIMEOUT)
+}
+
+/// The rule scope of `t`'s approvals: its permission project, else its directory.
+pub(crate) fn permission_project(t: &LiveTrigger) -> String {
+    t.env
+        .iter()
+        .find_map(|(name, value)| (name == "HOTSHEET_PERMISSION_PROJECT").then_some(value.as_str()))
+        .unwrap_or_else(|| t.cwd.to_str().unwrap_or_default())
+        .to_string()
 }
 
 /// Attach to the shared codex daemon for the `CODEX_HOME` in `env`: start it (idempotent)
 /// and connect its WebSocket control socket. Requires `CODEX_HOME` to be set — the caller
 /// (`hotsheet-cli`) points it at a **daemon-ready isolated home** so MCP isolation holds
-/// while one instance is reused (HS2-B7C66H).
+/// while one instance is reused (HS2-B7C66H). In an `ai_drive` plugin, `launch` gives the
+/// daemon start the host's environment and journal instead of the plugin's own
+/// (HS2-MP8ZRQ).
 fn connect_shared_daemon(
     program: &str,
     env: &[(String, String)],
+    launch: Option<&PluginLaunch>,
 ) -> Result<CodexAppServer, LiveError> {
     let codex_home = env
         .iter()
@@ -351,7 +381,16 @@ fn connect_shared_daemon(
                 "--shared-daemon needs a CODEX_HOME (none in env)".into(),
             )
         })?;
-    ensure_codex_daemon_in(program, &codex_home).map_err(|source| LiveError::Launch {
+    let started = match launch {
+        None => ensure_codex_daemon_in(program, &codex_home),
+        Some(launch) => crate::codex::ensure_codex_daemon_launched(
+            program,
+            &codex_home,
+            &launch.inherited_env,
+            launch.machine_home.as_deref(),
+        ),
+    };
+    started.map_err(|source| LiveError::Launch {
         program: program.to_string(),
         source,
     })?;

@@ -123,6 +123,57 @@ pub(crate) fn run_request(
         project_id: t.project_id.clone(),
         shared_daemon: t.shared_daemon,
         now_ms: t.now_ms,
+        permission_bridge: t.permission_bridge.is_some(),
+        permission_timeout_ms: t
+            .permission_timeout
+            .map(|timeout| u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX)),
+        machine_home: Some(
+            hotsheet_plugins::hotsheet_home()
+                .to_string_lossy()
+                .into_owned(),
+        ),
+    }
+}
+
+/// A pending approval of the plugin's turn as a stream item (HS2-MP8ZRQ). Only what is
+/// asked crosses: the host scopes it to its own project and connection.
+pub(crate) fn permission_request_item(request: &crate::permission::Request) -> v1::AiDriveRunItem {
+    v1::AiDriveRunItem {
+        event: Some(Event::PermissionRequest(v1::AiDrivePermissionRequest {
+            request_id: request.id,
+            tool: request.tool.clone(),
+            action: request.action.clone(),
+            agent: request.agent.clone(),
+        })),
+    }
+}
+
+/// A withdrawn approval of the plugin's turn as a stream item (HS2-MP8ZRQ).
+pub(crate) fn permission_withdrawn_item(request_id: u64) -> v1::AiDriveRunItem {
+    v1::AiDriveRunItem {
+        event: Some(Event::PermissionWithdrawn(v1::AiDrivePermissionWithdrawn {
+            request_id,
+        })),
+    }
+}
+
+const ALLOW: &str = "allow";
+const DENY: &str = "deny";
+
+pub(crate) fn decision_name(decision: crate::permission::Decision) -> &'static str {
+    match decision {
+        crate::permission::Decision::Allow => ALLOW,
+        crate::permission::Decision::Deny => DENY,
+    }
+}
+
+/// A decision's wire name back. Anything but `allow` denies, so a malformed answer never
+/// grants.
+pub(crate) fn parse_decision(name: &str) -> crate::permission::Decision {
+    if name == ALLOW {
+        crate::permission::Decision::Allow
+    } else {
+        crate::permission::Decision::Deny
     }
 }
 
@@ -157,8 +208,20 @@ pub(crate) fn live_trigger(request: &v1::AiDriveRunRequest) -> Result<LiveTrigge
         journal_home: request.journal_home.as_ref().map(PathBuf::from),
         project_id: request.project_id.clone(),
         shared_daemon: request.shared_daemon,
-        // The shared permission bridge stays in the host (docs/38 §38.9).
+        // The shared permission bridge stays in the host (docs/38 §38.9); the plugin's turn
+        // gets a forwarding bridge of its own when the host has one (HS2-MP8ZRQ).
         permission_bridge: None,
+        permission_timeout: request
+            .permission_timeout_ms
+            .map(std::time::Duration::from_millis),
+        plugin_launch: Some(crate::live::PluginLaunch {
+            inherited_env: request
+                .inherited_env
+                .iter()
+                .map(|pair| (pair.name.clone(), pair.value.clone()))
+                .collect(),
+            machine_home: request.machine_home.as_ref().map(PathBuf::from),
+        }),
         now_ms: request.now_ms,
     })
 }
@@ -233,7 +296,11 @@ pub(crate) fn turn_event(event: Event) -> Option<TurnEvent> {
             payload: serde_json::from_str(&activity.payload_json)
                 .unwrap_or(serde_json::Value::String(activity.payload_json)),
         },
-        Event::Finished(_) | Event::Failed(_) | Event::Started(_) => return None,
+        Event::Finished(_)
+        | Event::Failed(_)
+        | Event::Started(_)
+        | Event::PermissionRequest(_)
+        | Event::PermissionWithdrawn(_) => return None,
     })
 }
 
@@ -427,6 +494,8 @@ mod tests {
             project_id: String::new(),
             shared_daemon: false,
             permission_bridge: None,
+            permission_timeout: None,
+            plugin_launch: None,
             now_ms: 0,
         }
     }
@@ -615,6 +684,8 @@ effort_flag = "--effort"
                 project_id: "proj".into(),
                 shared_daemon: true,
                 permission_bridge: None,
+                permission_timeout: None,
+                plugin_launch: None,
                 now_ms: 7,
             };
             let inherited = [

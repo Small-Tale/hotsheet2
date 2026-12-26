@@ -76,15 +76,17 @@ pub use claude::{
 pub use codex::{
     CodexAppServer, CodexDaemonService, PermissionPolicy, ProxyTransport, StdioTransport,
     UdsWsTransport, codex_control_socket_path, ensure_codex_daemon, ensure_codex_daemon_in,
-    notification_usage as codex_notification_usage, stop_codex_daemon_in,
-    turn_usage as codex_turn_usage,
+    ensure_codex_daemon_launched, notification_usage as codex_notification_usage,
+    stop_codex_daemon_in, turn_usage as codex_turn_usage,
 };
 pub use drive::{
     BackingService, ClaudeChannelClient, ConversationContext, DoneReason, Drive, DriveCtx,
     DriveError, DriveInfo, PermReq, Target, Transport, TurnControl, TurnEvent, TurnHandle, Usage,
 };
 pub use host::{TriggerError, TriggerRequest, Triggered, drive_for, trigger};
-pub use live::{LiveError, LiveTrigger, TurnDone, run_trigger, run_trigger_controlled};
+pub use live::{
+    LiveError, LiveTrigger, PluginLaunch, TurnDone, run_trigger, run_trigger_controlled,
+};
 pub use model_catalog::{
     AI_TOOL_PROBES_ENV, CommandModelCatalog, ModelCatalogCache, RuntimeModelCatalog,
     RuntimeModelCatalogSource, RuntimeModelSpec, ai_tool_probes_enabled,

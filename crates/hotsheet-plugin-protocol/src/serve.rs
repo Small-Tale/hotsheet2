@@ -61,6 +61,29 @@ impl CancelState {
     }
 }
 
+/// Sends stream items for one call from any thread (HS2-MP8ZRQ). Items sent after the
+/// call has returned reach no one: the host has already settled the stream.
+#[derive(Clone)]
+pub struct ItemSender {
+    id: u64,
+    transport: Transport,
+    out: SharedWriter,
+}
+
+impl ItemSender {
+    /// Sends one stream item for the call.
+    pub fn send_item<T: prost::Message + Serialize>(&self, item: &T) -> io::Result<()> {
+        send(
+            &self.out,
+            self.transport,
+            &Message::StreamItem {
+                id: self.id,
+                payload: Payload::encode(self.transport, item),
+            },
+        )
+    }
+}
+
 /// The context of one call: its transport, stream output, cancellation and deadline.
 pub struct CallContext {
     id: u64,
@@ -88,14 +111,17 @@ impl CallContext {
 
     /// Sends one stream item for this call.
     pub fn send_item<T: prost::Message + Serialize>(&self, item: &T) -> io::Result<()> {
-        send(
-            &self.out,
-            self.transport,
-            &Message::StreamItem {
-                id: self.id,
-                payload: self.reply(item),
-            },
-        )
+        self.item_sender().send_item(item)
+    }
+
+    /// A handle that sends this call's stream items from any thread, such as a tool's
+    /// reader thread that raises a permission request mid-turn (HS2-MP8ZRQ).
+    pub fn item_sender(&self) -> ItemSender {
+        ItemSender {
+            id: self.id,
+            transport: self.transport,
+            out: self.out.clone(),
+        }
     }
 
     /// Sends a log line to the host.

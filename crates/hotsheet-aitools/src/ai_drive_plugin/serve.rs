@@ -2,7 +2,8 @@
 //! host runs in process, streaming each event and the outcome over the plugin protocol.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use hotsheet_plugin_protocol::ai_drive::{self, method};
 use hotsheet_plugin_protocol::serve::{CallContext, Handler};
@@ -12,19 +13,48 @@ use hotsheet_sync::LockExt;
 use super::wire;
 use crate::drive::TurnControl;
 use crate::host::drive_for_spec;
-use crate::live::{ActivityMapping, run_declared};
+use crate::live::{ActivityMapping, permission_timeout, run_declared};
+use crate::permission::{Scope, SharedPermissionBridge};
 use crate::registry::ConnectionRegistry;
 
 /// How long a plugin-local connection counts as busy after its last event. The host keeps
 /// the authoritative registry; this one only lets the shared trigger code run unchanged.
 const LOCAL_BUSY_WINDOW_MS: u64 = 30_000;
 
-/// Answers `ai_drive.Info`, `ai_drive.Run` and `ai_drive.Interrupt` with the built-in drive
-/// transports.
+/// How much longer than the host a plugin-side approval waits (HS2-MP8ZRQ). The host's
+/// answer decides; this only ends a wait whose host has gone silent.
+const HOST_ANSWER_GRACE: Duration = Duration::from_secs(60);
+
+/// Answers `ai_drive.Info`, `ai_drive.Run`, `ai_drive.Interrupt` and
+/// `ai_drive.AnswerPermission` with the built-in drive transports.
 #[derive(Default)]
 pub struct AiDriveHandler {
-    /// The running turns' interrupt controls, by connection id.
-    turns: Mutex<HashMap<String, TurnControl>>,
+    /// The running turns, by connection id.
+    turns: Mutex<HashMap<String, RunningTurn>>,
+}
+
+struct RunningTurn {
+    control: TurnControl,
+    /// The turn's forwarding bridge when the host has a real one (HS2-MP8ZRQ).
+    permissions: Option<Arc<SharedPermissionBridge>>,
+}
+
+/// A bridge with no rules of its own, so every approval of the turn waits: its pending
+/// hook streams the request to the host, and its removed hook (a cancel or an expiry)
+/// tells the host the tool no longer waits. `AnswerPermission` resolves it.
+fn forwarding_bridge(ctx: &CallContext) -> Arc<SharedPermissionBridge> {
+    let bridge = Arc::new(SharedPermissionBridge::default());
+    let sender = ctx.item_sender();
+    bridge.set_on_pending(move |request| {
+        // A send fails only once the host has gone; the call's cancel then ends the turn.
+        let _ = sender.send_item(&wire::permission_request_item(request));
+    });
+    let sender = ctx.item_sender();
+    bridge.set_on_removed(move |request| {
+        // As above: a host that has gone needs no withdrawal.
+        let _ = sender.send_item(&wire::permission_withdrawn_item(request.id));
+    });
+    bridge
 }
 
 impl AiDriveHandler {
@@ -49,8 +79,15 @@ impl AiDriveHandler {
             .clone()
             .ok_or_else(|| PluginError::invalid_argument("missing drive declaration"))?;
         let spec = wire::drive_spec(&declaration).map_err(PluginError::invalid_argument)?;
-        let trigger = wire::live_trigger(&request).map_err(PluginError::invalid_argument)?;
+        let mut trigger = wire::live_trigger(&request).map_err(PluginError::invalid_argument)?;
         let control = TurnControl::default();
+        // Without a host bridge the drive declines every approval itself (HS2-0G1FP6).
+        let permissions = request.permission_bridge.then(|| forwarding_bridge(ctx));
+        if permissions.is_some() {
+            trigger.permission_timeout =
+                Some(permission_timeout(&trigger).saturating_add(HOST_ANSWER_GRACE));
+        }
+        trigger.permission_bridge = permissions.clone();
         {
             let mut turns = self.turns.lock_or_recover();
             if turns.contains_key(&trigger.conn_id) {
@@ -59,7 +96,13 @@ impl AiDriveHandler {
                     "a turn of this connection is already running",
                 ));
             }
-            turns.insert(trigger.conn_id.clone(), control.clone());
+            turns.insert(
+                trigger.conn_id.clone(),
+                RunningTurn {
+                    control: control.clone(),
+                    permissions,
+                },
+            );
         }
         // A host that abandons the call (its own stop, or its process ending) still stops
         // the tool when the drive can be interrupted.
@@ -106,13 +149,39 @@ impl AiDriveHandler {
             .turns
             .lock_or_recover()
             .get(&request.connection_id)
-            .cloned();
+            .map(|turn| turn.control.clone());
         if let Some(control) = &control {
             control.request_interrupt();
         }
         Ok(ctx.reply(&v1::AiDriveInterruptReply {
             found: control.is_some(),
         }))
+    }
+}
+
+impl AiDriveHandler {
+    fn answer_permission(
+        &self,
+        request: &Payload,
+        ctx: &CallContext,
+    ) -> Result<Payload, PluginError> {
+        let answer: v1::AiDrivePermissionAnswer = ai_drive::decode(request)?;
+        let bridge = self
+            .turns
+            .lock_or_recover()
+            .get(&answer.connection_id)
+            .and_then(|turn| turn.permissions.clone());
+        // Once: the host decides scope and remembers rules; the tool sees one decision.
+        let found = bridge.is_some_and(|bridge| {
+            bridge
+                .resolve(
+                    answer.request_id,
+                    wire::parse_decision(&answer.decision),
+                    Scope::Once,
+                )
+                .is_some()
+        });
+        Ok(ctx.reply(&v1::AiDrivePermissionAnswerReply { found }))
     }
 }
 
@@ -129,6 +198,8 @@ impl Handler for AiDriveHandler {
             self.run(&request, ctx)
         } else if name == method::INTERRUPT.name() {
             self.interrupt(&request, ctx)
+        } else if name == method::ANSWER_PERMISSION.name() {
+            self.answer_permission(&request, ctx)
         } else {
             Err(PluginError::unsupported(name))
         }

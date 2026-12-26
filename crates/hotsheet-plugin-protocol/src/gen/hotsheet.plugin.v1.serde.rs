@@ -1270,6 +1270,226 @@ impl<'de> serde::Deserialize<'de> for AiDriveNativeActivity {
         deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveNativeActivity", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for AiDrivePermissionAnswer {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if self.request_id != 0 {
+            len += 1;
+        }
+        if !self.decision.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDrivePermissionAnswer", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if self.request_id != 0 {
+            struct_ser.serialize_field("requestId", ToString::to_string(&self.request_id).as_str())?;
+        }
+        if !self.decision.is_empty() {
+            struct_ser.serialize_field("decision", &self.decision)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDrivePermissionAnswer {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "request_id",
+            "requestId",
+            "decision",
+        ];
+
+        enum GeneratedField {
+            ConnectionId,
+            RequestId,
+            Decision,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "requestId" | "request_id" => Ok(GeneratedField::RequestId),
+                            "decision" => Ok(GeneratedField::Decision),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDrivePermissionAnswer;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDrivePermissionAnswer")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDrivePermissionAnswer, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut request_id__ = None;
+                let mut decision__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::RequestId => {
+                            if request_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("requestId"));
+                            }
+                            request_id__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Decision => {
+                            if decision__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("decision"));
+                            }
+                            decision__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDrivePermissionAnswer {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    request_id: request_id__.unwrap_or_default(),
+                    decision: decision__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDrivePermissionAnswer", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDrivePermissionAnswerReply {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.found {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDrivePermissionAnswerReply", len)?;
+        if self.found {
+            struct_ser.serialize_field("found", &self.found)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDrivePermissionAnswerReply {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "found",
+        ];
+
+        enum GeneratedField {
+            Found,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "found" => Ok(GeneratedField::Found),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDrivePermissionAnswerReply;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDrivePermissionAnswerReply")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDrivePermissionAnswerReply, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut found__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Found => {
+                            if found__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("found"));
+                            }
+                            found__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDrivePermissionAnswerReply {
+                    found: found__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDrivePermissionAnswerReply", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for AiDrivePermissionAsked {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
@@ -1376,6 +1596,245 @@ impl<'de> serde::Deserialize<'de> for AiDrivePermissionAsked {
             }
         }
         deserializer.deserialize_struct("hotsheet.plugin.v1.AiDrivePermissionAsked", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDrivePermissionRequest {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.request_id != 0 {
+            len += 1;
+        }
+        if !self.tool.is_empty() {
+            len += 1;
+        }
+        if !self.action.is_empty() {
+            len += 1;
+        }
+        if self.agent.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDrivePermissionRequest", len)?;
+        if self.request_id != 0 {
+            struct_ser.serialize_field("requestId", ToString::to_string(&self.request_id).as_str())?;
+        }
+        if !self.tool.is_empty() {
+            struct_ser.serialize_field("tool", &self.tool)?;
+        }
+        if !self.action.is_empty() {
+            struct_ser.serialize_field("action", &self.action)?;
+        }
+        if let Some(v) = self.agent.as_ref() {
+            struct_ser.serialize_field("agent", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDrivePermissionRequest {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "request_id",
+            "requestId",
+            "tool",
+            "action",
+            "agent",
+        ];
+
+        enum GeneratedField {
+            RequestId,
+            Tool,
+            Action,
+            Agent,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "requestId" | "request_id" => Ok(GeneratedField::RequestId),
+                            "tool" => Ok(GeneratedField::Tool),
+                            "action" => Ok(GeneratedField::Action),
+                            "agent" => Ok(GeneratedField::Agent),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDrivePermissionRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDrivePermissionRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDrivePermissionRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut request_id__ = None;
+                let mut tool__ = None;
+                let mut action__ = None;
+                let mut agent__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::RequestId => {
+                            if request_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("requestId"));
+                            }
+                            request_id__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Tool => {
+                            if tool__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tool"));
+                            }
+                            tool__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Action => {
+                            if action__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("action"));
+                            }
+                            action__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Agent => {
+                            if agent__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("agent"));
+                            }
+                            agent__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDrivePermissionRequest {
+                    request_id: request_id__.unwrap_or_default(),
+                    tool: tool__.unwrap_or_default(),
+                    action: action__.unwrap_or_default(),
+                    agent: agent__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDrivePermissionRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDrivePermissionWithdrawn {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.request_id != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDrivePermissionWithdrawn", len)?;
+        if self.request_id != 0 {
+            struct_ser.serialize_field("requestId", ToString::to_string(&self.request_id).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDrivePermissionWithdrawn {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "request_id",
+            "requestId",
+        ];
+
+        enum GeneratedField {
+            RequestId,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "requestId" | "request_id" => Ok(GeneratedField::RequestId),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDrivePermissionWithdrawn;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDrivePermissionWithdrawn")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDrivePermissionWithdrawn, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut request_id__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::RequestId => {
+                            if request_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("requestId"));
+                            }
+                            request_id__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDrivePermissionWithdrawn {
+                    request_id: request_id__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDrivePermissionWithdrawn", FIELDS, GeneratedVisitor)
     }
 }
 impl serde::Serialize for AiDriveRunFailure {
@@ -1572,6 +2031,12 @@ impl serde::Serialize for AiDriveRunItem {
                 ai_drive_run_item::Event::Started(v) => {
                     struct_ser.serialize_field("started", v)?;
                 }
+                ai_drive_run_item::Event::PermissionRequest(v) => {
+                    struct_ser.serialize_field("permissionRequest", v)?;
+                }
+                ai_drive_run_item::Event::PermissionWithdrawn(v) => {
+                    struct_ser.serialize_field("permissionWithdrawn", v)?;
+                }
             }
         }
         struct_ser.end()
@@ -1592,6 +2057,10 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunItem {
             "finished",
             "failed",
             "started",
+            "permission_request",
+            "permissionRequest",
+            "permission_withdrawn",
+            "permissionWithdrawn",
         ];
 
         enum GeneratedField {
@@ -1602,6 +2071,8 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunItem {
             Finished,
             Failed,
             Started,
+            PermissionRequest,
+            PermissionWithdrawn,
             __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
@@ -1630,6 +2101,8 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunItem {
                             "finished" => Ok(GeneratedField::Finished),
                             "failed" => Ok(GeneratedField::Failed),
                             "started" => Ok(GeneratedField::Started),
+                            "permissionRequest" | "permission_request" => Ok(GeneratedField::PermissionRequest),
+                            "permissionWithdrawn" | "permission_withdrawn" => Ok(GeneratedField::PermissionWithdrawn),
                             _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
@@ -1698,6 +2171,20 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunItem {
                                 return Err(serde::de::Error::duplicate_field("started"));
                             }
                             event__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_run_item::Event::Started)
+;
+                        }
+                        GeneratedField::PermissionRequest => {
+                            if event__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("permissionRequest"));
+                            }
+                            event__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_run_item::Event::PermissionRequest)
+;
+                        }
+                        GeneratedField::PermissionWithdrawn => {
+                            if event__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("permissionWithdrawn"));
+                            }
+                            event__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_run_item::Event::PermissionWithdrawn)
 ;
                         }
                         GeneratedField::__SkipField__ => {
@@ -1771,6 +2258,15 @@ impl serde::Serialize for AiDriveRunRequest {
         if self.now_ms != 0 {
             len += 1;
         }
+        if self.permission_bridge {
+            len += 1;
+        }
+        if self.permission_timeout_ms.is_some() {
+            len += 1;
+        }
+        if self.machine_home.is_some() {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRunRequest", len)?;
         if let Some(v) = self.drive.as_ref() {
             struct_ser.serialize_field("drive", v)?;
@@ -1823,6 +2319,15 @@ impl serde::Serialize for AiDriveRunRequest {
         if self.now_ms != 0 {
             struct_ser.serialize_field("nowMs", ToString::to_string(&self.now_ms).as_str())?;
         }
+        if self.permission_bridge {
+            struct_ser.serialize_field("permissionBridge", &self.permission_bridge)?;
+        }
+        if let Some(v) = self.permission_timeout_ms.as_ref() {
+            struct_ser.serialize_field("permissionTimeoutMs", ToString::to_string(&v).as_str())?;
+        }
+        if let Some(v) = self.machine_home.as_ref() {
+            struct_ser.serialize_field("machineHome", v)?;
+        }
         struct_ser.end()
     }
 }
@@ -1858,6 +2363,12 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunRequest {
             "sharedDaemon",
             "now_ms",
             "nowMs",
+            "permission_bridge",
+            "permissionBridge",
+            "permission_timeout_ms",
+            "permissionTimeoutMs",
+            "machine_home",
+            "machineHome",
         ];
 
         enum GeneratedField {
@@ -1878,6 +2389,9 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunRequest {
             ProjectId,
             SharedDaemon,
             NowMs,
+            PermissionBridge,
+            PermissionTimeoutMs,
+            MachineHome,
             __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
@@ -1916,6 +2430,9 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunRequest {
                             "projectId" | "project_id" => Ok(GeneratedField::ProjectId),
                             "sharedDaemon" | "shared_daemon" => Ok(GeneratedField::SharedDaemon),
                             "nowMs" | "now_ms" => Ok(GeneratedField::NowMs),
+                            "permissionBridge" | "permission_bridge" => Ok(GeneratedField::PermissionBridge),
+                            "permissionTimeoutMs" | "permission_timeout_ms" => Ok(GeneratedField::PermissionTimeoutMs),
+                            "machineHome" | "machine_home" => Ok(GeneratedField::MachineHome),
                             _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
@@ -1952,6 +2469,9 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunRequest {
                 let mut project_id__ = None;
                 let mut shared_daemon__ = None;
                 let mut now_ms__ = None;
+                let mut permission_bridge__ = None;
+                let mut permission_timeout_ms__ = None;
+                let mut machine_home__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::Drive => {
@@ -2060,6 +2580,26 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunRequest {
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
                         }
+                        GeneratedField::PermissionBridge => {
+                            if permission_bridge__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("permissionBridge"));
+                            }
+                            permission_bridge__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::PermissionTimeoutMs => {
+                            if permission_timeout_ms__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("permissionTimeoutMs"));
+                            }
+                            permission_timeout_ms__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::MachineHome => {
+                            if machine_home__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("machineHome"));
+                            }
+                            machine_home__ = map_.next_value()?;
+                        }
                         GeneratedField::__SkipField__ => {
                             let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
@@ -2083,6 +2623,9 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunRequest {
                     project_id: project_id__.unwrap_or_default(),
                     shared_daemon: shared_daemon__.unwrap_or_default(),
                     now_ms: now_ms__.unwrap_or_default(),
+                    permission_bridge: permission_bridge__.unwrap_or_default(),
+                    permission_timeout_ms: permission_timeout_ms__,
+                    machine_home: machine_home__,
                 })
             }
         }

@@ -4,7 +4,8 @@
 //! otherwise. Each state drives `hs-fake-agent` as a scripted Claude stream-json tool over
 //! JSON-RPC and protobuf and compares the outcome and events with the native path. A run
 //! counter proves the tool started exactly once per turn, including when an approved plugin
-//! cannot take the turn. Synthetic data only; no AI tool runs.
+//! cannot take the turn. HS2-MP8ZRQ adds the Codex `app-server` transport, whose approvals
+//! the host's permission bridge decides either way. Synthetic data only; no AI tool runs.
 
 #[path = "../../test-support/fixture_program.rs"]
 mod fixture_program;
@@ -66,6 +67,7 @@ impl World {
         world.stage_package();
         world.tool("fakeclaude", "claude-channel");
         world.tool("fakespawn", "spawn");
+        world.tool("fakecodex", "app-server");
         world
     }
 
@@ -116,7 +118,7 @@ target = "AGENTS.md"
 section = "instructions.md"
 [mcp]
 target = ".mcp.json"
-format = "claude-json"
+format = "{format}"
 server_name = "hotsheet"
 command = "hotsheet-mcp"
 args = ["--path", "{{store}}"]
@@ -127,6 +129,11 @@ args = ["--run"]
 content = "arg"
 "#,
                 program = fixture_program::path(),
+                format = if transport == "app-server" {
+                    "codex-toml"
+                } else {
+                    "claude-json"
+                },
             ),
         )
         .expect("tool manifest");
@@ -279,4 +286,91 @@ fn hs2_fdnc72_a_changed_missing_or_unanswering_package_keeps_the_native_drive() 
     std::fs::remove_file(world.executable()).expect("remove");
     assert!(!trigger.routes_through_plugin());
     assert_eq!(turn(&trigger, None), native, "missing executable");
+}
+
+/// HS2-MP8ZRQ: a Codex app-server turn routes through the approved package the same way,
+/// with its isolated `CODEX_HOME` from the host's launch safety, and its approval is
+/// decided by the trigger's permission bridge on both paths.
+#[test]
+fn hs2_mp8zrq_a_codex_turn_and_its_approval_route_only_through_an_approved_package() {
+    use hotsheet_aitools::{PermissionDecision, PermissionScope, SharedPermissionBridge};
+    use std::sync::Arc;
+
+    for wire in [Wire::Json, Wire::Protobuf] {
+        let world = World::new();
+        let codex_source = world.home.join("codex-source");
+        std::fs::create_dir_all(&codex_source).expect("codex source");
+        let record = world.home.join("codex-record");
+        let bridge = Arc::new(SharedPermissionBridge::default());
+        let answering = Arc::clone(&bridge);
+        // A person allows every approval as it is shown.
+        bridge.set_on_pending(move |request| {
+            let (bridge, id) = (Arc::clone(&answering), request.id);
+            std::thread::spawn(move || {
+                bridge.resolve(id, PermissionDecision::Allow, PermissionScope::Once);
+            });
+        });
+        let codex = |route: Option<AiDriveRoute>| {
+            prepare_trigger_with_home(
+                &world.store,
+                "fakecodex",
+                TriggerOptions {
+                    project: Some(world.project.clone()),
+                    envs: vec![format!(
+                        "HS_FAKE_AGENT_SCRIPT=--append {runs} run --require-set CODEX_HOME \
+                         --codex-app-server --codex-record {record} --codex-reply finished \
+                         --codex-approval item/commandExecution/requestApproval:rm,-rf,build",
+                        runs = world.runs.display(),
+                        record = record.display(),
+                    )],
+                    permission_mode: Some("on-request".into()),
+                    journal_home: Some(world.home.clone()),
+                    source_codex_home: Some(codex_source.clone()),
+                    plugin_dirs: Some(vec![world.plugins.clone()]),
+                    ai_drive: route,
+                    ..TriggerOptions::default()
+                },
+            )
+            .expect("prepare trigger")
+            .with_permission_bridge(Arc::clone(&bridge))
+        };
+        let replies = || -> Vec<serde_json::Value> {
+            let text = std::fs::read_to_string(&record).unwrap_or_default();
+            std::fs::remove_file(&record).ok(); // the next turn records afresh
+            text.lines()
+                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                .filter(|message| message["id"] == "approval-1")
+                .map(|message| message["result"].clone())
+                .collect()
+        };
+        let native = turn(&codex(None), None);
+        assert_eq!(
+            (&native.0, native.1.as_deref()),
+            (&DoneReason::Completed, Some("thread-1")),
+            "{native:?}"
+        );
+        let accepted = vec![serde_json::json!({ "decision": "accept" })];
+        assert_eq!(replies(), accepted);
+
+        let route = world.route(wire);
+        let trigger = codex(Some(route.clone()));
+        assert!(!trigger.routes_through_plugin(), "unapproved");
+        assert_eq!(turn(&trigger, None), native, "{wire:?}: unapproved");
+        assert_eq!(replies(), accepted);
+        assert!(matches!(
+            route.host().status(DRIVE),
+            Some(PluginStatus::Stopped)
+        ));
+
+        world.approve();
+        assert!(trigger.routes_through_plugin());
+        assert_eq!(turn(&trigger, None), native, "{wire:?}: routed");
+        assert_eq!(replies(), accepted, "{wire:?}: the bridge decided");
+        match route.host().status(DRIVE) {
+            Some(PluginStatus::Running { transport, .. }) => assert_eq!(transport, wire),
+            other => panic!("{wire:?}: expected the routed plugin running, got {other:?}"),
+        }
+        assert_eq!(world.launches(), 3, "each turn started the tool once");
+        assert!(bridge.pending().is_empty());
+    }
 }

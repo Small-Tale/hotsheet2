@@ -2,8 +2,9 @@
 //! plugin process. The host keeps its connection registry, busy heartbeats, activity
 //! mapping and interrupt control; the plugin starts the tool and streams the turn.
 
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use hotsheet_plugin_host::{CallStream, PluginHost};
 use hotsheet_plugin_protocol::PluginError;
@@ -13,8 +14,13 @@ use hotsheet_plugins::Plugin;
 
 use super::wire;
 use crate::drive::{DoneReason, TurnControl, TurnEvent, TurnHandle};
-use crate::live::{ActivityMapping, LiveError, LiveTrigger, TurnDone, map_activity, pump_turn};
+use crate::live::{
+    ActivityMapping, LiveError, LiveTrigger, TurnDone, map_activity, permission_project,
+    permission_timeout, pump_turn,
+};
+use crate::permission::{Decision, PermissionAsk, SharedPermissionBridge};
 use crate::registry::{Connection, ConnectionRegistry};
+use hotsheet_sync::LockExt;
 
 type RunStream = CallStream<v1::AiDriveRunItem, v1::Empty>;
 
@@ -50,8 +56,9 @@ pub enum Routed {
 /// `drive_plugin`, with the same result, events and registry effects as
 /// [`run_trigger_controlled`](crate::run_trigger_controlled) in process.
 ///
-/// The shared permission bridge does not cross the plugin boundary yet: a trigger that
-/// carries one for a transport that consults it is refused before anything starts.
+/// A trigger's shared permission bridge stays in the host: each approval the plugin
+/// streams is asked through it, blocking as in process, and answered with
+/// `AnswerPermission` (HS2-MP8ZRQ). Without a bridge the plugin declines approvals itself.
 pub fn run_plugin_trigger(
     host: &Arc<PluginHost>,
     drive_plugin: &str,
@@ -81,12 +88,6 @@ pub fn route_plugin_trigger(
     let Some(spec) = plugin.manifest.drive.as_ref() else {
         return Routed::Ran(Err(LiveError::NotDrivable(plugin.id().to_string())));
     };
-    if t.permission_bridge.is_some() && matches!(spec.transport.as_str(), "app-server" | "acp") {
-        return Routed::Unavailable(LiveError::Connect(
-            drive_plugin.to_string(),
-            "the permission bridge cannot reach an ai_drive plugin".to_string(),
-        ));
-    }
     let declaration = wire::declaration(plugin.id(), spec);
     let info = match host.call::<_, v1::AiDriveInfo>(
         drive_plugin,
@@ -150,8 +151,22 @@ fn run_started(
         pid: None,
         started_at_ms: t.now_ms,
     };
-    // Until the turn is under way, the only items are `started` or a launch failure.
-    match stream.next() {
+    // A Codex approval can be raised as soon as the turn is sent, so it may arrive before
+    // `started` (HS2-MP8ZRQ).
+    let asks = HostAsks::new(host, drive_plugin, t);
+    // Until the turn is under way, the only other items are `started` or a launch failure.
+    let first = loop {
+        match stream.next() {
+            Some(Ok(v1::AiDriveRunItem {
+                event: Some(Event::PermissionRequest(request)),
+            })) => asks.ask(request),
+            Some(Ok(v1::AiDriveRunItem {
+                event: Some(Event::PermissionWithdrawn(withdrawn)),
+            })) => asks.withdraw(withdrawn.request_id),
+            item => break item,
+        }
+    };
+    match first {
         Some(Ok(v1::AiDriveRunItem {
             event: Some(Event::Started(_)),
         })) => {}
@@ -219,6 +234,7 @@ fn run_started(
         drive_plugin: drive_plugin.to_string(),
         done: None,
         finished: None,
+        asks,
     };
     let start = std::time::Instant::now();
     let base = t.now_ms;
@@ -255,10 +271,176 @@ struct PluginTurn {
     drive_plugin: String,
     done: Option<DoneReason>,
     finished: Option<TurnDone>,
+    asks: HostAsks,
+}
+
+/// The host's side of a plugin turn's approvals (HS2-MP8ZRQ). Each request is asked
+/// through the host's shared permission bridge on its own thread, so the turn's stream
+/// keeps flowing while a person decides, and the decision goes back with
+/// `AnswerPermission`. The host scopes every ask to its own project and connection.
+struct HostAsks {
+    host: Arc<PluginHost>,
+    drive_plugin: String,
+    connection_id: String,
+    policy: Option<AskPolicy>,
+    /// The plugin's request ids still being decided.
+    pending: Arc<Mutex<HashMap<u64, AskState>>>,
+}
+
+#[derive(Clone)]
+struct AskPolicy {
+    bridge: Arc<SharedPermissionBridge>,
+    project: String,
+    timeout: std::time::Duration,
+}
+
+#[derive(Default)]
+struct AskState {
+    /// The host bridge's id once the ask is waiting for a person.
+    host_id: Option<u64>,
+    /// The tool stopped waiting: the ask is withdrawn and gets no answer.
+    withdrawn: bool,
+}
+
+impl HostAsks {
+    fn new(host: &Arc<PluginHost>, drive_plugin: &str, t: &LiveTrigger) -> Self {
+        Self {
+            host: Arc::clone(host),
+            drive_plugin: drive_plugin.to_string(),
+            connection_id: t.conn_id.clone(),
+            policy: t.permission_bridge.as_ref().map(|bridge| AskPolicy {
+                bridge: Arc::clone(bridge),
+                project: permission_project(t),
+                timeout: permission_timeout(t),
+            }),
+            pending: Arc::default(),
+        }
+    }
+
+    /// Decide `request` off the stream's thread and answer the plugin.
+    fn ask(&self, request: v1::AiDrivePermissionRequest) {
+        let answer = AnswerTo {
+            host: Arc::clone(&self.host),
+            drive_plugin: self.drive_plugin.clone(),
+            connection_id: self.connection_id.clone(),
+            request_id: request.request_id,
+        };
+        let Some(policy) = self.policy.clone() else {
+            // The plugin was told there is no bridge; never grant what nobody was asked.
+            std::thread::spawn(move || answer.send(Decision::Deny));
+            return;
+        };
+        if self
+            .pending
+            .lock_or_recover()
+            .insert(request.request_id, AskState::default())
+            .is_some()
+        {
+            tracing::debug!(plugin = %answer.drive_plugin, "ai_drive repeated a permission request id");
+            return;
+        }
+        let pending = Arc::clone(&self.pending);
+        let connection = self.connection_id.clone();
+        std::thread::spawn(move || {
+            let decision = policy.bridge.request_blocking_timeout_with_pending(
+                PermissionAsk {
+                    project: policy.project.clone(),
+                    connection,
+                    tool: request.tool,
+                    action: request.action,
+                    agent: request.agent,
+                },
+                policy.timeout,
+                Decision::Deny,
+                |host_id| {
+                    let withdrawn = {
+                        let mut pending = pending.lock_or_recover();
+                        let state = pending.entry(request.request_id).or_default();
+                        state.host_id = Some(host_id);
+                        state.withdrawn
+                    };
+                    if withdrawn {
+                        policy.bridge.cancel(host_id);
+                    }
+                },
+                |_| {},
+            );
+            let withdrawn = pending
+                .lock_or_recover()
+                .remove(&request.request_id)
+                .is_some_and(|state| state.withdrawn);
+            if !withdrawn {
+                answer.send(decision);
+            }
+        });
+    }
+
+    /// The tool no longer waits on `request_id`: withdraw the host's ask.
+    fn withdraw(&self, request_id: u64) {
+        let host_id = {
+            let mut pending = self.pending.lock_or_recover();
+            let Some(state) = pending.get_mut(&request_id) else {
+                return; // already decided and answered
+            };
+            state.withdrawn = true;
+            state.host_id
+        };
+        if let (Some(policy), Some(host_id)) = (&self.policy, host_id) {
+            policy.bridge.cancel(host_id);
+        }
+    }
+
+    /// The turn ended: nothing waits on its asks any more.
+    fn withdraw_all(&self) {
+        let ids: Vec<u64> = self.pending.lock_or_recover().keys().copied().collect();
+        for id in ids {
+            self.withdraw(id);
+        }
+    }
+}
+
+impl Drop for HostAsks {
+    fn drop(&mut self) {
+        self.withdraw_all();
+    }
+}
+
+/// Where one decision goes back to.
+struct AnswerTo {
+    host: Arc<PluginHost>,
+    drive_plugin: String,
+    connection_id: String,
+    request_id: u64,
+}
+
+impl AnswerTo {
+    fn send(self, decision: Decision) {
+        let answer = v1::AiDrivePermissionAnswer {
+            connection_id: self.connection_id,
+            request_id: self.request_id,
+            decision: wire::decision_name(decision).to_string(),
+        };
+        // A turn that ended or a lost plugin no longer waits; the failure is diagnostic.
+        match self.host.call::<_, v1::AiDrivePermissionAnswerReply>(
+            &self.drive_plugin,
+            method::ANSWER_PERMISSION.name(),
+            &answer,
+            None,
+        ) {
+            Ok(reply) if !reply.found => {
+                tracing::debug!(plugin = %self.drive_plugin, "ai_drive permission answer arrived after the tool stopped waiting");
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::debug!(plugin = %self.drive_plugin, code = %error.code, "ai_drive permission answer was not delivered");
+            }
+        }
+    }
 }
 
 impl PluginTurn {
     fn end(&mut self, reason: DoneReason) -> Option<TurnEvent> {
+        self.asks.withdraw_all();
         // After `finished` the plugin answers at once; a lost process ends the call too.
         if let Some(stream) = self.stream.take() {
             let _ = stream.finish(); // the outcome is already known; this only settles the call
@@ -297,7 +479,26 @@ impl TurnHandle for PluginTurn {
         if self.done.is_some() {
             return None;
         }
-        let item = self.stream.as_mut()?.next();
+        loop {
+            let item = self.stream.as_mut()?.next();
+            match item {
+                Some(Ok(v1::AiDriveRunItem {
+                    event: Some(Event::PermissionRequest(request)),
+                })) => self.asks.ask(request),
+                Some(Ok(v1::AiDriveRunItem {
+                    event: Some(Event::PermissionWithdrawn(withdrawn)),
+                })) => self.asks.withdraw(withdrawn.request_id),
+                item => return self.on_item(item),
+            }
+        }
+    }
+}
+
+impl PluginTurn {
+    fn on_item(
+        &mut self,
+        item: Option<Result<v1::AiDriveRunItem, PluginError>>,
+    ) -> Option<TurnEvent> {
         match item {
             Some(Ok(v1::AiDriveRunItem {
                 event: Some(Event::Finished(finished)),
@@ -326,6 +527,143 @@ impl TurnHandle for PluginTurn {
                     );
                 self.lost(message)
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::{Receiver, channel};
+    use std::time::Duration;
+
+    use hotsheet_plugin_host::HostConfig;
+
+    use super::*;
+    use crate::permission::Request;
+    use crate::registry::Role;
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    fn trigger(bridge: Option<Arc<SharedPermissionBridge>>) -> LiveTrigger {
+        LiveTrigger {
+            cwd: "/work".into(),
+            prompt: String::new(),
+            model: None,
+            effort: None,
+            role: Role::Main,
+            conn_id: "conn-w".into(),
+            resume: None,
+            session_cost_baseline_usd: None,
+            mcp_config: None,
+            permission_mode: None,
+            env: vec![("HOTSHEET_PERMISSION_PROJECT".into(), "proj-w".into())],
+            journal_home: None,
+            project_id: String::new(),
+            shared_daemon: false,
+            permission_bridge: bridge,
+            permission_timeout: None,
+            plugin_launch: None,
+            now_ms: 0,
+        }
+    }
+
+    /// A bridge that reports what it shows and removes.
+    fn watched() -> (
+        Arc<SharedPermissionBridge>,
+        Receiver<Request>,
+        Receiver<Request>,
+    ) {
+        let bridge = Arc::new(SharedPermissionBridge::default());
+        let (shown_tx, shown) = channel();
+        let (removed_tx, removed) = channel();
+        bridge.set_on_pending(move |request| {
+            // The test reads every request; a closed channel means it stopped watching.
+            let _ = shown_tx.send(request.clone());
+        });
+        bridge.set_on_removed(move |request| {
+            // As above.
+            let _ = removed_tx.send(request.clone());
+        });
+        (bridge, shown, removed)
+    }
+
+    fn request(id: u64) -> v1::AiDrivePermissionRequest {
+        v1::AiDrivePermissionRequest {
+            request_id: id,
+            tool: "item/commandExecution/requestApproval".into(),
+            action: "rm -rf build".into(),
+            agent: Some("codex".into()),
+        }
+    }
+
+    /// The plugin withdraws an ask its tool stopped waiting on (a cancel or an expiry in
+    /// the plugin): the host's prompt goes away and no answer is sent. A withdrawal that
+    /// arrives before the host has shown the ask, and a turn that ends with asks still
+    /// open, leave no prompt either.
+    #[test]
+    fn hs2_mp8zrq_withdrawn_and_abandoned_asks_leave_no_prompt() {
+        let home = tempfile::tempdir().expect("home");
+        let host = PluginHost::new(HostConfig::new(home.path().to_path_buf(), "test", "0"));
+        let (bridge, shown, removed) = watched();
+        let asks = HostAsks::new(&host, "no-such-plugin", &trigger(Some(Arc::clone(&bridge))));
+
+        asks.ask(request(7));
+        let first = shown.recv_timeout(WAIT).expect("shown");
+        // The host scopes the ask itself; the plugin named only tool, action and agent.
+        assert_eq!(
+            (
+                first.project.as_str(),
+                first.connection.as_str(),
+                first.action.as_str(),
+                first.agent.as_deref()
+            ),
+            ("proj-w", "conn-w", "rm -rf build", Some("codex"))
+        );
+        asks.withdraw(7);
+        assert_eq!(removed.recv_timeout(WAIT).expect("removed").id, first.id);
+
+        // Withdrawn at once, possibly before the host thread showed it.
+        asks.ask(request(8));
+        asks.withdraw(8);
+        let shown_late = shown.recv_timeout(WAIT).expect("shown");
+        assert_eq!(
+            removed.recv_timeout(WAIT).expect("removed").id,
+            shown_late.id
+        );
+
+        // Still open when the turn ends.
+        asks.ask(request(9));
+        let open = shown.recv_timeout(WAIT).expect("shown");
+        drop(asks);
+        assert_eq!(removed.recv_timeout(WAIT).expect("removed").id, open.id);
+        assert!(bridge.pending().is_empty());
+
+        // A withdrawal of an unknown or settled request changes nothing.
+        let asks = HostAsks::new(&host, "no-such-plugin", &trigger(Some(Arc::clone(&bridge))));
+        asks.withdraw(42);
+        assert!(removed.recv_timeout(Duration::from_millis(100)).is_err());
+    }
+
+    /// Without a host bridge an ask is denied without showing anyone anything.
+    #[test]
+    fn hs2_mp8zrq_an_ask_without_a_bridge_shows_nothing() {
+        let home = tempfile::tempdir().expect("home");
+        let host = PluginHost::new(HostConfig::new(home.path().to_path_buf(), "test", "0"));
+        let asks = HostAsks::new(&host, "no-such-plugin", &trigger(None));
+        asks.ask(request(1));
+        assert!(asks.pending.lock_or_recover().is_empty());
+    }
+
+    #[test]
+    fn hs2_mp8zrq_decisions_cross_by_name_and_never_grant_by_accident() {
+        for decision in [Decision::Allow, Decision::Deny] {
+            assert_eq!(
+                wire::parse_decision(wire::decision_name(decision)),
+                decision
+            );
+        }
+        for name in ["", "Allow", "yes", "approve"] {
+            assert_eq!(wire::parse_decision(name), Decision::Deny, "{name:?}");
         }
     }
 }

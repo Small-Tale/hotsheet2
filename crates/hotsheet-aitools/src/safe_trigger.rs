@@ -407,6 +407,8 @@ impl SafeTrigger {
             project_id: self.project_id.clone(),
             shared_daemon: self.shared_daemon,
             permission_bridge: self.permission_bridge.clone(),
+            permission_timeout: None,
+            plugin_launch: None,
             now_ms,
         };
         self.run_live(&t, registry, None, on_event)
@@ -514,6 +516,8 @@ impl SafeTrigger {
             project_id: self.project_id.clone(),
             shared_daemon: self.shared_daemon,
             permission_bridge: self.permission_bridge.clone(),
+            permission_timeout: None,
+            plugin_launch: None,
             now_ms,
         };
         self.run_live(&t, registry, Some(control), on_event)

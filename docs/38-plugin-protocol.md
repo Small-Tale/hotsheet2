@@ -566,7 +566,7 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
 | ----------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `Info`, `ModelCatalog`                                                  |                                                                |
 | `Run{target, content, cwd, model, effort, env}` → stream of `TurnEvent` | `Output`, `PermissionAsked`, `Usage`, `NativeActivity`, `Done` |
-| `AnswerPermission{turn_id, request_id, decision}`                       | The host keeps the shared permission bridge and vault          |
+| `AnswerPermission{connection_id, request_id, decision}`                 | The host keeps the shared permission bridge and vault          |
 | `Interrupt{turn_id}`                                                    |                                                                |
 
 - **The host keeps:** PTYs and terminals, the permission bridge, metrics storage,
@@ -602,7 +602,17 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
     conformance check that needs no account: `Info` must describe the spawn and
     claude-channel declarations, and a turn whose tool does not exist must stream
     exactly one launch failure (kind `launch`, I/O kind `NotFound`, nothing registered).
-  - **Not yet built.** `AnswerPermission`, which comes next (HS2-MP8ZRQ).
+  - **Approvals (HS2-MP8ZRQ).** `Run` carries `permission_bridge` (the host has one),
+    `permission_timeout_ms` and the host's `machine_home`. The plugin streams
+    `permission_request{request_id, tool, action, agent}` for each approval its tool
+    raises. It streams `permission_withdrawn{request_id}` when the tool stops waiting.
+    A request can come before `started`. The host decides with its shared bridge,
+    scoped to its own project and connection, and answers with
+    `AnswerPermission{connection_id, request_id, decision}`. `decision` is `allow` or
+    `deny`, and anything else denies. The reply's `found` is false once the plugin
+    withdrew the request or the turn ended. Codex `app-server` turns route through the
+    package from this stage, and ACP keeps the native drive. The details are in
+    [05](05-ai-tool-plugins.md) §5.5.
 
 ## 38.10 Capability: `notifier`
 
