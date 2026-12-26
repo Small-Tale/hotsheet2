@@ -32,10 +32,13 @@ args = ["--project", "{project}"]
 # trigger continues the same thread — agy --conversation <id> --print="<prompt>".
 transport = "spawn"
 program = "agy"
-args = ["--print"]
+# HS2-93YCV5: stream-json puts the reply and the conversation id on stdout as typed events;
+# the host reads them (`output` below) so a Drive shows the reply and the next turn resumes.
+args = ["--output-format", "stream-json", "--print"]
 # HS2-EX0RKJ: agy 1.5.10's `--print` takes the next word as its prompt, so the prompt is
 # attached to it (`--print=<prompt>`) and written after --conversation/--model/--effort.
 content = "flag"
+output = "step-stream-json"
 interrupt = true
 resume_flag = "--conversation"
 # HS2-86MK1Y: since agy 1.5.10 a failed headless turn writes one typed JSON line on stderr,

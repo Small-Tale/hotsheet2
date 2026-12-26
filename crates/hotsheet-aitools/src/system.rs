@@ -49,8 +49,12 @@ fn spawn(
     if spec.stderr_tail {
         cmd.stderr(Stdio::piped());
     }
+    if spec.capture_stdout {
+        cmd.stdout(Stdio::piped());
+    }
     let mut child = cmd.spawn()?;
     let stderr = child.stderr.take().map(StderrTail::start);
+    let stdout = child.stdout.take();
     let record = if let Some(context) = context {
         let record = context.journal.start(LaunchMeta {
             pid: child.id(),
@@ -78,6 +82,7 @@ fn spawn(
         child,
         record,
         stderr,
+        stdout,
     };
     if let (Some(data), Some(mut si)) = (&spec.stdin, process.child.stdin.take())
         && let Err(error) = si.write_all(data.as_bytes())
@@ -92,6 +97,8 @@ struct SystemProcess {
     child: Child,
     record: Option<(hotsheet_process_journal::ProcessJournal, String)>,
     stderr: Option<StderrTail>,
+    /// The piped stdout the drive reads, until it takes it (HS2-93YCV5).
+    stdout: Option<std::process::ChildStdout>,
 }
 
 /// The most of a child's stderr a [`StderrTail`] keeps (HS2-86MK1Y): enough for a
@@ -198,6 +205,12 @@ impl SpawnedProcess for SystemProcess {
     fn stderr_tail(&mut self) -> Option<String> {
         self.stderr.as_ref().map(StderrTail::read)
     }
+
+    fn take_stdout(&mut self) -> Option<Box<dyn Read + Send>> {
+        self.stdout
+            .take()
+            .map(|stdout| Box::new(stdout) as Box<dyn Read + Send>)
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -222,6 +235,7 @@ mod tests {
             stdin: None,
             env: Vec::new(),
             stderr_tail: false,
+            capture_stdout: false,
         }
     }
 

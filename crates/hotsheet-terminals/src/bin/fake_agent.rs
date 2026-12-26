@@ -202,12 +202,65 @@ fn agy_print(args: &[String]) -> i32 {
             .append(true)
             .open(path)
             .expect("HS_FAKE_AGY_ARGS file");
-        writeln!(file, "{}", serde_json::Value::Object(flags)).expect("record agy args");
+        writeln!(file, "{}", serde_json::Value::Object(flags.clone())).expect("record agy args");
     }
-    println!(
-        "{}",
-        std::env::var("HS_FAKE_AGY_REPLY").unwrap_or_else(|_| "ok".into())
+    let reply = std::env::var("HS_FAKE_AGY_REPLY").unwrap_or_else(|_| "ok".into());
+    if flags
+        .get("--output-format")
+        .and_then(serde_json::Value::as_str)
+        != Some("stream-json")
+    {
+        println!("{reply}");
+        return 0;
+    }
+    // HS2-93YCV5: agy 1.5.10's stream-json events, in its observed order and shape. A new
+    // conversation is `HS_FAKE_AGY_CONVERSATION` (default `agy-conv-new`); `--conversation`
+    // resumes the named one. `HS_FAKE_AGY_HOLD_MS` holds after the first reply delta.
+    let conversation = flags
+        .get("--conversation")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| std::env::var("HS_FAKE_AGY_CONVERSATION").ok())
+        .unwrap_or_else(|| "agy-conv-new".into());
+    let mut out = std::io::stdout();
+    let mut emit = |event: serde_json::Value| {
+        writeln!(out, "{event}").expect("stdout");
+        out.flush().expect("stdout");
+    };
+    let step = |index: u32, state: &str, kind: &str| {
+        serde_json::json!({
+            "conversation_id": conversation, "step_index": index, "state": state,
+            "step_type": kind,
+        })
+    };
+    emit(serde_json::json!({
+        "event": "init", "conversation_id": conversation,
+        "init": { "model": "fake", "cwd": ".", "tools": [], "permission_mode": "default" },
+    }));
+    emit(
+        serde_json::json!({ "event": "step_update", "step_update": step(0, "DONE", "user_input") }),
     );
+    let middle = reply
+        .char_indices()
+        .nth(reply.chars().count() / 2)
+        .map_or(reply.len(), |(at, _)| at);
+    let (head, tail) = reply.split_at(middle);
+    for (state, delta) in [("ACTIVE", head), ("DONE", tail)] {
+        let mut update = step(1, state, "agent_response");
+        update["text_delta"] = delta.into();
+        emit(serde_json::json!({ "event": "step_update", "step_update": update }));
+        if let Some(ms) = std::env::var("HS_FAKE_AGY_HOLD_MS")
+            .ok()
+            .and_then(|ms| ms.parse().ok())
+        {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
+    }
+    emit(serde_json::json!({
+        "event": "result",
+        "result": { "conversation_id": conversation, "status": "SUCCESS", "response": reply,
+                    "duration_seconds": 0.1, "num_turns": 1 },
+    }));
     0
 }
 

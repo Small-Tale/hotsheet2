@@ -19,6 +19,10 @@ pub struct SpawnSpec {
     /// still passing every byte through to the host's stderr (HS2-86MK1Y). Set when the
     /// tool declares a structured failure line (`[drive] error_line`).
     pub stderr_tail: bool,
+    /// Pipe the child's stdout to the drive ([`SpawnedProcess::take_stdout`]) instead of
+    /// inheriting the host's (HS2-93YCV5). Set when the tool declares a structured stdout
+    /// protocol (`[drive] output`).
+    pub capture_stdout: bool,
 }
 
 /// A running child process the drive observes. Injected so a spawn drive can be tested
@@ -33,6 +37,10 @@ pub trait SpawnedProcess {
     /// The kept tail of the child's stderr, after it exited, when the spec asked for one
     /// (HS2-86MK1Y). Lossy UTF-8. `None` when nothing was kept.
     fn stderr_tail(&mut self) -> Option<String> {
+        None
+    }
+    /// The child's stdout, once, when the spec asked to capture it (HS2-93YCV5).
+    fn take_stdout(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
         None
     }
 }

@@ -115,6 +115,8 @@ fn spawn_drive_applies_runtime_model_and_effort_before_the_prompt() {
     assert_eq!(
         spawner.last().args,
         [
+            "--output-format",
+            "stream-json",
             "--model",
             "gemini-helium-high",
             "--effort",
@@ -139,6 +141,7 @@ fn hs2_ex0rkj_flag_content_is_attached_after_every_per_turn_flag() {
         effort_flag: None,
         model_catalog: None,
         error_line: None,
+        output: None,
     };
     let drive = SpawnDrive::new(config(vec!["--quiet".into(), "-p".into()]));
     let spawner = FakeSpawner::new(0);
@@ -189,6 +192,8 @@ fn hs2_ex0rkj_bundled_antigravity_manifest_attaches_the_prompt_to_print() {
     assert_eq!(
         spawner.last().args,
         [
+            "--output-format",
+            "stream-json",
             "--conversation",
             "conv-7",
             "--model",
@@ -240,6 +245,7 @@ fn content_via_stdin_and_absent_interrupt_cap() {
         effort_flag: None,
         model_catalog: None,
         error_line: None,
+        output: None,
     });
     // absence is the signal
     assert!(!drive.supports_interrupt());
@@ -263,13 +269,23 @@ fn agy_drive_resumes_a_conversation() {
     // Fresh conversation → no --conversation.
     let fresh = drive.spec("do it", std::path::Path::new("/w"), None);
     assert_eq!(fresh.program, "agy");
-    assert_eq!(fresh.args, vec!["--print=do it"]);
+    assert_eq!(
+        fresh.args,
+        vec!["--output-format", "stream-json", "--print=do it"]
+    );
+    assert!(fresh.capture_stdout, "agy's stdout is read (HS2-93YCV5)");
     // Resume → inject `--conversation <id>` before the prompt (continuous thread). The
     // prompt stays attached to `--print`, last (HS2-EX0RKJ).
     let resumed = drive.spec("keep going", std::path::Path::new("/w"), Some("conv-7"));
     assert_eq!(
         resumed.args,
-        vec!["--conversation", "conv-7", "--print=keep going"]
+        vec![
+            "--output-format",
+            "stream-json",
+            "--conversation",
+            "conv-7",
+            "--print=keep going"
+        ]
     );
 }
 
@@ -493,6 +509,26 @@ fn run_trigger_reports_a_nonzero_exit_as_failed() {
 /// HS2-EX0RKJ: a plugin shaped like the bundled Antigravity `[drive]`, whose program is
 /// `hs-fake-agent --agy`, a stand-in that parses its command line like agy 1.5.10.
 fn write_agy_parser_plugin(dir: &std::path::Path, content: &str) -> hotsheet_plugins::Plugin {
+    write_agy_like_plugin(dir, r#"["--agy", "--print"]"#, content, "")
+}
+
+/// HS2-93YCV5: the same stand-in declaring agy's stream-json stdout, as the bundled
+/// Antigravity manifest does.
+fn write_agy_stream_plugin(dir: &std::path::Path) -> hotsheet_plugins::Plugin {
+    write_agy_like_plugin(
+        dir,
+        r#"["--agy", "--output-format", "stream-json", "--print"]"#,
+        "flag",
+        "output = \"step-stream-json\"\n",
+    )
+}
+
+fn write_agy_like_plugin(
+    dir: &std::path::Path,
+    args: &str,
+    content: &str,
+    extra: &str,
+) -> hotsheet_plugins::Plugin {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(
         dir.join("manifest.toml"),
@@ -515,13 +551,13 @@ args = ["--path", "{{store}}"]
 [drive]
 transport = "spawn"
 program = '{}'
-args = ["--agy", "--print"]
+args = {args}
 content = "{content}"
 interrupt = true
 resume_flag = "--conversation"
 model_flag = "--model"
 effort_flag = "--effort"
-"#,
+{extra}"#,
             fixture_program::path()
         ),
     )
@@ -569,6 +605,176 @@ fn hs2_ex0rkj_selected_and_resumed_turns_parse_under_the_agy_print_flag() {
         matches!(reason, DoneReason::Failed { exit_code: 2, .. }),
         "{reason:?}"
     );
+}
+
+/// HS2-93YCV5: a driven agy turn streams its reply as output events and reports its
+/// conversation, and the next turn resumes that conversation (HS2-WXM1WD), through the
+/// real spawner against agy 1.5.10's stream-json shape.
+#[test]
+fn hs2_93ycv5_spawn_turn_streams_the_reply_and_resumes_its_conversation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let plugin = write_agy_stream_plugin(&tmp.path().join("agy"));
+    let seen = tmp.path().join("agy-args.jsonl");
+    let mut reg = ConnectionRegistry::new(5_000);
+    let mut turn = live("first", tmp.path());
+    turn.env = vec![
+        ("HS_FAKE_AGY_ARGS".into(), seen.display().to_string()),
+        ("HS_FAKE_AGY_REPLY".into(), "pong reply".into()),
+        ("HS_FAKE_AGY_CONVERSATION".into(), "conv-synthetic".into()),
+    ];
+    let mut events = Vec::new();
+    let first = run_trigger(&plugin, &turn, &mut reg, &mut |event| {
+        events.push(event.clone())
+    })
+    .unwrap();
+    assert_eq!(first.reason, DoneReason::Completed);
+    assert_eq!(first.session_id.as_deref(), Some("conv-synthetic"));
+    let output: String = events
+        .iter()
+        .filter_map(|event| match event {
+            TurnEvent::Output(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(output, "pong reply");
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, TurnEvent::Output(_)))
+            .count(),
+        2,
+        "each reply delta is its own event"
+    );
+    assert_eq!(events.last(), Some(&TurnEvent::Done(DoneReason::Completed)));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, TurnEvent::Done(_)))
+            .count(),
+        1
+    );
+
+    turn.prompt = "second".into();
+    turn.resume = first.session_id.clone();
+    let second = run_trigger(&plugin, &turn, &mut reg, &mut |_| {}).unwrap();
+    assert_eq!(second.reason, DoneReason::Completed);
+    assert_eq!(second.session_id.as_deref(), Some("conv-synthetic"));
+    let runs: Vec<serde_json::Value> = std::fs::read_to_string(&seen)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].get("--conversation"), None);
+    assert_eq!(runs[0]["--output-format"], "stream-json");
+    assert_eq!(runs[1]["--conversation"], "conv-synthetic");
+    assert_eq!(runs[1]["--print"], "second");
+}
+
+/// HS2-93YCV5: a failed streaming turn still ends with one Done carrying its exit status,
+/// and a tool without a declared protocol keeps streaming nothing.
+#[test]
+fn hs2_93ycv5_failed_and_undeclared_turns_end_with_their_exit_status() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut reg = ConnectionRegistry::new(5_000);
+    // The positional order makes `--print` consume `--model`: exit 2 before any event.
+    let mut turn = live("hi", tmp.path());
+    let mut events = Vec::new();
+    let failed = write_agy_like_plugin(
+        &tmp.path().join("bad"),
+        r#"["--agy", "--output-format", "stream-json", "--print"]"#,
+        "arg",
+        "output = \"step-stream-json\"\n",
+    );
+    turn.model = Some("m".into());
+    let done = run_trigger(&failed, &turn, &mut reg, &mut |event| {
+        events.push(event.clone())
+    })
+    .unwrap();
+    assert!(
+        matches!(done.reason, DoneReason::Failed { exit_code: 2, .. }),
+        "{:?}",
+        done.reason
+    );
+    assert_eq!(done.session_id, None);
+    assert_eq!(events, vec![TurnEvent::Done(done.reason.clone())]);
+
+    let plain = write_agy_parser_plugin(&tmp.path().join("plain"), "flag");
+    let mut events = Vec::new();
+    let done = run_trigger(&plain, &live("hi", tmp.path()), &mut reg, &mut |event| {
+        events.push(event.clone())
+    })
+    .unwrap();
+    assert_eq!(done.session_id, None);
+    assert_eq!(events, vec![TurnEvent::Done(DoneReason::Completed)]);
+}
+
+/// HS2-93YCV5: a Stop requested while the turn blocks on a quiet tool's stdout reaches
+/// it through the waker and kills the process.
+#[test]
+fn hs2_93ycv5_stop_reaches_a_turn_blocked_on_stdout() {
+    struct Quiet;
+    impl std::io::Read for Quiet {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            // A tool that prints nothing; the reader thread stays parked here, as on a
+            // real quiet pipe.
+            loop {
+                std::thread::park();
+            }
+        }
+    }
+    struct QuietProc {
+        killed: Rc<Cell<bool>>,
+        stdout: Option<Box<dyn std::io::Read + Send>>,
+    }
+    impl SpawnedProcess for QuietProc {
+        fn is_running(&mut self) -> bool {
+            !self.killed.get()
+        }
+        fn wait(&mut self) -> i32 {
+            0
+        }
+        fn kill(&mut self) {
+            self.killed.set(true);
+        }
+        fn take_stdout(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+            self.stdout.take()
+        }
+    }
+    struct QuietSpawner(Rc<Cell<bool>>, RefCell<Option<SpawnSpec>>);
+    impl ProcessSpawner for QuietSpawner {
+        fn spawn(&self, spec: &SpawnSpec) -> std::io::Result<Box<dyn SpawnedProcess>> {
+            *self.1.borrow_mut() = Some(spec.clone());
+            Ok(Box::new(QuietProc {
+                killed: self.0.clone(),
+                stdout: Some(Box::new(Quiet)),
+            }))
+        }
+    }
+    let killed = Rc::new(Cell::new(false));
+    let spawner = QuietSpawner(killed.clone(), RefCell::new(None));
+    let drive = SpawnDrive::agy();
+    let ctx = DriveCtx {
+        cwd: PathBuf::from("/w"),
+        model: None,
+        effort: None,
+        spawner: &spawner,
+        env: Vec::new(),
+        app_server: None,
+        channel: None,
+        acp: None,
+    };
+    let mut turn = drive.run(&Target::default(), "x", &ctx).unwrap();
+    assert!(spawner.1.borrow().as_ref().unwrap().capture_stdout);
+    let control = TurnControl::default();
+    turn.wake_on_interrupt(&control);
+    control.request_interrupt();
+    assert_eq!(
+        turn.next_event(),
+        Some(TurnEvent::Done(DoneReason::Interrupted))
+    );
+    assert!(killed.get());
+    assert_eq!(turn.next_event(), None, "one Done, then nothing");
 }
 
 /// HS2-86MK1Y: a `/bin/sh` stand-in for agy, declaring agy's structured failure line,
@@ -701,6 +907,7 @@ fn system_spawner_runs_a_real_process() {
         stdin: None,
         env: Vec::new(),
         stderr_tail: false,
+        capture_stdout: false,
     };
     assert_eq!(s.spawn(&spec("0")).unwrap().wait(), 0);
     assert_eq!(s.spawn(&spec("7")).unwrap().wait(), 7);

@@ -1537,8 +1537,10 @@ fn antigravity_is_a_spawn_resume_plugin() {
     assert_eq!(drive.transport, "spawn");
     assert_eq!(drive.program, "agy");
     // HS2-EX0RKJ: the prompt is attached to `--print`, which takes the next word as its value.
-    assert_eq!(drive.args, ["--print"]);
+    // HS2-93YCV5: the reply and conversation id arrive as stream-json events on stdout.
+    assert_eq!(drive.args, ["--output-format", "stream-json", "--print"]);
     assert_eq!(drive.content, "flag");
+    assert_eq!(drive.output.as_deref(), Some("step-stream-json"));
     assert_eq!(drive.resume_flag.as_deref(), Some("--conversation"));
     // HS2-86MK1Y: agy's typed failure line on stderr.
     assert_eq!(drive.error_line.as_deref(), Some("AGY_ERROR: "));

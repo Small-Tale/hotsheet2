@@ -7684,6 +7684,13 @@ replays the planner through CLI and MCP using automatic provider selection.
   through `drive_for`, and a real `run_trigger` of `hs-fake-agent --agy`, an agy 1.5.10
   print-mode parser: a resumed model/effort turn completes with every flag intact, and
   the old positional order exits 2 as agy did.
+- HS2-93YCV5: `spawn_output.rs # hs2_93ycv5` reads the observed agy 1.5.10 stream-json
+  shape (synthetic values: ids, reply deltas, the result, noise lines); `tests.rs #
+hs2_93ycv5` drives `hs-fake-agent --agy --output-format stream-json` through
+  `run_trigger` and the real spawner (two reply deltas, one Done, the conversation id
+  in `TurnDone`, a second turn resuming it with `--conversation`), ends a failed or
+  undeclared turn with its exit status only, and stops a turn blocked on a quiet stdout
+  through the waker.
 - HS2-86MK1Y: `structured_failure.rs # hs2_86mk1y` reads the observed print-timeout
   line as no limit, maps limit statuses and codes by retryability, never counts text, and
   is strict about the prefix and JSON shape (last valid line wins); `tests.rs #

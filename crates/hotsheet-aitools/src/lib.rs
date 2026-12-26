@@ -50,6 +50,7 @@ pub mod registry;
 pub mod safe_trigger;
 pub mod session_push;
 pub mod spawn;
+pub mod spawn_output;
 pub mod structured_failure;
 pub mod system;
 #[doc(hidden)]

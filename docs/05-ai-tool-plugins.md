@@ -1851,7 +1851,13 @@ models them as implementations of one `Drive` trait so a fifth is additive:
   `flag` attaches it to the last declared `args` word as one `<flag>=<prompt>` word
   written after the resume, model and effort flags. Antigravity uses `flag` because
   agy 1.5.10's `--print` takes the next word as its prompt, so `--print` followed by
-  `--model` read the flag as the prompt and exited 2 (HS2-EX0RKJ).
+  `--model` read the flag as the prompt and exited 2 (HS2-EX0RKJ). A spawn tool may
+  also declare `output`, a structured stdout protocol the host reads instead of
+  inheriting the child's stdout. Antigravity declares `step-stream-json` and passes
+  `--output-format stream-json`. Each `agent_response` step's `text_delta` streams as
+  reply output, and the `conversation_id` its events carry becomes the turn's session
+  id, which the next turn resumes with `--conversation` (HS2-93YCV5, HS2-WXM1WD). A Stop
+  reaches a turn blocked on a quiet tool's stdout through the turn control's waker.
 - **App-server / daemon** (Codex app-server): a long-lived backing service driven
   over JSON-RPC.
 - **ACP** (OpenCode, Goose, Kiro): the Agent Client Protocol —

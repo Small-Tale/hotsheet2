@@ -3,13 +3,17 @@
 //! process exits. The simplest shape, and the one that proves the interface isn't
 //! Claude-shaped.
 
+use std::io::BufRead as _;
 use std::path::Path;
+use std::sync::mpsc::{Receiver, Sender};
 
 use crate::drive::{
-    DoneReason, Drive, DriveCtx, DriveError, DriveInfo, Target, Transport, TurnHandle,
+    DoneReason, Drive, DriveCtx, DriveError, DriveInfo, Target, Transport, TurnControl, TurnEvent,
+    TurnHandle,
 };
 use crate::model_catalog::{CommandModelCatalog, RuntimeModelCatalogSource};
 use crate::ports::{SpawnSpec, SpawnedProcess};
+pub use crate::spawn_output::SpawnOutput;
 
 /// How a spawn-shape tool turns a prompt into a command. Data-driven — later sourced
 /// from a plugin manifest's launch command.
@@ -34,6 +38,10 @@ pub struct SpawnConfig {
     /// HS2-86MK1Y). When set, a failed turn reads that line's typed members
     /// ([`crate::structured_failure`]) into its [`DoneReason`].
     pub error_line: Option<String>,
+    /// The tool's structured stdout protocol (HS2-93YCV5). When set, the drive reads the
+    /// child's stdout: reply text streams as [`TurnEvent::Output`] and the session id it
+    /// names resumes the next turn ([`TurnHandle::session_id`]). `None` inherits stdout.
+    pub output: Option<SpawnOutput>,
 }
 
 /// Where the prompt goes in the spawned command.
@@ -74,6 +82,7 @@ impl SpawnDrive {
             effort_flag: None,
             model_catalog: None,
             error_line: None,
+            output: None,
         })
     }
 
@@ -82,7 +91,11 @@ impl SpawnDrive {
     pub fn agy() -> Self {
         Self::new(SpawnConfig {
             program: "agy".into(),
-            args: vec!["--print".into()],
+            args: vec![
+                "--output-format".into(),
+                "stream-json".into(),
+                "--print".into(),
+            ],
             content: ContentMode::Flag,
             interrupt: true,
             resume_flag: Some("--conversation".into()),
@@ -98,6 +111,7 @@ impl SpawnDrive {
                 .with_identity_policy(Some("native-default-install".into())),
             ),
             error_line: Some("AGY_ERROR: ".into()),
+            output: Some(SpawnOutput::StepStreamJson),
         })
     }
 
@@ -157,6 +171,7 @@ impl SpawnDrive {
             stdin,
             env: Vec::new(),
             stderr_tail: self.cfg.error_line.is_some(),
+            capture_stdout: self.cfg.output.is_some(),
         }
     }
 }
@@ -195,19 +210,65 @@ impl Drive for SpawnDrive {
         // Thread the host's env (HS2-103 safety PATH shim + any --env pairs) into the
         // spawned process — the stream transports get theirs at spawn time (HS2-0TWTZ4).
         spec.env = ctx.env.clone();
-        let proc = ctx
+        let mut proc = ctx
             .spawner
             .spawn(&spec)
             .map_err(|source| DriveError::Spawn {
                 program: spec.program.clone(),
                 source,
             })?;
+        let stream = self
+            .cfg
+            .output
+            .and_then(|protocol| Some(OutputStream::start(protocol, proc.take_stdout()?)));
         Ok(Box::new(SpawnTurnHandle {
             proc,
             can_interrupt: self.cfg.interrupt,
             error_line: self.cfg.error_line.clone(),
             done: None,
+            stream,
+            session_id: None,
         }))
+    }
+}
+
+/// What the stdout reader thread tells the turn (HS2-93YCV5).
+enum StreamMessage {
+    Line(crate::spawn_output::OutputLine),
+    /// stdout closed: the child exited or closed it.
+    Closed,
+    /// A Stop was requested ([`TurnHandle::wake_on_interrupt`]).
+    Wake,
+}
+
+/// The child's stdout read on its own thread, so a blocked read never holds the turn.
+struct OutputStream {
+    messages: Receiver<StreamMessage>,
+    /// Kept for [`TurnHandle::wake_on_interrupt`]'s waker.
+    sender: Sender<StreamMessage>,
+    /// Set once the terminal [`TurnEvent::Done`] was yielded.
+    finished: bool,
+}
+
+impl OutputStream {
+    fn start(protocol: SpawnOutput, stdout: Box<dyn std::io::Read + Send>) -> Self {
+        let (sender, messages) = std::sync::mpsc::channel();
+        let lines = sender.clone();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                let parsed = crate::spawn_output::parse_line(protocol, &line);
+                if lines.send(StreamMessage::Line(parsed)).is_err() {
+                    return; // the turn is gone; nothing reads further lines
+                }
+            }
+            let _ = lines.send(StreamMessage::Closed); // the turn may already be gone
+        });
+        Self {
+            messages,
+            sender,
+            finished: false,
+        }
     }
 }
 
@@ -217,6 +278,10 @@ struct SpawnTurnHandle {
     can_interrupt: bool,
     error_line: Option<String>,
     done: Option<DoneReason>,
+    /// The declared stdout protocol's reader, when the tool declares one (HS2-93YCV5).
+    stream: Option<OutputStream>,
+    /// The latest session id the stream named.
+    session_id: Option<String>,
 }
 
 impl SpawnTurnHandle {
@@ -260,6 +325,56 @@ impl TurnHandle for SpawnTurnHandle {
             true
         } else {
             false
+        }
+    }
+
+    /// HS2-93YCV5: a declared stdout protocol streams the reply; then one `Done`, then
+    /// `None`. Without one the turn streams nothing and the caller waits.
+    fn next_event(&mut self) -> Option<TurnEvent> {
+        loop {
+            let stream = self.stream.as_mut()?;
+            if stream.finished {
+                return None;
+            }
+            if let Some(done) = &self.done {
+                stream.finished = true;
+                return Some(TurnEvent::Done(done.clone()));
+            }
+            match stream.messages.recv() {
+                Ok(StreamMessage::Line(line)) => {
+                    if line.session_id.is_some() {
+                        self.session_id = line.session_id;
+                    }
+                    if let Some(text) = line.text {
+                        return Some(TurnEvent::Output(text));
+                    }
+                }
+                // A Stop reaches a turn blocked on its stdout; a turn that cannot be
+                // interrupted keeps reading.
+                Ok(StreamMessage::Wake) => {
+                    self.interrupt();
+                }
+                Ok(StreamMessage::Closed) | Err(_) => {
+                    let reason = self.wait();
+                    if let Some(stream) = self.stream.as_mut() {
+                        stream.finished = true;
+                    }
+                    return Some(TurnEvent::Done(reason));
+                }
+            }
+        }
+    }
+
+    fn session_id(&self) -> Option<String> {
+        self.session_id.clone()
+    }
+
+    fn wake_on_interrupt(&mut self, control: &TurnControl) {
+        if let Some(stream) = &self.stream {
+            let sender = stream.sender.clone();
+            control.on_interrupt(move || {
+                let _ = sender.send(StreamMessage::Wake); // the turn may have ended
+            });
         }
     }
 }

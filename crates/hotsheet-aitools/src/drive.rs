@@ -219,6 +219,16 @@ pub trait TurnHandle {
     fn usage(&mut self) -> Option<Usage> {
         None
     }
+    /// The tool session this turn ran in, when the turn itself reports one (HS2-93YCV5: a
+    /// spawn tool's stdout names its conversation). Default `None`: the session, if any,
+    /// comes from the connected channel or app-server instead.
+    fn session_id(&self) -> Option<String> {
+        None
+    }
+    /// Let `control`'s Stop reach this turn while it blocks in
+    /// [`next_event`](Self::next_event) (HS2-93YCV5). Default: nothing to wake, because
+    /// the drive's events never block on a quiet tool or it wakes itself.
+    fn wake_on_interrupt(&mut self, _control: &TurnControl) {}
 }
 
 /// Token usage observed for one turn, mapped from a tool's native telemetry (`docs/14`,

@@ -47,6 +47,7 @@ pub fn drive_for_spec(spec: &DriveSpec) -> Option<Box<dyn Drive>> {
                 .with_identity_policy(spec.model_catalog_identity.clone())
             }),
             error_line: spec.error_line.clone(),
+            output: crate::spawn::SpawnOutput::from_manifest(spec.output.as_deref()),
         }))),
         "acp" => Some(if spec.model_catalog_args.is_empty() {
             Box::new(AcpDrive::default())

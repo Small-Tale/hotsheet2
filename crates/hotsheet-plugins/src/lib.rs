@@ -378,6 +378,12 @@ pub struct DriveSpec {
     /// members to tell a rate or usage limit from another failure; never its text.
     #[serde(default)]
     pub error_line: Option<String>,
+    /// Spawn transport only (HS2-93YCV5): the structured protocol the tool writes on
+    /// stdout, which the host reads for the reply text and the session id that
+    /// `resume_flag` resumes. `step-stream-json` is agy's `--output-format stream-json`.
+    /// Absent: the child inherits the host's stdout and the turn streams nothing.
+    #[serde(default)]
+    pub output: Option<String>,
     /// Spawn transport only (HS2-JM0GVB): arguments that make `program` print its usage
     /// report as JSON without an agent turn or quota spend (agy `-p /usage
     /// --output-format json`). The host runs it once when a driven turn fails on a typed

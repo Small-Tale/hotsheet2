@@ -350,11 +350,13 @@ fn drive_and_stream(
         &mut capability_event,
     );
     // Surface the session/thread id so the caller can resume the same session next turn
-    // (HS2-3C1XK3): claude reports it from `system/init`, codex from `thread/start|resume`.
+    // (HS2-3C1XK3): claude reports it from `system/init`, codex from `thread/start|resume`,
+    // and a spawn tool with a stdout protocol from the turn itself (agy, HS2-93YCV5).
     let session_id = ctx
         .channel
         .and_then(|c| c.session_id())
-        .or_else(|| ctx.app_server.and_then(|a| a.session_id()));
+        .or_else(|| ctx.app_server.and_then(|a| a.session_id()))
+        .or_else(|| turn.session_id());
     let session_cost_usd = ctx.channel.and_then(|c| c.session_cost_usd());
     Ok(TurnDone {
         reason,
@@ -398,6 +400,10 @@ pub fn pump_turn(
     control: Option<&TurnControl>,
     on_event: &mut dyn FnMut(&TurnEvent),
 ) -> DoneReason {
+    // A turn blocked reading a quiet tool still sees a Stop (HS2-93YCV5).
+    if let Some(control) = control {
+        turn.wake_on_interrupt(control);
+    }
     let reason = loop {
         if control.is_some_and(TurnControl::interrupt_requested) && turn.interrupt() {
             break DoneReason::Interrupted;
