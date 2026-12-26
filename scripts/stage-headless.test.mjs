@@ -65,7 +65,7 @@ for (const extension of ['', '.exe']) {
     const notifierExecutable = join(notifiers, 'bin', `hs-notifier${extension}`);
     assert.equal(
       readFileSync(join(notifiers, 'manifest.toml'), 'utf8'),
-      readFileSync(join(repo, 'crates/hotsheet-notify/bundled/notifiers/manifest.toml'), 'utf8'),
+      readFileSync(join(repo, 'crates/hotsheet-notifiers/bundled/notifiers/manifest.toml'), 'utf8'),
     );
     assert.equal(readFileSync(notifierExecutable, 'utf8'), 'hs-notifier');
     if (process.platform !== 'win32') assert.equal(statSync(notifierExecutable).mode & 0o111, 0o111);

@@ -695,6 +695,9 @@ impl AppState {
     pub fn with_index(store: FsStore, secret: String, index: Index) -> Self {
         // HS2-45SNE9: every server, embedded ones included, drives these tools natively.
         hotsheet_ai_drive::install();
+        // HS2-PT5ZYX: and every server, embedded ones included, lists the first-party
+        // notifiers.
+        hotsheet_notifiers::install();
         let store = store.with_deferred_push().with_background_autocommit();
         let primary_instance_id = store
             .metadata()

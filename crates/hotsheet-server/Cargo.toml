@@ -31,6 +31,8 @@ hotsheet-process-journal.workspace = true
 hotsheet-tls.workspace = true
 hotsheet-sync.workspace = true
 hotsheet-notify.workspace = true
+# HS2-PT5ZYX: the first-party notifiers, registered at startup as the native fallback.
+hotsheet-notifiers.workspace = true
 # HS2-654VBY: the repository watcher starts through the shared batched watcher.
 hotsheet-jobs.workspace = true
 hotsheet-resource-claims.workspace = true

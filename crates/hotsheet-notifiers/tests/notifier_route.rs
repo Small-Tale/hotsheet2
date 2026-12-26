@@ -170,6 +170,7 @@ fn deliver_webhook(registry: &Registry) -> (Result<Option<String>, String>, Stri
 
 #[test]
 fn hs2_4jvjev_builtins_route_through_the_package_only_while_approved() {
+    hotsheet_notifiers::install();
     let native = deliver_webhook(&Registry::live_routed(Path::new("/nonexistent"), None));
     assert_eq!(native.0, Ok(None));
     for wire in WIRES {
@@ -231,6 +232,7 @@ fn hs2_4jvjev_builtins_route_through_the_package_only_while_approved() {
 /// registry, a retried 503 and the recorded delivery, as in process.
 #[test]
 fn hs2_4jvjev_dispatcher_retries_and_records_through_the_approved_package() {
+    hotsheet_notifiers::install();
     let dispatch = |registry: Registry| {
         let (url, server) = serve_replies(&[UNAVAILABLE, OK_ID]);
         let mut secrets = BTreeMap::new();

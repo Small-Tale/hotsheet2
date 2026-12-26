@@ -6,15 +6,15 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::capability::{
+use hotsheet_notify::capability::{
     AttachmentLimits, BodyFormat, Capabilities, NotifierDescriptor, NotifierSource, SettingField,
     SettingKind,
 };
-use crate::http::{HttpRequest, HttpTransport, LiveHttp, classify, header_text};
-use crate::message::Severity;
-use crate::notifier::{DeliveryError, Notifier};
-use crate::render::Rendered;
-use crate::settings::Resolved;
+use hotsheet_notify::http::{HttpRequest, HttpTransport, LiveHttp, classify, header_text};
+use hotsheet_notify::message::Severity;
+use hotsheet_notify::notifier::{DeliveryError, Notifier};
+use hotsheet_notify::render::Rendered;
+use hotsheet_notify::settings::Resolved;
 
 pub const DEFAULT_SERVER: &str = "https://ntfy.sh";
 /// ntfy.sh's message cap; longer bodies would be turned into an attachment by the server.
@@ -194,9 +194,9 @@ impl Notifier for Ntfy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::{Attachment, EventKind, Message};
-    use crate::render::render;
-    use crate::testing::FakeHttp;
+    use hotsheet_notify::message::{Attachment, EventKind, Message};
+    use hotsheet_notify::render::render;
+    use hotsheet_notify::testing::FakeHttp;
 
     fn resolved(value: Value) -> Resolved {
         Resolved(serde_json::from_value(value).unwrap())

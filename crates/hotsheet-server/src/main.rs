@@ -183,6 +183,9 @@ async fn main() -> Result<()> {
     // ai_drive package takes the turn (the FDNC72 native fallback), and read their model
     // catalogs.
     hotsheet_ai_drive::install();
+    // HS2-PT5ZYX: list and deliver the first-party notifiers, in process when no approved
+    // `notifiers` package takes the delivery (the docs/32 §32.6.1 native fallback).
+    hotsheet_notifiers::install();
     // HS2-9TV6A2: hosted stores register the installed `hotsheet-cli merge-driver` as their
     // semantic ticket merge driver before any sync integrates.
     if let Ok(program) = hotsheet_aitools::launch_safety::hotsheet_cli() {

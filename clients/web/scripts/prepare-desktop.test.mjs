@@ -111,7 +111,7 @@ it('HS2-FDNC72 desktop prepare builds and stages the ai_drive executable', () =>
   expect(prepare).toContain("aiDrivePackage(root, resolve(root, 'target/release'), resolve(resources, 'ai-drives')");
 });
 
-const notifierManifest = new URL('../../../crates/hotsheet-notify/bundled/notifiers/manifest.toml', import.meta.url);
+const notifierManifest = new URL('../../../crates/hotsheet-notifiers/bundled/notifiers/manifest.toml', import.meta.url);
 
 it.each([
   ['darwin', 'arm64', ''],
@@ -124,8 +124,8 @@ it.each([
     const release = resolve(root, 'target/release');
     const resources = resolve(root, 'resources');
     mkdirSync(release, { recursive: true });
-    mkdirSync(resolve(root, 'crates/hotsheet-notify/bundled/notifiers'), { recursive: true });
-    cpSync(notifierManifest, resolve(root, 'crates/hotsheet-notify/bundled/notifiers/manifest.toml'));
+    mkdirSync(resolve(root, 'crates/hotsheet-notifiers/bundled/notifiers'), { recursive: true });
+    cpSync(notifierManifest, resolve(root, 'crates/hotsheet-notifiers/bundled/notifiers/manifest.toml'));
     const files = notifierPackage(
       root,
       release,
@@ -155,7 +155,7 @@ it.each([
 
 it('HS2-4JVJEV desktop prepare builds and stages the notifier executable', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-notify --bins/);
+  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-notifiers --bins/);
   const prepare = readFileSync(new URL('./prepare-desktop.mjs', import.meta.url), 'utf8');
   expect(prepare).toContain("notifierPackage(root, resolve(root, 'target/release'), resolve(resources, 'notifiers')");
 });

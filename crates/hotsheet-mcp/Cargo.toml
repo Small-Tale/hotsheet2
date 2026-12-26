@@ -30,6 +30,8 @@ hotsheet-ticketing.workspace = true
 hotsheet-extsync.workspace = true
 hotsheet-plugins.workspace = true
 hotsheet-notify.workspace = true
+# HS2-PT5ZYX: the first-party notifiers, registered at startup as the native fallback.
+hotsheet-notifiers.workspace = true
 hotsheet-aitools.workspace = true
 hotsheet-resource-claims.workspace = true
 hotsheet-coordination.workspace = true

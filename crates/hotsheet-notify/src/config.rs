@@ -533,13 +533,13 @@ mod tests {
     use serde_json::json;
 
     fn registry() -> Registry {
-        Registry::builtin_only()
+        crate::testing::push_registry()
     }
 
-    fn ntfy(id: &str) -> ChannelConfig {
+    fn push(id: &str) -> ChannelConfig {
         ChannelConfig {
             id: id.into(),
-            notifier: "ntfy".into(),
+            notifier: "push".into(),
             label: None,
             enabled: true,
             settings: serde_json::from_value(json!({"topic":"hs"})).unwrap(),
@@ -725,7 +725,7 @@ mod tests {
         }
         let reg = registry();
         let mut c = NotificationConfig::default();
-        let mut phone = ntfy("phone");
+        let mut phone = push("phone");
         phone.quiet_hours = Some(QuietHours {
             time_zone: Some("Mars/Olympus_Mons".into()),
             ..night.clone()
@@ -759,7 +759,7 @@ mod tests {
     fn validation_rejects_bad_references_and_ids() {
         let reg = registry();
         let mut c = NotificationConfig::default();
-        c.channels.push(ntfy("phone"));
+        c.channels.push(push("phone"));
         c.rules.push(rule(vec![EventKind::TicketBlocked]));
         assert!(c.validate(&reg).is_ok());
         let check = |mutate: &dyn Fn(&mut NotificationConfig), expect: &str| {
@@ -768,7 +768,7 @@ mod tests {
             let err = bad.validate(&reg).unwrap_err().to_string();
             assert!(err.contains(expect), "{err} !~ {expect}");
         };
-        check(&|c| c.channels.push(ntfy("phone")), "duplicate channel");
+        check(&|c| c.channels.push(push("phone")), "duplicate channel");
         check(&|c| c.channels[0].id = "Phone".into(), "lowercase");
         check(
             &|c| c.channels[0].notifier = "pager".into(),
@@ -799,7 +799,7 @@ mod tests {
             NotificationConfig::default()
         );
         let mut c = NotificationConfig::default();
-        c.upsert_channel(ntfy("phone"));
+        c.upsert_channel(push("phone"));
         c.upsert_rule(rule(vec![EventKind::ProjectStopped]));
         c.save(home.path(), &registry()).unwrap();
         assert_eq!(NotificationConfig::load(home.path()).unwrap(), c);
@@ -822,9 +822,9 @@ mod tests {
     #[test]
     fn upsert_and_remove_keep_references_consistent() {
         let mut c = NotificationConfig::default();
-        c.upsert_channel(ntfy("phone"));
-        c.upsert_channel(ntfy("desk"));
-        let mut replaced = ntfy("phone");
+        c.upsert_channel(push("phone"));
+        c.upsert_channel(push("desk"));
+        let mut replaced = push("phone");
         replaced.enabled = false;
         c.upsert_channel(replaced);
         assert_eq!(c.channels.len(), 2);

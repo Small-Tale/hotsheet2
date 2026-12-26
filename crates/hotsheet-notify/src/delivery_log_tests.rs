@@ -120,7 +120,7 @@ impl Notifier for SyntheticNotifier {
 }
 
 fn dispatcher(home: &Path, mode: &str) -> Dispatcher {
-    let mut descriptor = crate::builtin::ntfy::descriptor();
+    let mut descriptor = crate::testing::push_descriptor();
     descriptor.id = "synthetic".into();
     descriptor.settings.clear();
     let registry = Registry::with_builtins(

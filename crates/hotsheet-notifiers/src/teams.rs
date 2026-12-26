@@ -6,15 +6,15 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::capability::{
+use hotsheet_notify::capability::{
     AttachmentLimits, BodyFormat, Capabilities, NotifierDescriptor, NotifierSource, SettingField,
     SettingKind,
 };
-use crate::http::{HttpRequest, HttpTransport, LiveHttp, classify, require_http_url};
-use crate::message::Severity;
-use crate::notifier::{DeliveryError, Notifier};
-use crate::render::Rendered;
-use crate::settings::Resolved;
+use hotsheet_notify::http::{HttpRequest, HttpTransport, LiveHttp, classify, require_http_url};
+use hotsheet_notify::message::Severity;
+use hotsheet_notify::notifier::{DeliveryError, Notifier};
+use hotsheet_notify::render::Rendered;
+use hotsheet_notify::settings::Resolved;
 
 pub struct Teams {
     descriptor: NotifierDescriptor,
@@ -118,9 +118,9 @@ impl Notifier for Teams {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::{EventKind, Message};
-    use crate::render::render;
-    use crate::testing::FakeHttp;
+    use hotsheet_notify::message::{EventKind, Message};
+    use hotsheet_notify::render::render;
+    use hotsheet_notify::testing::FakeHttp;
 
     #[test]
     fn posts_an_adaptive_card_with_severity_color_and_link() {

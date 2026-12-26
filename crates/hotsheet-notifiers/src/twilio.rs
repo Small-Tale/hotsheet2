@@ -7,14 +7,14 @@ use base64::Engine;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 
-use crate::capability::{
+use hotsheet_notify::capability::{
     AttachmentLimits, BodyFormat, Capabilities, NotifierDescriptor, NotifierSource, SettingField,
     SettingKind,
 };
-use crate::http::{HttpRequest, HttpTransport, LiveHttp, classify, require_http_url};
-use crate::notifier::{DeliveryError, Notifier};
-use crate::render::Rendered;
-use crate::settings::Resolved;
+use hotsheet_notify::http::{HttpRequest, HttpTransport, LiveHttp, classify, require_http_url};
+use hotsheet_notify::notifier::{DeliveryError, Notifier};
+use hotsheet_notify::render::Rendered;
+use hotsheet_notify::settings::Resolved;
 
 pub const DEFAULT_API_BASE: &str = "https://api.twilio.com";
 
@@ -144,7 +144,7 @@ impl Notifier for Twilio {
                     failures.push(format!(
                         "recipient {} of {count}: {}",
                         index + 1,
-                        crate::privacy::redact(&detail)
+                        hotsheet_notify::privacy::redact(&detail)
                     ));
                 }
             }
@@ -169,10 +169,10 @@ impl Notifier for Twilio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::http::HttpResponse;
-    use crate::message::{EventKind, Message};
-    use crate::render::render;
-    use crate::testing::FakeHttp;
+    use hotsheet_notify::http::HttpResponse;
+    use hotsheet_notify::message::{EventKind, Message};
+    use hotsheet_notify::render::render;
+    use hotsheet_notify::testing::FakeHttp;
 
     fn settings(to: Value) -> Resolved {
         Resolved(

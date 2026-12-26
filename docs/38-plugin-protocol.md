@@ -655,7 +655,7 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
   log stay in the host. The per-piece decision, its reasoning and the stages are in
   [32](32-notifier-plugins.md) §32.6.1.
 - **Built (stage 1).** Conformance over both transports compares the plugin path with
-  in-process delivery in `crates/hotsheet-notify/tests/notifier_plugin.rs`.
+  in-process delivery in `crates/hotsheet-notifiers/tests/notifier_plugin.rs`.
 - **Route activation (HS2-4JVJEV).** `hs-notifier` ships as the first-party package
   `notifiers`:
   - `share/hotsheet2/notifiers/notifiers/` in a headless prefix;
@@ -670,6 +670,13 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
   - a `Deliver` to an unserved notifier is refused (`not_found`, or a non-retryable
     failure), so nothing is sent.
 
+- **Host boundary (HS2-PT5ZYX).** The built-in clients, `hs-notifier` and the
+  `notifiers` manifest live in the first-party crate `hotsheet-notifiers`. Its
+  `install()` registers them with `hotsheet-notify`'s generic built-in registry, which
+  keeps the native fallback. The HS2-WXBD02 policy
+  `crates/hotsheet-notify/tests/host_boundary.rs` keeps the notify host free of provider
+  crates and modules. It exempts the Ably and GitHub remote-change adapters by name
+  until a remote-change capability exists (§38.2, HS2-XRF6N7).
 - **Remaining.** Third-party packages and the legacy deprecation are HS2-V9TA0W.
 
 ## 38.11 Conformance and SDK
@@ -720,7 +727,10 @@ under `crates/`: release versioning (`scripts/release-version.mjs`), the local g
 and the source policies. `plugins/` holds the declarative AI-tool manifests that
 `hotsheet-plugins` embeds. The crate builds `hs-ai-drive` and holds
 `bundled/ai-drive/manifest.toml`. The host binaries link it for the native fallback, and
-the HS2-WXBD02 policy keeps `hotsheet-aitools` free of it.
+the HS2-WXBD02 policy keeps `hotsheet-aitools` free of it. The first-party `notifier`
+crate is `crates/hotsheet-notifiers` for the same reason (HS2-PT5ZYX). It builds
+`hs-notifier` and holds `bundled/notifiers/manifest.toml`, and the policy keeps
+`hotsheet-notify` free of it.
 
 During extraction (HS2-5P32MR), `hotsheet-extsync` builds the three first-party
 ticket-source binaries and holds the matching `bundled/<id>/manifest.toml` files.
@@ -735,7 +745,7 @@ To assemble the standalone artifact from a matching release build, run these fro
 the checkout root. The staging directory must be new and its parent must exist.
 
 ```sh
-cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-ai-drive -p hotsheet-notify --bins
+cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-ai-drive -p hotsheet-notifiers --bins
 node scripts/stage-headless.mjs target/release /path/to/new-install-prefix
 ```
 
@@ -744,7 +754,7 @@ The relocatable prefix contains `bin/hotsheet-cli`, `bin/hotsheet-server`, and
 It also contains `share/hotsheet2/ai-drives/ai-drive/`, the packaged `ai_drive`
 plugin (§38.9, HS2-FDNC72), which needs `-p hotsheet-ai-drive` in the build above, and
 `share/hotsheet2/notifiers/notifiers/`, the packaged `notifier` plugin (§38.10,
-HS2-4JVJEV), which needs `-p hotsheet-notify`.
+HS2-4JVJEV), which needs `-p hotsheet-notifiers` (HS2-PT5ZYX).
 The server finds that resource tree from the real path to its executable. To verify
 a staged provider explicitly, run `hotsheet-cli plugin install <provider-directory>`
 and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installation

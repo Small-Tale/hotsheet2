@@ -342,12 +342,12 @@ pub fn test_channel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::builtin::ntfy::Ntfy;
     use crate::config::RuleFilter;
     use crate::dispatch::Outcome;
     use crate::notifier::LiveRunner;
     use crate::settings::SecretLookup;
     use crate::testing::FakeHttp;
+    use crate::testing::PushNotifier;
     use hotsheet_sync::LockExt;
     use serde_json::json;
     use std::collections::BTreeMap;
@@ -380,7 +380,7 @@ mod tests {
     fn channel() -> ChannelConfig {
         ChannelConfig {
             id: "phone".into(),
-            notifier: "ntfy".into(),
+            notifier: "push".into(),
             label: Some("My phone".into()),
             enabled: true,
             settings: serde_json::from_value(json!({"topic":"hs-test"})).unwrap(),
@@ -393,7 +393,7 @@ mod tests {
     #[test]
     fn channel_secret_rule_lifecycle_is_idempotent_and_cleans_up() {
         let home = tempfile::tempdir().unwrap();
-        let registry = Registry::builtin_only();
+        let registry = crate::testing::push_registry();
         let secrets = MemorySecrets::default();
         put_channel(home.path(), &registry, channel()).unwrap();
         put_channel(home.path(), &registry, channel()).unwrap();
@@ -449,7 +449,7 @@ mod tests {
     #[test]
     fn hs2_ygndet_concurrent_writers_lose_no_change() {
         let home = tempfile::tempdir().unwrap();
-        let registry = Arc::new(Registry::builtin_only());
+        let registry = Arc::new(crate::testing::push_registry());
         let threads: Vec<_> = (0..8)
             .map(|i| {
                 let home = home.path().to_path_buf();
@@ -575,7 +575,7 @@ mod tests {
     #[test]
     fn invalid_input_is_rejected_without_writing() {
         let home = tempfile::tempdir().unwrap();
-        let registry = Registry::builtin_only();
+        let registry = crate::testing::push_registry();
         let mut bad = channel();
         bad.settings.insert("token".into(), json!("inline-secret"));
         assert!(matches!(
@@ -602,7 +602,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let http = Arc::new(FakeHttp::replying(200, "{}"));
         let registry = Arc::new(Registry::with_builtins(
-            vec![Arc::new(Ntfy::with_transport(http.clone()))],
+            vec![Arc::new(PushNotifier::with_transport(http.clone()))],
             None,
             Arc::new(LiveRunner),
         ));

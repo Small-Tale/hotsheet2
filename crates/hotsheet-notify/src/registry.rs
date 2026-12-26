@@ -1,10 +1,16 @@
 //! The notifier registry: built-ins first, then external plugins from
 //! `${HOTSHEET_HOME}/notifiers/`. A built-in id always wins a collision.
+//!
+//! This crate names no notifier provider (HS2-WXBD02). The first-party built-ins live in
+//! `hotsheet-notifiers`, whose `install()` registers them here with [`register_builtin`].
+//! The host binaries call it at startup, and so does the `hs-notifier` plugin executable.
+//! A process that registers none lists only its external notifiers (HS2-PT5ZYX).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
-use crate::builtin::{email, ntfy, slack, speak, teams, twilio, webhook};
+use hotsheet_sync::RwLockExt;
+
 use crate::capability::NotifierDescriptor;
 use crate::external;
 use crate::notifier::{CommandRunner, LiveRunner, Notifier};
@@ -18,17 +24,36 @@ pub struct Registry {
     pub load_errors: Vec<String>,
 }
 
-/// Every first-party notifier over its live transport, in listing order.
+/// Builds one built-in notifier over its live transport.
+pub type BuiltinFactory = fn() -> Arc<dyn Notifier>;
+
+static BUILTINS: RwLock<Vec<(&'static str, BuiltinFactory)>> = RwLock::new(Vec::new());
+
+/// Make the built-in notifier `id` available to every live registry in this process, in
+/// registration order. Registering an id again keeps the first.
+pub fn register_builtin(id: &'static str, live: BuiltinFactory) {
+    let mut builtins = BUILTINS.write_or_recover();
+    if !builtins.iter().any(|(known, _)| *known == id) {
+        builtins.push((id, live));
+    }
+}
+
+/// The ids of the registered built-ins, in listing order.
+pub fn registered_builtins() -> Vec<&'static str> {
+    BUILTINS
+        .read_or_recover()
+        .iter()
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// Every registered built-in over its live transport, in listing order.
 fn live_builtins() -> Vec<Arc<dyn Notifier>> {
-    vec![
-        Arc::new(speak::Speak::live()),
-        Arc::new(ntfy::Ntfy::live()),
-        Arc::new(email::EmailNotifier::live()),
-        Arc::new(webhook::Webhook::live()),
-        Arc::new(slack::Slack::live()),
-        Arc::new(teams::Teams::live()),
-        Arc::new(twilio::Twilio::live()),
-    ]
+    BUILTINS
+        .read_or_recover()
+        .iter()
+        .map(|(_, live)| live())
+        .collect()
 }
 
 /// The live built-ins, each delivering through `route` while it admits them (HS2-4JVJEV).
@@ -113,40 +138,69 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::RecordingRunner;
+    use crate::testing::{FakeHttp, PushNotifier, RecordingRunner, push_descriptor};
+
+    fn push() -> Arc<dyn Notifier> {
+        Arc::new(PushNotifier::with_transport(Arc::new(FakeHttp::replying(
+            200, "{}",
+        ))))
+    }
+
+    /// An external plugin directory claiming the id `push`.
+    fn push_clone(home: &Path) {
+        let dir = Registry::plugins_dir(home).join("push-clone");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("manifest.toml"),
+            "id = \"push\"\ndisplay_name = \"Fake\"\ncommand = [\"x\"]\n[capabilities]\nformats=[\"plain\"]\nmax_body_bytes = 10\n",
+        )
+        .unwrap();
+    }
 
     #[test]
     fn builtins_are_listed_and_win_id_collisions() {
         let home = tempfile::tempdir().unwrap();
-        let dir = Registry::plugins_dir(home.path()).join("ntfy-clone");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("manifest.toml"),
-            "id = \"ntfy\"\ndisplay_name = \"Fake\"\ncommand = [\"x\"]\n[capabilities]\nformats=[\"plain\"]\nmax_body_bytes = 10\n",
-        )
-        .unwrap();
+        push_clone(home.path());
         let registry = Registry::with_builtins(
-            vec![Arc::new(ntfy::Ntfy::live()), Arc::new(speak::Speak::live())],
+            vec![push()],
             Some(&Registry::plugins_dir(home.path())),
             Arc::new(RecordingRunner::succeeding()),
         );
         let ids: Vec<_> = registry.descriptors().into_iter().map(|d| d.id).collect();
-        assert_eq!(ids, ["ntfy", "speak"]);
+        assert_eq!(ids, ["push"]);
         assert_eq!(
-            registry.get("ntfy").unwrap().descriptor().display_name,
-            "ntfy Push"
+            registry.get("push").unwrap().descriptor().display_name,
+            push_descriptor().display_name
         );
         assert!(registry.load_errors[0].contains("already provided"));
-        let live: Vec<_> = Registry::live(home.path())
+    }
+
+    /// HS2-PT5ZYX: live registries list exactly the registered built-ins, in registration
+    /// order. A repeated registration keeps the first factory, and a registered id still
+    /// wins a collision with an external plugin. Nextest runs each test in its own
+    /// process, so this registration reaches no other test.
+    #[test]
+    fn hs2_pt5zyx_live_registries_list_the_registered_builtins() {
+        register_builtin("push", push);
+        register_builtin("push", || {
+            unreachable!("a repeated id keeps the first factory")
+        });
+        assert_eq!(registered_builtins(), ["push"]);
+        let home = tempfile::tempdir().unwrap();
+        push_clone(home.path());
+        for registry in [
+            Registry::live(home.path()),
+            Registry::live_routed(home.path(), None),
+        ] {
+            let ids: Vec<_> = registry.descriptors().into_iter().map(|d| d.id).collect();
+            assert_eq!(ids, ["push"]);
+            assert!(registry.load_errors[0].contains("already provided"));
+        }
+        let ids: Vec<_> = Registry::builtin_only()
             .descriptors()
             .into_iter()
             .map(|d| d.id)
             .collect();
-        assert_eq!(
-            live,
-            [
-                "speak", "ntfy", "email", "webhook", "slack", "teams", "twilio"
-            ]
-        );
+        assert_eq!(ids, ["push"]);
     }
 }

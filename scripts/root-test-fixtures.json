@@ -51,6 +51,7 @@
     "crates/hotsheet-mcp/Cargo.toml": ["release-version"],
     "crates/hotsheet-model/Cargo.toml": ["release-version"],
     "crates/hotsheet-notify/Cargo.toml": ["release-version"],
+    "crates/hotsheet-notifiers/Cargo.toml": ["release-version"],
     "crates/hotsheet-orchestration/Cargo.toml": ["release-version"],
     "crates/hotsheet-plugin-host/Cargo.toml": ["release-version"],
     "crates/hotsheet-plugin-protocol/Cargo.toml": ["release-version"],

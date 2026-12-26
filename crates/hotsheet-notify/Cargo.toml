@@ -1,6 +1,6 @@
 [package]
 name = "hotsheet-notify"
-description = "Hot Sheet 2 notifier plugins: capability-aware delivery of notifications to speech, ntfy, email, and external channels."
+description = "Hot Sheet 2 notify host: notification rules, rendering, dispatch, the delivery log and notifier plugin routing; the first-party notifiers live in hotsheet-notifiers (HS2-PT5ZYX)."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -8,13 +8,9 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
-[[bin]]
-# HS2-MSZSQ8: the first-party notifier plugin executable (docs/38 §38.10).
-name = "hs-notifier"
-path = "src/bin/hs-notifier.rs"
-
 [dependencies]
-# HS2-MSZSQ8: the notifier plugin capability, host and plugin sides.
+# HS2-MSZSQ8: the notifier plugin capability, host and plugin sides (the plugin side serves
+# any registry; hotsheet-notifiers builds the first-party executable).
 hotsheet-plugin-protocol.workspace = true
 hotsheet-plugin-host.workspace = true
 serde = { workspace = true }
@@ -27,7 +23,6 @@ time.workspace = true
 jiff.workspace = true
 base64.workspace = true
 sha2.workspace = true
-ring.workspace = true
 percent-encoding.workspace = true
 ureq.workspace = true
 hotsheet-http.workspace = true
@@ -44,7 +39,6 @@ hotsheet-index.workspace = true
 hotsheet-process-journal.workspace = true
 hotsheet-jobs.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls", "aws-lc-rs", "webpki-roots", "hostname"] }
 
 [dev-dependencies]
 tempfile.workspace = true

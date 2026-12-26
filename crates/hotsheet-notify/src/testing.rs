@@ -1,13 +1,19 @@
 //! Faithful fakes for the injectable boundaries, shared with server and CLI tests.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hotsheet_sync::LockExt;
+use serde_json::{Value, json};
 
-use crate::builtin::email::{EmailSender, SmtpConfig};
-use crate::http::{HttpRequest, HttpResponse, HttpTransport};
-use crate::notifier::{CommandRunner, DeliveryError, ProcessOutput};
+use crate::capability::{
+    AttachmentLimits, BodyFormat, Capabilities, NotifierDescriptor, NotifierSource, SettingField,
+    SettingKind,
+};
+use crate::http::{HttpRequest, HttpResponse, HttpTransport, classify, header_text};
+use crate::notifier::{CommandRunner, DeliveryError, Notifier, ProcessOutput};
+use crate::render::Rendered;
+use crate::settings::Resolved;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunCall {
@@ -115,35 +121,120 @@ impl HttpTransport for FakeHttp {
     }
 }
 
-/// Records formatted messages instead of opening SMTP connections.
-#[derive(Default)]
-pub struct RecordingSmtp {
-    sent: Mutex<Vec<(SmtpConfig, String)>>,
-    failure: Option<DeliveryError>,
+/// The id of [`PushNotifier`].
+pub const PUSH_NOTIFIER: &str = "push";
+/// [`PushNotifier`]'s server when a channel names none.
+pub const PUSH_DEFAULT_SERVER: &str = "https://push.example.test";
+
+/// A provider-neutral HTTP notifier over an injectable transport, for the host's
+/// dispatcher, administration and delivery-log tests (HS2-PT5ZYX). The first-party
+/// notifiers live in `hotsheet-notifiers`, which the host crate does not depend on.
+///
+/// Its shape is a typical push service's: `server` (defaulted), a required `topic`, an
+/// optional `token` secret sent as a bearer token, a `priority` choice and a `tags` list.
+/// The rendered body is POSTed to `{server}/{topic}` with the title in a `Title` header, the status is classified like every
+/// HTTP notifier's, and a JSON reply's `id` becomes the provider message id.
+pub struct PushNotifier {
+    descriptor: NotifierDescriptor,
+    http: Arc<dyn HttpTransport>,
 }
 
-impl RecordingSmtp {
-    pub fn failing(error: DeliveryError) -> RecordingSmtp {
-        RecordingSmtp {
-            sent: Mutex::new(Vec::new()),
-            failure: Some(error),
+impl PushNotifier {
+    pub fn with_transport(http: Arc<dyn HttpTransport>) -> PushNotifier {
+        PushNotifier {
+            descriptor: push_descriptor(),
+            http,
         }
-    }
-
-    pub fn sent(&self) -> Vec<(SmtpConfig, String)> {
-        self.sent.lock_or_recover().clone()
     }
 }
 
-impl EmailSender for RecordingSmtp {
-    fn send(&self, config: &SmtpConfig, email: &lettre::Message) -> Result<(), DeliveryError> {
-        if let Some(error) = &self.failure {
-            return Err(error.clone());
+/// A registry of one [`PushNotifier`] whose transport always answers 200, for validation
+/// and administration tests that send nothing.
+pub fn push_registry() -> crate::Registry {
+    crate::Registry::with_builtins(
+        vec![Arc::new(PushNotifier::with_transport(Arc::new(
+            FakeHttp::replying(200, "{}"),
+        )))],
+        None,
+        Arc::new(crate::notifier::LiveRunner),
+    )
+}
+
+/// [`PushNotifier`]'s descriptor.
+pub fn push_descriptor() -> NotifierDescriptor {
+    NotifierDescriptor {
+        id: PUSH_NOTIFIER.into(),
+        display_name: "Test Push".into(),
+        description: "Posts each message to a topic on an HTTP push server.".into(),
+        capabilities: Capabilities {
+            formats: vec![BodyFormat::Markdown, BodyFormat::Plain],
+            max_title_bytes: 250,
+            max_body_bytes: 4096,
+            attachments: AttachmentLimits {
+                max_count: 1,
+                max_bytes: 1024 * 1024,
+                max_total_bytes: 1024 * 1024,
+                images_only: false,
+            },
+            priority: true,
+            click_url: true,
+            audio: false,
+        },
+        settings: vec![
+            SettingField::new("server", "Server", SettingKind::String)
+                .default_value(json!(PUSH_DEFAULT_SERVER)),
+            SettingField::new("topic", "Topic", SettingKind::String).required(),
+            SettingField::new("token", "Access Token", SettingKind::Secret),
+            SettingField::new(
+                "priority",
+                "Priority",
+                SettingKind::Choice {
+                    choices: ["auto", "low", "high"].map(String::from).to_vec(),
+                },
+            )
+            .default_value(json!("auto")),
+            SettingField::new("tags", "Tags", SettingKind::List),
+        ],
+        source: NotifierSource::BuiltIn,
+    }
+}
+
+impl Notifier for PushNotifier {
+    fn descriptor(&self) -> &NotifierDescriptor {
+        &self.descriptor
+    }
+
+    fn deliver(
+        &self,
+        _channel: &str,
+        rendered: &Rendered,
+        settings: &Resolved,
+    ) -> Result<Option<String>, DeliveryError> {
+        let server = settings
+            .str("server")
+            .unwrap_or(PUSH_DEFAULT_SERVER)
+            .trim_end_matches('/');
+        let topic = settings.str("topic").unwrap_or_default();
+        let mut headers = Vec::new();
+        if let Some(title) = rendered.title.as_deref().filter(|t| !t.is_empty()) {
+            headers.push(("Title".to_string(), header_text(title)));
         }
-        self.sent.lock_or_recover().push((
-            config.clone(),
-            String::from_utf8_lossy(&email.formatted()).into_owned(),
-        ));
-        Ok(())
+        if let Some(token) = settings.str("token") {
+            headers.push(("Authorization".to_string(), format!("Bearer {token}")));
+        }
+        let request = HttpRequest {
+            method: "POST".into(),
+            url: format!("{server}/{topic}"),
+            headers,
+            body: rendered.body.as_bytes().to_vec(),
+        };
+        let response = self
+            .http
+            .send(&request)
+            .map_err(|e| DeliveryError::retryable(format!("could not reach push: {e}")))?;
+        classify(&response, "push")?;
+        Ok(serde_json::from_str::<Value>(&response.body)
+            .ok()
+            .and_then(|v| v.get("id").and_then(Value::as_str).map(str::to_owned)))
     }
 }

@@ -1,0 +1,31 @@
+[package]
+name = "hotsheet-notifiers"
+description = "Hot Sheet 2 first-party notifier plugin: the speak, ntfy, email, webhook, Slack, Teams and Twilio SMS clients and the hs-notifier executable (HS2-PT5ZYX)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+# HS2-MSZSQ8: the first-party notifier plugin executable (docs/38 §38.10).
+name = "hs-notifier"
+path = "src/bin/hs-notifier.rs"
+
+[dependencies]
+# HS2-PT5ZYX: the generic notify host these clients register with.
+hotsheet-notify.workspace = true
+hotsheet-plugin-protocol.workspace = true
+hotsheet-sync.workspace = true
+serde_json.workspace = true
+time.workspace = true
+base64.workspace = true
+ring.workspace = true
+percent-encoding.workspace = true
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls", "aws-lc-rs", "webpki-roots", "hostname"] }
+
+[dev-dependencies]
+hotsheet-plugin-host.workspace = true
+tempfile.workspace = true

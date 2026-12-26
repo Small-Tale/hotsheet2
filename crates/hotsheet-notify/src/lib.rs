@@ -1,13 +1,16 @@
 //! Notifier plugins (`docs/32-notifier-plugins.md`, HS2-R5HTZN): a provider-neutral
 //! notification [`Message`], per-notifier [`Capabilities`] the renderer degrades to,
-//! built-in notifiers from [`registry`], external subprocess notifiers, the
+//! the [`registry`] that lists registered built-ins and external subprocess notifiers, the
 //! machine-local channel and rule configuration, and the dispatcher that routes events.
+//!
+//! This is the notify host. It names no notifier provider (HS2-WXBD02): the first-party
+//! speak, ntfy, email, webhook, Slack, Teams and Twilio clients live in the
+//! `hotsheet-notifiers` crate, whose `install()` registers them (HS2-PT5ZYX).
 //!
 //! Both the server and the headless CLI drive this crate, so every channel can be set up,
 //! tested, and used without the graphical client.
 
 pub mod admin;
-pub mod builtin;
 pub mod capability;
 pub mod config;
 mod delivery_log;

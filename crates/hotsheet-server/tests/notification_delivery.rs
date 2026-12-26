@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use hotsheet_notify::builtin::ntfy::Ntfy;
+use hotsheet_notifiers::ntfy::Ntfy;
 use hotsheet_notify::http::{HttpRequest, HttpResponse, HttpTransport};
 use hotsheet_server::{AppState, app};
 use hotsheet_ticketing::{FsStore, StoreMetadata};

@@ -11,13 +11,13 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Message as Email, SmtpTransport, Transport};
 use serde_json::json;
 
-use crate::capability::{
+use hotsheet_notify::capability::{
     AttachmentLimits, BodyFormat, Capabilities, NotifierDescriptor, NotifierSource, SettingField,
     SettingKind,
 };
-use crate::notifier::{DeliveryError, Notifier};
-use crate::render::Rendered;
-use crate::settings::Resolved;
+use hotsheet_notify::notifier::{DeliveryError, Notifier};
+use hotsheet_notify::render::Rendered;
+use hotsheet_notify::settings::Resolved;
 
 const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
 
@@ -140,7 +140,7 @@ fn mailbox(address: &str, field: &str) -> Result<Mailbox, DeliveryError> {
     address.parse::<Mailbox>().map_err(|e| {
         DeliveryError::permanent(format!(
             "invalid {field} address: {}",
-            crate::privacy::redact(&e.to_string().replace(address, "[address]"))
+            hotsheet_notify::privacy::redact(&e.to_string().replace(address, "[address]"))
         ))
     })
 }
@@ -218,9 +218,9 @@ impl Notifier for EmailNotifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::{Attachment, EventKind, Message};
-    use crate::render::render;
     use crate::testing::RecordingSmtp;
+    use hotsheet_notify::message::{Attachment, EventKind, Message};
+    use hotsheet_notify::render::render;
     use serde_json::{Value, json};
 
     fn resolved(value: Value) -> Resolved {

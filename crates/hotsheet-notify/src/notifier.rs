@@ -213,7 +213,7 @@ impl CommandRunner for LiveRunner {
 }
 
 /// The last `max` bytes of a process stream as lossy text, for error messages.
-pub(crate) fn tail(bytes: &[u8], max: usize) -> String {
+pub fn tail(bytes: &[u8], max: usize) -> String {
     let text = String::from_utf8_lossy(bytes);
     let text = text.trim();
     if text.len() <= max {

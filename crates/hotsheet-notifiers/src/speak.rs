@@ -7,13 +7,13 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::capability::{
+use hotsheet_notify::capability::{
     AttachmentLimits, BodyFormat, Capabilities, NotifierDescriptor, NotifierSource, SettingField,
     SettingKind,
 };
-use crate::notifier::{CommandRunner, DeliveryError, LiveRunner, Notifier, tail};
-use crate::render::Rendered;
-use crate::settings::Resolved;
+use hotsheet_notify::notifier::{CommandRunner, DeliveryError, LiveRunner, Notifier, tail};
+use hotsheet_notify::render::Rendered;
+use hotsheet_notify::settings::Resolved;
 
 /// Program, arguments, and optional stdin for one utterance.
 type SpeechCommand = (String, Vec<String>, Option<Vec<u8>>);
@@ -158,9 +158,9 @@ impl Notifier for Speak {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::{EventKind, Message};
-    use crate::render::render;
-    use crate::testing::RecordingRunner;
+    use hotsheet_notify::message::{EventKind, Message};
+    use hotsheet_notify::render::render;
+    use hotsheet_notify::testing::RecordingRunner;
     use serde_json::json;
 
     fn resolved(value: serde_json::Value) -> Resolved {

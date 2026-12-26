@@ -611,11 +611,11 @@ pub fn recent_deliveries(home: &Path, limit: usize) -> Vec<DeliveryRecord> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::builtin::ntfy::Ntfy;
     use crate::config::{ChannelConfig, Rule, RuleFilter};
     use crate::http::HttpResponse;
     use crate::notifier::{CommandRunner, LiveRunner};
     use crate::testing::FakeHttp;
+    use crate::testing::PushNotifier;
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -630,12 +630,12 @@ mod tests {
         let http = Arc::new(FakeHttp::sequence(replies));
         let runner: Arc<dyn CommandRunner> = Arc::new(LiveRunner);
         let registry = Arc::new(Registry::with_builtins(
-            vec![Arc::new(Ntfy::with_transport(http.clone()))],
+            vec![Arc::new(PushNotifier::with_transport(http.clone()))],
             None,
             runner,
         ));
         let mut secrets = BTreeMap::new();
-        secrets.insert("ntfy-token".to_string(), "tk".to_string());
+        secrets.insert("push-token".to_string(), "tk".to_string());
         let home = tempfile::tempdir().unwrap();
         let sleeps = Arc::new(Mutex::new(Vec::new()));
         let recorded = sleeps.clone();
@@ -669,11 +669,11 @@ mod tests {
     fn channel(id: &str) -> ChannelConfig {
         ChannelConfig {
             id: id.into(),
-            notifier: "ntfy".into(),
+            notifier: "push".into(),
             label: None,
             enabled: true,
             settings: serde_json::from_value(
-                json!({"topic": id, "token": {"secret":"ntfy-token"}}),
+                json!({"topic": id, "token": {"secret":"push-token"}}),
             )
             .unwrap(),
             plugin_digest: None,
@@ -726,7 +726,13 @@ mod tests {
         assert_eq!(records[0].rule.as_deref(), Some("blocked"));
         assert_eq!(records[0].provider_id.as_deref(), Some("n1"));
         let urls: Vec<_> = h.http.requests().into_iter().map(|r| r.url).collect();
-        assert_eq!(urls, ["https://ntfy.sh/phone", "https://ntfy.sh/desk"]);
+        assert_eq!(
+            urls,
+            [
+                "https://push.example.test/phone",
+                "https://push.example.test/desk"
+            ]
+        );
         let log = std::fs::read_to_string(h.home.path().join(LOG_FILE)).unwrap();
         assert!(
             !log.contains("HS2-1 blocked"),
@@ -834,12 +840,12 @@ mod tests {
         );
         let fresh = Dispatcher::new(
             Arc::new(Registry::with_builtins(
-                vec![Arc::new(Ntfy::with_transport(h.http.clone()))],
+                vec![Arc::new(PushNotifier::with_transport(h.http.clone()))],
                 None,
                 Arc::new(LiveRunner),
             )),
             Arc::new(BTreeMap::from([(
-                "ntfy-token".to_string(),
+                "push-token".to_string(),
                 "tk".to_string(),
             )])),
             Some(h.home.path()),
@@ -851,7 +857,7 @@ mod tests {
         failing.dispatcher.dispatch(&c, &blocked());
         let retry = Dispatcher::new(
             Arc::new(Registry::with_builtins(
-                vec![Arc::new(Ntfy::with_transport(failing.http.clone()))],
+                vec![Arc::new(PushNotifier::with_transport(failing.http.clone()))],
                 None,
                 Arc::new(LiveRunner),
             )),
@@ -869,11 +875,11 @@ mod tests {
     /// A dispatcher over `h`'s transport and log whose clock reads `clock`.
     fn at(h: &Harness, clock: Arc<Mutex<time::OffsetDateTime>>, log: bool) -> Dispatcher {
         let registry = Arc::new(Registry::with_builtins(
-            vec![Arc::new(Ntfy::with_transport(h.http.clone()))],
+            vec![Arc::new(PushNotifier::with_transport(h.http.clone()))],
             None,
             Arc::new(LiveRunner),
         ));
-        let secrets = BTreeMap::from([("ntfy-token".to_string(), "tk".to_string())]);
+        let secrets = BTreeMap::from([("push-token".to_string(), "tk".to_string())]);
         Dispatcher::new(registry, Arc::new(secrets), log.then(|| h.home.path()))
             .with_clock(Arc::new(move || *clock.lock_or_recover()))
     }
@@ -1106,7 +1112,7 @@ mod tests {
         // Rules cannot choose the summary event.
         c.rules[0].events = vec![EventKind::HeldSummary];
         assert!(
-            c.validate(&Registry::builtin_only())
+            c.validate(&crate::testing::push_registry())
                 .unwrap_err()
                 .to_string()
                 .contains("held-notification summaries")
@@ -1208,12 +1214,12 @@ mod tests {
             let dispatcher = || {
                 Dispatcher::new(
                     Arc::new(Registry::with_builtins(
-                        vec![Arc::new(Ntfy::with_transport(gate.clone()))],
+                        vec![Arc::new(PushNotifier::with_transport(gate.clone()))],
                         None,
                         Arc::new(LiveRunner),
                     )),
                     Arc::new(BTreeMap::from([(
-                        "ntfy-token".to_string(),
+                        "push-token".to_string(),
                         "tk".to_string(),
                     )])),
                     log.then(|| home.path()),

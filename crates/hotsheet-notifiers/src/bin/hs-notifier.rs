@@ -18,6 +18,8 @@ fn main() {
         }],
         transports: vec![Transport::Protobuf, Transport::Json],
     };
+    // HS2-PT5ZYX: serve exactly the registered first-party notifiers, in process.
+    hotsheet_notifiers::install();
     let handler = NotifierHandler::new(Registry::builtin_only());
     if let Err(error) = serve(
         std::io::stdin(),

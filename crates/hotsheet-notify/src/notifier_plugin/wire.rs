@@ -321,14 +321,60 @@ pub(super) fn secret_values<'a>(fields: &[SettingField], resolved: &'a Resolved)
 mod tests {
     use super::*;
     use crate::message::{EventKind, Message, Severity};
-    use crate::registry::Registry;
     use crate::render::render;
+    use crate::testing::push_descriptor;
     use serde_json::json;
 
-    /// HS2-MSZSQ8: every built-in descriptor survives the contract unchanged.
+    /// A descriptor with every setting kind, body format and capability populated. The
+    /// first-party descriptors' own round trip runs in `hotsheet-notifiers`' conformance
+    /// over both transports (HS2-PT5ZYX).
+    fn sample() -> NotifierDescriptor {
+        NotifierDescriptor {
+            id: "sample".into(),
+            display_name: "Sample".into(),
+            description: "Every field populated.".into(),
+            capabilities: Capabilities {
+                formats: vec![BodyFormat::Markdown, BodyFormat::Html, BodyFormat::Plain],
+                max_title_bytes: 120,
+                max_body_bytes: 2000,
+                attachments: AttachmentLimits {
+                    max_count: 3,
+                    max_bytes: 1000,
+                    max_total_bytes: 2500,
+                    images_only: true,
+                },
+                priority: true,
+                click_url: true,
+                audio: true,
+            },
+            settings: vec![
+                SettingField::new("url", "URL", SettingKind::Secret)
+                    .required()
+                    .help("Where to send."),
+                SettingField::new(
+                    "method",
+                    "Method",
+                    SettingKind::Choice {
+                        choices: vec!["POST".into(), "PUT".into()],
+                    },
+                )
+                .default_value(json!("POST")),
+                SettingField::new("signing_secret", "Signing Secret", SettingKind::Secret),
+                SettingField::new("label", "Label", SettingKind::String),
+                SettingField::new("recipients", "Recipients", SettingKind::List),
+                SettingField::new("timeout_seconds", "Timeout", SettingKind::Number)
+                    .default_value(json!(10)),
+                SettingField::new("markdown", "Markdown", SettingKind::Bool)
+                    .default_value(json!(true)),
+            ],
+            source: NotifierSource::BuiltIn,
+        }
+    }
+
+    /// HS2-MSZSQ8: descriptors survive the contract unchanged.
     #[test]
-    fn hs2_mszsq8_builtin_descriptors_round_trip() {
-        for original in Registry::builtin_only().descriptors() {
+    fn hs2_mszsq8_descriptors_round_trip() {
+        for original in [sample(), push_descriptor()] {
             let back = descriptor(&description(&original), NotifierSource::BuiltIn).unwrap();
             assert_eq!(back, original, "{}", original.id);
         }
@@ -361,7 +407,7 @@ mod tests {
             content_type: "image/png".into(),
             bytes: vec![0, 1, 2, 255],
         }];
-        for notifier in Registry::builtin_only().descriptors() {
+        for notifier in [sample(), push_descriptor()] {
             let original = render(&message, &notifier.capabilities);
             assert_eq!(rendered(&super::message(&original)).unwrap(), original);
         }
@@ -387,7 +433,7 @@ mod tests {
 
     #[test]
     fn hs2_mszsq8_secret_values_come_only_from_secret_fields() {
-        let fields = crate::builtin::webhook::descriptor().settings;
+        let fields = sample().settings;
         let mut resolved = Resolved::default();
         resolved
             .0
@@ -401,21 +447,21 @@ mod tests {
 
     #[test]
     fn malformed_descriptions_are_refused() {
-        let mut bad = description(&crate::builtin::webhook::descriptor());
+        let mut bad = description(&sample());
         bad.id = "Bad Id".into();
         assert!(descriptor(&bad, NotifierSource::BuiltIn).is_err());
-        let mut bad = description(&crate::builtin::webhook::descriptor());
+        let mut bad = description(&sample());
         bad.capabilities = None;
         assert!(descriptor(&bad, NotifierSource::BuiltIn).is_err());
-        let mut bad = description(&crate::builtin::webhook::descriptor());
+        let mut bad = description(&sample());
         bad.settings[0].kind = "blob".into();
         assert!(descriptor(&bad, NotifierSource::BuiltIn).is_err());
-        let mut bad = description(&crate::builtin::webhook::descriptor());
+        let mut bad = description(&sample());
         bad.capabilities.as_mut().unwrap().formats = vec!["rtf".into()];
         assert!(descriptor(&bad, NotifierSource::BuiltIn).is_err());
         let mut message = message(&render(
             &Message::new(EventKind::Test, "x"),
-            &crate::builtin::webhook::descriptor().capabilities,
+            &sample().capabilities,
         ));
         message.event = "ticket.unknown".into();
         assert!(rendered(&message).is_err());

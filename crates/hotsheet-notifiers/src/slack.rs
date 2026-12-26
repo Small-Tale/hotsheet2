@@ -6,14 +6,14 @@ use std::sync::Arc;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde_json::{Value, json};
 
-use crate::capability::{
+use hotsheet_notify::capability::{
     AttachmentLimits, BodyFormat, Capabilities, NotifierDescriptor, NotifierSource, SettingField,
     SettingKind,
 };
-use crate::http::{HttpRequest, HttpTransport, LiveHttp, classify, require_http_url};
-use crate::notifier::{DeliveryError, Notifier};
-use crate::render::{Rendered, markdown_to_plain, truncate_utf8};
-use crate::settings::Resolved;
+use hotsheet_notify::http::{HttpRequest, HttpTransport, LiveHttp, classify, require_http_url};
+use hotsheet_notify::notifier::{DeliveryError, Notifier};
+use hotsheet_notify::render::{Rendered, markdown_to_plain, truncate_utf8};
+use hotsheet_notify::settings::Resolved;
 
 /// Slack caps a section's text at 3,000 characters; mrkdwn conversion can lengthen the
 /// rendered body slightly, so the final text is capped again.
@@ -188,9 +188,9 @@ impl Notifier for Slack {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::{EventKind, Message};
-    use crate::render::render;
-    use crate::testing::FakeHttp;
+    use hotsheet_notify::message::{EventKind, Message};
+    use hotsheet_notify::render::render;
+    use hotsheet_notify::testing::FakeHttp;
 
     #[test]
     fn converts_markdown_to_mrkdwn() {

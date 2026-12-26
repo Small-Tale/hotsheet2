@@ -51,7 +51,7 @@ export function notifierPackage(root, binaries, resources, extension) {
   const destination = resolve(resources, 'notifiers');
   return [
     {
-      source: resolve(root, 'crates/hotsheet-notify/bundled/notifiers/manifest.toml'),
+      source: resolve(root, 'crates/hotsheet-notifiers/bundled/notifiers/manifest.toml'),
       destination: resolve(destination, 'manifest.toml'),
     },
     {

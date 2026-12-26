@@ -1379,6 +1379,7 @@ dependencies = [
  "hotsheet-jobs",
  "hotsheet-launch",
  "hotsheet-model",
+ "hotsheet-notifiers",
  "hotsheet-notify",
  "hotsheet-orchestration",
  "hotsheet-plugin-host",
@@ -1552,6 +1553,7 @@ dependencies = [
  "hotsheet-jobs",
  "hotsheet-launch",
  "hotsheet-model",
+ "hotsheet-notifiers",
  "hotsheet-notify",
  "hotsheet-orchestration",
  "hotsheet-plugins",
@@ -1584,6 +1586,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotsheet-notifiers"
+version = "2.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "hotsheet-notify",
+ "hotsheet-plugin-host",
+ "hotsheet-plugin-protocol",
+ "hotsheet-sync",
+ "lettre",
+ "percent-encoding",
+ "pulldown-cmark",
+ "ring",
+ "serde_json",
+ "tempfile",
+ "time",
+]
+
+[[package]]
 name = "hotsheet-notify"
 version = "2.0.0"
 dependencies = [
@@ -1597,10 +1617,8 @@ dependencies = [
  "hotsheet-sync",
  "hotsheet-ticketing",
  "jiff",
- "lettre",
  "percent-encoding",
  "pulldown-cmark",
- "ring",
  "rustls",
  "serde",
  "serde_json",
@@ -1785,6 +1803,7 @@ dependencies = [
  "hotsheet-launch",
  "hotsheet-mcp",
  "hotsheet-model",
+ "hotsheet-notifiers",
  "hotsheet-notify",
  "hotsheet-orchestration",
  "hotsheet-plugin-host",

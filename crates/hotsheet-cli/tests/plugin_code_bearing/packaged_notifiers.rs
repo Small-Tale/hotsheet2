@@ -42,7 +42,7 @@ impl Install {
         stage_bin::stage(&real_notifier, &program).expect("stage hs-notifier");
         fs::copy(
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../hotsheet-notify/bundled/notifiers/manifest.toml"),
+                .join("../hotsheet-notifiers/bundled/notifiers/manifest.toml"),
             package.join("manifest.toml"),
         )
         .expect("stage manifest");

@@ -65,6 +65,7 @@ fn hs2_fr0pae_ticketing_is_separable_from_plugins_and_terminals() {
                         "hotsheet-aitools",
                         "hotsheet-extsync",
                         "hotsheet-notify",
+                        "hotsheet-notifiers",
                         "hotsheet-terminals",
                         "hotsheet-ticket-source-sdk",
                     ]

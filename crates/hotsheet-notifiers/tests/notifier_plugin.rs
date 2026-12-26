@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use hotsheet_notify::builtin::{ntfy, webhook};
+use hotsheet_notifiers::{ntfy, webhook};
 use hotsheet_notify::capability::NotifierSource;
 use hotsheet_notify::message::{Attachment, EventKind, Message, Severity, TicketFacts};
 use hotsheet_notify::notifier::LiveRunner;
@@ -194,6 +194,7 @@ fn deliver_each(
 
 #[test]
 fn hs2_mszsq8_describe_advertises_the_builtins_unchanged() {
+    hotsheet_notifiers::install();
     for wire in WIRES {
         let f = fixture(wire);
         let served: Vec<_> = describe(&f.host, PLUGIN, &NotifierSource::BuiltIn)
@@ -215,6 +216,7 @@ fn hs2_mszsq8_describe_advertises_the_builtins_unchanged() {
 /// The signed webhook request, success and each failure class match in-process delivery.
 #[test]
 fn hs2_mszsq8_webhook_delivers_and_fails_like_the_builtin() {
+    hotsheet_notifiers::install();
     let replies = [OK_EMPTY, UNAVAILABLE, BAD_REQUEST];
     let settings = |url: &str| {
         resolved(json!({
@@ -259,6 +261,7 @@ fn hs2_mszsq8_webhook_delivers_and_fails_like_the_builtin() {
 /// provider's message id, exactly as in process.
 #[test]
 fn hs2_mszsq8_ntfy_request_and_provider_id_match_the_builtin() {
+    hotsheet_notifiers::install();
     let replies = [OK_ID, BAD_REQUEST];
     let settings = |url: &str| {
         resolved(json!({
@@ -296,6 +299,7 @@ fn hs2_mszsq8_ntfy_request_and_provider_id_match_the_builtin() {
 /// sent.
 #[test]
 fn hs2_mszsq8_invalid_settings_fail_permanently_like_the_builtin() {
+    hotsheet_notifiers::install();
     let message = Message::new(EventKind::Test, "Test");
     let native = webhook::Webhook::live();
     let rendered = render(&message, &native.descriptor().capabilities);
@@ -318,6 +322,7 @@ fn hs2_mszsq8_invalid_settings_fail_permanently_like_the_builtin() {
 /// and its notifier fails permanently instead of delivering.
 #[test]
 fn hs2_mszsq8_a_changed_package_is_refused() {
+    hotsheet_notifiers::install();
     let f = fixture(Wire::Json);
     let notifier = plugin_notifier(&f, "webhook");
     f.host.stop(PLUGIN);
@@ -349,6 +354,7 @@ fn hs2_mszsq8_a_changed_package_is_refused() {
 /// the key registry, a retried 503, then a recorded delivery.
 #[test]
 fn hs2_mszsq8_dispatcher_retries_and_records_through_the_plugin() {
+    hotsheet_notifiers::install();
     for wire in WIRES {
         let f = fixture(wire);
         let served: Vec<Arc<dyn Notifier>> = describe(&f.host, PLUGIN, &NotifierSource::BuiltIn)

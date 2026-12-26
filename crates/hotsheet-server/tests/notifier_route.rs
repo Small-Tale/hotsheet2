@@ -35,7 +35,7 @@ fn stage_package(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(package.join("bin")).unwrap();
     std::fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../hotsheet-notify/bundled/notifiers/manifest.toml"),
+            .join("../hotsheet-notifiers/bundled/notifiers/manifest.toml"),
         package.join("manifest.toml"),
     )
     .unwrap();

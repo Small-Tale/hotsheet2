@@ -15,7 +15,8 @@ outside the app: the computer's voice, a phone, an inbox. Notifiers are a plugin
 separate from AI-tool plugins ([05](05-ai-tool-plugins.md)). In-app toasts and OS
 notifications remain the client's job ([06](06-clients.md), HS2-ZP869N).
 
-The implementation is the `hotsheet-notify` crate. The server and `hotsheet-cli` both
+The implementation is the `hotsheet-notify` host crate, with the first-party notifier
+clients in `hotsheet-notifiers` (§32.6.1, HS2-PT5ZYX). The server and `hotsheet-cli` both
 drive it, so every channel can be set up, tested, and used headless.
 
 ## 32.1 Concepts
@@ -306,7 +307,7 @@ setting keys only, never their values or the message text.
 **Built (stage 1).** The contract is in place, along with `hs-notifier` and both sides
 in `hotsheet_notify::notifier_plugin`: `NotifierHandler` serves the plugin side, and
 `PluginNotifier` with `describe` is the host side. Conformance runs `hs-notifier` under
-the real supervisor over JSON-RPC and protobuf, in `crates/hotsheet-notify/tests/notifier_plugin.rs`.
+the real supervisor over JSON-RPC and protobuf, in `crates/hotsheet-notifiers/tests/notifier_plugin.rs`.
 It compares the plugin path with the in-process built-ins:
 
 - the advertised descriptors;
@@ -319,7 +320,7 @@ It compares the plugin path with the in-process built-ins:
 **Built (stage 2, HS2-4JVJEV): route activation and packaging.**
 
 - **Package.** `hs-notifier` ships as the first-party package `notifiers`. It is a
-  manifest (`crates/hotsheet-notify/bundled/notifiers/manifest.toml`, capability
+  manifest (`crates/hotsheet-notifiers/bundled/notifiers/manifest.toml`, capability
   `notifier`, `.exe` targets for both Windows architectures) beside its executable. The
   package is staged in three places:
   - `share/hotsheet2/notifiers/notifiers/` in a headless prefix
@@ -376,12 +377,47 @@ It compares the plugin path with the in-process built-ins:
   quiet hours, rate limits and the delivery log are the same on either path. Secrets
   reach the plugin only in `Deliver`, under `call_with_secrets` redaction.
 
+**Built (stage 3, HS2-PT5ZYX): the host boundary.**
+
+- **Crate split.** The seven provider clients, `hs-notifier` and the packaged manifest
+  moved to the first-party crate `crates/hotsheet-notifiers`, following
+  `hotsheet-ai-drive` (docs/38 §38.13). That covers `speak`, `ntfy`, `email` (with
+  the SMTP client), `webhook`, `slack`, `teams` and `twilio`. The manifest is
+  `bundled/notifiers/manifest.toml`. Packaging builds `-p hotsheet-notifiers`, and the
+  staged layout and binary name are the same.
+- **What stays in the host.** `hotsheet-notify` keeps everything listed above, plus
+  the generic HTTP transport and the plugin side `NotifierHandler`, which serves any
+  registry.
+- **Registration.** The host's built-in registry is generic:
+  `hotsheet_notify::registry::register_builtin(id, factory)` keeps the first factory
+  for each id, in registration order. `hotsheet_notifiers::install()` registers the
+  seven in the former listing order. These call it at startup:
+  - the CLI, server and MCP executables;
+  - every server built through `AppState::with_index`;
+  - `hs-notifier`.
+
+  `Registry::live`, `live_routed` and `builtin_only` list exactly the registered
+  built-ins. The native fallback and the `RoutedNotifier` admission above are
+  unchanged.
+
+- **Policy (HS2-WXBD02).** `crates/hotsheet-notify/tests/host_boundary.rs` checks that:
+  - `hotsheet-notify` reaches no provider crate (`hotsheet-notifiers`, the other
+    plugin crates, `lettre`) through any dependency kind;
+  - only the CLI, server and MCP link `hotsheet-notifiers`, and each of their entry
+    points calls `install()`;
+  - no notify module, binary or bundled manifest is named for a provider;
+  - provider-named items are capped per file, and the caps only decrease.
+- **Remote-change exemption.** The inbound Ably and GitHub remote-change adapters
+  (`src/remote_change/ably.rs`, `github.rs`, [37](37-remote-change-notifications.md))
+  stay in `hotsheet-notify`. docs/38 §38.2 defers a remote-change capability. The
+  policy pins both by name, and HS2-XRF6N7 moves them once that capability exists.
+- **No user-visible change.** Listings, channel validation, delivery, the delivery log,
+  retries, quiet hours and rate limits are the same headless and through the server.
+
 **Remaining stages.**
 
 - HS2-V9TA0W loads third-party notifier packages, adds the legacy deprecation warning,
   and publishes the author upgrade path.
-- HS2-PT5ZYX moves the built-in clients out of `hotsheet-notify` and adds the
-  HS2-WXBD02 notify-host policy.
 
 ## 32.7 Dispatch
 
@@ -1114,4 +1150,4 @@ is ignored. A channel stays busy until every action started on it has finished (
 | `notifier` plugin contract, `hs-notifier`, conformance over both transports | Built   | HS2-MSZSQ8 |
 | Built-in channels delivered through the approved `notifiers` package        | Planned | HS2-4JVJEV |
 | Third-party notifier packages, legacy deprecation, author upgrade path      | Planned | HS2-V9TA0W |
-| Built-in clients moved out of the host crate; notify-host policy            | Planned | HS2-PT5ZYX |
+| Built-in clients moved out of the host crate; notify-host policy            | Built   | HS2-PT5ZYX |
