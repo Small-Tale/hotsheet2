@@ -494,9 +494,10 @@ pub struct Terminal {
     trailing_resize: Arc<std::sync::atomic::AtomicBool>,
     exit_hint: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// The pseudoconsole's slave, kept to start the buffer-clearing helper on it (HS2-G1YTWQ).
-    /// It shares the master's pseudoconsole, so holding it does not delay end of output.
+    /// Once the child exits, [`close_pseudoconsole_when_exited`] replaces it (and the master)
+    /// with a closed placeholder so ConPTY's output pipe reaches EOF (HS2-KKZM5Q).
     #[cfg(windows)]
-    slave: Mutex<Box<dyn portable_pty::SlavePty + Send>>,
+    slave: Arc<Mutex<Box<dyn portable_pty::SlavePty + Send>>>,
 }
 
 /// HS2-G1YTWQ: the PowerShell that a Windows clear starts on the terminal's own pseudoconsole. It
@@ -646,6 +647,94 @@ fn release_slave_when_drained(
             drop((child, master));
             std::thread::sleep(SLAVE_RELEASE_POLL);
         }
+    });
+}
+
+/// How often the Windows exit watcher re-checks whether the child has exited. A local process
+/// check, never a network request.
+#[cfg(windows)]
+const CONPTY_EXIT_POLL: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// The master and slave a terminal keeps after [`close_pseudoconsole_when_exited`] has closed its
+/// pseudoconsole: a resize only records the size, and nothing can be read, written or started.
+#[cfg(windows)]
+struct ClosedConpty(Mutex<PtySize>);
+
+#[cfg(windows)]
+impl MasterPty for ClosedConpty {
+    fn resize(&self, size: PtySize) -> Result<(), anyhow::Error> {
+        *self.0.lock_or_recover() = size;
+        Ok(())
+    }
+
+    fn get_size(&self) -> Result<PtySize, anyhow::Error> {
+        Ok(*self.0.lock_or_recover())
+    }
+
+    fn try_clone_reader(&self) -> Result<Box<dyn std::io::Read + Send>, anyhow::Error> {
+        Err(anyhow::anyhow!("the pseudoconsole is closed"))
+    }
+
+    fn take_writer(&self) -> Result<Box<dyn std::io::Write + Send>, anyhow::Error> {
+        Err(anyhow::anyhow!("the pseudoconsole is closed"))
+    }
+}
+
+#[cfg(windows)]
+impl portable_pty::SlavePty for ClosedConpty {
+    fn spawn_command(
+        &self,
+        _cmd: CommandBuilder,
+    ) -> Result<Box<dyn Child + Send + Sync>, anyhow::Error> {
+        Err(anyhow::anyhow!("the pseudoconsole is closed"))
+    }
+}
+
+/// HS2-KKZM5Q: close the pseudoconsole once the child has exited, so the drain reads EOF and
+/// attached viewers' streams end as they do on Unix (HS2-QWT94V).
+///
+/// conhost keeps ConPTY's output pipe open until `ClosePseudoConsole`, and portable-pty calls it
+/// only when both the master and the slave are dropped. The terminal keeps both after its child
+/// exits, so without this a child that exits on its own never ended its viewers' streams. The
+/// close flushes conhost's final frame into the pipe, which the drain still reads before EOF.
+/// The originals are swapped for [`ClosedConpty`] under their locks and dropped after, because
+/// the close can wait for the drain to read that frame. Exits early once the terminal is gone.
+#[cfg(windows)]
+fn close_pseudoconsole_when_exited(
+    child: std::sync::Weak<Mutex<Box<dyn Child + Send + Sync>>>,
+    master: std::sync::Weak<Mutex<Box<dyn MasterPty + Send>>>,
+    slave: std::sync::Weak<Mutex<Box<dyn portable_pty::SlavePty + Send>>>,
+) {
+    std::thread::spawn(move || {
+        loop {
+            let Some(watched) = child.upgrade() else {
+                return;
+            };
+            let exited = watched
+                .with_lock(|child| child.try_wait().ok())
+                .is_none_or(|status| status.is_some());
+            drop(watched);
+            if exited {
+                break;
+            }
+            std::thread::sleep(CONPTY_EXIT_POLL);
+        }
+        let (Some(master), Some(slave)) = (master.upgrade(), slave.upgrade()) else {
+            return;
+        };
+        let closed_master = master.with_lock(|master| {
+            let size = master.get_size().unwrap_or_default();
+            std::mem::replace(master, Box::new(ClosedConpty(Mutex::new(size))))
+        });
+        let closed_slave = slave.with_lock(|slave| {
+            std::mem::replace(
+                slave,
+                Box::new(ClosedConpty(Mutex::new(PtySize::default()))),
+            )
+        });
+        drop((master, slave));
+        // The last handles on the pseudoconsole: this calls `ClosePseudoConsole`.
+        drop((closed_master, closed_slave));
     });
 }
 
@@ -830,10 +919,16 @@ impl Terminal {
         // master has nothing left to read; only then release it so the drain sees EOF.
         #[cfg(unix)]
         release_slave_when_drained(pair.slave, Arc::downgrade(&child), Arc::downgrade(&master));
-        // Windows keeps the slave for the clear helper (HS2-G1YTWQ). It is a second handle on the
-        // master's pseudoconsole, so output still ends when the master is dropped.
+        // Windows keeps the slave for the clear helper (HS2-G1YTWQ) until the child exits; then
+        // the pseudoconsole is closed so the drain sees EOF (HS2-KKZM5Q).
         #[cfg(windows)]
-        let slave = Mutex::new(pair.slave);
+        let slave = Arc::new(Mutex::new(pair.slave));
+        #[cfg(windows)]
+        close_pseudoconsole_when_exited(
+            Arc::downgrade(&child),
+            Arc::downgrade(&master),
+            Arc::downgrade(&slave),
+        );
         #[cfg(not(any(unix, windows)))]
         drop(pair.slave);
 
@@ -1404,6 +1499,61 @@ mod tests {
         assert!(!replay.contains("OLD-OUTPUT"), "{replay:?}");
         assert!(replay.contains("PROMPT$"), "{replay:?}");
         let _ = term.kill();
+    }
+
+    /// HS2-KKZM5Q: a child that exits on its own ends the output on Windows too. A viewer
+    /// attached before the exit receives the final output and then the end, and a viewer that
+    /// subscribes after it gets the replay and an immediate end. Before, ConPTY kept its output
+    /// pipe open while the terminal held the pseudoconsole, so the drain never saw EOF and
+    /// attached viewers stayed `connected` (`terminal-replay.spec.ts`, HS2-QWT94V, ARM64).
+    #[cfg(windows)]
+    #[test]
+    fn hs2_kkzm5q_a_child_exit_ends_attached_and_later_output_streams() {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let mut spec = TermSpec::new("powershell.exe");
+        spec.args = [
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::Out.Write('EXIT-READY'); [void][Console]::In.ReadLine(); [Console]::Out.Write('EXIT-MARKER')",
+        ]
+        .map(String::from)
+        .to_vec();
+        let term = Terminal::spawn(spec).expect("spawn");
+        let text = |term: &Terminal| String::from_utf8_lossy(&term.scrollback()).into_owned();
+        assert!(
+            wait_until(|| text(&term).contains("EXIT-READY"), 30),
+            "{:?}",
+            text(&term)
+        );
+        let (_, mut attached) = term.subscribe_with_scrollback();
+        term.write(b"\r").expect("type");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            match attached.try_recv() {
+                Ok(_) | Err(TryRecvError::Lagged(_)) => {}
+                Err(TryRecvError::Closed) => break,
+                Err(TryRecvError::Empty) => {
+                    assert!(
+                        Instant::now() < deadline,
+                        "the attached stream never ended after the child exited: {:?}",
+                        text(&term)
+                    );
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+        assert!(term.output_ended());
+        assert!(!term.is_alive());
+        assert!(text(&term).contains("EXIT-MARKER"), "{:?}", text(&term));
+
+        let (replay, mut late) = term.subscribe_with_scrollback();
+        assert!(String::from_utf8_lossy(&replay).contains("EXIT-MARKER"));
+        assert!(matches!(late.try_recv(), Err(TryRecvError::Closed)));
+        // The closed pseudoconsole still takes a resize and a clear without error.
+        term.resize(30, 100).expect("resize after the close");
+        term.clear_replay();
     }
 
     /// HS2-G1YTWQ: a line typed right after a clear is answered after the clear's helper has

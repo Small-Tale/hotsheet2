@@ -6148,7 +6148,10 @@ Default policy (= tmux `window-size latest`, which is exactly the maintainer's a
   closes the same way. The viewport keeps the output shown (`data-connection="ended"`), drops
   typing, and never reattaches, from its backoff or any of the triggers above, parked or not.
   Any other close stays reconnectable. The Vite bridge and peer gateway pass 4000-4999 close
-  codes through (**HS2-QWT94V**).
+  codes through (**HS2-QWT94V**). On Windows, ConPTY keeps its output pipe open until the
+  pseudoconsole closes, so the terminal closes its pseudoconsole once its child exits; the
+  drain then reads ConPTY's final frame and EOF, and the socket closes the same way
+  (**HS2-KKZM5Q**).
 - A socket that stays OPEN but stops carrying traffic is treated as dead too. After its attach
   preamble (replay, then size), the server sends `{"terminal_liveness":1}` and answers each
   `{"terminal_ping":n}` with `{"terminal_pong":n}`; both the direct and broker paths answer
