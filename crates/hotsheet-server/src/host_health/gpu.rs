@@ -294,7 +294,7 @@ mod linux {
             }
             // A card whose device or driver link is gone was unplugged during the listing.
             let device = entry.path().join("device");
-            let Some(address) = std::fs::canonicalize(&device)
+            let Some(address) = hotsheet_sync::paths::canonicalize(&device)
                 .ok()
                 .and_then(|path| link_name(&path))
             else {
