@@ -22,7 +22,7 @@ export function stageHeadless(root, destination, plan) {
   const { triple } = desktopTarget(plan.platform, plan.nodeArch);
   mkdirSync(bin, { recursive: true });
   for (const name of ['node', 'hotsheet-server', 'hotsheet-cli', 'hotsheet-migrate', 'hotsheet-mcp']) copyFileSync(join(sources, 'binaries', `${name}-${triple}${plan.extension}`), join(bin, `${name}${plan.extension}`));
-  for (const [from, to] of [['ticket-sources', 'runtime/share/hotsheet2/ticket-sources'], ['migrator', 'migrator'], ['plugins', 'plugins']]) cpSync(join(sources, 'resources', from), join(destination, to), { recursive: true, verbatimSymlinks: true });
+  for (const [from, to] of [['ticket-sources', 'runtime/share/hotsheet2/ticket-sources'], ['ai-drives', 'runtime/share/hotsheet2/ai-drives'], ['migrator', 'migrator'], ['plugins', 'plugins']]) cpSync(join(sources, 'resources', from), join(destination, to), { recursive: true, verbatimSymlinks: true });
   copyFileSync(join(root, 'LICENSE'), join(destination, 'LICENSE'));
   // A copied package-manager link must not point back into the build machine.
   const canonical = realpathSync(destination);

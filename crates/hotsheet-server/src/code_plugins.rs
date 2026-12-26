@@ -13,15 +13,23 @@ use crate::events::{ChangeEvent, EventLog, emit_change};
 
 pub(crate) const STATUS_EVENT: &str = "code_plugins_changed";
 
+/// The capabilities a packaged first-party manifest declares alone (docs/38 §38.7, §38.9).
+const TICKET_SOURCE: &str = "ticket_source";
+const AI_DRIVE: &str = "ai_drive";
+
 pub(crate) struct ServerPluginHost {
     host: Arc<PluginHost>,
     local_root: PathBuf,
     packaged: Mutex<BTreeMap<String, Arc<Packaged>>>,
+    /// The packaged `ai-drive` route, once registered (HS2-FDNC72).
+    ai_drive: Mutex<Option<hotsheet_aitools::ai_drive_plugin::AiDriveRoute>>,
     notify: Arc<dyn Fn() + Send + Sync>,
 }
 
 pub(crate) struct Packaged {
     dir: PathBuf,
+    /// The one capability the packaged manifest declares (HS2-FDNC72).
+    capability: &'static str,
     admission: Mutex<()>,
 }
 
@@ -72,6 +80,7 @@ impl ServerPluginHost {
             ),
             local_root: home.join("plugins"),
             packaged: Mutex::default(),
+            ai_drive: Mutex::default(),
             notify,
         }
     }
@@ -89,6 +98,7 @@ impl ServerPluginHost {
                 id,
                 Arc::new(Packaged {
                     dir,
+                    capability: TICKET_SOURCE,
                     admission: Mutex::new(()),
                 }),
             );
@@ -96,11 +106,40 @@ impl ServerPluginHost {
         Ok(())
     }
 
+    /// HS2-FDNC72: register the packaged `ai-drive` plugin in `root` on the server's
+    /// lifetime supervisor, and list it with the packaged first-party plugins. Registering
+    /// grants nothing: a driven turn routes through it only while it matches an approval.
+    pub(crate) fn register_ai_drive_bundle(&self, root: &Path) -> Result<(), String> {
+        let route =
+            hotsheet_aitools::ai_drive_plugin::AiDriveRoute::shared(Arc::clone(&self.host), root)?;
+        let dir = hotsheet_plugin_host::manifest::packaged_ai_drive_dir(root)?;
+        self.packaged.lock_or_recover().insert(
+            route.plugin_id().to_owned(),
+            Arc::new(Packaged {
+                dir,
+                capability: AI_DRIVE,
+                admission: Mutex::new(()),
+            }),
+        );
+        *self.ai_drive.lock_or_recover() = Some(route);
+        Ok(())
+    }
+
+    /// The packaged `ai-drive` route for driven turns, once [`Self::register_ai_drive_bundle`]
+    /// found one (HS2-FDNC72).
+    pub(crate) fn ai_drive_route(&self) -> Option<hotsheet_aitools::ai_drive_plugin::AiDriveRoute> {
+        self.ai_drive.lock_or_recover().clone()
+    }
+
     pub(crate) fn packaged(&self, id: &str) -> Option<Arc<Packaged>> {
         self.packaged.lock_or_recover().get(id).cloned()
     }
 
     pub(crate) fn admit_packaged(&self, id: &str, package: &Packaged) -> Option<String> {
+        // HS2-FDNC72: only a packaged ticket source serves provider connections.
+        if package.capability != TICKET_SOURCE {
+            return None;
+        }
         let approved = self
             .host
             .trust_store()
@@ -108,7 +147,7 @@ impl ServerPluginHost {
             .ok()
             .flatten()
             .filter(|approved| {
-                self.read_package(id, &package.dir, true)
+                self.read_package(id, &package.dir, Some(package.capability))
                     .is_some_and(|package| {
                         self.host
                             .register_bound_ticket_source(&package.dir, &approved.digest)
@@ -124,13 +163,14 @@ impl ServerPluginHost {
 
     pub(crate) fn package(&self, id: &str) -> Option<Package> {
         if let Some(packaged) = self.packaged(id) {
-            return self.read_package(id, &packaged.dir, true);
+            return self.read_package(id, &packaged.dir, Some(packaged.capability));
         }
         let root = canonicalize(&self.local_root).ok()?;
-        self.read_package(id, &root.join(id), false)
+        self.read_package(id, &root.join(id), None)
     }
 
-    fn read_package(&self, id: &str, dir: &Path, packaged: bool) -> Option<Package> {
+    /// `packaged` is the capability a packaged first-party manifest must declare alone.
+    fn read_package(&self, id: &str, dir: &Path, packaged: Option<&str>) -> Option<Package> {
         if !hotsheet_plugin_host::manifest::is_valid_plugin_id(id)
             || canonicalize(dir).ok().as_deref() != Some(dir)
         {
@@ -138,7 +178,7 @@ impl ServerPluginHost {
         }
         hotsheet_plugin_host::code_plugin::validate_package_files(dir).ok()?;
         let manifest = CodePluginManifest::load(dir).ok()?;
-        if manifest.id != id || (packaged && manifest.capabilities != ["ticket_source"]) {
+        if manifest.id != id || packaged.is_some_and(|only| manifest.capabilities != [only]) {
             return None;
         }
         let executable = manifest.resolve_program(dir).ok()?;
@@ -148,7 +188,7 @@ impl ServerPluginHost {
         Some(Package {
             dir: dir.to_owned(),
             manifest,
-            packaged,
+            packaged: packaged.is_some(),
         })
     }
 
@@ -178,7 +218,10 @@ impl ServerPluginHost {
             .approval(id)?
             .is_some_and(|entry| entry.digest == digest);
         store.approve_reviewed(id, &package.dir, digest)?;
-        if package.packaged {
+        let packaged_ticket_source = packaged
+            .as_ref()
+            .is_some_and(|packaged| packaged.capability == TICKET_SOURCE);
+        if package.packaged && packaged_ticket_source {
             self.host
                 .register_bound_ticket_source(&package.dir, digest)
                 .map_err(TrustError::Unreadable)?;

@@ -1903,9 +1903,42 @@ the first-party `hs-ai-drive` executable:
   repository and build-pin variables every launch removes. An explicit pair replaces an
   inherited variable of the same name. The plugin removes its own `HOTSHEET_PLUGIN_*`
   variables, so the tool's environment is unchanged.
-- **Not yet routed.** Nothing selects the plugin path yet, so users see no change.
+
+**Built (stage 2, HS2-FDNC72): Claude route activation and packaging.**
+
+- **Package.** `hs-ai-drive` ships as the first-party package `ai-drive`, a manifest
+  (`crates/hotsheet-aitools/bundled/ai-drive/manifest.toml`, capability `ai_drive`,
+  `.exe` targets for both Windows architectures) beside its executable. It is staged at
+  `share/hotsheet2/ai-drives/ai-drive/` in a headless prefix (`scripts/stage-headless.mjs`,
+  the release headless archive) and at `Resources/ai-drives/ai-drive/` in the desktop app.
+  The macOS bridge passes `HOTSHEET_DESKTOP_AI_DRIVES` the way it passes ticket sources.
+- **Consent.** The package is discovered but grants nothing. A turn uses it only while
+  its directory matches a machine approval: the same digest approval as the packaged
+  ticket sources (docs/38 §38.7). Approve it headlessly with
+  `hotsheet-cli plugin install <prefix>/share/hotsheet2/ai-drives/ai-drive`, or over the
+  server's `POST /plugins/ai-drive/trust`. `GET /plugins` lists it as packaged first-party.
+- **Routing.** `SafeTrigger` sends a turn through the package (`AiDriveRoute`) only when
+  all of these hold:
+  - the tool declares the `claude-channel` transport;
+  - the package's manifest and executable are in place;
+  - its bytes match the approval at that moment.
+
+  Every other turn keeps the native in-process drive, and a debug diagnostic says why.
+  If an approved plugin cannot answer `Info`, nothing has launched yet, so the turn runs
+  natively after a warning. A turn is never started twice. The tool always runs once.
+
+- **Supervisors.**
+  - The CLI's `trigger`, `work` and sync-AI asks use a supervisor of their own command,
+    stopped when the trigger drops.
+  - The server uses its lifetime supervisor, shared with the ticket sources (HS2-2RZVFF).
+    That covers chat turns, the distributed work loop, sync repair asks and private turns.
+    `stop_code_plugins` stops it on shutdown.
+- **Journal context.** `journal_home` and the process purposes travel in `Run`, so tools
+  the plugin starts are journaled as they are in process.
+- **No user-visible change.** Launches, permission prompts (the Claude permission hook),
+  usage metrics and feedback flows see the same events and outcome. Codex app-server and
+  ACP turns stay native until HS2-MP8ZRQ.
 - **Remaining stages:**
-  - HS2-FDNC72: Claude route activation and packaging;
   - HS2-MP8ZRQ: Codex app-server plus the permission round trip. Until then a trigger that
     carries a permission bridge for `app-server` or `acp` is refused;
   - HS2-K6GW4E: usage and transcript watchers;

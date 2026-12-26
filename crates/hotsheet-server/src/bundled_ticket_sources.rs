@@ -8,6 +8,10 @@ use hotsheet_sync::paths::canonicalize;
 
 pub const DESKTOP_TICKET_SOURCES_ENV: &str = "HOTSHEET_DESKTOP_TICKET_SOURCES";
 
+/// HS2-FDNC72: the desktop bridge names its packaged `ai-drives` tree here.
+pub const DESKTOP_AI_DRIVES_ENV: &str = "HOTSHEET_DESKTOP_AI_DRIVES";
+pub use hotsheet_plugin_host::manifest::installed_ai_drive_root;
+
 const IDS: [&str; 3] = ["github", "gitlab", "jira"];
 
 /// Validate the whole first-party package set before making it available to dispatch.

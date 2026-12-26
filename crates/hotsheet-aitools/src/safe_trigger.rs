@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::ai_drive_plugin::{AiDriveRoute, Routed, route_plugin_trigger};
 use crate::launch_safety;
 use crate::registry::ConnectionRegistry;
 use crate::{
@@ -37,6 +38,8 @@ pub struct SafeTrigger {
     _codex_home: Option<launch_safety::IsolatedCodexHome>,
     // Claude's launch-scoped MCP config pins the same home as its CLI child.
     _mcp_config_file: Option<tempfile::NamedTempFile>,
+    // The packaged `ai_drive` plugin a routed turn runs through (HS2-FDNC72).
+    ai_drive: Option<AiDriveRoute>,
 }
 
 /// Resolve the tool, assemble the HS2-103 launch safety, and return a reusable
@@ -63,6 +66,13 @@ pub fn prepare_trigger(
             persistent_codex_home: None,
             source_codex_home: None,
             plugin_dirs: None,
+            // HS2-FDNC72: the package staged beside this CLI, on this command's own
+            // supervisor. Without an approved package every turn stays native.
+            ai_drive: AiDriveRoute::beside_executable(
+                &hotsheet_plugins::hotsheet_home(),
+                "hotsheet-cli",
+                env!("CARGO_PKG_VERSION"),
+            ),
         },
     )
 }
@@ -87,6 +97,9 @@ pub struct TriggerOptions {
     /// Where to find the tool's plugin; defaults to the installed plugin directories. A
     /// server passes its own (injected in tests) so it starts the plugins it discovered.
     pub plugin_dirs: Option<Vec<PathBuf>>,
+    /// The packaged `ai_drive` plugin that may run this tool's turns (HS2-FDNC72). A turn
+    /// uses it only when [`AiDriveRoute::admit`] allows; otherwise it drives natively.
+    pub ai_drive: Option<AiDriveRoute>,
 }
 
 /// One controlled turn's inputs for [`SafeTrigger::run_turn_controlled_with_options`].
@@ -143,6 +156,7 @@ pub fn prepare_trigger_with_home(
         journal_home,
         source_codex_home,
         plugin_dirs,
+        ai_drive,
     } = options;
     let plugin = match plugin_dirs {
         Some(dirs) => hotsheet_plugins::find_in(tool, &dirs),
@@ -311,6 +325,7 @@ pub fn prepare_trigger_with_home(
         _shim: shim,
         _codex_home: codex_home,
         _mcp_config_file: mcp_config_file,
+        ai_drive,
     })
 }
 
@@ -394,14 +409,66 @@ impl SafeTrigger {
             permission_bridge: self.permission_bridge.clone(),
             now_ms,
         };
-        run_trigger(&self.plugin, &t, registry, on_event).map_err(|e| match e {
-            LiveError::NotDrivable(id) => {
-                anyhow::anyhow!(
-                    "'{id}' is not drivable (no [drive], or its transport isn't built yet)"
-                )
+        self.run_live(&t, registry, None, on_event)
+            .map_err(|e| match e {
+                LiveError::NotDrivable(id) => {
+                    anyhow::anyhow!(
+                        "'{id}' is not drivable (no [drive], or its transport isn't built yet)"
+                    )
+                }
+                other => anyhow::Error::new(other),
+            })
+    }
+
+    /// Whether this trigger's turns run through the packaged `ai_drive` plugin right now
+    /// (HS2-FDNC72): a route is attached and admits this tool.
+    pub fn routes_through_plugin(&self) -> bool {
+        self.ai_drive
+            .as_ref()
+            .is_some_and(|route| route.admit(&self.plugin).is_ok())
+    }
+
+    /// Drive `t` through the admitted `ai_drive` route, else natively. A plugin that cannot
+    /// take the turn before it starts leaves nothing launched, so the turn then runs
+    /// natively instead of failing (HS2-FDNC72).
+    fn run_live(
+        &self,
+        t: &LiveTrigger,
+        registry: &mut ConnectionRegistry,
+        control: Option<&TurnControl>,
+        on_event: &mut dyn FnMut(&TurnEvent),
+    ) -> std::result::Result<TurnDone, LiveError> {
+        if let Some(route) = &self.ai_drive {
+            match route.admit(&self.plugin) {
+                Ok(()) => match route_plugin_trigger(
+                    route.host(),
+                    route.plugin_id(),
+                    &self.plugin,
+                    t,
+                    registry,
+                    control,
+                    on_event,
+                ) {
+                    Routed::Ran(result) => return result,
+                    Routed::Unavailable(error) => tracing::warn!(
+                        tool = %self.plugin.id(),
+                        %error,
+                        "the packaged ai_drive plugin did not take the turn; driving natively"
+                    ),
+                },
+                Err(why) => tracing::debug!(
+                    tool = %self.plugin.id(),
+                    %why,
+                    "driving natively, not through the packaged ai_drive plugin"
+                ),
             }
-            other => anyhow::Error::new(other),
-        })
+        }
+        match control {
+            Some(control) => {
+                run_trigger_controlled(&self.plugin, t, registry, Some(control), on_event)
+            }
+            None => run_trigger(&self.plugin, t, registry, on_event),
+        }
     }
 
     /// Drive one turn while accepting a thread-safe external interrupt request, with
@@ -449,14 +516,13 @@ impl SafeTrigger {
             permission_bridge: self.permission_bridge.clone(),
             now_ms,
         };
-        run_trigger_controlled(&self.plugin, &t, registry, Some(control), on_event).map_err(
-            |error| match error {
+        self.run_live(&t, registry, Some(control), on_event)
+            .map_err(|error| match error {
                 LiveError::NotDrivable(id) => anyhow::anyhow!(
                     "'{id}' is not drivable (no [drive], or its transport isn't built yet)"
                 ),
                 other => anyhow::Error::new(other),
-            },
-        )
+            })
     }
 }
 

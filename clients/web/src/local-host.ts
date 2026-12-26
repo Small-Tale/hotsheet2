@@ -38,7 +38,7 @@ import { servedClientBuildId } from './client-build-host';
 import { localClientUrl, publishClientUrl } from './client-discovery';
 import { collectDesktopDraftFilesCommand } from './desktop-draft-ownership';
 import { desktopStorageBridge } from './desktop-storage-bridge';
-import { packagedTicketSources } from './desktop-ticket-sources';
+import { packagedAiDrives, packagedTicketSources } from './desktop-ticket-sources';
 import { createDevApp } from './dev-server';
 import { signMacOSSnapshotIfConfigured } from './dev-signing';
 import { isUxDemoPath, parseHostFeatures } from './host-features';
@@ -736,6 +736,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const bundledTicketSources = packagedTicketSources(import.meta.url, process.execPath);
   if (bundledTicketSources) process.env.HOTSHEET_DESKTOP_TICKET_SOURCES = bundledTicketSources;
   else delete process.env.HOTSHEET_DESKTOP_TICKET_SOURCES;
+  // HS2-FDNC72: the packaged ai_drive plugin; the server routes nothing through it unapproved.
+  const bundledAiDrives = packagedAiDrives(import.meta.url, process.execPath);
+  if (bundledAiDrives) process.env.HOTSHEET_DESKTOP_AI_DRIVES = bundledAiDrives;
+  else delete process.env.HOTSHEET_DESKTOP_AI_DRIVES;
   // A packaged desktop host supplies all binaries from its own resources. It has no
   // source checkout or target directory to inspect (HS2-5R706Q).
   // A blank override counts as unset (HS2-GVSJ5Y).

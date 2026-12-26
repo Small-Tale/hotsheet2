@@ -8,6 +8,24 @@ export function packagedTicketSources(
   nodeExecutable: string,
   platform = process.platform,
 ): string | undefined {
+  return packagedResourceTree(moduleUrl, nodeExecutable, 'ticket-sources', platform);
+}
+
+/** HS2-FDNC72: the packaged `ai_drive` plugin tree beside the bundled ticket sources. */
+export function packagedAiDrives(
+  moduleUrl: string,
+  nodeExecutable: string,
+  platform = process.platform,
+): string | undefined {
+  return packagedResourceTree(moduleUrl, nodeExecutable, 'ai-drives', platform);
+}
+
+function packagedResourceTree(
+  moduleUrl: string,
+  nodeExecutable: string,
+  tree: string,
+  platform: NodeJS.Platform,
+): string | undefined {
   if (platform !== 'darwin') return undefined;
   try {
     const bridge = realpathSync(fileURLToPath(moduleUrl));
@@ -20,10 +38,10 @@ export function packagedTicketSources(
       realpathSync(nodeExecutable) !== resolve(contents, 'MacOS/node')
     )
       return undefined;
-    const root = resolve(resources, 'ticket-sources');
+    const root = resolve(resources, tree);
     if (realpathSync(root) === root && statSync(root).isDirectory()) return root;
   } catch {
-    // Development and older bundles may have no packaged ticket-source resources.
+    // Development and older bundles may have no packaged plugin resources.
   }
   return undefined;
 }

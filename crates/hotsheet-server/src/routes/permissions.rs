@@ -1356,6 +1356,7 @@ async fn create_drive_connection_inner(
                 model: request.model,
                 effort: request.effort,
                 permission_mode,
+                ai_drive: state.ai_drive_route(),
             },
             request.connection_id,
             request.session_id,

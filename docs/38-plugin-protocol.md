@@ -592,8 +592,17 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
   - **Host side.** `hotsheet_aitools::ai_drive_plugin::run_plugin_trigger` drives it.
     Conformance against `hs-fake-agent` (spawn and scripted Claude stream-json) runs
     over both transports in `crates/hotsheet-aitools/tests/ai_drive_plugin.rs`.
-  - **Not yet built.** `AnswerPermission` and route activation come next
-    (HS2-MP8ZRQ, HS2-FDNC72).
+  - **Route activation (HS2-FDNC72).** The first-party package `ai-drive` ships beside
+    the ticket sources: `share/hotsheet2/ai-drives/ai-drive/` in a headless prefix and
+    `ai-drives/ai-drive/` among the desktop resources. Discovery grants no consent.
+    `claude-channel` turns of the CLI (`trigger`, `work`) and of the server's driven
+    turns route through it only while its bytes match a machine approval. Every other
+    turn, and a package that is missing or changed, keeps the native drive; the details
+    are in [05](05-ai-tool-plugins.md) §5.5. `plugin verify` runs an `ai_drive`
+    conformance check that needs no account: `Info` must describe the spawn and
+    claude-channel declarations, and a turn whose tool does not exist must stream
+    exactly one launch failure (kind `launch`, I/O kind `NotFound`, nothing registered).
+  - **Not yet built.** `AnswerPermission`, which comes next (HS2-MP8ZRQ).
 
 ## 38.10 Capability: `notifier`
 
@@ -659,12 +668,14 @@ To assemble the standalone artifact from a matching release build, run these fro
 the checkout root. The staging directory must be new and its parent must exist.
 
 ```sh
-cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync --bins
+cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-aitools --bins
 node scripts/stage-headless.mjs target/release /path/to/new-install-prefix
 ```
 
 The relocatable prefix contains `bin/hotsheet-cli`, `bin/hotsheet-server`, and
 `share/hotsheet2/ticket-sources/<id>/` with each plugin's manifest and executable.
+It also contains `share/hotsheet2/ai-drives/ai-drive/`, the packaged `ai_drive`
+plugin (§38.9, HS2-FDNC72), which needs `-p hotsheet-aitools` in the build above.
 The server finds that resource tree from the real path to its executable. To verify
 a staged provider explicitly, run `hotsheet-cli plugin install <provider-directory>`
 and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installation

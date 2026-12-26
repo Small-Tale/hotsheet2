@@ -9,7 +9,9 @@ use anyhow::Result;
 use clap::Parser;
 use hotsheet_index::Index;
 use hotsheet_model::Timestamp;
-use hotsheet_server::bundled_ticket_sources::{DESKTOP_TICKET_SOURCES_ENV, installed_root};
+use hotsheet_server::bundled_ticket_sources::{
+    DESKTOP_AI_DRIVES_ENV, DESKTOP_TICKET_SOURCES_ENV, installed_ai_drive_root, installed_root,
+};
 use hotsheet_server::{AppState, app};
 use hotsheet_ticketing::FsStore;
 use time::OffsetDateTime;
@@ -406,6 +408,18 @@ async fn main() -> Result<()> {
             Err(error) => tracing::warn!(%error, "bundled ticket-source discovery unavailable"),
         }
     }
+    // HS2-FDNC72: the packaged ai_drive plugin, discovered the same way and approved the
+    // same way. Without one, every driven turn keeps the native in-process drive.
+    let ai_drive_root = std::env::current_exe()
+        .ok()
+        .and_then(|executable| installed_ai_drive_root(&executable))
+        .or_else(|| std::env::var_os(DESKTOP_AI_DRIVES_ENV).map(PathBuf::from));
+    if let Some(root) = ai_drive_root {
+        match state.register_bundled_ai_drive(&root) {
+            Ok(()) => tracing::info!("registered the packaged ai_drive manifest"),
+            Err(error) => tracing::warn!(%error, "packaged ai_drive discovery unavailable"),
+        }
+    }
     if let Some(auth) = state.remote_auth() {
         let migration = auth.migration();
         if !migration.merged.is_empty() {
@@ -631,6 +645,8 @@ async fn main() -> Result<()> {
             worker_sessions: Some(Default::default()),
             persistent_home_root: Some(drive_root.join("workers")),
             plugin_dirs: Some(state.plugin_dirs()),
+            // HS2-FDNC72: the shared supervisor's packaged ai_drive, when registered.
+            ai_drive: state.ai_drive_route(),
         };
         let drive = live_drive(cfg.tool.clone(), cfg.prompt.clone(), ctx);
         Some(spawn_dist_work_loop(

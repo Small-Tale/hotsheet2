@@ -3562,6 +3562,7 @@ mod tests {
                     model: None,
                     effort: None,
                     permission_mode: None,
+                    ai_drive: None,
                 },
                 Some(id.clone()),
                 None,

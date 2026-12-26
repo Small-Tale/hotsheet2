@@ -23,9 +23,14 @@ it('HS2-SM36RV signs only staged provider executables before the app bundle', as
   await bundleDesktop(args, { platform: 'darwin', signingIdentity: identity, sign, bundle });
 
   const providers = ['github', 'gitlab', 'jira'];
-  expect(sign).toHaveBeenCalledTimes(providers.length);
-  for (const [index, provider] of providers.entries()) {
-    const destination = normalize(`src-tauri/resources/ticket-sources/${provider}/bin/hs-ticket-source-${provider}`);
+  // HS2-FDNC72: the packaged ai_drive executable is signed with the providers.
+  const executables = [
+    ...providers.map((provider) => `ticket-sources/${provider}/bin/hs-ticket-source-${provider}`),
+    'ai-drives/ai-drive/bin/hs-ai-drive',
+  ];
+  expect(sign).toHaveBeenCalledTimes(executables.length);
+  for (const [index, executable] of executables.entries()) {
+    const destination = normalize(`src-tauri/resources/${executable}`);
     expect(sign).toHaveBeenNthCalledWith(
       index + 1,
       '/usr/bin/codesign',

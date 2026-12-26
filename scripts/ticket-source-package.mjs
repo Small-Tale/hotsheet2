@@ -22,6 +22,26 @@ export function ticketSourcePackage(root, binaries, resources, extension) {
   });
 }
 
+/**
+ * HS2-FDNC72: the first-party `ai_drive` plugin (`hs-ai-drive`) as one package directory,
+ * `ai-drive/`, under `resources`. Discovery grants nothing; it runs only once approved.
+ */
+export function aiDrivePackage(root, binaries, resources, extension) {
+  const program = `hs-ai-drive${extension}`;
+  const destination = resolve(resources, 'ai-drive');
+  return [
+    {
+      source: resolve(root, 'crates/hotsheet-aitools/bundled/ai-drive/manifest.toml'),
+      destination: resolve(destination, 'manifest.toml'),
+    },
+    {
+      source: resolve(binaries, program),
+      destination: resolve(destination, 'bin', program),
+      executable: true,
+    },
+  ];
+}
+
 export function verifyPackageSources(files) {
   for (const { source } of files) {
     if (!statSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing package resource: ${source}`);

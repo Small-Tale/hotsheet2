@@ -7,13 +7,16 @@
 //! effects and interrupt behavior as the in-process
 //! [`run_trigger_controlled`](crate::run_trigger_controlled).
 //!
-//! Nothing selects this path yet; route activation is the next extraction stage.
+//! [`AiDriveRoute`] selects this path for `claude-channel` turns once the packaged
+//! `ai-drive` plugin is approved (HS2-FDNC72); every other turn keeps the native drive.
 
 mod client;
+mod route;
 mod serve;
 mod wire;
 
-pub use client::{launch_inherited_env, run_plugin_trigger};
+pub use client::{Routed, launch_inherited_env, route_plugin_trigger, run_plugin_trigger};
+pub use route::AiDriveRoute;
 pub use serve::AiDriveHandler;
 
 /// The variables a plugin supervisor adds for its plugin (docs/38 §38.6). A drive plugin

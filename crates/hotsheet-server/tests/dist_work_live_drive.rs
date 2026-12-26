@@ -235,6 +235,7 @@ fn ctx(state: &AppState, heard: &Heard, sessions: &SharedSessions, homes: &Path)
         worker_sessions: Some(sessions.clone()),
         persistent_home_root: Some(homes.to_path_buf()),
         plugin_dirs: Some(state.plugin_dirs()),
+        ai_drive: state.ai_drive_route(),
     }
 }
 

@@ -28,6 +28,8 @@ pub struct PrepareDrive {
     pub effort: Option<String>,
     /// The validated permission mode to launch with (HS2-NHRDMW); `None` = the plugin default.
     pub permission_mode: Option<String>,
+    /// The server's packaged `ai_drive` route (HS2-FDNC72); `None` drives natively.
+    pub ai_drive: Option<hotsheet_aitools::ai_drive_plugin::AiDriveRoute>,
 }
 
 pub struct ClientTurnRequest<'a> {
@@ -83,6 +85,7 @@ impl ClientDriveBackend for NativeClientDriveBackend {
                 shared_daemon: cfg!(unix),
                 persistent_codex_home: request.persistent_home,
                 permission_mode: request.permission_mode,
+                ai_drive: request.ai_drive,
                 ..TriggerOptions::default()
             },
         )
@@ -1333,6 +1336,7 @@ mod tests {
             model: None,
             effort: None,
             permission_mode: None,
+            ai_drive: None,
         }
     }
 

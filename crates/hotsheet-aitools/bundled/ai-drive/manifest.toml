@@ -1,0 +1,12 @@
+id = "ai-drive"
+display_name = "AI tool drives"
+version = "0.0.0"
+protocol = { min = 1, max = 1 }
+capabilities = ["ai_drive"]
+
+[executable]
+program = "bin/hs-ai-drive"
+
+[executable.targets]
+windows-aarch64 = "bin/hs-ai-drive.exe"
+windows-x86_64 = "bin/hs-ai-drive.exe"

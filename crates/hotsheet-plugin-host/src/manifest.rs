@@ -13,12 +13,55 @@ pub const MANIFEST_FILE: &str = "manifest.toml";
 
 /// Standalone packages place the ticket-source tree beside the actual CLI or server `bin`.
 pub fn installed_ticket_source_root(executable: &Path) -> Option<PathBuf> {
+    installed_package_root(executable, "ticket-sources")
+}
+
+/// HS2-FDNC72: the first-party `ai_drive` package tree beside the actual CLI or server
+/// `bin`, as `share/hotsheet2/ai-drives` (docs/38 §38.9).
+pub fn installed_ai_drive_root(executable: &Path) -> Option<PathBuf> {
+    installed_package_root(executable, "ai-drives")
+}
+
+/// The packaged id of the first-party `ai_drive` plugin (HS2-FDNC72).
+pub const PACKAGED_AI_DRIVE_ID: &str = "ai-drive";
+
+/// HS2-FDNC72: the packaged `ai_drive` plugin directory under `root`, or why it cannot run.
+/// The directory, its manifest and its executable must be where they say they are (no
+/// links out of the package), and the manifest must declare only `ai_drive`. Discovery
+/// grants nothing: a launch still needs a machine approval of these bytes.
+pub fn packaged_ai_drive_dir(root: &Path) -> Result<PathBuf, String> {
+    let canonical = |path: &Path| hotsheet_sync::paths::canonicalize(path).ok();
+    let root = canonical(root).ok_or("the packaged ai_drive directory is unavailable")?;
+    let dir = root.join(PACKAGED_AI_DRIVE_ID);
+    if !dir.is_dir()
+        || canonical(&dir).as_ref() != Some(&dir)
+        || canonical(&dir.join(MANIFEST_FILE)).as_ref() != Some(&dir.join(MANIFEST_FILE))
+    {
+        return Err("invalid packaged ai_drive manifest location".to_owned());
+    }
+    let manifest = CodePluginManifest::load(&dir)
+        .map_err(|_| "invalid packaged ai_drive manifest".to_owned())?;
+    if manifest.id != PACKAGED_AI_DRIVE_ID
+        || manifest.capabilities != [hotsheet_plugin_protocol::ai_drive::CAPABILITY]
+    {
+        return Err("unexpected packaged ai_drive manifest".to_owned());
+    }
+    let program = manifest
+        .resolve_program(&dir)
+        .map_err(|_| "the packaged ai_drive executable is unavailable".to_owned())?;
+    if canonical(&program).as_ref() != Some(&program) {
+        return Err("invalid packaged ai_drive executable location".to_owned());
+    }
+    Ok(dir)
+}
+
+fn installed_package_root(executable: &Path, tree: &str) -> Option<PathBuf> {
     let executable = hotsheet_sync::paths::canonicalize(executable).ok()?;
     let bin = executable.parent()?;
     if bin.file_name()? != "bin" {
         return None;
     }
-    let root = bin.parent()?.join("share/hotsheet2/ticket-sources");
+    let root = bin.parent()?.join("share/hotsheet2").join(tree);
     (root.is_dir() && hotsheet_sync::paths::canonicalize(&root).ok().as_ref() == Some(&root))
         .then_some(root)
 }

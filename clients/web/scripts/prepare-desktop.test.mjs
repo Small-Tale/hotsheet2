@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 
 import { TAURI_TARGETS } from '../../../scripts/platform-matrix.mjs';
 import {
+  aiDrivePackage,
   copyPackageFiles,
   ticketSourcePackage,
   verifyPackageSources,
@@ -58,6 +59,55 @@ it.each([
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+const aiDriveManifest = new URL('../../../crates/hotsheet-aitools/bundled/ai-drive/manifest.toml', import.meta.url);
+
+it.each([
+  ['darwin', 'arm64', ''],
+  ['linux', 'x64', ''],
+  ['win32', 'arm64', '.exe'],
+  ['win32', 'x64', '.exe'],
+])('HS2-FDNC72 stages the packaged ai_drive plugin for %s/%s', (platform, arch, extension) => {
+  const root = mkdtempSync(resolve(tmpdir(), 'hotsheet-desktop-resources-'));
+  try {
+    const release = resolve(root, 'target/release');
+    const resources = resolve(root, 'resources');
+    mkdirSync(release, { recursive: true });
+    mkdirSync(resolve(root, 'crates/hotsheet-aitools/bundled/ai-drive'), { recursive: true });
+    cpSync(aiDriveManifest, resolve(root, 'crates/hotsheet-aitools/bundled/ai-drive/manifest.toml'));
+    const files = aiDrivePackage(
+      root,
+      release,
+      resolve(resources, 'ai-drives'),
+      desktopTarget(platform, arch).extension,
+    );
+    expect(() => verifyPackageSources(files)).toThrow(/hs-ai-drive/);
+    writeFileSync(resolve(release, `hs-ai-drive${extension}`), 'ai-drive');
+
+    verifyPackageSources(files);
+    copyPackageFiles(files);
+
+    const dir = resolve(resources, 'ai-drives/ai-drive');
+    const manifest = readFileSync(resolve(dir, 'manifest.toml'), 'utf8');
+    const binary = resolve(dir, 'bin', `hs-ai-drive${extension}`);
+    expect(manifest).toBe(readFileSync(aiDriveManifest, 'utf8'));
+    expect(manifest).toContain('id = "ai-drive"');
+    expect(manifest).toContain('capabilities = ["ai_drive"]');
+    // Each platform's manifest names the executable this target stages.
+    expect(manifest).toContain(extension ? `"bin/hs-ai-drive${extension}"` : 'program = "bin/hs-ai-drive"');
+    expect(readFileSync(binary, 'utf8')).toBe('ai-drive');
+    if (process.platform !== 'win32') expect(statSync(binary).mode & 0o111).toBe(0o111);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('HS2-FDNC72 desktop prepare builds and stages the ai_drive executable', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-aitools --bins/);
+  const prepare = readFileSync(new URL('./prepare-desktop.mjs', import.meta.url), 'utf8');
+  expect(prepare).toContain("aiDrivePackage(root, resolve(root, 'target/release'), resolve(resources, 'ai-drives')");
 });
 
 it.each([

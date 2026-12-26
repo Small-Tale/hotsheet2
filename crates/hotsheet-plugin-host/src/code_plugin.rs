@@ -18,7 +18,11 @@ use hotsheet_plugin_protocol::diagnostics::{self, method};
 use hotsheet_plugin_protocol::ticket_source::CAPABILITY as TICKET_SOURCE_CAPABILITY;
 use hotsheet_plugin_protocol::{Transport, code, v1};
 
+mod ai_drive;
 mod ticket_source;
+
+/// A capability's account-free conformance check, run on each negotiated transport.
+type Conformance = fn(&Arc<PluginHost>, &str) -> Result<(), String>;
 
 /// A code-bearing plugin directory under the machine plugin root.
 pub struct Installed {
@@ -312,10 +316,15 @@ pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Ve
         .capabilities
         .iter()
         .any(|c| c == diagnostics::CAPABILITY);
-    let has_ticket_source = manifest
-        .capabilities
-        .iter()
-        .any(|c| c == TICKET_SOURCE_CAPABILITY);
+    let has = |capability: &str| manifest.capabilities.iter().any(|c| c == capability);
+    // HS2-FDNC72: an ai_drive plugin gets its own conformance, as a ticket source does.
+    let conformance: Option<(&str, Conformance)> = if has(TICKET_SOURCE_CAPABILITY) {
+        Some(("ticket-source", ticket_source::check))
+    } else if has(hotsheet_plugin_protocol::ai_drive::CAPABILITY) {
+        Some(("ai_drive", ai_drive::check))
+    } else {
+        None
+    };
     for transport in [Transport::Json, Transport::Protobuf] {
         let mut config = HostConfig::new(
             home.to_path_buf(),
@@ -329,7 +338,7 @@ pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Ve
             out.issues.push(e);
             return out;
         }
-        let result = if has_ticket_source {
+        let result = if let Some((_, check)) = conformance {
             match host.start(&manifest.id) {
                 Ok(_) => {}
                 Err(error) => {
@@ -343,7 +352,7 @@ pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Ve
                     continue;
                 }
             }
-            ticket_source::check(&host, &manifest.id).and_then(|()| {
+            check(&host, &manifest.id).and_then(|()| {
                 if has_diagnostics {
                     check_transport(&host, &manifest.id, true)
                 } else {
@@ -353,19 +362,17 @@ pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Ve
         } else {
             check_transport(&host, &manifest.id, has_diagnostics)
         };
-        match result {
-            Ok(()) if has_ticket_source => out.notes.push(format!(
-                "speaks {} and passed ticket-source conformance",
+        match (result, conformance) {
+            (Ok(()), Some((name, _))) => out.notes.push(format!(
+                "speaks {} and passed {name} conformance",
                 transport.name(),
             )),
-            Ok(()) => out.notes.push(format!("speaks {}", transport.name())),
-            Err(e) if has_ticket_source => {
-                out.issues.push(format!("over {}: {e}", transport.name()))
-            }
-            Err(e) if transport == Transport::Json => {
+            (Ok(()), None) => out.notes.push(format!("speaks {}", transport.name())),
+            (Err(e), Some(_)) => out.issues.push(format!("over {}: {e}", transport.name())),
+            (Err(e), None) if transport == Transport::Json => {
                 out.issues.push(format!("over json (required): {e}"));
             }
-            Err(e) => out
+            (Err(e), None) => out
                 .notes
                 .push(format!("does not speak protobuf (optional): {e}")),
         }

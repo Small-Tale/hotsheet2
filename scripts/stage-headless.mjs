@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { copyPackageFiles, ticketSourcePackage, verifyPackageSources } from './ticket-source-package.mjs';
+import { aiDrivePackage, copyPackageFiles, ticketSourcePackage, verifyPackageSources } from './ticket-source-package.mjs';
 
 /** Assemble a new relocatable prefix from binaries produced by the same build. */
 export function stageHeadless(root, binaries, destination, extension = process.platform === 'win32' ? '.exe' : '') {
@@ -13,6 +13,7 @@ export function stageHeadless(root, binaries, destination, extension = process.p
       executable: true,
     })),
     ...ticketSourcePackage(root, binaries, resolve(destination, 'share/hotsheet2/ticket-sources'), extension),
+    ...aiDrivePackage(root, binaries, resolve(destination, 'share/hotsheet2/ai-drives'), extension),
   ];
   verifyPackageSources(packageFiles);
   mkdirSync(destination);

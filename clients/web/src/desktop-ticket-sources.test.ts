@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 
 import { expect, it } from 'vitest';
 
-import { packagedTicketSources } from './desktop-ticket-sources';
+import { packagedAiDrives, packagedTicketSources } from './desktop-ticket-sources';
 
 it('HS2-5P32MR derives the bundled root from the running bridge and its own Node', () => {
   const temp = mkdtempSync(resolve(realpathSync(tmpdir()), 'hs-package-'));
@@ -29,6 +29,33 @@ it('HS2-5P32MR derives the bundled root from the running bridge and its own Node
     rmSync(root, { recursive: true });
     symlinkSync(temp, root, 'junction');
     expect(packagedTicketSources(bridgeUrl, node, 'darwin')).toBeUndefined();
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+it('HS2-FDNC72 derives the packaged ai_drive root the same way, independently', () => {
+  const temp = mkdtempSync(resolve(realpathSync(tmpdir()), 'hs-package-'));
+  try {
+    const contents = resolve(temp, 'Hot Sheet 2.app/Contents');
+    const bridge = resolve(contents, 'Resources/dist-host/local-host.mjs');
+    const node = resolve(contents, 'MacOS/node');
+    const outside = resolve(temp, 'node');
+    const drives = resolve(contents, 'Resources/ai-drives');
+    for (const file of [bridge, node, outside]) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'fixture');
+    }
+    const bridgeUrl = pathToFileURL(bridge).href;
+    mkdirSync(resolve(contents, 'Resources/ticket-sources'));
+    expect(packagedAiDrives(bridgeUrl, node, 'darwin')).toBeUndefined();
+    mkdirSync(drives);
+    expect(packagedAiDrives(bridgeUrl, node, 'darwin')).toBe(drives);
+    expect(packagedAiDrives(bridgeUrl, outside, 'darwin')).toBeUndefined();
+    expect(packagedAiDrives(bridgeUrl, node, 'win32')).toBeUndefined();
+    rmSync(drives, { recursive: true });
+    symlinkSync(temp, drives, 'junction');
+    expect(packagedAiDrives(bridgeUrl, node, 'darwin')).toBeUndefined();
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

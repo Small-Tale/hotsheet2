@@ -19,11 +19,20 @@ for (const extension of ['', '.exe']) {
     const relocated = join(root, 'relocated');
     mkdirSync(build);
     const providers = ['github', 'gitlab', 'jira'];
-    const names = ['hotsheet-cli', 'hotsheet-server', ...providers.map((provider) => `hs-ticket-source-${provider}`)];
-    for (const name of names.slice(0, -1)) writeFileSync(join(build, `${name}${extension}`), name);
+    const names = [
+      'hotsheet-cli',
+      'hotsheet-server',
+      ...providers.map((provider) => `hs-ticket-source-${provider}`),
+      'hs-ai-drive',
+    ];
+    for (const name of names.slice(0, -2)) writeFileSync(join(build, `${name}${extension}`), name);
     assert.throws(() => stageHeadless(repo, build, target, extension), /hs-ticket-source-jira/);
     assert.equal(existsSync(target), false);
     writeFileSync(join(build, `hs-ticket-source-jira${extension}`), 'hs-ticket-source-jira');
+    // HS2-FDNC72: the packaged ai_drive plugin is required as well.
+    assert.throws(() => stageHeadless(repo, build, target, extension), /hs-ai-drive/);
+    assert.equal(existsSync(target), false);
+    writeFileSync(join(build, `hs-ai-drive${extension}`), 'hs-ai-drive');
 
     stageHeadless(repo, build, target, extension);
     renameSync(target, relocated);
@@ -39,5 +48,13 @@ for (const extension of ['', '.exe']) {
       assert.equal(readFileSync(executable, 'utf8'), `hs-ticket-source-${provider}`);
       if (process.platform !== 'win32') assert.equal(statSync(executable).mode & 0o111, 0o111);
     }
+    const drive = join(relocated, 'share/hotsheet2/ai-drives/ai-drive');
+    const driveExecutable = join(drive, 'bin', `hs-ai-drive${extension}`);
+    assert.equal(
+      readFileSync(join(drive, 'manifest.toml'), 'utf8'),
+      readFileSync(join(repo, 'crates/hotsheet-aitools/bundled/ai-drive/manifest.toml'), 'utf8'),
+    );
+    assert.equal(readFileSync(driveExecutable, 'utf8'), 'hs-ai-drive');
+    if (process.platform !== 'win32') assert.equal(statSync(driveExecutable).mode & 0o111, 0o111);
   });
 }

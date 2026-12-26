@@ -1317,7 +1317,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/drive.rs           #   Drive trait (+ optional service/model_catalog capability accessors) + BackingService trait + Transport/Target/DriveCtx/TurnHandle/DoneReason; NativeActivity carries exact rich protocol payloads to the host mapper
       src/host.rs            #   drive_for(plugin)/drive_for_spec + trigger(): plugins[drive] -> Drive -> registry glue
       src/ai_drive_plugin/   #   the `ai_drive` plugin capability (docs/38 §38.9, HS2-8Q4K4S): serve.rs (AiDriveHandler, plugin side: Info/Run/Interrupt over the in-process drives), client.rs (run_plugin_trigger, host side: same TurnDone/LiveError/events/registry effects as run_trigger_controlled; launch_inherited_env), wire.rs (contract conversions)
-      src/bin/hs-ai-drive.rs #   the first-party ai_drive plugin executable (HS2-8Q4K4S); not routed yet (HS2-FDNC72)
+      src/ai_drive_plugin/route.rs # AiDriveRoute (HS2-FDNC72): the packaged `ai-drive` package + its supervisor; admits a claude-channel turn only while approved, else SafeTrigger drives natively
+      src/bin/hs-ai-drive.rs #   the first-party ai_drive plugin executable (HS2-8Q4K4S), packaged as `ai-drive` from bundled/ai-drive/manifest.toml (HS2-FDNC72)
       src/model_catalog.rs   #   provider-agnostic runtime catalog capability: version-keyed success/failure cache plus runtime-id/effort + manifest-label/default merge and offline fallback (HS2-HTNN4F)
       src/catalog_diagnostics.rs # opt-in typed executable, RPC, and cleanup outcomes for a fresh catalog probe, used by the CLI (HS2-YYDTGS)
       src/appserver.rs       #   AppServerDrive (Codex persistent daemon: turn on a resumed thread; with_daemon() exposes daemon-service and runtime-model-catalog capabilities) + AppServerClient port

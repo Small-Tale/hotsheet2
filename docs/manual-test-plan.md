@@ -135,9 +135,10 @@ Validate codesign, notarization, and
 Gatekeeper with [the desktop guide](tauri-desktop.md).
 
 For HS2-SM36RV, check the three executables under `Contents/Resources/ticket-sources`
+and, for HS2-FDNC72, `Contents/Resources/ai-drives/ai-drive/bin/hs-ai-drive`
 in a fresh signed bundle. Each must use the app's Developer ID team and hardened runtime.
-In an isolated synthetic project, verify that all three packages require explicit digest
-approval before their JSON and Protobuf conformance checks succeed.
+In an isolated synthetic project, verify that every package requires explicit digest
+approval before its JSON and Protobuf conformance checks succeed.
 
 ### Desktop close and quit with a pending composer draft (HS2-E0H7S0, HS2-Y4KA47)
 

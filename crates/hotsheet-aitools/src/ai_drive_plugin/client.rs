@@ -35,6 +35,17 @@ fn plugin_failure(drive_plugin: &str, error: &PluginError) -> LiveError {
     LiveError::Connect(drive_plugin.to_string(), error.message.clone())
 }
 
+/// How [`route_plugin_trigger`] ended.
+#[derive(Debug)]
+pub enum Routed {
+    /// The plugin ran the turn, or reported why the turn could not start.
+    Ran(Result<TurnDone, LiveError>),
+    /// The plugin could not take the turn before anything started (it would not launch,
+    /// or does not drive this declaration). Nothing was launched or registered, so the
+    /// caller may run the turn another way (HS2-FDNC72).
+    Unavailable(LiveError),
+}
+
 /// Drive one turn of `plugin` (an AI-tool plugin) through the registered `ai_drive` plugin
 /// `drive_plugin`, with the same result, events and registry effects as
 /// [`run_trigger_controlled`](crate::run_trigger_controlled) in process.
@@ -50,40 +61,81 @@ pub fn run_plugin_trigger(
     control: Option<&TurnControl>,
     on_event: &mut dyn FnMut(&TurnEvent),
 ) -> Result<TurnDone, LiveError> {
-    let spec = plugin
-        .manifest
-        .drive
-        .as_ref()
-        .ok_or_else(|| LiveError::NotDrivable(plugin.id().to_string()))?;
+    match route_plugin_trigger(host, drive_plugin, plugin, t, registry, control, on_event) {
+        Routed::Ran(result) => result,
+        Routed::Unavailable(error) => Err(error),
+    }
+}
+
+/// [`run_plugin_trigger`], telling apart a plugin that never took the turn
+/// ([`Routed::Unavailable`]) from a turn it ran or refused (HS2-FDNC72).
+pub fn route_plugin_trigger(
+    host: &Arc<PluginHost>,
+    drive_plugin: &str,
+    plugin: &Plugin,
+    t: &LiveTrigger,
+    registry: &mut ConnectionRegistry,
+    control: Option<&TurnControl>,
+    on_event: &mut dyn FnMut(&TurnEvent),
+) -> Routed {
+    let Some(spec) = plugin.manifest.drive.as_ref() else {
+        return Routed::Ran(Err(LiveError::NotDrivable(plugin.id().to_string())));
+    };
     if t.permission_bridge.is_some() && matches!(spec.transport.as_str(), "app-server" | "acp") {
-        return Err(LiveError::Connect(
+        return Routed::Unavailable(LiveError::Connect(
             drive_plugin.to_string(),
             "the permission bridge cannot reach an ai_drive plugin".to_string(),
         ));
     }
     let declaration = wire::declaration(plugin.id(), spec);
-    let info = host
-        .call::<_, v1::AiDriveInfo>(
-            drive_plugin,
-            method::INFO.name(),
-            &v1::AiDriveInfoRequest {
-                drive: Some(declaration.clone()),
-            },
-            None,
-        )
-        .map_err(|error| {
-            if error.code == hotsheet_plugin_protocol::code::UNSUPPORTED {
-                LiveError::NotDrivable(plugin.id().to_string())
-            } else {
-                plugin_failure(drive_plugin, &error)
-            }
-        })?;
-    let transport = wire::parse_transport(&info.transport).ok_or_else(|| {
-        LiveError::Connect(
+    let info = match host.call::<_, v1::AiDriveInfo>(
+        drive_plugin,
+        method::INFO.name(),
+        &v1::AiDriveInfoRequest {
+            drive: Some(declaration.clone()),
+        },
+        None,
+    ) {
+        Ok(info) => info,
+        Err(error) if error.code == hotsheet_plugin_protocol::code::UNSUPPORTED => {
+            return Routed::Unavailable(LiveError::NotDrivable(plugin.id().to_string()));
+        }
+        Err(error) => return Routed::Unavailable(plugin_failure(drive_plugin, &error)),
+    };
+    let Some(transport) = wire::parse_transport(&info.transport) else {
+        return Routed::Unavailable(LiveError::Connect(
             drive_plugin.to_string(),
             format!("unknown drive transport {:?}", info.transport),
-        )
-    })?;
+        ));
+    };
+    Routed::Ran(run_started(
+        host,
+        drive_plugin,
+        plugin,
+        t,
+        registry,
+        control,
+        on_event,
+        declaration,
+        transport,
+    ))
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "HS2-FDNC72: the routed turn's inputs plus the plugin's Info answer"
+)]
+fn run_started(
+    host: &Arc<PluginHost>,
+    drive_plugin: &str,
+    plugin: &Plugin,
+    t: &LiveTrigger,
+    registry: &mut ConnectionRegistry,
+    control: Option<&TurnControl>,
+    on_event: &mut dyn FnMut(&TurnEvent),
+    declaration: v1::AiDriveDeclaration,
+    transport: crate::drive::Transport,
+) -> Result<TurnDone, LiveError> {
     let request = wire::run_request(declaration, t, &launch_inherited_env());
     let mut stream: RunStream = host
         .stream(drive_plugin, method::RUN.name(), &request, None)

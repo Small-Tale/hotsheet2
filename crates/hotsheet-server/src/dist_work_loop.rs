@@ -224,6 +224,8 @@ pub struct LiveDriveCtx {
     /// starts the tools the server discovered (as sync repair and private turns do). `None`
     /// uses the installed machine plugin directory.
     pub plugin_dirs: Option<Vec<std::path::PathBuf>>,
+    /// The server's packaged `ai_drive` route (HS2-FDNC72); `None` drives natively.
+    pub ai_drive: Option<hotsheet_aitools::ai_drive_plugin::AiDriveRoute>,
 }
 
 /// Called with the store a driven turn's usage was recorded in (HS2-P37AH7) and the
@@ -354,6 +356,7 @@ fn drive_one_ticket(
             journal_home: ctx.journal_home.clone(),
             persistent_codex_home: persistent_home,
             plugin_dirs: ctx.plugin_dirs.clone(),
+            ai_drive: ctx.ai_drive.clone(),
             ..hotsheet_aitools::TriggerOptions::default()
         },
     )?;

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 import {
+  aiDrivePackage,
   copyPackageFiles,
   ticketSourcePackage,
   verifyPackageSources,
@@ -35,12 +36,16 @@ if (!existsSync(resolve(migrator, 'node_modules/@electric-sql/pglite')))
   throw new Error('Build the migrator first with `npm ci` from migrator/.');
 const nodeRuntime = desktopNodeRuntime();
 const copyPlan = desktopResourcePlan(root, binaries, nodeRuntime);
-const ticketSources = ticketSourcePackage(
-  root,
-  resolve(root, 'target/release'),
-  resolve(resources, 'ticket-sources'),
-  desktopTarget().extension,
-);
+const ticketSources = [
+  ...ticketSourcePackage(
+    root,
+    resolve(root, 'target/release'),
+    resolve(resources, 'ticket-sources'),
+    desktopTarget().extension,
+  ),
+  // HS2-FDNC72: the packaged ai_drive plugin, discovered beside the ticket sources.
+  ...aiDrivePackage(root, resolve(root, 'target/release'), resolve(resources, 'ai-drives'), desktopTarget().extension),
+];
 verifyPackageSources(ticketSources);
 assertStandaloneNode(nodeRuntime);
 

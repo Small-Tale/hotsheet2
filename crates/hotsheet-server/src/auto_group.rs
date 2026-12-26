@@ -475,6 +475,7 @@ pub(crate) fn run_private_turn(
             envs,
             journal_home: Some(state.machine_home().to_path_buf()),
             plugin_dirs: Some(state.plugin_dirs.to_vec()),
+            ai_drive: state.ai_drive_route(),
             ..hotsheet_aitools::TriggerOptions::default()
         },
     )

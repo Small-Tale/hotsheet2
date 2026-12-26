@@ -1210,6 +1210,19 @@ impl AppState {
         self.code_plugins.register_bundle(root)
     }
 
+    /// HS2-FDNC72: register the packaged `ai-drive` plugin in `root` (a desktop or
+    /// standalone `ai-drives` tree) on the shared supervisor. Driven `claude-channel` turns
+    /// route through it only while it matches a machine approval.
+    pub fn register_bundled_ai_drive(&self, root: &std::path::Path) -> Result<(), String> {
+        self.code_plugins.register_ai_drive_bundle(root)
+    }
+
+    /// The packaged `ai-drive` route for this server's driven turns, if one is registered
+    /// (HS2-FDNC72).
+    pub fn ai_drive_route(&self) -> Option<hotsheet_aitools::ai_drive_plugin::AiDriveRoute> {
+        self.code_plugins.ai_drive_route()
+    }
+
     /// Stop supervised code-bearing processes and refuse any new launches.
     pub fn stop_code_plugins(&self) {
         self.code_plugins.host().shutdown_all();
