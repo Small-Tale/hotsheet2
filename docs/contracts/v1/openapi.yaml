@@ -22343,6 +22343,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/automation-built-ins:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: get_checkout_automation_built_ins
+      responses:
+        '200':
+          description:
+            Hot Sheet's built-in automation rules and whether the project turned each on (HS2-FK6PBA, docs/39 §39.5).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationBuiltIns'
+        '400':
+          description: The stored built-in rule list is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    put:
+      operationId: put_checkout_automation_built_ins
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutomationBuiltInsWrite'
+      responses:
+        '200':
+          description:
+            Hot Sheet's built-in automation rules and whether the project turned each on (HS2-FK6PBA, docs/39 §39.5).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationBuiltIns'
+        '400':
+          description: An id names no built-in rule or is listed twice; nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
   /checkouts/{reference}/automation-rules:
     parameters:
       - name: reference
@@ -41784,6 +41841,61 @@ components:
             - 300000
             - 900000
             - 3600000
+      additionalProperties: false
+    AutomationBuiltIns:
+      type: object
+      description:
+        Hot Sheet's built-in automation rules in run order, each off unless the shared automation_built_in_rules setting
+        lists it (HS2-FK6PBA).
+      required:
+        - rules
+      properties:
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/AutomationBuiltInRule'
+      additionalProperties: false
+    AutomationBuiltInRule:
+      type: object
+      required:
+        - id
+        - name
+        - then
+        - when
+        - instructions
+        - enabled
+      properties:
+        id:
+          type: string
+          description: Reserved; a project rule may not use it.
+        name:
+          type: string
+        then:
+          type: string
+          description: The "Then …" half of the rule's hint in Settings › Automation.
+        caution:
+          type: string
+          description: An extra line for the rule's row, such as its cost.
+        when:
+          type: string
+          description: The rule's ticket search; empty matches every new ticket.
+        instructions:
+          type: string
+          description: The prompt Hot Sheet maintains for the rule's background AI session.
+        enabled:
+          type: boolean
+      additionalProperties: false
+    AutomationBuiltInsWrite:
+      type: object
+      description: The built-in rules to turn on; every other built-in rule is turned off (HS2-FK6PBA).
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
       additionalProperties: false
     AutomationRules:
       type: object

@@ -12,6 +12,8 @@
 //!
 //! The built-in "Group new tickets" rule is not stored here: it is today's
 //! `auto_group_new_tickets` behavior (`docs/35` §35.8), shown first in Settings › Automation.
+//! Nor are the other built-in rules (HS2-FK6PBA), which [`crate::automation_built_ins`] defines
+//! and the `automation_built_in_rules` setting turns on.
 //!
 //! This module is pure: parsing, validation and matching. The server's `automation`
 //! subscriber owns events and session starts.
@@ -128,6 +130,13 @@ fn validate_rule(rule: &AutomationRule) -> Result<(), String> {
     if rule.id == BUILT_IN_GROUP_RULE_ID {
         return Err(format!(
             "rule id `{BUILT_IN_GROUP_RULE_ID}` is reserved for the built-in grouping rule"
+        ));
+    }
+    if crate::automation_built_ins::is_reserved(&rule.id) {
+        // HS2-FK6PBA: the built-in rules run under their own ids.
+        return Err(format!(
+            "rule id `{}` is reserved for a built-in automation rule",
+            rule.id
         ));
     }
     let name = rule.name.trim();

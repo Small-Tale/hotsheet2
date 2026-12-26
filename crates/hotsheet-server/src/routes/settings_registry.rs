@@ -139,6 +139,7 @@ fn before_write(
         );
     }
     if key == hotsheet_ticketing::automation::SETTING
+        || key == hotsheet_ticketing::automation_built_ins::SETTING
         || key == hotsheet_ticketing::AUTO_GROUP_NEW_TICKETS_SETTING
     {
         // A baseline before the write, so the settings watch sees the change (HS2-PV2F9H).

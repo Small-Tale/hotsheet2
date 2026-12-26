@@ -8,6 +8,8 @@ import type {
   AttachmentRepairBlob,
   AttachmentRepairPlan,
   AttachmentRepairResponse,
+  AutomationBuiltInRule,
+  AutomationBuiltIns,
   AutomationRule,
   AutomationRules,
   CalibrationReport,
@@ -1958,6 +1960,16 @@ const automationRule = shape<AutomationRule>(
 );
 export const parseAutomationRules = shape<AutomationRules>('automation rules', {
   rules: listOf(automationRule.check),
+});
+/** Project Settings › Automation (HS2-FK6PBA): `{"rules":[…]}` from `/automation-built-ins`. */
+const automationBuiltInRule = shape<AutomationBuiltInRule>(
+  'built-in automation rule',
+  { id: isString, name: isString, then: isString, when: isString, instructions: isString, enabled: isBoolean },
+  {},
+  { caution: isString },
+);
+export const parseAutomationBuiltIns = shape<AutomationBuiltIns>('built-in automation rules', {
+  rules: listOf(automationBuiltInRule.check),
 });
 export const parseTrashPurgePreview = shape<TrashPurgePreview>('trash purge preview', {
   trash_cleanup_days: isNumber,

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AutomationRule } from './api';
+import type { AutomationBuiltInRule, AutomationRule } from './api';
 import {
+  automationBuiltInHint,
   automationCommandChoices,
+  automationDraftFromBuiltIn,
   automationDraftFromForm,
   automationDraftFromRule,
   automationDraftProblem,
@@ -14,7 +16,7 @@ import {
   reorderAutomationRules,
   upsertAutomationRule,
 } from './automation-rules';
-import { parseAutomationRules } from './server-response-parsers';
+import { parseAutomationBuiltIns, parseAutomationRules } from './server-response-parsers';
 
 const triage: AutomationRule = {
   id: 'triage-bugs-a1b2',
@@ -168,5 +170,62 @@ describe('automation rules (HS2-Q60S9A)', () => {
     ).toThrow();
     expect(() => parseAutomationRules({ rules: [{ ...triage, ai_tool: null }] })).toThrow();
     expect(() => parseAutomationRules({})).toThrow();
+  });
+});
+
+describe('built-in automation rules (HS2-FK6PBA)', () => {
+  const milestone: AutomationBuiltInRule = {
+    id: 'built-in-choose-milestone',
+    name: 'Choose a milestone',
+    then: 'choose an open milestone whose goals fit',
+    when: 'NOT has:milestone',
+    instructions: 'Set the milestone.',
+    enabled: false,
+  };
+  const related: AutomationBuiltInRule = {
+    ...milestone,
+    id: 'built-in-find-related',
+    name: 'Find duplicates and related tickets',
+    then: 'list them in a note',
+    when: ' ',
+    caution: 'Costs more.',
+  };
+
+  it('describes each built-in as When … · Then … like a project rule', () => {
+    expect(automationBuiltInHint(milestone)).toBe(
+      'When NOT has:milestone · Then choose an open milestone whose goals fit',
+    );
+    expect(automationBuiltInHint(related)).toBe('When any ticket is created · Then list them in a note');
+  });
+
+  it('copies a built-in into a background instructions draft that saves as an ordinary rule (Customize…)', () => {
+    const draft = automationDraftFromBuiltIn(milestone);
+    expect(draft).toEqual({
+      ...emptyAutomationDraft(),
+      name: 'Choose a milestone',
+      when: 'NOT has:milestone',
+      instructions: 'Set the milestone.',
+    });
+    expect(automationDraftProblem(draft)).toBeUndefined();
+    const rule = automationRuleFromDraft(
+      draft,
+      automationRuleId(draft.name, [], () => 0),
+    );
+    expect(rule).toEqual({
+      id: 'choose-a-milestone-0000',
+      name: 'Choose a milestone',
+      enabled: true,
+      when: 'NOT has:milestone',
+      action: { kind: 'instructions', instructions: 'Set the milestone.', mode: 'background' },
+    });
+    expect(rule.id).not.toBe(milestone.id);
+  });
+
+  it('parses the server list and refuses malformed built-ins', () => {
+    expect(parseAutomationBuiltIns({ rules: [milestone, related] }).rules).toHaveLength(2);
+    expect(() => parseAutomationBuiltIns({ rules: [{ ...milestone, enabled: 'yes' }] })).toThrow();
+    expect(() => parseAutomationBuiltIns({ rules: [{ ...milestone, caution: 1 }] })).toThrow();
+    expect(() => parseAutomationBuiltIns({ rules: [{ ...milestone, then: undefined }] })).toThrow();
+    expect(() => parseAutomationBuiltIns({ enabled: [] })).toThrow();
   });
 });

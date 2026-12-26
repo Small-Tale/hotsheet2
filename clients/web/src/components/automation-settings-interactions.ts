@@ -19,6 +19,15 @@ export interface AutomationSettingsBindings {
   cancel(): void;
   removeFromDialog(): void;
   retry(): void;
+  /** A built-in rule's switch (HS2-FK6PBA). */
+  toggleBuiltIn(rule: string, enabled: boolean): void;
+  /** A built-in rule's Customize…: New Automation Rule with its fields (HS2-FK6PBA). */
+  customize(rule: string): void;
+}
+
+/** The built-in rule an action targets: a menu item's or switch's `data-automation-built-in`. */
+function builtInOf(target: Element): string | undefined {
+  return target.closest<HTMLElement>('[data-automation-built-in]')?.dataset.automationBuiltIn;
 }
 
 /** The rule an action targets: a menu item's or switch's `data-automation-rule`. */
@@ -67,6 +76,16 @@ export function wireAutomationSettings(root: HTMLElement, bindings: AutomationSe
     delegate(root, 'change', AUTOMATION_ACTIONS.toggleAutomationRule.selector, (_event, target) => {
       const rule = ruleOf(target);
       if (rule) bindings.toggle(rule, (target as HTMLInputElement).checked);
+    }),
+  );
+  click(AUTOMATION_ACTIONS.customizeAutomationRule.selector, (target) => {
+    const rule = builtInOf(target);
+    if (rule) bindings.customize(rule);
+  });
+  lifetime.add(
+    delegate(root, 'change', AUTOMATION_ACTIONS.toggleBuiltInAutomationRule.selector, (_event, target) => {
+      const rule = builtInOf(target);
+      if (rule) bindings.toggleBuiltIn(rule, (target as HTMLInputElement).checked);
     }),
   );
   lifetime.add(

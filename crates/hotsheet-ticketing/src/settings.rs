@@ -610,6 +610,13 @@ impl Settings {
             *value = serde_json::to_value(rules)
                 .map_err(|error| invalid_value(key, &error.to_string()))?;
         }
+        if key == crate::automation_built_ins::SETTING && !value.is_null() {
+            // HS2-FK6PBA: every writer stores the enabled built-ins in run order.
+            let ids = crate::automation_built_ins::parse_enabled(value.clone())
+                .map_err(|reason| invalid_value(key, &reason))?;
+            *value = serde_json::to_value(crate::automation_built_ins::normalized(&ids))
+                .map_err(|error| invalid_value(key, &error.to_string()))?;
+        }
         Ok(())
     }
 
@@ -666,6 +673,17 @@ impl Settings {
                 return Err(invalid_value(key, "automation rules must be shared"));
             }
             crate::automation::parse_rules(value.clone())
+                .map_err(|reason| invalid_value(key, &reason))?;
+        }
+        if key == crate::automation_built_ins::SETTING {
+            // HS2-FK6PBA: turning a built-in rule on is project workflow, like the project's rules.
+            if scope != Scope::Shared {
+                return Err(invalid_value(
+                    key,
+                    "built-in automation rules must be shared",
+                ));
+            }
+            crate::automation_built_ins::parse_enabled(value.clone())
                 .map_err(|reason| invalid_value(key, &reason))?;
         }
         if key == crate::sync_ai::ASK_AI_SETTING
@@ -809,6 +827,31 @@ impl Settings {
             })
             .transpose()
             .map(Option::unwrap_or_default)
+    }
+
+    /// The enabled built-in automation rules' ids (HS2-FK6PBA), from the shared scope only, in
+    /// run order; none by default.
+    pub fn automation_built_in_rules(&self) -> Result<Vec<String>, SettingsError> {
+        let key = crate::automation_built_ins::SETTING;
+        self.get(key, Scope::Shared)?
+            .map(|value| {
+                crate::automation_built_ins::parse_enabled(value)
+                    .map(|ids| crate::automation_built_ins::normalized(&ids))
+                    .map_err(|reason| invalid_value(key, &reason))
+            })
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+
+    /// Every rule a new ticket is offered to, in run order (HS2-FK6PBA): the enabled built-in
+    /// rules, then the project's own rules.
+    pub fn effective_automation_rules(
+        &self,
+    ) -> Result<Vec<crate::automation::AutomationRule>, SettingsError> {
+        let mut rules =
+            crate::automation_built_ins::enabled_rules(&self.automation_built_in_rules()?);
+        rules.extend(self.automation_rules()?);
+        Ok(rules)
     }
 
     /// Remove a key from a scope; returns whether it was present.

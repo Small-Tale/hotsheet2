@@ -4224,6 +4224,9 @@ async function mockProject(
     }
     // HS2-Q60S9A: Project Settings › Automation reads the project's own rules.
     if (path.endsWith('/automation-rules') && request.method() === 'GET') return route.fulfill({ json: { rules: [] } });
+    // HS2-FK6PBA: and Hot Sheet's built-in rules, none on.
+    if (path.endsWith('/automation-built-ins') && request.method() === 'GET')
+      return route.fulfill({ json: { rules: [] } });
     if (path.endsWith('/trash-settings') && request.method() === 'GET') return route.fulfill({ json: trashSettings });
     if (path.endsWith('/trash-settings') && request.method() === 'PUT') {
       const next = request.postDataJSON();

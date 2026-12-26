@@ -19,6 +19,7 @@ pub mod annotation_activity;
 pub mod announcer_ai;
 pub mod announcer_milestones;
 pub mod automation;
+pub mod automation_built_ins;
 pub mod calibration;
 pub mod checkout_order;
 pub mod checkout_page;

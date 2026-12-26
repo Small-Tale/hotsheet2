@@ -28,7 +28,7 @@ const COMMANDS = [
   { id: 'cmd-queue', title: 'Work the Up Next queue', kind: 'ai', prompt: 'Work the queue.' },
 ];
 
-async function openProject(page: Page, server: Server, puts: string[]) {
+async function openProject(page: Page, server: Server, puts: string[], builtInPuts: string[] = []) {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
   await page.routeWebSocket(/.*/, (route) => {
     void route.close();
@@ -49,6 +49,8 @@ async function openProject(page: Page, server: Server, puts: string[]) {
       return route.fulfill({ json: COMMANDS, headers: { ETag: '"fixture"' } });
     if (route.request().method() === 'PUT' && path.endsWith('/automation-rules'))
       puts.push(route.request().postData() ?? '');
+    if (route.request().method() === 'PUT' && path.endsWith('/automation-built-ins'))
+      builtInPuts.push(route.request().postData() ?? '');
     try {
       const response = await proxyFetch(route, {
         url: `${server.url}${path}${incoming.search}`,
@@ -173,7 +175,8 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     await expect(page.getByRole('menuitem')).toHaveText(['Edit…', 'Delete…']);
     await shot('rule-menu-1440');
     await page.keyboard.press('Escape');
-    const rows = region.locator('[data-automation-rule-row]'),
+    // Group new tickets and the project's rules; the HS2-FK6PBA built-ins between them have their own test.
+    const rows = region.locator('[data-automation-rule-row]:not([data-automation-rule-row^="built-in-"])'),
       row = (name: string) => rows.filter({ hasText: name }),
       order = async () => (await rules()).map((rule) => rule.name),
       shown = () => rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-automation-rule-row')));
@@ -303,6 +306,10 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
         },
       ],
     });
+    // HS2-FK6PBA: the five built-in rules sit between Group new tickets and the project's rules.
+    await server.request(`/checkouts/${server.checkoutId}/automation-built-ins`, 'PUT', {
+      enabled: ['built-in-investigate'],
+    });
     await page.setViewportSize({ width: 1440, height: 1000 });
     await openProject(page, server, puts);
     await page.getByLabel('Settings View').click();
@@ -312,7 +319,7 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
       .click();
     const region = page.getByRole('region', { name: 'Automation Settings' });
     const dialog = page.locator('[data-dialog-component="automation-rule-dialog"]');
-    await expect(region.locator('[data-automation-rule-row]')).toHaveCount(3);
+    await expect(region.locator('[data-automation-rule-row]')).toHaveCount(8);
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const [step, width] of [1440, 900, 390, 1440].entries()) {
@@ -320,7 +327,7 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
         await resizeToLayout(page, { width, height: width === 390 ? 844 : 1000 });
         await expect(region).toBeVisible();
         const rows = region.locator('[data-automation-rule-row]');
-        await expect(rows).toHaveCount(3);
+        await expect(rows).toHaveCount(8);
         // HS2-ZTCBEY: each rule is its own padded row, and a divider separates it from the rule above.
         const separation = await rows.evaluateAll((nodes) =>
           nodes.map((node, index) => ({
@@ -352,6 +359,8 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
         for (const name of [
           'Split UX review captures into follow-up tickets with screenshots attached',
           'Triage incoming bugs',
+          'Find duplicates and related tickets',
+          'Investigate right away',
         ]) {
           const trigger = await region.getByRole('button', { name: `${name} Rule Actions` }).boundingBox();
           expect(trigger && frame && trigger.x + trigger.width <= frame.x + frame.width).toBe(true);
@@ -474,5 +483,167 @@ test('HS2-PV2F9H Automation follows rule and Group new tickets changes made by a
   } finally {
     await server.stop(one);
     await Promise.all([first.close(), second.close()]);
+  }
+});
+
+test('HS2-FK6PBA Automation lists the built-in rules off by default, switches them, follows the CLI and customizes one', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(240_000);
+  const server = await realTicketServer();
+  const puts: string[] = [];
+  const builtInPuts: string[] = [];
+  const fk6pbaCaptures = join('target', 'visual-captures', 'hs2-fk6pba');
+  mkdirSync(fk6pbaCaptures, { recursive: true });
+  const enabled = async () =>
+    (
+      await server.request<{ rules: { id: string; enabled: boolean }[] }>(
+        `/checkouts/${server.checkoutId}/automation-built-ins`,
+      )
+    ).rules
+      .filter((rule) => rule.enabled)
+      .map((rule) => rule.id);
+  const names = [
+    'UX review intake',
+    'Choose a milestone',
+    'Check the category',
+    'Find duplicates and related tickets',
+    'Investigate right away',
+  ];
+  try {
+    await server.request<FullTicket>(`/checkouts/${server.checkoutId}/tickets`, 'POST', {
+      title: 'Automation fixture',
+      category: 'task',
+      tags: [],
+    });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await openProject(page, server, puts, builtInPuts);
+    await page.getByLabel('Settings View').click();
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: 'Automation', exact: true })
+      .click();
+    const region = page.getByRole('region', { name: 'Automation Settings' });
+    const rows = region.locator('[data-automation-rule-row]');
+    // Group new tickets, then the five built-ins in the order they run, each off by default.
+    await expect(rows).toHaveCount(6);
+    expect(
+      await rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-automation-rule-row'))),
+    ).toEqual([
+      'group-new-tickets',
+      'built-in-ux-review-intake',
+      'built-in-choose-milestone',
+      'built-in-check-category',
+      'built-in-find-related',
+      'built-in-investigate',
+    ]);
+    for (const name of names) await expect(region.getByRole('switch', { name, exact: true })).not.toBeChecked();
+    await expect(
+      region.getByText('When NOT has:milestone · Then choose an open milestone whose goals fit'),
+    ).toBeVisible();
+    await expect(region.getByText('When tag:ux-review AND created-by:ux-review', { exact: false })).toBeVisible();
+    await expect(region.getByText('This does the actual work, so it costs more than the other rules.')).toBeVisible();
+    // Built-ins are not reordered.
+    for (const id of ['built-in-choose-milestone', 'built-in-investigate'])
+      await expect(region.locator(`[data-automation-rule-row="${id}"]`)).not.toHaveAttribute('draggable', 'true');
+    expect(await enabled()).toEqual([]);
+
+    // A switch writes at once, then off, then on again; every write lists exactly the enabled built-ins.
+    const milestone = region.getByRole('switch', { name: 'Choose a milestone', exact: true });
+    await milestone.click();
+    await expect(milestone).toBeChecked();
+    await expect.poll(enabled).toEqual(['built-in-choose-milestone']);
+    await region.getByRole('switch', { name: 'Find duplicates and related tickets', exact: true }).click();
+    await expect.poll(enabled).toEqual(['built-in-choose-milestone', 'built-in-find-related']);
+    await milestone.click();
+    await expect(milestone).not.toBeChecked();
+    await expect.poll(enabled).toEqual(['built-in-find-related']);
+    await milestone.click();
+    await expect.poll(enabled).toEqual(['built-in-choose-milestone', 'built-in-find-related']);
+    expect(builtInPuts.map((body) => JSON.parse(body) as unknown)).toEqual([
+      { enabled: ['built-in-choose-milestone'] },
+      { enabled: ['built-in-choose-milestone', 'built-in-find-related'] },
+      { enabled: ['built-in-find-related'] },
+      { enabled: ['built-in-choose-milestone', 'built-in-find-related'] },
+    ]);
+    expect(puts).toHaveLength(0);
+    // Stored in the shared, committed settings file in run order.
+    const shared = JSON.parse(
+      execFileSync(server.cli, ['settings', 'get', 'automation_built_in_rules', '--scope', 'shared'], {
+        env: server.env,
+        cwd: server.root,
+      }).toString(),
+    ) as unknown;
+    expect(shared).toEqual(['built-in-choose-milestone', 'built-in-find-related']);
+
+    // The CLI turns the built-ins over; the open page follows without a reload.
+    execFileSync(server.cli, ['settings', 'set', 'automation_built_in_rules', '["built-in-investigate"]'], {
+      env: server.env,
+      cwd: server.root,
+    });
+    const investigate = region.getByRole('switch', { name: 'Investigate right away', exact: true });
+    await expect(investigate).toBeChecked();
+    await expect(milestone).not.toBeChecked();
+
+    // Customize… copies the built-in into New Automation Rule; nothing is written until Save Changes.
+    await region.getByRole('button', { name: 'Investigate right away Rule Actions' }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Customize…']);
+    await page.screenshot({ path: join(fk6pbaCaptures, `menu-1440-${browserName}.png`), animations: 'disabled' });
+    await page.getByRole('menuitem', { name: 'Customize…' }).click();
+    const dialog = page.locator('[data-dialog-component="automation-rule-dialog"]');
+    await expect(dialog.getByRole('heading', { name: 'New Automation Rule' })).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Investigate right away');
+    await expect(dialog.getByRole('textbox', { name: 'When a New Ticket Matches' })).toHaveValue(
+      'category:investigation',
+    );
+    await expect(dialog.getByRole('textbox', { name: 'Instructions' })).toHaveValue(
+      /^This is an investigation ticket\./,
+    );
+    await page.screenshot({ path: join(fk6pbaCaptures, `customize-1440-${browserName}.png`), animations: 'disabled' });
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Investigate bugs right away');
+    await dialog.getByRole('textbox', { name: 'When a New Ticket Matches' }).fill('category:investigation AND tag:bug');
+    expect(puts).toHaveLength(0);
+    await dialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(region.getByRole('switch', { name: 'Investigate bugs right away', exact: true })).toBeChecked();
+    expect(puts).toHaveLength(1);
+    const saved = (
+      await server.request<{ rules: AutomationRule[] }>(`/checkouts/${server.checkoutId}/automation-rules`)
+    ).rules;
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      name: 'Investigate bugs right away',
+      when: 'category:investigation AND tag:bug',
+      action: { kind: 'instructions', mode: 'background' },
+    });
+    expect(defined(saved[0]).id.startsWith('built-in-')).toBe(false);
+    // The built-in keeps its own switch.
+    await expect(investigate).toBeChecked();
+
+    // Wide, medium and narrow, and back to wide, in both color schemes.
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of [1440, 900, 390, 1440].entries()) {
+        await resizeToLayout(page, { width, height: width === 390 ? 844 : 1000 });
+        await expect(rows).toHaveCount(7);
+        for (const toggle of await region.getByRole('switch').all()) await expectTrailingSwitch(toggle);
+        expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        const frame = await region.locator('[data-automation-rules]').boundingBox();
+        for (const name of names) {
+          const trigger = await region.getByRole('button', { name: `${name} Rule Actions` }).boundingBox();
+          expect(trigger && frame && trigger.x + trigger.width <= frame.x + frame.width).toBe(true);
+          expect(trigger?.width, `${name} trigger at ${String(width)}`).toBeGreaterThanOrEqual(24);
+        }
+        await region.locator('[data-automation-rule-row="built-in-ux-review-intake"]').scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: join(fk6pbaCaptures, `list-${scheme}-${String(step)}-${String(width)}-${browserName}.png`),
+          animations: 'disabled',
+        });
+      }
+    }
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await server.stop();
   }
 });

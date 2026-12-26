@@ -15,6 +15,10 @@ export const AUTOMATION_ACTIONS = {
   cancelAutomationRule: action('cancel-automation-rule'),
   deleteAutomationRuleFromDialog: action('delete-automation-rule-from-dialog'),
   retryAutomationRules: action('retry-automation-rules'),
+  /** A built-in rule's switch (HS2-FK6PBA); it carries the rule's id as `data-automation-built-in`. */
+  toggleBuiltInAutomationRule: action('toggle-built-in-automation-rule'),
+  /** A built-in rule's Customize…: New Automation Rule with the built-in's fields (HS2-FK6PBA). */
+  customizeAutomationRule: action('customize-automation-rule'),
 } as const;
 
 export const AUTOMATION_TARGETS = {

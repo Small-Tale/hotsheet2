@@ -54,6 +54,7 @@ import {
   parseAnnouncerAiSettings,
   parseAttachmentNameRepairResult,
   parseAttachmentRepairResponse,
+  parseAutomationBuiltIns,
   parseAutomationRules,
   parseCalibrationReport,
   parseCheckout,
@@ -1837,6 +1838,25 @@ export interface AutomationRule {
 }
 export interface AutomationRules {
   rules: AutomationRule[];
+}
+/**
+ * One of Hot Sheet's built-in automation rules (HS2-FK6PBA, `docs/39-automation-rules.md` §39.5): its
+ * maintained search and instructions, and whether the project turned it on. Each is off by default.
+ */
+export interface AutomationBuiltInRule {
+  id: string;
+  name: string;
+  /** The "Then …" half of the row's hint. */
+  then: string;
+  /** An extra line for the row, such as its cost. */
+  caution?: string;
+  /** A ticket search; empty matches every new ticket. */
+  when: string;
+  instructions: string;
+  enabled: boolean;
+}
+export interface AutomationBuiltIns {
+  rules: AutomationBuiltInRule[];
 }
 /**
  * Project Settings › General › Time Zone (HS2-SZF152): the project's shared `time_zone` in effect, `UTC`
@@ -4481,6 +4501,15 @@ export class Api {
     this.parsed(parseAutomationRules, `/checkouts/${encodeURIComponent(checkoutId)}/automation-rules`, {
       method: 'PUT',
       body: JSON.stringify({ rules }),
+    });
+  /** Project Settings › Automation (HS2-FK6PBA): the built-in rules, in run order, with their switches. */
+  automationBuiltIns = (checkoutId: string) =>
+    this.parsed(parseAutomationBuiltIns, `/checkouts/${encodeURIComponent(checkoutId)}/automation-built-ins`);
+  /** Turn on exactly the `enabled` built-in rules; every other built-in is turned off. */
+  saveAutomationBuiltIns = (checkoutId: string, enabled: readonly string[]) =>
+    this.parsed(parseAutomationBuiltIns, `/checkouts/${encodeURIComponent(checkoutId)}/automation-built-ins`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
     });
   saveTrashSettings = (checkoutId: string, value: TrashSettings) =>
     this.parsed(parseTrashSettings, `/checkouts/${encodeURIComponent(checkoutId)}/trash-settings`, {

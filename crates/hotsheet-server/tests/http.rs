@@ -10122,6 +10122,117 @@ async fn source_free_checkout_settings_round_trip_under_the_project_root() {
     )
     .await;
     assert_eq!(rules_kept, rules_body, "a refused write changes nothing");
+    // HS2-FK6PBA: the built-in rules are listed with Hot Sheet's text, all off by default; a write
+    // turns on exactly the listed ones, stored shared in run order, and refuses unknown ids.
+    let built_ins_path = format!("/checkouts/{checkout_id}/automation-built-ins");
+    let built_ins_default = body_json(
+        application
+            .clone()
+            .oneshot(authed("GET", &built_ins_path, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let listed = built_ins_default["rules"].as_array().unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|rule| rule["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        hotsheet_ticketing::automation_built_ins::BUILT_IN_RULES
+            .iter()
+            .map(|rule| rule.id)
+            .collect::<Vec<_>>()
+    );
+    assert!(listed.iter().all(|rule| rule["enabled"] == false));
+    assert_eq!(listed[1]["when"], "NOT has:milestone");
+    assert!(
+        listed[1]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("FEEDBACK NEEDED")
+    );
+    assert!(
+        listed[4]["caution"]
+            .as_str()
+            .unwrap()
+            .contains("costs more")
+    );
+    assert!(listed[0].get("caution").is_none());
+    let enable = r#"{"enabled":["built-in-find-related","built-in-choose-milestone"]}"#;
+    let built_ins_saved = application
+        .clone()
+        .oneshot(authed("PUT", &built_ins_path, Some(enable)))
+        .await
+        .unwrap();
+    assert_eq!(built_ins_saved.status(), StatusCode::OK);
+    let saved = body_json(built_ins_saved).await;
+    let on: Vec<&str> = saved["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|rule| rule["enabled"] == true)
+        .map(|rule| rule["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(on, ["built-in-choose-milestone", "built-in-find-related"]);
+    let shared_built_ins: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(checkout.join(".hotsheet2/settings.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        shared_built_ins["automation_built_in_rules"],
+        serde_json::json!(["built-in-choose-milestone", "built-in-find-related"])
+    );
+    for refused in [
+        r#"{"enabled":["group-new-tickets"]}"#,
+        r#"{"enabled":["built-in-investigate","built-in-investigate"]}"#,
+        r#"{"enabled":"all"}"#,
+        r#"{"enabled":[],"extra":1}"#,
+    ] {
+        let status = application
+            .clone()
+            .oneshot(authed("PUT", &built_ins_path, Some(refused)))
+            .await
+            .unwrap()
+            .status();
+        assert!(status.is_client_error(), "{refused}: {status}");
+    }
+    assert_eq!(
+        body_json(
+            application
+                .clone()
+                .oneshot(authed("GET", &built_ins_path, None))
+                .await
+                .unwrap(),
+        )
+        .await,
+        saved,
+        "a refused write changes nothing"
+    );
+    // A project rule may not take a built-in's id.
+    let taken = application
+        .clone()
+        .oneshot(authed(
+            "PUT",
+            &rules_path,
+            Some(r#"{"rules":[{"id":"built-in-investigate","name":"A","action":{"kind":"session","command_id":"c"}}]}"#),
+        ))
+        .await
+        .unwrap()
+        .status();
+    assert!(taken.is_client_error(), "{taken}");
+    let cleared = application
+        .clone()
+        .oneshot(authed("PUT", &built_ins_path, Some(r#"{"enabled":[]}"#)))
+        .await
+        .unwrap();
+    assert_eq!(cleared.status(), StatusCode::OK);
+    assert!(
+        body_json(cleared).await["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|rule| rule["enabled"] == false)
+    );
     let commands = application
         .clone()
         .oneshot(command_replace(

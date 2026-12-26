@@ -1256,6 +1256,56 @@ async fn hs2_95heeq_checkout_expressions_combine_due_dates_and_commit_evidence_b
     );
 }
 
+/// HS2-FK6PBA: a built-in rule's switch (`PUT /automation-built-ins`) and an edit of the setting
+/// by another process announce `automation_changed`, as the project's rules do; the same list
+/// again announces nothing.
+#[tokio::test]
+async fn hs2_fk6pba_built_in_rule_writes_announce_automation_changed() {
+    let p = project();
+    let router = &p.router;
+    let checkout_id = p.base.strip_prefix("/checkouts/").unwrap().to_owned();
+    let changes = async |cursor: &change_feed::Mark, timeout_ms: u64| {
+        let (page, next) = p.poll_changes(cursor, timeout_ms).await;
+        let ids = page["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["kind"] == "automation_changed")
+            .map(|event| event["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        (ids, next)
+    };
+    let cursor = p.change_mark().await;
+    let built_ins = json!({"enabled": ["built-in-choose-milestone"]});
+    let path = format!("{}/automation-built-ins", p.base);
+    ok(router, "PUT", &path, Some(built_ins.clone())).await;
+    let (events, cursor) = changes(&cursor, 0).await;
+    assert_eq!(events, std::slice::from_ref(&checkout_id));
+    ok(router, "PUT", &path, Some(built_ins)).await;
+    let (events, cursor) = changes(&cursor, 0).await;
+    assert!(events.is_empty(), "{events:?}");
+
+    // Another process (the CLI) turns the built-in off: the watcher announces it.
+    hotsheet_ticketing::Settings::for_project(&p.root)
+        .set(
+            hotsheet_ticketing::automation_built_ins::SETTING,
+            json!([]),
+            hotsheet_ticketing::Scope::Shared,
+        )
+        .unwrap();
+    let mut cursor = cursor;
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        let (events, next) = changes(&cursor, 500).await;
+        cursor = next;
+        seen.extend(events);
+        if !seen.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(seen, [checkout_id]);
+}
+
 /// HS2-PV2F9H: automation rule and Group new tickets writes through every route, and an edit of
 /// the settings file by another process, announce one replayable `automation_changed` for the
 /// checkout; an unchanged write announces nothing.

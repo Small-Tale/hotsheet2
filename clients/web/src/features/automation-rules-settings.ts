@@ -154,13 +154,14 @@ export function createAutomationRulesSettings<P extends ControllerProject>(
     return error === undefined;
   }
 
-  function openNew(): void {
+  /** New Rule…, or Customize… with a built-in rule's fields (HS2-FK6PBA); nothing is written until Save. */
+  function openNew(draft: AutomationRuleDraft = emptyAutomationDraft()): void {
     const current = project();
     if (!current) return;
     dialog.value = {
       projectId: current.id,
       session: ++session,
-      draft: emptyAutomationDraft(),
+      draft,
       ...(listed(current.id).length >= MAX_AUTOMATION_RULES
         ? { error: `A project can have at most ${String(MAX_AUTOMATION_RULES)} automation rules.` }
         : {}),

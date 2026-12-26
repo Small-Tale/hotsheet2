@@ -23,6 +23,7 @@ pub(crate) mod milestones;
 pub(crate) mod notifiers;
 pub(crate) mod orchestration;
 // HS2-AMJNER: the orchestration work this server runs between requests.
+pub(crate) mod automation_built_ins;
 pub(crate) mod automation_rules;
 pub(crate) mod certificates;
 pub(crate) mod orchestration_automation;

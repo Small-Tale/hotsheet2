@@ -2515,6 +2515,30 @@ Automated tests replace the launcher or use a synthetic tool; this checks a real
    refused and the stored rules are unchanged.
 6. Remove the rules with `hotsheet-cli settings unset automation_rules`.
 
+### Built-in automation rules with a live AI tool (HS2-FK6PBA)
+
+Automated tests replace the launcher; this checks what each built-in's session actually does.
+Use synthetic tickets only.
+
+1. In a project with a drivable default AI tool, open Project Settings › Automation. The five
+   built-in rules follow Group new tickets, every switch off. Create a synthetic ticket: no rule
+   note appears.
+2. Turn on **Choose a milestone**, or run
+   `hotsheet-cli settings set automation_built_in_rules '["built-in-choose-milestone"]'`.
+   Create a ticket without a milestone: a `hotsheet-automation` note names **Choose a milestone**; the session sets a fitting open milestone with a short note,
+   or leaves it unset with a FEEDBACK NEEDED note naming two. The ticket stays Not Started.
+3. Turn on **Check the category** and **Find duplicates and related tickets**. File a bug report
+   as a feature, close in wording to an open ticket: the category is corrected with a note, and
+   one note lists the similar ticket. Nothing is closed or merged.
+4. Turn on **Investigate right away** and create an investigation ticket: the session claims it,
+   writes findings, files follow-ups and completes it. Its row says it costs more.
+5. Turn on **UX review intake** and send a UX review from the review tool: one ticket per finding
+   with its capture, and the intake is completed with the slugs. The splits start no intake
+   session of their own.
+6. Customize… a built-in, change its search, and Save Changes: an ordinary rule with that text is
+   added; the built-in's switch is unchanged.
+7. Turn every built-in off again (`hotsheet-cli settings set automation_built_in_rules '[]'`).
+
 ### Automation session rules start a live AI session (HS2-DFC0T3)
 
 Automated tests replace the launcher, or use a tool that is not installed; this checks a real one.

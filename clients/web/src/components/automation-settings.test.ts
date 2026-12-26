@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AutomationRule } from '../api';
+import type { AutomationBuiltInRule, AutomationRule } from '../api';
 import { emptyAutomationDraft } from '../automation-rules';
 import { AutomationRuleDialog } from './automation-rule-dialog';
 import { AutomationSettings } from './automation-settings';
@@ -63,6 +63,64 @@ describe('AutomationSettings (HS2-Q60S9A)', () => {
     const writeFailed = String(AutomationSettings({ rules, error: 'refused', failed: 'write' }));
     expect(writeFailed).toContain('Automation rules could not be saved');
     expect(writeFailed).not.toContain('retry-automation-rules');
+  });
+
+  const builtInRules: AutomationBuiltInRule[] = [
+    {
+      id: 'built-in-choose-milestone',
+      name: 'Choose a milestone',
+      then: 'choose an open milestone whose goals fit',
+      when: 'NOT has:milestone',
+      instructions: 'Set it.',
+      enabled: true,
+    },
+    {
+      id: 'built-in-investigate',
+      name: 'Investigate right away',
+      then: 'do the investigation and file follow-up tickets',
+      caution: 'This does the actual work, so it costs more than the other rules.',
+      when: 'category:investigation',
+      instructions: 'Investigate.',
+      enabled: false,
+    },
+  ];
+
+  it('lists the built-in rules after Group new tickets and before the project rules (HS2-FK6PBA)', () => {
+    const markup = String(AutomationSettings({ rules, commands, builtIn, builtInRules }));
+    const rows = [...markup.matchAll(/<div [^>]*data-automation-rule-row="([^"]+)"[^>]*>/g)];
+    expect(rows.map((match) => match[1])).toEqual([
+      'group-new-tickets',
+      'built-in-choose-milestone',
+      'built-in-investigate',
+      'ux-a1b2',
+      'bugs-c3d4',
+    ]);
+    // Built-ins are not reordered: only the project's rules drag.
+    const draggable = rows.filter(([row]) => row.includes('draggable="true"')).map((match) => match[1]);
+    expect(draggable).toEqual(['ux-a1b2', 'bugs-c3d4']);
+    expect(markup).toContain('When NOT has:milestone · Then choose an open milestone whose goals fit');
+    expect(markup).toContain('This does the actual work, so it costs more than the other rules.');
+    expect(markup).toContain('Choose a milestone Rule Actions');
+    expect(markup).toContain('data-action="customize-automation-rule"');
+    expect(markup).toContain('Customize…');
+    // Each built-in row's switch input, found within that row's markup.
+    const switchIn = (html: string, id: string) => {
+      const row = html.slice(
+        html.indexOf(`data-automation-rule-row="${id}"`),
+        html.indexOf('data-automation-rule-row="ux-a1b2"'),
+      );
+      expect(row).toContain(`data-automation-built-in="${id}"`);
+      return /<input [^>]*data-action="toggle-built-in-automation-rule"[^>]*>/.exec(row)?.[0] ?? '';
+    };
+    expect(switchIn(markup, 'built-in-investigate')).not.toMatch(/\schecked/);
+    expect(switchIn(markup, 'built-in-choose-milestone')).toMatch(/\schecked/);
+    expect(switchIn(markup, 'built-in-choose-milestone')).not.toMatch(/\sdisabled/);
+    // A switch write in flight disables the built-ins' switches only.
+    const saving = String(AutomationSettings({ rules, commands, builtInRules, builtInsSaving: true }));
+    expect(switchIn(saving, 'built-in-investigate')).toMatch(/\sdisabled/);
+    expect(saving).toMatch(/<input [^>]*data-action="toggle-automation-rule"(?![^>]*\sdisabled)[^>]*>/);
+    // The built-ins alone still show the list, without the grouping feature.
+    expect(String(AutomationSettings({ rules: [], builtInRules }))).toContain('data-automation-rules');
   });
 });
 

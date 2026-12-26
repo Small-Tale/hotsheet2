@@ -9,10 +9,15 @@ import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Switch } from '@kerfjs/ui/switch';
 import { Text } from '@kerfjs/ui/text';
 import type { SafeHtml } from 'kerfjs';
-import { Ellipsis, Pencil, Trash2 } from 'lucide';
+import { Copy, Ellipsis, Pencil, Trash2 } from 'lucide';
 
-import type { AutomationRule } from '../api';
-import { type AutomationCommandChoice, automationRuleHint, BUILT_IN_GROUP_RULE_ID } from '../automation-rules';
+import type { AutomationBuiltInRule, AutomationRule } from '../api';
+import {
+  automationBuiltInHint,
+  type AutomationCommandChoice,
+  automationRuleHint,
+  BUILT_IN_GROUP_RULE_ID,
+} from '../automation-rules';
 import type { ProjectSwitchFeedback } from '../features/project-switch-setting';
 import { AUTOMATION_ACTIONS } from '../interaction-attrs/automation';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
@@ -34,6 +39,10 @@ export interface AutomationSettingsProps {
   builtIn?: ProjectSwitchFeedback;
   /** The built-in rule's scope chip (HS2-KGAA88). */
   builtInScope?: SafeHtml;
+  /** Hot Sheet's other built-in rules in run order (HS2-FK6PBA); undefined until the first read answers. */
+  builtInRules?: readonly AutomationBuiltInRule[];
+  /** A built-in rule's switch write is running. */
+  builtInsSaving?: boolean;
 }
 
 const BUILT_IN_HINT = "When any ticket is created · Then group it with this project's preferred AI tools, in order";
@@ -54,6 +63,8 @@ export function AutomationSettings({
   commands = [],
   builtIn,
   builtInScope,
+  builtInRules = [],
+  builtInsSaving = false,
 }: AutomationSettingsProps) {
   const own = rules ?? [];
   return (
@@ -79,7 +90,7 @@ export function AutomationSettings({
             }
           />
         )}
-        {(builtIn || own.length > 0) && (
+        {(builtIn || builtInRules.length > 0 || own.length > 0) && (
           // A Kerf grouped List of static rows (KF-CQYM8J, HS2-5F2DF7): each rule names itself and its
           // "When … · Then …" hint; its "…" menu and then its Switch (hidden label) trail, so every track
           // lines up at the row's end (HS2-MPWBX4).
@@ -125,6 +136,54 @@ export function AutomationSettings({
                 }
               />
             )}
+            {builtInRules.map((rule) => {
+              // HS2-FK6PBA: Hot Sheet's own rules, in the order they run, before the project's. They are not
+              // dragged; their menu offers Customize…, which copies the rule into New Automation Rule.
+              const attributes = { 'data-automation-built-in': rule.id };
+              return (
+                <ListItem
+                  label={rule.name}
+                  multiline
+                  description={
+                    rule.caution ? (
+                      <List gap="xs">
+                        <span>{automationBuiltInHint(rule)}</span>
+                        <span>{rule.caution}</span>
+                      </List>
+                    ) : (
+                      automationBuiltInHint(rule)
+                    )
+                  }
+                  rootAttributes={{ 'data-key': rule.id, 'data-automation-rule-row': rule.id }}
+                  trailing={
+                    <>
+                      <PopupMenu
+                        label={`${rule.name} Rule Actions`}
+                        caret={false}
+                        icon={<LucideIcon icon={Ellipsis} name="ellipsis" />}
+                        rootAttributes={{ 'data-automation-rule-menu': rule.id }}
+                        items={[
+                          {
+                            label: 'Customize…',
+                            icon: <LucideIcon name="copy" icon={Copy} />,
+                            action: AUTOMATION_ACTIONS.customizeAutomationRule.value,
+                            attributes,
+                          },
+                        ]}
+                      />
+                      <Switch
+                        labelPlacement="hidden"
+                        action={AUTOMATION_ACTIONS.toggleBuiltInAutomationRule.value}
+                        checked={rule.enabled}
+                        disabled={builtInsSaving}
+                        label={rule.name}
+                        rootAttributes={attributes}
+                      />
+                    </>
+                  }
+                />
+              );
+            })}
             {own.map((rule) => {
               const attributes = { 'data-automation-rule': rule.id };
               return (

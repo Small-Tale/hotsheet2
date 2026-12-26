@@ -4,11 +4,12 @@ import { Select } from '@kerfjs/ui/select';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import type { AutomationRule } from '../api';
-import { automationDraftFromRule, emptyAutomationDraft } from '../automation-rules';
+import type { AutomationBuiltInRule, AutomationRule } from '../api';
+import { automationDraftFromBuiltIn, automationDraftFromRule, emptyAutomationDraft } from '../automation-rules';
 import { AutomationRuleDialog } from '../components/automation-rule-dialog';
 import { AutomationSettings, type AutomationSettingsProps } from '../components/automation-settings';
 import { wireAutomationSettings } from '../components/automation-settings-interactions';
+import { createAutomationBuiltInsSettings } from '../features/automation-built-ins-settings';
 import { type AutomationRuleDialogState, createAutomationRulesSettings } from '../features/automation-rules-settings';
 import { AUTOMATION_ACTIONS } from '../interaction-attrs/automation';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
@@ -47,6 +48,51 @@ const RULES: [AutomationRule, AutomationRule, ...AutomationRule[]] = [
     action: { kind: 'instructions', instructions: 'Move to Backlog unless it is a regression.', mode: 'terminal' },
   },
 ];
+/** Hot Sheet's built-in rules as the server lists them (HS2-FK6PBA), with shortened synthetic instructions. */
+export const AUTOMATION_DEMO_BUILT_INS: readonly AutomationBuiltInRule[] = [
+  {
+    id: 'built-in-ux-review-intake',
+    name: 'UX review intake',
+    then: 'turn each finding into its own ticket',
+    when: 'tag:ux-review AND created-by:ux-review',
+    instructions: 'Create one ticket per finding, then complete the intake.',
+    enabled: false,
+  },
+  {
+    id: 'built-in-choose-milestone',
+    name: 'Choose a milestone',
+    then: 'choose an open milestone whose goals fit',
+    when: 'NOT has:milestone',
+    instructions: 'Set the open milestone whose goals fit.',
+    enabled: true,
+  },
+  {
+    id: 'built-in-check-category',
+    name: 'Check the category',
+    then: 'correct a clearly wrong category',
+    when: '',
+    instructions: 'Correct a clearly wrong category.',
+    enabled: false,
+  },
+  {
+    id: 'built-in-find-related',
+    name: 'Find duplicates and related tickets',
+    then: 'list likely duplicates and related tickets in a note',
+    when: '',
+    instructions: 'List likely duplicates and related tickets in a note.',
+    enabled: true,
+  },
+  {
+    id: 'built-in-investigate',
+    name: 'Investigate right away',
+    then: 'do the investigation and file follow-up tickets',
+    caution: 'This does the actual work, so it costs more than the other rules.',
+    when: 'category:investigation',
+    instructions: 'Do the investigation and file follow-up tickets.',
+    enabled: false,
+  },
+];
+const ALL_OFF = AUTOMATION_DEMO_BUILT_INS.map((rule) => ({ ...rule, enabled: false }));
 export const AUTOMATION_DEMO_COMMANDS = [
   { id: 'cmd-ux', title: 'Process UX review intake' },
   { id: 'cmd-queue', title: 'Work the Up Next queue' },
@@ -56,20 +102,40 @@ export const AUTOMATION_DEMO_TOOLS = [
   { id: 'codex', display_name: 'Codex' },
 ];
 const STATES = {
-  several: { label: 'Several Rules', rules: RULES, builtIn: true },
-  builtIn: { label: 'Built-In Rule Only', rules: [], builtIn: true },
-  empty: { label: 'No Rules (Grouping Off)', rules: [], builtIn: false },
+  several: { label: 'Several Rules', rules: RULES, builtIn: true, builtIns: AUTOMATION_DEMO_BUILT_INS },
+  builtIn: { label: 'Built-In Rules Only (All Off)', rules: [], builtIn: true, builtIns: ALL_OFF },
+  saving: {
+    label: 'Built-In Rule Saving',
+    rules: RULES,
+    builtIn: true,
+    builtIns: AUTOMATION_DEMO_BUILT_INS,
+    builtInsSaving: true,
+  },
+  empty: { label: 'No Rules (Grouping Off)', rules: [], builtIn: false, builtIns: [] },
   loading: { label: 'Loading', rules: undefined, builtIn: true },
-  failed: { label: 'Read Failed', rules: RULES, builtIn: true, error: 'The server is unreachable.' },
+  failed: {
+    label: 'Read Failed',
+    rules: RULES,
+    builtIn: true,
+    builtIns: AUTOMATION_DEMO_BUILT_INS,
+    error: 'The server is unreachable.',
+  },
 } as const satisfies Record<
   string,
-  { label: string; rules?: readonly AutomationRule[]; builtIn: boolean; error?: string }
+  {
+    label: string;
+    rules?: readonly AutomationRule[];
+    builtIn: boolean;
+    builtIns?: readonly AutomationBuiltInRule[];
+    builtInsSaving?: boolean;
+    error?: string;
+  }
 >;
 type DemoState = keyof typeof STATES;
 
 /** Several rules, static, for the SettingsWorkspace demo's Automation category (HS2-ECXFFG). */
 export function automationSettingsWorkspaceFixture(): AutomationSettingsProps {
-  return { rules: RULES, commands: AUTOMATION_DEMO_COMMANDS };
+  return { rules: RULES, commands: AUTOMATION_DEMO_COMMANDS, builtInRules: AUTOMATION_DEMO_BUILT_INS };
 }
 
 export const AUTOMATION_DEMO_DIALOGS = {
@@ -105,6 +171,15 @@ const controller = createAutomationRulesSettings({
   },
   confirm: () => Promise.resolve(true),
 });
+let builtInServer: readonly AutomationBuiltInRule[] = AUTOMATION_DEMO_BUILT_INS;
+const builtIns = createAutomationBuiltInsSettings({
+  project: () => ({ id: 'demo' }),
+  read: () => Promise.resolve(builtInServer),
+  write: (_project, enabled) => {
+    builtInServer = builtInServer.map((rule) => ({ ...rule, enabled: enabled.includes(rule.id) }));
+    return Promise.resolve(builtInServer);
+  },
+});
 
 export const automationSettingsDemo = {
   state: signal<DemoState>('several'),
@@ -124,6 +199,9 @@ export function resetAutomationSettingsDemo(root?: ParentNode): void {
   server = [...RULES];
   controller.reset();
   void controller.refresh();
+  builtInServer = AUTOMATION_DEMO_BUILT_INS;
+  builtIns.reset();
+  void builtIns.refresh();
   if (root) syncSettingsControls(root, 'automation-settings', { values: { state: 'several' } });
 }
 
@@ -145,10 +223,16 @@ export function AutomationSettingsSettings() {
 
 /** The settings page; in Several Rules its switches, menus and New Rule… dialog work as in the app. */
 export function AutomationSettingsDemo() {
-  const state: { rules?: readonly AutomationRule[]; builtIn: boolean; error?: string } =
-    STATES[automationSettingsDemo.state.value];
+  const state: {
+    rules?: readonly AutomationRule[];
+    builtIn: boolean;
+    builtIns?: readonly AutomationBuiltInRule[];
+    builtInsSaving?: boolean;
+    error?: string;
+  } = STATES[automationSettingsDemo.state.value];
   const live = automationSettingsDemo.state.value === 'several',
-    view = live ? controller.view('demo') : { rules: state.rules, ...(state.error ? { error: state.error } : {}) };
+    view = live ? controller.view('demo') : { rules: state.rules, ...(state.error ? { error: state.error } : {}) },
+    builtInView = live ? builtIns.view('demo') : { rules: state.builtIns, saving: state.builtInsSaving };
   return (
     <>
       <CatalogExample label="Automation" viewport={{ width: 'full' }}>
@@ -157,6 +241,8 @@ export function AutomationSettingsDemo() {
           {...view}
           {...(state.error ? { failed: 'read' as const } : {})}
           commands={AUTOMATION_DEMO_COMMANDS}
+          {...(builtInView.rules ? { builtInRules: builtInView.rules } : {})}
+          builtInsSaving={builtInView.saving ?? false}
           {...(state.builtIn
             ? { builtIn: { checked: automationSettingsDemo.builtIn.value, readError: '', saveError: '' } }
             : {})}
@@ -181,6 +267,7 @@ function wireAutomationSettingsDemo(root: HTMLElement): () => void {
   };
   const inFixed = () => fixedAutomationRuleDialog.value !== undefined;
   void controller.refresh();
+  void builtIns.refresh();
   scope.add(
     wireAutomationSettings(root, {
       newRule: () => {
@@ -223,6 +310,15 @@ function wireAutomationSettingsDemo(root: HTMLElement): () => void {
       },
       retry: () => {
         report('Retry: reads the rules again.');
+      },
+      toggleBuiltIn: (rule, enabled) => {
+        void builtIns.toggle(rule, enabled).then(() => {
+          report(`${enabled ? 'Enabled' : 'Disabled'} built-in ${rule}.`);
+        });
+      },
+      customize: (rule) => {
+        const builtIn = builtIns.rule(rule);
+        if (builtIn) controller.openNew(automationDraftFromBuiltIn(builtIn));
       },
     }),
   );

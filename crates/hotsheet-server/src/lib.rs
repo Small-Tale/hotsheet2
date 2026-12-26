@@ -2362,6 +2362,12 @@ pub fn app(state: AppState) -> Router {
             get(routes::automation_rules::get_checkout_automation_rules)
                 .put(routes::automation_rules::put_checkout_automation_rules),
         )
+        // HS2-FK6PBA: the built-in automation rules and which of them the project turned on.
+        .route(
+            "/checkouts/{reference}/automation-built-ins",
+            get(routes::automation_built_ins::get_checkout_automation_built_ins)
+                .put(routes::automation_built_ins::put_checkout_automation_built_ins),
+        )
         // HS2-Y3D3SW: the registered keys' provenance and scoped writes.
         .route(
             "/checkouts/{reference}/settings",

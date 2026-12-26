@@ -66,7 +66,7 @@ import {
 import { type AppToastItem, showAppToast } from '../app-toast';
 import type { AttachmentFilenameEditing } from '../attachment-filename-editing';
 import { type AttachmentLabelConflict, type AttachmentLabelEditing } from '../attachment-label-editing';
-import { automationCommandChoices } from '../automation-rules';
+import { automationCommandChoices, automationDraftFromBuiltIn } from '../automation-rules';
 import { type BoardColumnPage, isPerColumnBoardView } from '../board-pagination';
 import { createBreakpointRailMotion } from '../breakpoint-rail-motion';
 import { browserOutboxId, browserRandomId } from '../browser-id';
@@ -224,6 +224,7 @@ import { createAiConfigurationController } from '../features/ai-configuration';
 import { createAnnouncerController } from '../features/announcer-controller';
 import { createAttachmentRepairController } from '../features/attachment-repair';
 import { createAutomaticTicketGrouping } from '../features/automatic-ticket-grouping';
+import { createAutomationBuiltInsSettings } from '../features/automation-built-ins-settings';
 import { createAutomationRulesSettings } from '../features/automation-rules-settings';
 import { createBoardColumnPaging } from '../features/board-column-paging';
 import { createBrowserGrants } from '../features/browser-grants';
@@ -4642,6 +4643,7 @@ export async function startHotSheetWebClient(
                         refreshTicketCreationSettings(current, settingsQuiet),
                         settingScopes.refresh(current.id, AUTOMATION_SCOPED_KEYS, settingsQuiet),
                         automationRules.refresh(current),
+                        automationBuiltIns.refresh(current),
                       ])
                     : category === 'project-general'
                       ? Promise.all([
@@ -6588,6 +6590,7 @@ export async function startHotSheetWebClient(
         refreshTicketCreationSettings(current, true),
         settingScopes.refresh(current.id, AUTOMATION_SCOPED_KEYS, true),
         automationRules.refresh(current),
+        automationBuiltIns.refresh(current),
       ]);
     },
     milestonesChanged: (target) => {
@@ -7670,16 +7673,24 @@ export async function startHotSheetWebClient(
         compact: viewportMobile.value,
       },
     }),
-    automation: (current) => ({
-      ...automationRules.view(current.id),
-      commands: automationCommandChoices(commandDefinitions.value),
-      dialog: {
-        state: automationRules.dialog.value?.projectId === current.id ? automationRules.dialog.value : undefined,
+    automation: (current) => {
+      const rules = automationRules.view(current.id),
+        builtIns = automationBuiltIns.view(current.id);
+      return {
+        ...rules,
+        // HS2-FK6PBA: the built-in rules' failure shows in the same banner when the rules have none.
+        ...(rules.error ? {} : { error: builtIns.error, failed: builtIns.failed }),
+        builtInRules: builtIns.rules,
+        builtInsSaving: builtIns.saving,
         commands: automationCommandChoices(commandDefinitions.value),
-        aiTools: aiTools.value,
-        compact: viewportMobile.value,
-      },
-    }),
+        dialog: {
+          state: automationRules.dialog.value?.projectId === current.id ? automationRules.dialog.value : undefined,
+          commands: automationCommandChoices(commandDefinitions.value),
+          aiTools: aiTools.value,
+          compact: viewportMobile.value,
+        },
+      };
+    },
     ticketGuidance: (current) => {
       const open = ticketGuidance.dialog.value,
         machine = hostHealth.state.value.snapshot?.host.name;
@@ -8666,6 +8677,13 @@ export async function startHotSheetWebClient(
     write: async (current, rules) => (await new Api(current.apiPath, '').saveAutomationRules(current.id, rules)).rules,
     confirm: (options) => confirmation.request(options),
   });
+  // Project Settings › Automation's built-in rules (HS2-FK6PBA), each off until the project turns it on.
+  const automationBuiltIns = createAutomationBuiltInsSettings<Project>({
+    project,
+    read: async (current) => (await new Api(current.apiPath, '').automationBuiltIns(current.id)).rules,
+    write: async (current, enabled) =>
+      (await new Api(current.apiPath, '').saveAutomationBuiltIns(current.id, enabled)).rules,
+  });
   // Project Settings › Ticket guidance (HS2-6HNKGA): `auto_context` per category and tag, in every scope.
   const ticketGuidance = createTicketGuidanceSettings({
     client: (projectId, quiet) => {
@@ -9483,6 +9501,14 @@ export async function startHotSheetWebClient(
     },
     retry: () => {
       void automationRules.retry();
+      void automationBuiltIns.refresh();
+    },
+    toggleBuiltIn: (rule, enabled) => {
+      void automationBuiltIns.toggle(rule, enabled);
+    },
+    customize: (rule) => {
+      const builtIn = automationBuiltIns.rule(rule);
+      if (builtIn) automationRules.openNew(automationDraftFromBuiltIn(builtIn));
     },
   });
   // Project Settings › Ticket guidance (HS2-6HNKGA): Add Tag Guidance…, each row's menu, and its dialog.
@@ -10427,7 +10453,8 @@ export async function startHotSheetWebClient(
     refreshTrashSettings,
     refreshTicketCreationSettings,
     refreshTicketGroupSettings: (current?: Project) => ticketGroupSettings.refresh(current),
-    refreshAutomationRules: (current?: Project) => automationRules.refresh(current),
+    refreshAutomationRules: (current?: Project) =>
+      Promise.all([automationRules.refresh(current), automationBuiltIns.refresh(current)]).then(() => undefined),
     refreshTicketGuidance: (projectId: string) => ticketGuidance.refresh(projectId),
     refreshClaimBackends: (current?: Project) => claimBackends.refresh(current),
     refreshRemoteChange: (current?: Project) => remoteChange.refresh(current),
@@ -11027,6 +11054,7 @@ export async function startHotSheetWebClient(
       disposeSettingsSelection();
       disposeAutomationSettings();
       automationRules.reset();
+      automationBuiltIns.reset();
       disposeClaimBackendSettings();
       claimBackends.reset();
       disposeRemoteChangeSettings();

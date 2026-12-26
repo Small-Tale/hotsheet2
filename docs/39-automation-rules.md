@@ -14,7 +14,7 @@ of at most 20 rules. Each rule has:
 
 | Field     | Meaning                                                                                                                                              |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`      | Unique in the project: 1–64 lowercase letters, digits or `-`. `group-new-tickets` is reserved.                                                       |
+| `id`      | Unique in the project: 1–64 lowercase letters, digits or `-`. `group-new-tickets` and the built-in rules' ids (§39.5) are reserved.                  |
 | `name`    | One line, at most 80 characters. Shown in Settings › Automation and in the notes the rule writes.                                                    |
 | `enabled` | On by default.                                                                                                                                       |
 | `when`    | A ticket search in the saved-view query language, such as `tag:ux-review` or `type:bug AND NOT has:group`. Empty matches every new ticket.           |
@@ -36,7 +36,8 @@ AI. So the narrower search starts one session per intake instead of one per spli
 
 The built-in **Group new tickets** rule is not stored in `automation_rules`. It is the
 `auto_group_new_tickets` setting and keeps the behavior described in [35](35-ticket-groups.md)
-§35.8. The client lists it first (HS2-Q60S9A).
+§35.8. The client lists it first (HS2-Q60S9A). The other built-in rules are not stored there
+either; they are §39.5 (HS2-FK6PBA).
 
 ## 39.2 Running rules on new tickets
 
@@ -46,7 +47,8 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   never offered. A ticket is considered at most once per server run, so a rule's own writes
   never trigger rules again.
 - **One burst at a time.** New tickets are coalesced per store for 3 seconds. Each enabled rule
-  then runs, in list order, on the new tickets its search matches.
+  then runs, in list order, on the new tickets its search matches. The list is the enabled
+  built-in rules in their fixed order (§39.5), then the project's own rules (HS2-FK6PBA).
 - **Every rule starts an AI session (HS2-V34WMB).** For each matching ticket the rule starts an
   AI session that works the ticket. An `instructions` rule's session receives the
   rule's instructions, then a line naming the rule and the ticket. The session has the AI
@@ -156,6 +158,10 @@ The built-in **Group new tickets** rule is not stored in `automation_rules`. It 
   validation. `hotsheet-cli settings get automation_rules` reads it.
 - `GET`/`PUT /checkouts/{reference}/automation-rules` read and replace `{"rules":[…]}`
   (OpenAPI `AutomationRules`).
+- The built-in rules (§39.5): `hotsheet-cli settings set automation_built_in_rules '<json>'` and
+  `settings get automation_built_in_rules`; `GET /checkouts/{reference}/automation-built-ins` lists
+  every built-in with its search, instructions and `enabled`, and `PUT` with `{"enabled":[…]}`
+  turns on exactly those (OpenAPI `AutomationBuiltIns`, `AutomationBuiltInsWrite`).
 - Settings › Automation in the web client is §39.4. Run on Existing Tickets… is deferred
   to HS2-85N9NY.
 
@@ -170,7 +176,10 @@ The web client's project settings category **Automation** comes right after Mile
   scope chip. It can only be switched on or off, and it is hidden while the Automatic ticket
   grouping feature is off. The project's own rules follow in the order they run. Each is a switch
   (the rule's name, with the hint "When … · Then …") and a "…" menu: **Edit…** and **Delete…**
-  (confirmed). The project's rules reorder by dragging a row, or by Alt+Shift+ArrowUp/ArrowDown on
+  (confirmed). Between them, the built-in rules of §39.5 are listed in the order they run, each a
+  switch with the hint "When … · Then …" (and its cost line, for Investigate right away) and a "…"
+  menu with **Customize…**. A built-in's switch writes `PUT /automation-built-ins` at once; built-ins
+  are not dragged, and are not drop targets. The project's rules reorder by dragging a row, or by Alt+Shift+ArrowUp/ArrowDown on
   the focused row, while the menu and switch keep their own keys (HS2-6ZC49J, Kerf `KF-JN5PSE`); the
   built-in rule stays first and is not a drop target. The switch, a reorder and Delete write the whole
   list (`PUT /automation-rules`) at once; a drop that changes nothing writes nothing. A refused or failed write keeps the last saved list and shows
@@ -189,14 +198,80 @@ The web client's project settings category **Automation** comes right after Mile
   the dialog with the fields kept. If the rule was deleted elsewhere while the dialog was open (another
   client, the CLI or a pull), Save Changes writes nothing and says so in the dialog, keeping the
   fields: it never adds the rule back under a new id (HS2-QRQ3JJ).
+- **Customize… (HS2-FK6PBA).** A built-in's Customize… opens **New Automation Rule** filled with
+  the built-in's name, search and instructions, in the background. Nothing is written until Save
+  Changes, which adds an ordinary project rule; the built-in keeps its own switch, so turn it off
+  if the copy replaces it.
 - **Ids.** A new rule's id is its name in lowercase letters, digits and `-` plus a four-character
-  random suffix, unique in the list and never `group-new-tickets`.
+  random suffix, unique in the list and never `group-new-tickets` or a built-in rule's id.
 - **Freshness (HS2-PV2F9H).** The list is read when the category opens and when the project is
   activated while it shows. Any change to `automation_rules` or `auto_group_new_tickets`, whether
   made through `PUT /automation-rules`, `PUT /ticket-creation-settings`, the settings registry
   route, or by another process editing `.hotsheet2/settings.json` (the CLI, a pull), is announced
   as one replayable, checkout-scoped `automation_changed` event that carries no values. The
   checkout's settings watch compares the effective values, so a write that changes nothing
-  announces nothing. While Automation shows for that project, the client rereads the rules, the
+  announces nothing. `automation_built_in_rules` is announced the same way (HS2-FK6PBA). While
+  Automation shows for that project, the client rereads the rules, the built-in rules, the
   Group new tickets switch and its storage scope quietly; a reread never replaces a list this
   client is still writing. A stream resync rereads them too.
+
+## 39.5 Built-in rules (HS2-FK6PBA)
+
+Hot Sheet ships ready-made rules, one per task. Each is **off by default**; a project turns one on
+in Settings › Automation (§39.4) or with the shared, committed setting `automation_built_in_rules`,
+the list of enabled built-in ids. An unknown or repeated id is refused by every writer, and a
+machine-local or global value is refused. Every writer stores the list in run order.
+
+- **Maintained by Hot Sheet.** A built-in's search and instructions come from Hot Sheet
+  (`crates/hotsheet-ticketing/src/automation_built_ins.rs`), so a later version can improve them
+  without anyone editing a rule. **Customize…** (§39.4) copies one into an editable project rule.
+  Headless, copy the text below into `automation_rules`.
+- **How they run.** An enabled built-in runs as an `instructions` rule in a background session
+  with the project's AI tools in order. The enabled built-ins come first, in the order below, then
+  the project's own rules, all through the same chain (§39.2). So a prepare-only built-in leaves
+  the ticket Not Started (HS2-QZVKDV), every matching rule runs in turn (HS2-EW11CA), and each ticket
+  is offered once, so turning a built-in on never re-runs it on tickets that are no longer new.
+- **Notes.** The rule's notes name the built-in's name, as for any rule.
+
+| Id                          | Name                                | Search                                   |
+| --------------------------- | ----------------------------------- | ---------------------------------------- |
+| `built-in-ux-review-intake` | UX review intake                    | `tag:ux-review AND created-by:ux-review` |
+| `built-in-choose-milestone` | Choose a milestone                  | `NOT has:milestone`                      |
+| `built-in-check-category`   | Check the category                  | every new ticket                         |
+| `built-in-find-related`     | Find duplicates and related tickets | every new ticket                         |
+| `built-in-investigate`      | Investigate right away              | `category:investigation`                 |
+
+The maintainer's scope gave UX review intake the search `tag:ux-review`; it uses the narrower
+search of §39.1 so an intake's splits never start it again (HS2-R77EVX, HS2-F3WJ5Z). Investigate
+right away does the ticket's actual work, so its row says that it costs more than the others.
+
+**Choose a priority** (search `priority:default`) is deferred: the search language has no
+`priority:` term yet (HS2-QZQQAD), and the rule follows it (HS2-7B9CN6).
+
+Each built-in's instructions, exactly as its session receives them:
+
+- **UX review intake:** This ticket is a UX review intake. Read its review file and every screen
+  capture attached to it. Create one new ticket for each finding, using the reviewer's own nouns
+  for components, placement, states and viewports, and attach the capture that shows the finding.
+  Don't implement anything or change any code. When every finding has a ticket, claim this intake
+  ticket and complete it with a note that lists the slugs of the tickets you created.
+- **Choose a milestone:** This ticket has no milestone. Read the project's open milestones and
+  their goals, and set the one whose goals fit what this ticket asks for. If none fits, use the
+  project's catchall milestone (such as Future Work), if it has one. If you're unsure, leave the
+  milestone unset and add a note headed FEEDBACK NEEDED that names the two likeliest milestones
+  and why. When you set a milestone, add a short note saying why. Change nothing else, and don't
+  start the ticket.
+- **Check the category:** Compare this ticket's title and details with the project's ticket
+  categories. If its category is clearly wrong (for example, a bug report filed as a feature),
+  change it and add a note explaining why. Otherwise leave it as it is and write nothing. Change
+  nothing else, and don't start the ticket.
+- **Find duplicates and related tickets:** Search the project's open tickets for likely duplicates
+  of this ticket and for closely related work. If you find any, add one note that lists them by
+  slug, likely duplicates first, each with a one-line reason. If you find none, write nothing.
+  Never close, merge or change this ticket or any other ticket, and don't start this one.
+- **Investigate right away:** This is an investigation ticket. Claim it, then do the investigation
+  it asks for: read the relevant code, documents and tickets, and run what you need to answer its
+  question. Write up your findings in a note. File a follow-up ticket for each piece of work you
+  recommend and name their slugs in the note, but don't implement them. Complete the ticket when
+  the investigation is done, or leave a FEEDBACK NEEDED note and release it if it needs a
+  decision.

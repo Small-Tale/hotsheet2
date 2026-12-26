@@ -412,7 +412,8 @@ fn run_rules(
     let Some((_, project_root, settings)) = checkout_for(state, &store_root) else {
         return;
     };
-    let rules = match settings.automation_rules() {
+    // HS2-FK6PBA: the enabled built-in rules first, then the project's own.
+    let rules = match settings.effective_automation_rules() {
         Ok(rules) => rules,
         Err(error) => {
             tracing::warn!(%error, "automation rules are invalid; skipping");
@@ -1167,6 +1168,83 @@ mod tests {
         let launch = harness.launches.lock().unwrap()[0].clone();
         assert!(launch.terminal);
         assert_eq!(launch.command, SessionCommand::Instructions);
+    }
+
+    fn set_built_ins(harness: &Harness, ids: &[&str]) {
+        Settings::for_project(&harness.code)
+            .set(
+                hotsheet_ticketing::automation_built_ins::SETTING,
+                serde_json::json!(ids),
+                hotsheet_ticketing::Scope::Shared,
+            )
+            .unwrap();
+    }
+
+    /// HS2-FK6PBA: the built-in rules are off by default, so a new ticket starts nothing until a
+    /// project turns one on. Enabled built-ins then run first, in their fixed order and with
+    /// Hot Sheet's instructions in a background session, before the project's own rules, through
+    /// the same chain. A ticket is offered once, so turning another built-in on later, or a later
+    /// edit, never starts a session for it again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_fk6pba_built_in_rules_run_only_when_enabled_and_once() {
+        use hotsheet_ticketing::automation_built_ins::{
+            CHECK_CATEGORY, CHOOSE_MILESTONE, FIND_RELATED, built_in,
+        };
+        let harness = harness();
+        let unconfigured = create(&harness, "Before any rule is on", &[]);
+        harness
+            .state
+            .changed_in(&harness.entry, "created", &unconfigured);
+        tokio::time::sleep(COALESCE + Duration::from_millis(500)).await;
+        assert!(
+            harness.launches.lock().unwrap().is_empty(),
+            "every built-in is off by default"
+        );
+
+        set_rules(
+            &harness,
+            serde_json::json!([
+                {"id": "own", "name": "Own rule",
+                 "action": {"kind": "instructions", "instructions": "Do the project's thing."}}
+            ]),
+        );
+        // Listed out of order; they run in the built-ins' own order.
+        set_built_ins(&harness, &[CHECK_CATEGORY, CHOOSE_MILESTONE]);
+        let ticket = create(&harness, "Fresh", &[]);
+        harness.state.changed_in(&harness.entry, "created", &ticket);
+        assert!(wait_for(|| launched_rules(&harness, &ticket).len() == 1).await);
+        let first = harness.launches.lock().unwrap()[0].clone();
+        let milestone = built_in(CHOOSE_MILESTONE).unwrap();
+        assert_eq!(first.rule_id, CHOOSE_MILESTONE);
+        assert_eq!(first.rule_name, milestone.name);
+        assert_eq!(first.command, SessionCommand::Instructions);
+        assert!(!first.terminal, "built-ins run in the background");
+        assert_eq!(first.tool, None, "with the project's AI tools in order");
+        assert!(
+            first
+                .prompt
+                .starts_with(&format!("{}\n\n", milestone.instructions))
+        );
+        assert_eq!(first.position, Some((1, 3)));
+        harness.finish(&ticket.slug, false);
+        assert!(wait_for(|| launched_rules(&harness, &ticket).len() == 2).await);
+        harness.finish(&ticket.slug, false);
+        assert!(wait_for(|| launched_rules(&harness, &ticket).len() == 3).await);
+        assert_eq!(
+            launched_rules(&harness, &ticket),
+            [CHOOSE_MILESTONE, CHECK_CATEGORY, "own"]
+        );
+        harness.finish(&ticket.slug, false);
+
+        // Turning another built-in on, then editing the ticket, offers it to nothing again.
+        set_built_ins(&harness, &[CHOOSE_MILESTONE, CHECK_CATEGORY, FIND_RELATED]);
+        harness.state.changed_in(&harness.entry, "updated", &ticket);
+        harness
+            .state
+            .changed_in(&harness.entry, "changed", &unconfigured);
+        tokio::time::sleep(COALESCE + Duration::from_millis(500)).await;
+        assert_eq!(launched_rules(&harness, &ticket).len(), 3);
+        assert!(launched_rules(&harness, &unconfigured).is_empty());
     }
 
     /// HS2-RTPZFT: no rules, or only disabled rules, start nothing.

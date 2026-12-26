@@ -1,4 +1,4 @@
-import type { AutomationRule } from './api';
+import type { AutomationBuiltInRule, AutomationRule } from './api';
 
 /**
  * Project Settings › Automation (HS2-Q60S9A, `docs/39-automation-rules.md`): pure helpers over a
@@ -139,6 +139,23 @@ export function automationRuleHint(rule: AutomationRule, commands: readonly Auto
   const commandId = rule.action.command_id,
     command = commands.find((entry) => entry.id === commandId)?.title ?? 'a missing command';
   return `${when} · Then start “${command}” ${place}`;
+}
+
+/**
+ * A built-in rule's row hint (HS2-FK6PBA): "When (search) · Then (what it does)", as a project rule's hint
+ * reads.
+ */
+export function automationBuiltInHint(rule: AutomationBuiltInRule): string {
+  const when = rule.when.trim() ? `When ${rule.when.trim()}` : 'When any ticket is created';
+  return `${when} · Then ${rule.then}`;
+}
+
+/**
+ * Customize… (HS2-FK6PBA): a New Automation Rule draft that copies a built-in rule's name, search and
+ * instructions into an editable project rule, in the background as the built-in runs.
+ */
+export function automationDraftFromBuiltIn(rule: AutomationBuiltInRule): AutomationRuleDraft {
+  return { ...emptyAutomationDraft(), name: rule.name, when: rule.when, instructions: rule.instructions };
 }
 
 /** Where dragged rules land: beside the rule `id`, `before` or `after` it (Kerf `ListReorderTarget`). */

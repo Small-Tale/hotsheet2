@@ -1466,7 +1466,8 @@ pub(crate) fn milestones_change_event(checkout_id: &str) -> ChangeEvent {
     }
 }
 
-/// The checkout's automation rules or its Group new tickets switch changed (HS2-PV2F9H).
+/// The checkout's automation rules, its built-in rules' switches (HS2-FK6PBA) or its Group new
+/// tickets switch changed (HS2-PV2F9H).
 pub(crate) const AUTOMATION_CHANGE_KIND: &str = "automation_changed";
 
 /// Tell clients showing Settings › Automation to read the rules and the Group new tickets switch
@@ -1482,6 +1483,8 @@ pub(crate) fn automation_change_event(checkout_id: &str) -> ChangeEvent {
 #[derive(Default, PartialEq, Eq)]
 struct AutomationSettingsSnapshot {
     rules: Option<serde_json::Value>,
+    /// The enabled built-in rules (HS2-FK6PBA).
+    built_ins: Option<serde_json::Value>,
     auto_group: Option<serde_json::Value>,
 }
 
@@ -1490,6 +1493,7 @@ impl AutomationSettingsSnapshot {
         let value = |key: &str| settings.get_effective(key).ok().flatten();
         Self {
             rules: value(hotsheet_ticketing::automation::SETTING),
+            built_ins: value(hotsheet_ticketing::automation_built_ins::SETTING),
             auto_group: value(hotsheet_ticketing::AUTO_GROUP_NEW_TICKETS_SETTING),
         }
     }
