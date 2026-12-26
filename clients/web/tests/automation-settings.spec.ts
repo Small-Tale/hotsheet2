@@ -306,7 +306,7 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
         },
       ],
     });
-    // HS2-FK6PBA: the five built-in rules sit between Group new tickets and the project's rules.
+    // HS2-FK6PBA: the six built-in rules sit between Group new tickets and the project's rules.
     await server.request(`/checkouts/${server.checkoutId}/automation-built-ins`, 'PUT', {
       enabled: ['built-in-investigate'],
     });
@@ -319,7 +319,7 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
       .click();
     const region = page.getByRole('region', { name: 'Automation Settings' });
     const dialog = page.locator('[data-dialog-component="automation-rule-dialog"]');
-    await expect(region.locator('[data-automation-rule-row]')).toHaveCount(8);
+    await expect(region.locator('[data-automation-rule-row]')).toHaveCount(9);
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const [step, width] of [1440, 900, 390, 1440].entries()) {
@@ -327,7 +327,7 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
         await resizeToLayout(page, { width, height: width === 390 ? 844 : 1000 });
         await expect(region).toBeVisible();
         const rows = region.locator('[data-automation-rule-row]');
-        await expect(rows).toHaveCount(8);
+        await expect(rows).toHaveCount(9);
         // HS2-ZTCBEY: each rule is its own padded row, and a divider separates it from the rule above.
         const separation = await rows.evaluateAll((nodes) =>
           nodes.map((node, index) => ({
@@ -507,6 +507,7 @@ test('HS2-FK6PBA Automation lists the built-in rules off by default, switches th
   const names = [
     'UX review intake',
     'Choose a milestone',
+    'Choose a priority',
     'Check the category',
     'Find duplicates and related tickets',
     'Investigate right away',
@@ -526,14 +527,15 @@ test('HS2-FK6PBA Automation lists the built-in rules off by default, switches th
       .click();
     const region = page.getByRole('region', { name: 'Automation Settings' });
     const rows = region.locator('[data-automation-rule-row]');
-    // Group new tickets, then the five built-ins in the order they run, each off by default.
-    await expect(rows).toHaveCount(6);
+    // Group new tickets, then the six built-ins in the order they run, each off by default.
+    await expect(rows).toHaveCount(7);
     expect(
       await rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-automation-rule-row'))),
     ).toEqual([
       'group-new-tickets',
       'built-in-ux-review-intake',
       'built-in-choose-milestone',
+      'built-in-choose-priority',
       'built-in-check-category',
       'built-in-find-related',
       'built-in-investigate',
@@ -626,7 +628,7 @@ test('HS2-FK6PBA Automation lists the built-in rules off by default, switches th
       await page.emulateMedia({ colorScheme: scheme });
       for (const [step, width] of [1440, 900, 390, 1440].entries()) {
         await resizeToLayout(page, { width, height: width === 390 ? 844 : 1000 });
-        await expect(rows).toHaveCount(7);
+        await expect(rows).toHaveCount(8);
         for (const toggle of await region.getByRole('switch').all()) await expectTrailingSwitch(toggle);
         expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
         const frame = await region.locator('[data-automation-rules]').boundingBox();

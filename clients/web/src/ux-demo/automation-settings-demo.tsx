@@ -67,6 +67,14 @@ export const AUTOMATION_DEMO_BUILT_INS: readonly AutomationBuiltInRule[] = [
     enabled: true,
   },
   {
+    id: 'built-in-choose-priority',
+    name: 'Choose a priority',
+    then: 'pick a priority from what it asks and affects',
+    when: 'priority:default',
+    instructions: 'Pick the priority that fits, only when confident.',
+    enabled: false,
+  },
+  {
     id: 'built-in-check-category',
     name: 'Check the category',
     then: 'correct a clearly wrong category',

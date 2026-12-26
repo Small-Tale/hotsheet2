@@ -42,6 +42,8 @@ pub struct BuiltInRule {
 pub const UX_REVIEW_INTAKE: &str = "built-in-ux-review-intake";
 /// Choose a milestone.
 pub const CHOOSE_MILESTONE: &str = "built-in-choose-milestone";
+/// Choose a priority (HS2-7B9CN6).
+pub const CHOOSE_PRIORITY: &str = "built-in-choose-priority";
 /// Check the category.
 pub const CHECK_CATEGORY: &str = "built-in-check-category";
 /// Find duplicates and related tickets.
@@ -49,8 +51,7 @@ pub const FIND_RELATED: &str = "built-in-find-related";
 /// Investigate right away.
 pub const INVESTIGATE: &str = "built-in-investigate";
 
-/// Every built-in rule, in the order they run. The maintainer's sixth rule, Choose a priority,
-/// waits for a `priority:` search term (HS2-QZQQAD, HS2-7B9CN6).
+/// Every built-in rule, in the order they run.
 pub const BUILT_IN_RULES: &[BuiltInRule] = &[
     BuiltInRule {
         id: UX_REVIEW_INTAKE,
@@ -77,6 +78,19 @@ goals, and set the one whose goals fit what this ticket asks for. If none fits, 
 catchall milestone (such as Future Work), if it has one. If you're unsure, leave the milestone \
 unset and add a note headed FEEDBACK NEEDED that names the two likeliest milestones and why. When \
 you set a milestone, add a short note saying why. Change nothing else, and don't start the ticket.",
+    },
+    // HS2-7B9CN6: the maintainer's sixth rule; `priority:` is HS2-QZQQAD's search term.
+    BuiltInRule {
+        id: CHOOSE_PRIORITY,
+        name: "Choose a priority",
+        then: "pick a priority from what it asks and affects",
+        caution: None,
+        when: "priority:default",
+        instructions: "This ticket has the default priority. Read what it asks for and what it \
+affects, and pick the priority that fits: highest, high, default, low or lowest. Change the \
+priority only when you're confident, and then add a short note explaining the choice. If you're \
+not confident, leave it at default and write nothing. Change nothing else, and don't start the \
+ticket.",
     },
     BuiltInRule {
         id: CHECK_CATEGORY,
@@ -195,7 +209,7 @@ mod tests {
             .iter()
             .map(|rule| rule.as_rule(true))
             .collect();
-        assert_eq!(rules.len(), 5);
+        assert_eq!(rules.len(), 6);
         crate::automation::validate_rules(&[]).unwrap();
         for rule in &rules {
             assert!(rule.id.starts_with("built-in-"), "{}", rule.id);
@@ -287,6 +301,16 @@ mod tests {
         );
         assert!(!matches(UX_REVIEW_INTAKE, &plain));
         assert!(matches(CHOOSE_MILESTONE, &plain));
+        // HS2-7B9CN6: only a ticket nobody has prioritized yet.
+        assert!(matches(CHOOSE_PRIORITY, &plain));
+        let prioritized = Ticket {
+            priority: hotsheet_model::Priority::High,
+            ..plain.clone()
+        };
+        assert!(
+            !matches(CHOOSE_PRIORITY, &prioritized),
+            "a ticket with a chosen priority is skipped"
+        );
         assert!(
             !matches(CHOOSE_MILESTONE, &investigation),
             "a ticket with a milestone is skipped"

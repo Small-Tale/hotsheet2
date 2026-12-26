@@ -2520,13 +2520,17 @@ Automated tests replace the launcher or use a synthetic tool; this checks a real
 Automated tests replace the launcher; this checks what each built-in's session actually does.
 Use synthetic tickets only.
 
-1. In a project with a drivable default AI tool, open Project Settings › Automation. The five
+1. In a project with a drivable default AI tool, open Project Settings › Automation. The six
    built-in rules follow Group new tickets, every switch off. Create a synthetic ticket: no rule
    note appears.
 2. Turn on **Choose a milestone**, or run
    `hotsheet-cli settings set automation_built_in_rules '["built-in-choose-milestone"]'`.
    Create a ticket without a milestone: a `hotsheet-automation` note names **Choose a milestone**; the session sets a fitting open milestone with a short note,
    or leaves it unset with a FEEDBACK NEEDED note naming two. The ticket stays Not Started.
+   Then turn on **Choose a priority** (HS2-7B9CN6) and create two default-priority tickets: a
+   clear production outage and a vague idea. The outage's priority is raised with a note
+   explaining why; the vague one stays default with no note. A ticket created at high priority
+   starts no Choose a priority session.
 3. Turn on **Check the category** and **Find duplicates and related tickets**. File a bug report
    as a feature, close in wording to an open ticket: the category is corrected with a note, and
    one note lists the similar ticket. Nothing is closed or merged.

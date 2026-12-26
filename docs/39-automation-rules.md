@@ -237,6 +237,7 @@ machine-local or global value is refused. Every writer stores the list in run or
 | --------------------------- | ----------------------------------- | ---------------------------------------- |
 | `built-in-ux-review-intake` | UX review intake                    | `tag:ux-review AND created-by:ux-review` |
 | `built-in-choose-milestone` | Choose a milestone                  | `NOT has:milestone`                      |
+| `built-in-choose-priority`  | Choose a priority                   | `priority:default`                       |
 | `built-in-check-category`   | Check the category                  | every new ticket                         |
 | `built-in-find-related`     | Find duplicates and related tickets | every new ticket                         |
 | `built-in-investigate`      | Investigate right away              | `category:investigation`                 |
@@ -245,8 +246,9 @@ The maintainer's scope gave UX review intake the search `tag:ux-review`; it uses
 search of §39.1 so an intake's splits never start it again (HS2-R77EVX, HS2-F3WJ5Z). Investigate
 right away does the ticket's actual work, so its row says that it costs more than the others.
 
-**Choose a priority** (search `priority:default`) is deferred: the search language has no
-`priority:` term yet (HS2-QZQQAD), and the rule follows it (HS2-7B9CN6).
+**Choose a priority** (HS2-7B9CN6) searches `priority:default`, the `priority:` term of
+HS2-QZQQAD ([03](03-indexing-and-query.md)): a new ticket has the default priority, so the rule
+skips tickets whose priority someone already chose.
 
 Each built-in's instructions, exactly as its session receives them:
 
@@ -261,6 +263,11 @@ Each built-in's instructions, exactly as its session receives them:
   milestone unset and add a note headed FEEDBACK NEEDED that names the two likeliest milestones
   and why. When you set a milestone, add a short note saying why. Change nothing else, and don't
   start the ticket.
+- **Choose a priority:** This ticket has the default priority. Read what it asks for and what it
+  affects, and pick the priority that fits: highest, high, default, low or lowest. Change the
+  priority only when you're confident, and then add a short note explaining the choice. If you're
+  not confident, leave it at default and write nothing. Change nothing else, and don't start the
+  ticket.
 - **Check the category:** Compare this ticket's title and details with the project's ticket
   categories. If its category is clearly wrong (for example, a bug report filed as a feature),
   change it and add a note explaining why. Otherwise leave it as it is and write nothing. Change
