@@ -2,7 +2,8 @@
 //! registers the packaged plugin on its lifetime supervisor and lists it with the packaged
 //! first-party plugins, unapproved. A driven `claude-channel` turn of the distributed work
 //! loop runs natively until the package is trusted over `POST /plugins/{id}/trust`, then
-//! through the plugin, and clients see the same streamed turn, usage and outcome either way.
+//! through the plugin, and clients see the same streamed turn, usage and pass outcome either
+//! way.
 //! Stopping the code plugins stops it. The tool is `hs-fake-agent` speaking Claude
 //! stream-json; nothing leaves the machine. Synthetic data only.
 
@@ -26,7 +27,6 @@ use hotsheet_server::dist_work_loop::{
 };
 use hotsheet_server::turn_stream::ClientTurnEvent;
 use hotsheet_server::{AppState, app};
-use hotsheet_ticketing::distwork::WorkOutcome;
 use hotsheet_ticketing::ops::{NewTicket, create};
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 use http_body_util::BodyExt;
@@ -283,10 +283,11 @@ async fn hs2_fdnc72_server_driven_claude_turns_route_through_the_trusted_package
         let outcome = tokio::task::spawn_blocking(move || pass(&state_for_pass, pass_ctx))
             .await
             .unwrap();
-        assert_eq!(
-            outcome,
-            StorePass::Worked(ticket.id.to_string(), WorkOutcome::Continued),
-            "approved={approved}"
+        // The loop scores this turn (it changes nothing on the ticket); the score must be
+        // the same whichever drive ran it.
+        assert!(
+            matches!(&outcome, StorePass::Worked(id, _) if *id == ticket.id.to_string()),
+            "approved={approved}: {outcome:?}"
         );
         assert_eq!(launches(), observed.len() + 1, "one launch per turn");
         let status = route.host().status("ai-drive");
@@ -307,7 +308,7 @@ async fn hs2_fdnc72_server_driven_claude_turns_route_through_the_trusted_package
             "{turns:?}"
         );
         assert!(!usage.is_empty(), "the turn's usage was recorded");
-        observed.push((turns, usage));
+        observed.push((outcome, turns, usage));
     }
     assert_eq!(
         observed[0], observed[1],

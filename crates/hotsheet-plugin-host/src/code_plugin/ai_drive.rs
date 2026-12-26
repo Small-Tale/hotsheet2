@@ -28,7 +28,8 @@ fn declaration(transport: &str, program: &str) -> v1::AiDriveDeclaration {
 }
 
 pub(super) fn check(host: &Arc<PluginHost>, plugin: &str) -> Result<(), String> {
-    for transport in ["spawn", "claude-channel"] {
+    // The declared transport and the drive transport name `Info` reports for it.
+    for (transport, described) in [("spawn", "spawn"), ("claude-channel", "claude_channel")] {
         let info = host
             .call::<_, v1::AiDriveInfo>(
                 plugin,
@@ -39,7 +40,7 @@ pub(super) fn check(host: &Arc<PluginHost>, plugin: &str) -> Result<(), String> 
                 None,
             )
             .map_err(|error| format!("ai_drive.Info({transport}): {error}"))?;
-        if info.transport != transport {
+        if info.transport != described {
             return Err(format!(
                 "ai_drive.Info({transport}) described a {:?} drive",
                 info.transport
