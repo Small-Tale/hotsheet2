@@ -22,6 +22,7 @@ import { checkoutTicketCountsFixture } from '../src/checkout-ticket-counts-fixtu
 import type { ConversationExportPayload } from '../src/conversation-export';
 import { createConversationExportBridge } from '../src/conversation-export-bridge';
 import { CONVERSATION_DATABASE, CONVERSATION_RECORDS, type StoredConversation } from '../src/conversation-persistence';
+import { allFeaturesOn, featureSettingsView } from '../src/feature-areas';
 import { isFeedbackNeeded } from '../src/feedback-needed';
 import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
 import type { HostCpuFrame } from '../src/host-cpu-feed';
@@ -11548,6 +11549,72 @@ test('copies and downloads AI chat messages from a scoped context menu (HS2-YR40
   await conversation.getByRole('button', { name: 'Download Selected Messages' }).click();
   await expect(exportDialog).toBeVisible();
   await expect(exportDialog).toContainText('2 messages selected in the chat.');
+});
+
+test('keeps Save and Download Message in an open AI chat after AI chat is turned off (HS2-JFGS52)', async ({
+  page,
+}, testInfo) => {
+  // docs/06-clients.md §6.12: turning an area off hides its entry points, but work already running
+  // continues: an open AI chat keeps its Save Conversation and Download Message… controls.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
+  await page.getByRole('button', { name: 'Open Codex Conversation' }).click();
+  const conversation = page.locator('[data-dialog-component="ai-conversation"]'),
+    composer = conversation.getByRole('textbox', { name: 'Message Codex' }),
+    messages = conversation.locator('[data-action="pick-conversation-message"]'),
+    menu = page.locator('[data-context-menu="conversation"]'),
+    save = conversation.getByRole('button', { name: 'Save Conversation' }),
+    exportDialog = page.locator('[data-dialog-component="conversation-export-dialog"]'),
+    // The sidebar's chat button is the AI chat entry point the switch hides.
+    chatEntry = page.locator('[data-feature="ai-chat"]');
+  await composer.fill('What time is it in California?');
+  await composer.press('Enter');
+  await expect(messages).toHaveCount(2);
+  await expect(composer).toBeEnabled();
+  await expect(chatEntry).toHaveCount(1);
+
+  // The machine turns AI chat off while the chat is open; the change arrives as a pushed event.
+  await page.route(
+    (url) => url.pathname.endsWith('/feature-settings'),
+    (route) => route.fulfill({ json: { ...allFeaturesOn(), ...featureSettingsView({ 'ai-chat': false }) } }),
+  );
+  projectChannels().publish({ kind: 'feature_settings', store: '' });
+  await expect(chatEntry).toHaveCount(0);
+
+  for (const [label, width] of [
+    ['wide', 1280],
+    ['medium', 900],
+    ['narrow', 390],
+    ['wide-again', 1280],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(conversation).toBeVisible();
+    await expect(save, `${label} Save Conversation`).toBeVisible();
+    await expect(save).toBeEnabled();
+    await messages.nth(1).click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: 'Download Message…' })).toBeVisible();
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: testInfo.outputPath(`hs2-jfgs52-ai-chat-off-${label}.png`) });
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  }
+  await messages.nth(1).click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Download Message…' }).click();
+  await expect(exportDialog).toBeVisible();
+  await expect(exportDialog).toContainText('1 message selected in the chat.');
+  await page.keyboard.press('Escape');
+  await expect(exportDialog).not.toBeVisible();
+  await save.click();
+  await expect(exportDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(exportDialog).not.toBeVisible();
+  // The chat keeps working: another turn still answers.
+  await composer.fill('And in New York?');
+  await composer.press('Enter');
+  await expect(messages).toHaveCount(4);
 });
 
 test('shows AI chats in the project and workspace grids and reopens them from the global grid', async ({ page }) => {

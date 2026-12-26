@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { conversationContextMenu } from '../conversation-context-menu';
 import {
   allFeaturesOn,
   FEATURE_AREAS,
+  featureOn,
   featureSettings,
   featureSettingsView,
   resetFeatureSettings,
 } from '../feature-areas';
+import { AIConversation, type AIConversationProps } from './ai-conversation';
+import { AIConversationToolbar } from './ai-conversation-toolbar';
 import { FeatureSettings } from './feature-settings';
 import { ProjectSidebar } from './project-sidebar';
 import { ProjectDashboardModes } from './project-strip-actions';
@@ -15,6 +19,7 @@ import { shownInspectorTab, TicketInspector } from './ticket-inspector';
 
 afterEach(() => {
   resetFeatureSettings();
+  conversationContextMenu.value = undefined;
 });
 
 const sidebar = () =>
@@ -110,6 +115,46 @@ describe('feature-area gating through the shipped components (HS2-3GJZGG)', () =
     expect(inspector()).toContain('data-confidence="80"');
     expect(String(SettingsNavigation({ selected: 'features' }))).toContain('data-item-id="commands"');
   });
+
+  // HS2-JFGS52: turning AI chat off hides its entry points only. A chat that is already open is work
+  // already running (docs/06-clients.md §6.12), so it keeps Save Conversation and the message menu's
+  // Copy and Download actions, enabled, in both presentations.
+  it.each(['dialog', 'embedded'] as const)(
+    'keeps an open %s AI chat able to save and download while AI chat is off (HS2-JFGS52)',
+    (presentation) => {
+      const props: AIConversationProps = {
+        open: true,
+        presentation,
+        tool: 'Codex',
+        selectionId: 'chat-a',
+        draft: '',
+        busy: false,
+        interruptible: false,
+        messages: [
+          { id: 'question', role: 'user', content: 'One', status: 'completed' },
+          { id: 'answer', role: 'assistant', content: 'Done.', status: 'completed' },
+        ],
+      };
+      const render = () => String(AIConversation(props)) + String(AIConversationToolbar(props));
+      const save = (markup: string) => markup.match(/<button[^>]*data-action="save-conversation"[^>]*>/)?.[0];
+      conversationContextMenu.value = { connectionId: 'chat-a', messageIds: ['answer'], x: 10, y: 10 };
+      for (const settings of [allFeaturesOn(), featureSettingsView({ 'ai-chat': false }), undefined]) {
+        featureSettings.value = settings;
+        const markup = render();
+        expect(save(markup), 'Save Conversation').toContain('aria-label="Save Conversation"');
+        expect(save(markup)).not.toContain('disabled');
+        expect(markup).toContain('Download Message…');
+        expect(markup).toContain('data-conversation-context-action="download"');
+        expect(markup).toContain('data-conversation-context-action="copy"');
+      }
+      // The default (never chosen) and the explicit choice both mean AI chat is off here.
+      expect(featureOn('ai-chat')).toBe(false);
+      // Off, then on again: the entry point returns and the open chat's controls never changed.
+      featureSettings.value = featureSettingsView({ 'ai-chat': true });
+      expect(sidebar()).toContain('data-feature="ai-chat"');
+      expect(save(render())).not.toContain('disabled');
+    },
+  );
 
   it('lists Features last in App Settings', () => {
     const navigation = String(SettingsNavigation({ selected: 'features' }));
