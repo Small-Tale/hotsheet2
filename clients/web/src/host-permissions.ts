@@ -19,8 +19,8 @@ export interface MachinePermissionNudge extends PermissionNudge {
   cursor: number;
 }
 
-// The two transports may overlap during upgrades and replay. Keep enough stamps to cover
-// either resend ring without dropping a distinct, out-of-order invalidation.
+// The exact permissions topic and the machine topic both carry an open owner's events. Keep enough
+// stamps to cover either resend ring without dropping a distinct, out-of-order invalidation.
 const RECENT_PERMISSION_CURSORS = 1_024;
 
 /** The checked fields every nudge carries, or undefined for a malformed frame. */
@@ -47,10 +47,7 @@ export function followHostPermissions(
   channel: RealtimeChannel,
   apply: (nudge: PermissionNudge) => void,
   resync: () => void,
-  /**
-   * HS2-5Z8HY5: every permission event of this host, which the caller routes to its owner or machine
-   * scope. Once the host advertises the topic, the legacy change stream's permission events are ignored.
-   */
+  /** HS2-5Z8HY5: every permission event of this host, which the caller routes to its owner or machine scope. */
   applyMachine?: (nudge: MachinePermissionNudge) => void,
 ) {
   const observed = new Set<number>();
@@ -58,7 +55,6 @@ export function followHostPermissions(
   const machineAvailable = () => channel.topicAvailable(HOST_MACHINE_PERMISSIONS_TOPIC) === true;
   const healthy = () => available() && (channel.status === 'open' || channel.status === 'polling');
   let supported = available();
-  let machineSupported = machineAvailable();
   function accept(cursor?: number) {
     if (cursor === undefined) return true;
     if (observed.has(cursor)) return false;
@@ -72,7 +68,6 @@ export function followHostPermissions(
 
   const unwatch = channel.onStatus(() => {
     supported ||= available();
-    machineSupported ||= machineAvailable();
     if (healthy()) resync();
   });
   const unfollow = channel.subscribe(HOST_PERMISSIONS_TOPIC, {
@@ -93,7 +88,6 @@ export function followHostPermissions(
       onEvent({ data }) {
         const nudge = parseNudge(data);
         if (!machineAvailable() || !nudge || !isRecord(data) || typeof data.store !== 'string') return;
-        machineSupported = true;
         applyMachine({ ...nudge, store: data.store });
       },
     });
@@ -101,9 +95,11 @@ export function followHostPermissions(
 
   return {
     isSupported: () => supported || available(),
-    /** HS2-5Z8HY5: the host channel carries every permission event, so the legacy stream's are ignored. */
-    machineSupported: () => applyMachine !== undefined && (machineSupported || machineAvailable()),
-    acceptLegacy: (nudge: PermissionNudge) => accept(nudge.cursor),
+    /**
+     * HS2-H7HB8S: whether the exact owner's machine-topic copy of a nudge is new, false when this
+     * owner's permissions topic (or an earlier copy) already applied the same change cursor.
+     */
+    acceptOwnerCopy: (nudge: PermissionNudge) => accept(nudge.cursor),
     stop() {
       unwatch();
       unfollow();

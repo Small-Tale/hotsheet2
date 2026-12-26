@@ -79,45 +79,39 @@ describe('HS2-3Z0TNH terminal control', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it('deduplicates mirrored and legacy invalidations in either order without crossing server generations', () => {
+  it('deduplicates resent invalidations without crossing server generations', () => {
     const { control, refresh, connections, emit } = fixture();
     control.sync([first, second, other]);
     expect(connections.map(({ apiPath }) => apiPath)).toEqual([first.apiPath, other.apiPath]);
-    expect(control.legacyNeedsRefresh(first, [question(20)])).toBe(true);
     emit(0, 20);
-    expect(refresh).toHaveBeenCalledExactlyOnceWith(second);
-    expect(control.legacyNeedsRefresh(second, [question(20)])).toBe(false);
-    expect(control.legacyNeedsRefresh(other, [question(20)])).toBe(true);
-    expect(control.legacyNeedsRefresh(first, [question(19), question(21), question(22)])).toBe(true);
+    expect(refresh.mock.calls.flat()).toEqual([first, second]);
     refresh.mockClear();
-    emit(0, 21);
-    expect(refresh).toHaveBeenCalledExactlyOnceWith(second);
-    emit(1, 21);
-    expect(refresh.mock.calls.flat()).toEqual([second, other]);
+    // A resent copy refreshes nothing; another server generation's same cursor is its own event.
+    emit(0, 20);
+    expect(refresh).not.toHaveBeenCalled();
+    emit(1, 20);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(other);
 
     const replacement = { ...first, terminalControlServerId: 'replacement' };
     control.sync([replacement]);
     expect(connections.map(({ apiPath }) => apiPath)).toEqual([first.apiPath, other.apiPath, first.apiPath]);
-    expect(control.legacyNeedsRefresh(replacement, [question(1)])).toBe(true);
     refresh.mockClear();
     emit(2, 2);
     expect(refresh).toHaveBeenCalledExactlyOnceWith(replacement);
   });
 
-  it("accepts the replacement server's lower cursor on channel reset and legacy reconnect", () => {
+  it('forgets applied stamps on a channel reset and retries an incompatible channel on reconnect', () => {
     const { control, refresh, connections, emit } = fixture();
     control.sync([first, second]);
     emit(0, 200);
     refresh.mockClear();
     control.streamReconnected(first);
-    expect(control.legacyNeedsRefresh(first, [question(1)])).toBe(true);
     expect(connections[0]?.retryIncompatible).toHaveBeenCalledOnce();
     defined(connections[0]).subscriber.onReset?.();
     expect(refresh.mock.calls.flat()).toEqual([first, second]);
     refresh.mockClear();
-    // An already queued event from before the reset can reach the legacy callback late.
-    expect(control.legacyNeedsRefresh(first, [question(201)])).toBe(true);
-    emit(0, 2);
+    // After the reset the same cursor is a new event again.
+    emit(0, 200);
     expect(refresh.mock.calls.flat()).toEqual([first, second]);
   });
 
@@ -140,8 +134,6 @@ describe('HS2-3Z0TNH terminal control', () => {
     ]);
     emit(1, 20);
     expect(refresh.mock.calls.flat()).toEqual([app, api]);
-    expect(control.legacyNeedsRefresh(api, [question(20)])).toBe(false);
-    expect(control.legacyNeedsRefresh(samePeerOtherApproval, [question(20)])).toBe(true);
 
     refresh.mockClear();
     control.sync([first, api, samePeerOtherApproval]);
@@ -160,7 +152,7 @@ describe('HS2-3Z0TNH terminal control', () => {
     expect(refresh).toHaveBeenCalledExactlyOnceWith(newRevision);
   });
 
-  it('HS2-C47C43 keys stamps by server run, so no legacy resync has to forget them', () => {
+  it("HS2-C47C43 keys stamps by server run, so a replacement server's reused cursor refreshes", () => {
     const { control, refresh, connections } = fixture();
     control.sync([first, second]);
     const emitRun = (cursor: number, epoch: string) =>
@@ -171,13 +163,13 @@ describe('HS2-3Z0TNH terminal control', () => {
       });
     emitRun(5, 'R1');
     expect(refresh.mock.calls.flat()).toEqual([first, second]);
-    // The legacy copy names the same run: one refresh only.
-    expect(control.legacyNeedsRefresh(first, [question(5)], 'R1')).toBe(false);
-    // A replacement server reuses cursor 5, on either transport, without any resync in between.
-    expect(control.legacyNeedsRefresh(first, [question(5)], 'R2')).toBe(true);
     refresh.mockClear();
+    // A resent copy names the same run: no second refresh.
+    emitRun(5, 'R1');
+    expect(refresh).not.toHaveBeenCalled();
+    // A replacement server reuses cursor 5 without any reset in between.
     emitRun(5, 'R2');
-    expect(refresh.mock.calls.flat()).toEqual([second]);
+    expect(refresh.mock.calls.flat()).toEqual([first, second]);
   });
 
   it('HS2-C47C43 hands a terminal rename to every member project, and nothing else', () => {
@@ -209,7 +201,7 @@ describe('HS2-3Z0TNH terminal control', () => {
     emit(1, { ...rename, cursor: 10 });
     expect(renamed).toHaveBeenCalledExactlyOnceWith(other, { epoch: 'R1', cursor: 10, id: 'term-1' });
     renamed.mockClear();
-    // An older server without the ring epoch, or a malformed rename, stays with the legacy stream.
+    // An older server without the ring epoch, or a malformed rename, is not applied.
     for (const bad of [
       { ...rename, epoch: undefined },
       { ...rename, message: 7 },
@@ -221,17 +213,10 @@ describe('HS2-3Z0TNH terminal control', () => {
     expect(renamed).not.toHaveBeenCalled();
   });
 
-  it('retains legacy reads for older and paired sessions and independent MCP presence', () => {
+  it('opens no channel for an older or unbound paired session', () => {
     const { control, refresh, connections } = fixture();
     control.sync([old, paired, first]);
     expect(connections.map(({ apiPath }) => apiPath)).toEqual([first.apiPath]);
-    expect(control.legacyNeedsRefresh(old, [question(8)])).toBe(true);
-    expect(control.legacyNeedsRefresh(paired, [question(8)])).toBe(true);
-    expect(control.legacyNeedsRefresh(first, [{ ...question(9), store: 'store-local' }])).toBe(true);
-    expect(control.legacyNeedsRefresh(first, [{ ...question(8), cursor: undefined }])).toBe(true);
-    expect(control.legacyNeedsRefresh(first, [question(8)])).toBe(true);
-    expect(control.legacyNeedsRefresh(first, [{ ...question(8), kind: 'mcp_presence' }])).toBe(true);
-    expect(control.legacyNeedsRefresh(first, [{ ...question(9), kind: 'terminal_renamed' }])).toBe(false);
     defined(connections[0]).subscriber.onReset?.();
     expect(refresh).toHaveBeenCalledExactlyOnceWith(first);
   });

@@ -151,14 +151,15 @@ describe('checkout permission events (HS2-5K3XFW)', () => {
       socket.receive({ type: 'event', topic: 'permissions', seq, data });
     };
 
-    expect(permissions.acceptLegacy(asked)).toBe(true);
+    // HS2-H7HB8S: the owner's machine-topic copy of a cursor this topic applied is dropped.
+    expect(permissions.acceptOwnerCopy(asked)).toBe(true);
     push(live, 1, asked);
     push(live, 2, resolved);
-    expect(permissions.acceptLegacy(resolved)).toBe(false);
+    expect(permissions.acceptOwnerCopy(resolved)).toBe(false);
     expect(applied).toEqual([resolved]);
     live.drop();
     await tick();
-    expect(permissions.acceptLegacy(rules)).toBe(true);
+    expect(permissions.acceptOwnerCopy(rules)).toBe(true);
     await witness.releaseDelay();
 
     const resumed = witness.socketAt(2);
@@ -700,13 +701,10 @@ describe('host conversation stream (HS2-5Z8HY5)', () => {
       (response) => applied.push(response),
       () => resets++,
     );
-    // Until the host channel is reached, the legacy stream keeps the conversation kinds.
-    expect(conversation.owns()).toBe(false);
     const first = witness.socketAt(0);
     first.open();
     expect(first.sent).toEqual([{ type: 'hello', protocol: 1, topics: ['store:*'], resume: null, seen: {} }]);
     first.receive(welcome());
-    expect(conversation.owns()).toBe(true);
     const push = (socket: FakeSocket, seq: number, data: unknown) => {
       socket.receive({ type: 'event', topic: 'store:S1', seq, data });
     };
@@ -718,8 +716,7 @@ describe('host conversation stream (HS2-5Z8HY5)', () => {
     push(first, 5, activity(14));
     first.drop();
     await tick();
-    // A dropped connection keeps the host channel in charge: the resend covers the gap.
-    expect(conversation.owns()).toBe(true);
+    // The resend covers the dropped connection's gap.
     await witness.releaseDelay();
 
     const resumed = witness.socketAt(1);
@@ -744,23 +741,6 @@ describe('host conversation stream (HS2-5Z8HY5)', () => {
     expect(resets).toBe(1);
     conversation.stop();
     expect(resumed.closed).toBe(true);
-  });
-
-  it('gives the conversation kinds back to the legacy stream on an incompatible server', async () => {
-    const witness = harness();
-    const conversation = followHostConversation(
-      witness.channel,
-      () => undefined,
-      () => undefined,
-    );
-    witness.socketAt(0).open();
-    witness.socketAt(0).receive(welcome());
-    expect(conversation.owns()).toBe(true);
-    witness.socketAt(0).receive({ type: 'incompatible', protocol: 2 });
-    await tick();
-    expect(witness.channel.status).toBe('incompatible');
-    expect(conversation.owns()).toBe(false);
-    conversation.stop();
   });
 
   it('accepts only well-formed conversation kinds', () => {
@@ -797,9 +777,8 @@ describe('machine-wide permission events (HS2-5Z8HY5)', () => {
     const socket = witness.socketAt(0);
     socket.open();
     expect(socket.sent[0]).toMatchObject({ topics: ['permissions', 'machine_permissions'] });
-    // An older host advertises only the exact topic: the legacy stream keeps routing.
+    // An older host advertises only the exact topic: a machine-topic frame is not applied.
     socket.receive({ ...welcome(), available_topics: ['permissions'] });
-    expect(permissions.machineSupported()).toBe(false);
     socket.receive({
       type: 'event',
       topic: 'machine_permissions',
@@ -814,7 +793,6 @@ describe('machine-wide permission events (HS2-5Z8HY5)', () => {
     const current = witness.socketAt(1);
     current.open();
     current.receive({ ...welcome(1), available_topics: ['permissions', 'machine_permissions'] });
-    expect(permissions.machineSupported()).toBe(true);
     const asked = { kind: 'permission_asked', id: '7', cursor: 20 };
     current.receive({ type: 'event', topic: 'permissions', seq: 2, data: asked });
     current.receive({
@@ -843,13 +821,13 @@ describe('machine-wide permission events (HS2-5Z8HY5)', () => {
       { kind: 'permission_resolved', id: '8', cursor: 21, store: 'alias', message: 'allow:once' },
     ]);
     // The exact owner's copy of the same change cursor is already taken.
-    expect(permissions.acceptLegacy({ ...asked, store: 'checkout:a' } as never)).toBe(false);
+    expect(permissions.acceptOwnerCopy(asked)).toBe(false);
     expect(resyncs).toBe(2);
     permissions.stop();
     expect(current.closed).toBe(true);
   });
 
-  it('never claims machine support without a machine handler', () => {
+  it('never subscribes to the machine topic without a machine handler', () => {
     const witness = harness();
     const permissions = followHostPermissions(
       witness.channel,
@@ -859,7 +837,6 @@ describe('machine-wide permission events (HS2-5Z8HY5)', () => {
     witness.socketAt(0).open();
     witness.socketAt(0).receive({ ...welcome(), available_topics: ['permissions', 'machine_permissions'] });
     expect(witness.socketAt(0).sent[0]).toMatchObject({ topics: ['permissions'] });
-    expect(permissions.machineSupported()).toBe(false);
     permissions.stop();
   });
 });

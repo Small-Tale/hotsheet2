@@ -8,7 +8,7 @@ import type { ProjectTabBarMode } from '../components/project-tab-bar';
 import { followHostLatestChanges } from '../host-channel-changes';
 import { followHostConversation } from '../host-conversation';
 import type { HostHealthResource, ProviderUsageResource } from '../host-health-resource';
-import { followHostPermissions, isPermissionChange } from '../host-permissions';
+import { followHostPermissions, type MachinePermissionNudge } from '../host-permissions';
 import type { Project } from '../interactions/types';
 import { isRecord } from '../json-value';
 import type { LiveStateStore } from '../live-state';
@@ -430,9 +430,8 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
   }
 
   /**
-   * Apply a batch's turn events and activity in order (HS2-SX3DDS rule 1). The host channel hands
-   * them over one event at a time (HS2-5Z8HY5); the legacy change stream only until the host
-   * channel is first reached, or while it speaks another protocol.
+   * Apply a batch's turn events and activity in order (HS2-SX3DDS rule 1). Only the host channel
+   * carries them, one event at a time (HS2-5Z8HY5); the change consumer never sees them (HS2-H7HB8S).
    */
   function applyConversation(current: Project, response: PollResponse) {
     const acceptedTurns = new Set(turnStreamEvents(response));
@@ -464,31 +463,24 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
   }
 
   /**
-   * The permission events `current`'s stream applies: machine-scope, ambiguous and unowned
-   * identities everywhere, and an exact open owner's only once, in that owner's stream.
+   * Whether `current` applies a machine-topic permission nudge (HS2-5Z8HY5): machine-scope,
+   * ambiguous and unowned identities apply everywhere; an exact open owner's applies only in that
+   * owner, once, unless its own permissions topic already applied the same change.
    */
-  function routedPermissionEvents(current: Project, events: readonly ChangeEvent[]): ChangeEvent[] {
+  function appliesMachinePermission(current: Project, nudge: MachinePermissionNudge): boolean {
     const machine = permissionMachineScope(current).id;
-    return events.filter((event) => {
-      if (!isPermissionChange(event.kind)) return false;
-      const nativeCheckout =
-        typeof event.store === 'string' && event.store.startsWith('checkout:')
-          ? event.store.slice('checkout:'.length)
-          : undefined;
-      if (!nativeCheckout) return true;
-      const owner = projects
-        .peek()
-        .find(
-          (target) =>
-            (parseRemoteProjectId(target.id)?.checkoutId ?? target.id) === nativeCheckout &&
-            permissionMachineScope(target).id === machine,
-        );
-      const host = owner && hostPermissionsByProject.get(owner.id);
-      if (!owner || !host?.isSupported()) return true;
-      // The owner's legacy feed remains available during a host disconnect. Only that feed or
-      // the scoped host channel should apply a stamped, exact-owner event.
-      return owner.id === current.id && host.acceptLegacy(event);
-    });
+    const nativeCheckout = nudge.store.startsWith('checkout:') ? nudge.store.slice('checkout:'.length) : undefined;
+    if (!nativeCheckout) return true;
+    const owner = projects
+      .peek()
+      .find(
+        (target) =>
+          (parseRemoteProjectId(target.id)?.checkoutId ?? target.id) === nativeCheckout &&
+          permissionMachineScope(target).id === machine,
+      );
+    const host = owner && hostPermissionsByProject.get(owner.id);
+    if (!owner || !host?.isSupported()) return true;
+    return owner.id === current.id && host.acceptOwnerCopy(nudge);
   }
 
   function syncProjectChangeStreams() {
@@ -624,13 +616,10 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void refreshHostPermissions();
               void refreshHostPermissionTerminals();
             },
-            // HS2-5Z8HY5: machine-scope, ambiguous and unowned identities, routed as the legacy
-            // stream's were; an exact open owner's copy is dropped by the shared cursor check.
+            // HS2-5Z8HY5: machine-scope, ambiguous and unowned identities; an exact open owner's
+            // copy is dropped by the shared cursor check.
             (nudge) => {
-              for (const event of routedPermissionEvents(current, [
-                { ...nudge, kind: nudge.kind as ChangeEvent['kind'], slug: '' },
-              ]))
-                applyHostPermission(event);
+              if (appliesMachinePermission(current, nudge)) applyHostPermission(nudge);
             },
           );
         if (hostPermissions) hostPermissionsByProject.set(current.id, hostPermissions);
@@ -722,16 +711,9 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             void projectHostHealth?.applyEvents(response.events);
             void projectProviderUsage?.applyEvents(response.events);
             for (const resource of hostResources) void resource?.applyEvents(response.events);
-            // HS2-5Z8HY5: the host channel owns permissions once it advertises every identity, and
-            // owns the conversation kinds; applying both transports would repeat or reorder them.
-            const permissions = hostPermissions?.machineSupported()
-              ? []
-              : routedPermissionEvents(current, response.events);
-            for (const event of permissions)
-              if (event.kind === 'permission_resolved') applyPermissionResolution(current, event);
-            if (!hostConversation?.owns()) applyConversation(current, response);
-            if (permissions.some((event) => event.kind === 'permission_asked' || event.kind === 'permission_resolved'))
-              await refreshPermissions(current.id);
+            // HS2-H7HB8S: permission, notification, conversation and terminal kinds never reach this
+            // consumer. The host channel's own topics and the terminal channel deliver them
+            // (`realtime/mirror.rs` route), and no tickets or host latest topic carries them.
             const advisoryInvalidations = new Set<string>();
             for (const event of response.events)
               if (event.kind === 'advisory_claim_changed' && event.store === current.id) {
@@ -740,9 +722,6 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
                 advisoryInvalidations.add(key);
                 await refreshAdvisoryClaim?.(current, event.id, event.slug);
               }
-            // A remembered answer was added or revoked, possibly by another client (HS2-KYK1S7).
-            if (permissions.some((event) => event.kind === 'permission_rules_changed'))
-              permissionRulesChanged(current.id);
             if (response.events.some((event) => event.kind === 'drive_updated')) await refreshDriveConnections(current);
             if (
               response.events.some(
@@ -752,24 +731,9 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             )
               await refreshCommands(current);
             if (response.events.some((event) => event.kind === 'views_updated')) await refreshCustomViews(current);
-            if (
-              !hostNotifications?.usingHost() &&
-              response.events.some(
-                (event) => event.kind === 'notification' || event.kind === 'notification_acknowledged',
-              )
-            )
-              await refreshClientNotifications?.(
-                current,
-                response.events.filter((event) => event.kind === 'notification').map((event) => event.id),
-              );
-            for (const event of response.events)
-              if (event.kind === 'terminal_renamed') applyTerminalRenamed(current, event.id, event.message);
-            // MCP presence and a visible permission ask independently prove a live hook, even
-            // when its terminal event arrived separately (HS2-SX3DDS, HS2-XYSXVT).
-            if (
-              terminalControl.legacyNeedsRefresh(current, response.events, response.epoch) ||
-              permissions.some((event) => event.kind === 'permission_asked')
-            )
+            // MCP presence, a host latest value, proves a live hook even when its terminal event
+            // arrived separately on the terminal channel (HS2-SX3DDS).
+            if (response.events.some((event) => event.kind === 'mcp_presence'))
               void refreshTerminalDashboard(true, current);
             if (containsRepositoryChange(response, current.id)) scheduleRepositoryRefresh(current);
             // The server's background sync pushed a ticket store past a size limit: reload the

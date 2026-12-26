@@ -1,4 +1,3 @@
-import type { ChangeEvent } from './api';
 import type { Project } from './interactions/types';
 import { isRecord } from './json-value';
 import type { RealtimeChannel } from './realtime-channel';
@@ -6,9 +5,8 @@ import { isRemoteProjectId } from './remote-projects/identity';
 
 // The native change ring mirrors these host-wide invalidations on the empty store topic.
 const terminalTopic = 'store:';
-// Match exact events across overlapping transports. Stamps name the change ring's epoch
-// (HS2-C47C43), so a replacement server's lower cursors never match an old instance's stamps and
-// no legacy resync has to forget them.
+// Match exact events a channel resends. Stamps name the change ring's epoch (HS2-C47C43), so a
+// replacement server's lower cursors never match an old instance's stamps.
 const recentEventsLimit = 1_024;
 const dashboardKinds = new Set([
   'terminal_exited',
@@ -79,7 +77,7 @@ export function createTerminalControl<T extends ControlProject>(
   refresh: (project: T) => void,
   /**
    * HS2-C47C43: a terminal was renamed. Called once per member project; the caller claims the
-   * position in that project's change ledger, which the legacy stream shares.
+   * position in that project's change ledger, which its other channels share.
    */
   renamed?: (project: T, change: TerminalRenamed) => void,
 ) {
@@ -98,7 +96,7 @@ export function createTerminalControl<T extends ControlProject>(
         if (typeof data.id !== 'string' || typeof cursor !== 'number' || !Number.isSafeInteger(cursor) || cursor <= 0)
           return;
         if (data.kind === 'terminal_renamed') {
-          // An older server names no epoch: its rename stays with the legacy stream.
+          // An older server names no epoch, so its rename has no ledger position and is not applied.
           if (typeof data.epoch !== 'string' || (data.message !== undefined && typeof data.message !== 'string'))
             return;
           const change: TerminalRenamed = {
@@ -168,25 +166,6 @@ export function createTerminalControl<T extends ControlProject>(
       const id = serverId(project);
       const server = id ? servers.get(id) : undefined;
       server?.connection?.channel.retryIncompatible();
-    },
-    /**
-     * Whether a page the project's change consumer applies needs a dashboard re-read, ignoring
-     * duplicate stamps. `epoch` is the page's change ring epoch.
-     */
-    legacyNeedsRefresh(project: T, events: readonly ChangeEvent[], epoch?: string): boolean {
-      const id = serverId(project);
-      const server = id ? servers.get(id) : undefined;
-      let needed = false;
-      for (const event of events) {
-        if (event.kind === 'mcp_presence') needed = true;
-        if (!dashboardKinds.has(event.kind)) continue;
-        if (!server?.projects.has(project.id) || event.store !== '' || event.cursor === undefined) {
-          needed = true;
-        } else if (acceptEvent(server.recentEvents, project.id, stamp(epoch, event.cursor, event.kind, event.id))) {
-          needed = true;
-        }
-      }
-      return needed;
     },
   };
 }

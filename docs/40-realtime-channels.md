@@ -166,7 +166,8 @@ arrival order converges. The rules below cover the consumers that are not plain 
    - Latest-value delivery would therefore lose transcript text, and two channels would reorder rows.
    - Their host-channel neighbours `live_state` and `mcp_presence` stay latest-value: `live_state` applies only a newer `epoch_ms` and revision.
    - The browser takes both kinds only from its project's host channel (HS2-5Z8HY5, "Host
-     conversation and machine permissions" below), never also from the legacy change stream.
+     conversation and machine permissions" below). The project's change consumer never sees them
+     (HS2-H7HB8S).
    - A failed turn's `done` carries its typed `provider_limit` (HS2-E0QB55). A client watching the
      first turn of a new default chat or Drive chat claims a `done` whose limit was
      `refused_before_execution` before it lands as a failure, and moves the turn to the next
@@ -178,14 +179,15 @@ arrival order converges. The rules below cover the consumers that are not plain 
    (`clients/web/src/pending-activities.ts`). A conversation drops a repeated activity id.
 3. **Host-to-terminal triggers stay with their kind.**
    - A `permission_asked` still refreshes the terminal dashboard (HS2-XYSXVT): a visible ask proves the session's hook is live.
-   - `mcp_presence` does the same. The host channel's consumer keeps these calls.
+   - `mcp_presence` does the same. The ask's call is in the host permissions follower; the
+     `mcp_presence` call, a host latest value, is in the project's change consumer.
    - Both are re-reads, so the order against `terminal_question` does not matter.
 4. **`permission_asked` and `permission_resolved` share a channel.** The inbox also discards a permission read that was in flight when a resolution landed.
 5. **Page-wide host resources take only this host's events.**
    - Standby settings, feature settings, browser grants and pairing requests each keep one cursor watermark for the page.
    - A remote tab's server numbers its events independently, so only local streams feed these resources.
    - Each channel numbers its own sequence. A consumer that keeps a watermark keys it by channel and server, never across them.
-   - These watermarks are the change ring's cursor, which the mirrored payload carries on either transport, and the payload names the ring's epoch (§40.9). A host channel `reset` re-reads them and so clears the watermark, as a legacy resync does (HS2-C47C43, §40.17).
+   - These watermarks are the change ring's cursor, which the mirrored payload carries on either transport, and the payload names the ring's epoch (§40.9). A host channel `reset` re-reads them and so clears the watermark, as a resync does (HS2-C47C43, §40.17).
 6. **Milestone kinds in one batch** run only the broadest handler on purpose. `milestones_changed`
    re-reads the registry under a superset of the conditions the registry-sync and risk handlers
    use.
@@ -204,28 +206,27 @@ channel. Each project's host socket carries all of them in one sequence, in the 
 order.
 
 - **Conversation.** The project follows `store:*` on the host channel. Each mirrored `turn_event`
-  or `activity` is applied alone, in channel order, through the same handler the legacy stream used.
+  or `activity` is applied alone, in channel order, through the project's conversation handler.
   A conversation still drops output that arrives after its turn's `done`.
   - _Replay guard._ The mirrored payload also names the change ring's `epoch` (the one the
     removed legacy stream reported). The turn replay guard therefore keys an event by the same server run,
     store and change cursor whichever transport or open project delivered it.
-  - _Switch._ The host channel takes over from its first `welcome` or poll reply. From then on the
-    legacy stream's copies of these kinds are ignored, so the two transports never interleave.
-  - _Fallback._ A host channel that was never reached, or a server that speaks another protocol,
-    leaves them on the legacy stream.
+  - _Only transport._ No other channel carries these kinds, so the client has no switch or
+    fallback for them (HS2-H7HB8S).
   - _Recovery._ A reconnect resumes from the channel cursor, so the server resends what was missed.
-    A `reset` re-reads the project's drive connections, the same reconcile a legacy overflow uses.
+    A `reset` re-reads the project's drive connections.
 - **Machine-wide permissions.** A verified checkout's host connection can follow the advertised
   must-deliver topic `machine_permissions`.
   - _Payload._ Every permission event, as `{kind, id, cursor, store, message?}`. `store` is the
     request's permission identity (a machine alias, an ambiguous alias or `checkout:<id>`); the
     `message` carries only a known decision.
-  - _Routing._ The browser routes nudges the way it routed legacy events. Machine-scope, ambiguous
+  - _Routing._ Machine-scope, ambiguous
     and unowned identities (a checkout that is not open here) go to this machine's scope
     (HS2-VA5MGY). An exact open owner's event applies once, in that owner's project, because the
-    owner's exact `permissions` nudge (§40.10) shares its change cursor.
-  - _Switch._ Once the host advertises the topic, the legacy stream's permission events are ignored.
-    A server that does not advertise it keeps the legacy routing.
+    owner's exact `permissions` nudge (§40.10) shares its change cursor
+    (`followHostPermissions().acceptOwnerCopy`).
+  - _Older host._ A server that does not advertise the topic delivers only the exact `permissions`
+    nudges; the client has no other source for machine-scope events (HS2-H7HB8S).
   - _Audience._ The scope matches the exact topic: a registered checkout, a remote session rechecked
     before delivery, and a certificate that may read. Unscoped, wildcard and unregistered followers
     get nothing.
@@ -254,9 +255,9 @@ route and refreshes its dashboard state. Closing the last project ends the subsc
 
 Terminal exit, halt, question, hook, AI connection, orchestration and feedback-primary changes
 use the existing scoped dashboard read. The native ring's shared event epoch and cursor coalesce
-duplicate invalidations across Terminal and legacy delivery, so a replacement server's lower cursors
+duplicate invalidations a Terminal channel resends, so a replacement server's lower cursors
 never match an older run's stamps (HS2-C47C43). A Terminal reset reconciles the state and discards
-the earlier stamps; an authenticated legacy reconnect only retries an incompatible Terminal channel.
+the earlier stamps; a project's tickets channel reconnect only retries an incompatible Terminal channel.
 Terminal renames arrive the same way (§40.17). The key follows the
 bridge's supervised server across process replacement. It carries no address or credential and
 confers no access.
@@ -935,6 +936,14 @@ that is gone:
      settings now gate only channel sharing (§40.20).
    - _Policy:_ `legacy-change-stream-policy.test.ts # HS2-S17XGB` fails when client source names a
      legacy route, the legacy mux endpoint or the switch.
+   - _Consumer branches (HS2-H7HB8S):_ the change consumer is fed only by the tickets channel, the
+     host latest-value topics and the ring replay, and none of them carries a permission,
+     notification, conversation or terminal kind (`parseTicketsChannelEvent`,
+     `HOST_LATEST_KINDS`, `realtime/mirror.rs` `route`). Its conversation fallback
+     (`followHostConversation().owns()`), consumer-side permission routing
+     (`machineSupported()`), notification fallback, `terminal_renamed` branch and
+     `terminalControl.legacyNeedsRefresh` were removed; only the `mcp_presence` dashboard refresh
+     stays. The resync-time inbox refresh for a host without the notifications topic stays.
 4. **Server (shipped, HS2-WFNQKA).** The server no longer answers `/ws/sync` or `/ws/poll`.
    - _Removed:_ both routes and their handlers (`ws_sync`, `poll_events` in
      `routes/store_scoped.rs`), the remote-visibility helpers only they used, the `/ws/poll` wait
