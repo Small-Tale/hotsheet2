@@ -1,5 +1,6 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 
+import { settingsSelectionModifier } from './engine-input';
 import { openDemoProject } from './mobile-project-fixture';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -122,7 +123,7 @@ test('HS2-6348BN selects devices, opens the selection menu from the keyboard and
   await expect(more).toBeEnabled();
   await row('Synthetic tablet').click({ modifiers: ['Shift'] });
   await expect(settings.locator('[data-settings-page="devices"][aria-pressed="true"]')).toHaveCount(3);
-  await row('Synthetic phone').click({ modifiers: ['ControlOrMeta'] });
+  await row('Synthetic phone').click({ modifiers: [await settingsSelectionModifier(page)] });
   await expect(row('Synthetic phone')).toHaveAttribute('aria-pressed', 'false');
   await settled(page);
   await capture('two-selected-wide');
@@ -148,7 +149,7 @@ test('HS2-6348BN selects devices, opens the selection menu from the keyboard and
   // Select the two devices again; the toolbar's "…" opens the same menu, and Revoke 2 Devices sends one
   // request per device.
   await row('Synthetic laptop').click();
-  await row('Synthetic tablet').click({ modifiers: ['ControlOrMeta'] });
+  await row('Synthetic tablet').click({ modifiers: [await settingsSelectionModifier(page)] });
   await more.click();
   await expect(several).toBeVisible();
   await settled(page);
