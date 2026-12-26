@@ -1,8 +1,3 @@
-.permission-rules-settings__answer {
-  min-width: 0;
-  --kui-layout-inline-margin: 0;
-}
-
 code.permission-rules-settings__command {
   padding: 0;
   background: transparent;
@@ -23,68 +18,35 @@ code.permission-rules-settings__command {
   }
 }
 
-.permission-rules-settings [data-selectable] .permission-rules-settings__answer {
-  --kui-list-item-selected-background: transparent;
-  --kui-list-item-selected-border: transparent;
-}
-
-.permission-rules-settings [data-action='select-permission-rule-row'] {
-  width: 100%;
-}
-
+/* HS2-KEMJYW: the row's ListItem is the selectable row and paints its own selection and focus; the
+   answer's badges and context ride in its description, and only the Expand action button sits below. */
 .permission-rules-settings__rule {
-  display: flex;
+  display: grid;
   min-width: 0;
-  align-items: center;
-  border-radius: remify(6px);
-}
-.permission-rules-settings__answer {
-  flex: 1;
 }
 .permission-rules-settings__details {
   display: grid;
   min-width: 0;
   gap: remify(4px);
-  padding: 0 remify(8px) remify(8px) remify(36px);
-  font-size: var(--wa-font-size-xs);
+  padding-block-start: remify(2px);
 }
 .permission-rules-settings__details code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
 }
-.permission-rules-settings__context {
-  color: var(--wa-color-neutral-on-quiet);
-  overflow-wrap: anywhere;
+.permission-rules-settings [data-permission-rule-expand] {
+  padding-inline-start: remify(36px);
 }
 
-.permission-rules-settings [data-permission-rule] {
-  min-width: 0;
-}
-
+/* A denied answer keeps its quiet danger tint through the row's public resting and hover tokens. */
 .permission-rules-settings [data-permission-rule-decision='deny'] {
-  background: var(--wa-color-danger-fill-quiet);
-}
-
-.permission-rules-settings [data-permission-rule-decision='deny']:hover:not([data-rule-disabled='true']) {
-  background: color-mix(in srgb, var(--wa-color-danger-fill-quiet) 70%, var(--wa-color-danger-fill-normal));
-}
-
-.permission-rules-settings [data-rule-selected='true'] {
-  background: var(--wa-color-brand-fill-quiet);
-  box-shadow: inset 0 0 0 1px var(--wa-color-brand-border-normal);
-}
-
-.permission-rules-settings [data-permission-rule-decision='deny'][data-rule-selected='true'] {
-  background: color-mix(in srgb, var(--wa-color-danger-fill-quiet) 65%, var(--wa-color-brand-fill-quiet));
-  box-shadow:
-    inset 0 0 0 1px var(--wa-color-brand-border-normal),
-    inset remify(3px) 0 0 var(--wa-color-danger-border-normal);
-}
-
-.permission-rules-settings [data-permission-rule]:focus-within {
-  outline: 2px solid var(--wa-color-brand-border-loud);
-  outline-offset: 1px;
+  --kui-list-item-background: var(--kui-color-danger-fill-quiet);
+  --kui-list-item-hover-background: color-mix(
+    in srgb,
+    var(--kui-color-danger-fill-quiet) 70%,
+    var(--kui-color-danger-fill-normal)
+  );
 }
 
 .permission-rules-settings__all {

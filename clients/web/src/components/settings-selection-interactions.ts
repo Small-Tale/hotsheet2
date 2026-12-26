@@ -165,9 +165,10 @@ export function wireSettingsSelection(root: HTMLElement, bindings: SettingsSelec
       return true;
     }),
   );
-  // The workspace toolbar's "…" and, at narrow widths, its overflow menu's entry (HS2-D66S3D).
+  // The workspace toolbar's "…" and, at narrow widths, its overflow menu's entry (HS2-D66S3D). A modal
+  // surface's own "…" names its page in `data-settings-selection-page` (HS2-KEMJYW).
   const openFromToolbar = (anchor: HTMLElement) => {
-    const page = bindings.currentPage();
+    const page = anchor.dataset.settingsSelectionPage ?? bindings.currentPage();
     if (page && bindings.selection(page).ids.length > 0) bindings.openMenu(page, menuTriggerAnchor(anchor));
   };
   lifetime.add(

@@ -8,19 +8,20 @@ import { List } from '@kerfjs/ui/list';
 import { ListHeader } from '@kerfjs/ui/list-header';
 import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
-import { PopupMenu, type PopupMenuEntry } from '@kerfjs/ui/popup-menu';
 import { Row } from '@kerfjs/ui/row';
 import { SegmentedControl } from '@kerfjs/ui/segmented-control';
 import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
-import { Clock3, Copy, Ellipsis, Pencil, Pin, RefreshCw, ShieldCheck, ShieldX, Trash2 } from 'lucide';
+import { Ellipsis, RefreshCw, ShieldCheck, ShieldX } from 'lucide';
 
+import type { ContextMenuPosition } from '../context-menu-position';
 import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
 } from '../interaction-attrs/notifications-and-links';
+import { SETTINGS_SELECTION_ACTIONS } from '../interaction-attrs/settings-selection';
 import {
   type PermissionProject,
   type PermissionRule,
@@ -28,6 +29,12 @@ import {
   permissionRuleKey,
 } from '../permission-notifications';
 import type { LegacyPermissionPreview } from '../server-response-parsers';
+import {
+  PERMISSION_RULES_DIALOG_PAGE,
+  PermissionRulesMenu,
+  permissionRulesPage,
+  type PermissionRulesSurface,
+} from './permission-rules-menu';
 
 export type PermissionRuleMatchKind = 'exact' | 'template' | 'regex';
 export interface PermissionRuleEditorState {
@@ -47,16 +54,22 @@ export interface PermissionRulesSettingsProps {
     visibleCount: number;
     lifetime?: PermissionRuleLifetimeFilter;
     decision?: PermissionRuleDecisionFilter;
+    /** The selected answers' keys, from the shared settings selection (HS2-KEMJYW). */
     selected?: readonly string[];
     expandedActions?: readonly string[];
     busy?: boolean;
     confirmingDelete?: boolean;
+    /** The open selection menu's anchor; absent while it is closed. */
+    menu?: ContextMenuPosition;
   };
   preview?: {
+    /** The selected answers' keys, from the shared settings selection (HS2-KEMJYW). */
     selected?: readonly string[];
     expandedActions?: readonly string[];
     busy?: boolean;
     confirmingDelete?: boolean;
+    /** The open selection menu's anchor; absent while it is closed. */
+    menu?: ContextMenuPosition;
   };
   /** Rule keys whose revoke request is in flight. */
   revoking?: readonly string[];
@@ -151,7 +164,10 @@ function matchLabel(rule: PermissionRule) {
  * Settings → Permissions: every answer Hot Sheet remembers for this project (HS2-JNHAYB) — "Allow for
  * this chat" rules, session rules, and durable "Always Allow" rules — each revocable. Chat rules
  * outrank project rules for their chat; revoking one makes the next identical request ask again (or
- * fall back to the project rule).
+ * fall back to the project rule). Rows are the shared selectable settings rows (HS2-JK2XD0, HS2-KEMJYW):
+ * click, Cmd/Ctrl-click and Shift-click select, double-click edits the match, and right-click, Shift+F10
+ * or the menu key open the selection menu, as do the workspace toolbar's "…" for the recent answers and
+ * the all-answers dialog's own "…".
  */
 export function PermissionRulesSettings({
   rules,
@@ -177,41 +193,14 @@ export function PermissionRulesSettings({
     previewSelected = new Set(preview?.selected ?? []),
     selectedCount = rules.filter((rule) => dialogSelected.has(permissionRuleKey(rule))).length,
     previewSelectedCount = rules.filter((rule) => previewSelected.has(permissionRuleKey(rule))).length;
-  function rowActions(rule: PermissionRule, key: string, surface: 'preview' | 'dialog'): PopupMenuEntry[] {
-    const attributes = { 'data-rule-key': key, 'data-permission-selection-surface': surface };
-    return [
-      {
-        label: 'Copy Exact Action',
-        action: NOTIFICATIONS_AND_LINKS_ACTIONS.copyPermissionRuleAction.value,
-        icon: <LucideIcon icon={Copy} name="copy" />,
-        disabled: !rule.exact_action,
-        attributes,
-      },
-      {
-        label: 'Edit Match',
-        action: NOTIFICATIONS_AND_LINKS_ACTIONS.openPermissionRuleEditor.value,
-        icon: <LucideIcon icon={Pencil} name="pencil" />,
-        // HS2-XHQ1EH: an orchestrator rule matches its key exactly; it is kept or deleted.
-        disabled: !rule.exact_action || Boolean(rule.orchestrator),
-        attributes,
-      },
-      { kind: 'divider' },
-      {
-        label: 'Delete Selected',
-        action: NOTIFICATIONS_AND_LINKS_ACTIONS.requestDeleteSelectedPermissionRules.value,
-        icon: <LucideIcon icon={Trash2} name="trash-2" />,
-        tone: 'danger',
-        attributes,
-      },
-    ];
-  }
-  function ruleRows(items: readonly PermissionRule[], surface: 'preview' | 'dialog') {
+  function ruleRows(items: readonly PermissionRule[], surface: PermissionRulesSurface) {
     return items.map((rule) => {
       const key = permissionRuleKey(rule),
         allowed = rule.decision === 'allow',
         label = ruleLabel(rule, owner),
         selected = surface === 'dialog' ? dialogSelected.has(key) : previewSelected.has(key),
         busy = surface === 'dialog' ? dialog?.busy : preview?.busy,
+        disabled = Boolean(busy) || revoking.includes(key),
         expanded = (surface === 'dialog' ? dialog?.expandedActions : preview?.expandedActions)?.includes(key) ?? false;
       return (
         <div
@@ -219,171 +208,101 @@ export function PermissionRulesSettings({
           data-permission-rule={key}
           data-permission-rule-scope={rule.scope}
           data-permission-rule-decision={rule.decision}
-          data-rule-selected={selected ? 'true' : undefined}
-          data-rule-disabled={busy || revoking.includes(key) ? 'true' : undefined}
-          data-selectable=""
           data-permission-selection-surface={surface}
         >
-          <div class="permission-rules-settings__answer">
-            <ListItem
-              action={NOTIFICATIONS_AND_LINKS_ACTIONS.selectPermissionRuleRow.value}
-              rootAttributes={{ 'data-rule-key': key }}
-              density="compact"
-              icon={<LucideIcon icon={allowed ? ShieldCheck : ShieldX} name={allowed ? 'shield-check' : 'shield-x'} />}
-              multiline
-              label={
-                // HS2-7NGC69: an orchestrator rule's action is a sentence, set in body type;
-                // commands and file actions keep code type.
-                rule.orchestrator ? (
-                  // HS2-AY0XPM: one bounded sentence, shown in full; nothing to expand.
-                  <Text variant="span" wrap="anywhere" data-exact-action>
-                    {rule.exact_action ?? 'Action unavailable — revoke and review again'}
-                  </Text>
-                ) : (
-                  <Text
-                    variant="span"
-                    font="monospace"
-                    border="none"
-                    wrap="anywhere"
-                    maxLines={expanded ? undefined : 2}
-                    data-exact-action
-                  >
-                    <code class="permission-rules-settings__command">
-                      {rule.exact_action ?? 'Action unavailable — revoke and review again'}
-                    </code>
-                  </Text>
-                )
-              }
-              description={allowed ? undefined : 'Denied'}
-              title={label}
-              pressed={selected}
-              disabled={busy || revoking.includes(key)}
-              accessibleLabel={`Select ${label}${allowed ? '; allowed' : ''}`}
-            />
-            <div class="permission-rules-settings__details">
-              <Row wrap gap="xs" vAlign="middle" rootAttributes={{ 'data-permission-rule-badges': '' }}>
-                <Badge size="compact" maxWidth={pct(100)} ariaHidden rootAttributes={{ 'data-rule-tool-badge': '' }}>
-                  {rule.tool}
-                </Badge>
-                <Badge
-                  size="compact"
-                  maxWidth={pct(100)}
-                  ariaHidden
-                  rootAttributes={{ 'data-rule-lifetime-badge': '' }}
+          {/* HS2-KEMJYW: the row is the shared selectable settings row, so Kerf paints its selection. */}
+          <ListItem
+            action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+            itemId={key}
+            rootAttributes={{
+              'data-rule-key': key,
+              ...NOTIFICATIONS_AND_LINKS_TARGETS.permissionRuleRow.attrs,
+              // A busy row leaves the selectable rows until its change settles.
+              'data-settings-selectable': disabled ? undefined : 'true',
+              'data-settings-page': permissionRulesPage(surface),
+              'data-settings-item-id': key,
+            }}
+            density="compact"
+            icon={<LucideIcon icon={allowed ? ShieldCheck : ShieldX} name={allowed ? 'shield-check' : 'shield-x'} />}
+            multiline
+            label={
+              // HS2-7NGC69: an orchestrator rule's action is a sentence, set in body type;
+              // commands and file actions keep code type.
+              rule.orchestrator ? (
+                // HS2-AY0XPM: one bounded sentence, shown in full; nothing to expand.
+                <Text variant="span" wrap="anywhere" data-exact-action>
+                  {rule.exact_action ?? 'Action unavailable — revoke and review again'}
+                </Text>
+              ) : (
+                <Text
+                  variant="span"
+                  font="monospace"
+                  border="none"
+                  wrap="anywhere"
+                  maxLines={expanded ? undefined : 2}
+                  data-exact-action
                 >
-                  {SCOPE_LABELS[rule.scope]}
-                </Badge>
-              </Row>
-
-              <span class="permission-rules-settings__context">{`Applies to: ${reachLabel(rule)}`}</span>
-              <span class="permission-rules-settings__context">{ruleOwner(rule, owner)}</span>
-              {matchLabel(rule) && <span class="permission-rules-settings__context">{matchLabel(rule)}</span>}
-              {rule.exact_action && !rule.orchestrator && rule.match_type !== 'tool' && (
-                <Row gap="xs">
-                  <Button
-                    emphasis="plain"
+                  <code class="permission-rules-settings__command">
+                    {rule.exact_action ?? 'Action unavailable — revoke and review again'}
+                  </code>
+                </Text>
+              )
+            }
+            description={
+              <span class="permission-rules-settings__details">
+                {!allowed && <span>Denied</span>}
+                <Row wrap gap="xs" vAlign="middle" rootAttributes={{ 'data-permission-rule-badges': '' }}>
+                  <Badge size="compact" maxWidth={pct(100)} ariaHidden rootAttributes={{ 'data-rule-tool-badge': '' }}>
+                    {rule.tool}
+                  </Badge>
+                  <Badge
                     size="compact"
-                    action={NOTIFICATIONS_AND_LINKS_ACTIONS.togglePermissionRuleAction.value}
-                    rootAttributes={{ 'data-rule-key': key }}
-                    pressed={expanded}
-                    disabled={busy || revoking.includes(key)}
+                    maxWidth={pct(100)}
+                    ariaHidden
+                    rootAttributes={{ 'data-rule-lifetime-badge': '' }}
                   >
-                    {expanded ? 'Collapse action' : 'Expand action'}
-                  </Button>
+                    {SCOPE_LABELS[rule.scope]}
+                  </Badge>
                 </Row>
-              )}
-              {rule.pattern && <code data-permission-pattern>{rule.pattern.expression}</code>}
-            </div>
-          </div>
-          <PopupMenu
-            context
-            label={`Actions for ${rule.tool}`}
-            rootAttributes={{ 'data-permission-rule-menu': '', 'data-permission-selection-surface': surface }}
-            items={rowActions(rule, key, surface)}
+                <span>{`Applies to: ${reachLabel(rule)}`}</span>
+                <span>{ruleOwner(rule, owner)}</span>
+                {matchLabel(rule) && <span>{matchLabel(rule)}</span>}
+                {rule.pattern && <code data-permission-pattern>{rule.pattern.expression}</code>}
+              </span>
+            }
+            title={label}
+            pressed={selected}
+            disabled={disabled}
+            accessibleLabel={`Select ${label}${allowed ? '; allowed' : ''}`}
           />
+          {rule.exact_action && !rule.orchestrator && rule.match_type !== 'tool' && (
+            <Row gap="xs" rootAttributes={{ 'data-permission-rule-expand': '' }}>
+              <Button
+                emphasis="plain"
+                size="compact"
+                action={NOTIFICATIONS_AND_LINKS_ACTIONS.togglePermissionRuleAction.value}
+                rootAttributes={{ 'data-rule-key': key }}
+                pressed={expanded}
+                disabled={disabled}
+              >
+                {expanded ? 'Collapse action' : 'Expand action'}
+              </Button>
+            </Row>
+          )}
         </div>
       );
     });
   }
-  function selectedActions(surface: 'preview' | 'dialog', count: number, busy = false) {
-    const selected = surface === 'preview' ? previewSelected : dialogSelected;
-    const selectedRules = ordered.filter((rule) => selected.has(permissionRuleKey(rule)));
-    const copyable = selectedRules.some((rule) => rule.exact_action);
-    const [onlyRule] = selectedRules;
-    const singleKey =
-      selectedRules.length === 1 && onlyRule?.exact_action && !onlyRule.orchestrator
-        ? permissionRuleKey(onlyRule)
-        : undefined;
-    // HS2-XHQ1EH: an orchestrator rule's answer and lifetime are fixed; it can only be deleted.
-    const changeable = !selectedRules.some((rule) => rule.orchestrator);
-    const attributes = { 'data-permission-selection-surface': surface };
-    const items: PopupMenuEntry[] = [
-      {
-        label: 'Copy Selected Actions',
-        action: NOTIFICATIONS_AND_LINKS_ACTIONS.copySelectedPermissionRuleActions.value,
-        icon: <LucideIcon icon={Copy} name="copy" />,
-        disabled: !copyable,
-        attributes,
-      },
-      {
-        label: 'Edit Match',
-        action: NOTIFICATIONS_AND_LINKS_ACTIONS.openPermissionRuleEditor.value,
-        icon: <LucideIcon icon={Pencil} name="pencil" />,
-        disabled: !singleKey,
-        attributes: { ...attributes, 'data-rule-key': singleKey ?? '' },
-      },
-      { kind: 'divider' },
-      {
-        label: 'Allow Selected',
-        action: NOTIFICATIONS_AND_LINKS_ACTIONS.editSelectedPermissionRules.value,
-        icon: <LucideIcon icon={ShieldCheck} name="shield-check" />,
-        disabled: !changeable,
-        attributes: { ...attributes, 'data-decision': 'allow' },
-      },
-      {
-        label: 'Deny Selected',
-        action: NOTIFICATIONS_AND_LINKS_ACTIONS.editSelectedPermissionRules.value,
-        icon: <LucideIcon icon={ShieldX} name="shield-x" />,
-        disabled: !changeable,
-        attributes: { ...attributes, 'data-decision': 'deny' },
-      },
-      { kind: 'divider' },
-      {
-        label: 'Remember Until Hot Sheet Restarts',
-        action: NOTIFICATIONS_AND_LINKS_ACTIONS.changeSelectedPermissionRuleScope.value,
-        icon: <LucideIcon icon={Clock3} name="clock-3" />,
-        disabled: !changeable,
-        attributes: { ...attributes, 'data-scope': 'session' },
-      },
-      {
-        label: 'Set Selected to Persistent',
-        action: NOTIFICATIONS_AND_LINKS_ACTIONS.changeSelectedPermissionRuleScope.value,
-        icon: <LucideIcon icon={Pin} name="pin" />,
-        disabled: !changeable,
-        attributes: { ...attributes, 'data-scope': 'always' },
-      },
-      { kind: 'divider' },
-      {
-        label: 'Delete Selected',
-        action: NOTIFICATIONS_AND_LINKS_ACTIONS.requestDeleteSelectedPermissionRules.value,
-        tone: 'danger',
-        icon: <LucideIcon icon={Trash2} name="trash-2" />,
-        attributes,
-      },
-    ];
-    return (
-      <ToolbarControlGroup single>
-        <PopupMenu
-          label="Selected Answer Actions"
-          icon={<LucideIcon icon={Ellipsis} name="ellipsis" />}
-          caret={false}
-          placement="bottom-end"
-          disabled={count === 0 || busy}
-          rootAttributes={{ 'data-permission-bulk-menu': '', 'data-permission-selection-surface': surface }}
-          items={items}
-        />
-      </ToolbarControlGroup>
-    );
+  /** The selection menu of a surface, while it is open there (HS2-KEMJYW). */
+  function selectionMenu(surface: PermissionRulesSurface) {
+    const state = surface === 'preview' ? preview : dialog,
+      selected = surface === 'preview' ? previewSelected : dialogSelected,
+      selectedRules = ordered.filter((rule) => selected.has(permissionRuleKey(rule)));
+    // The menu stays while a bulk change runs (its verbs refuse then), so the shell's own close of the
+    // chosen menu clears its state instead of the menu returning when the change settles.
+    return state?.menu && selectedRules.length > 0 ? (
+      <PermissionRulesMenu x={state.menu.x} y={state.menu.y} selected={selectedRules} surface={surface} />
+    ) : null;
   }
   /** The status line, with a list-only Retry after a failed refresh; it never resends a change (HS2-9YVX6Q). */
   function status(text: string, busy = false) {
@@ -434,22 +353,6 @@ export function PermissionRulesSettings({
           />
         ) : (
           <>
-            <Row gap="xs" hAlign="right" vAlign="middle" wrap>
-              {previewSelectedCount > 0 && (
-                <Text tone="quiet" size="compact">{`${previewSelectedCount} selected`}</Text>
-              )}
-              {previewSelectedCount > 0 && (
-                <Button
-                  emphasis="plain"
-                  action={NOTIFICATIONS_AND_LINKS_ACTIONS.clearPermissionRuleSelection.value}
-                  rootAttributes={{ 'data-permission-selection-surface': 'preview' }}
-                  disabled={preview?.busy}
-                >
-                  Clear
-                </Button>
-              )}
-              {selectedActions('preview', previewSelectedCount, preview?.busy)}
-            </Row>
             {preview?.confirmingDelete && previewSelectedCount > 0 && (
               <Row
                 gap="xs"
@@ -566,6 +469,22 @@ export function PermissionRulesSettings({
             label="Remembered answers"
             preferredWidth={remify(640)}
             viewportGutter={remify(16)}
+            // The dialog is modal, so its header's own "…" opens the selection menu the workspace
+            // toolbar's would (HS2-KEMJYW).
+            headerActions={
+              <ToolbarControlGroup single>
+                <button
+                  type="button"
+                  disabled={selectedCount === 0 || dialog?.busy}
+                  {...SETTINGS_SELECTION_ACTIONS.openSettingsSelectionActions.attrs}
+                  data-settings-selection-page={PERMISSION_RULES_DIALOG_PAGE}
+                  aria-label="More Actions for Selected Answers"
+                  title="More actions for selected answers"
+                >
+                  <LucideIcon icon={Ellipsis} name="ellipsis" />
+                </button>
+              </ToolbarControlGroup>
+            }
             rootAttributes={{
               'data-key': 'permission-rules-dialog',
               ...NOTIFICATIONS_AND_LINKS_TARGETS.permissionRulesDialog.attrs,
@@ -623,9 +542,9 @@ export function PermissionRulesSettings({
                   disabled={dialog?.busy}
                 />
               </div>
-              <Row gap="xs" hAlign="right" vAlign="middle" wrap>
-                {selectedCount > 0 && <Text tone="quiet" size="compact">{`${selectedCount} selected`}</Text>}
-                {selectedCount > 0 && (
+              {selectedCount > 0 && (
+                <Row gap="xs" hAlign="right" vAlign="middle" wrap>
+                  <Text tone="quiet" size="compact">{`${selectedCount} selected`}</Text>
                   <Button
                     emphasis="plain"
                     action={NOTIFICATIONS_AND_LINKS_ACTIONS.clearPermissionRuleSelection.value}
@@ -634,9 +553,8 @@ export function PermissionRulesSettings({
                   >
                     Clear
                   </Button>
-                )}
-                {selectedActions('dialog', selectedCount, dialog?.busy)}
-              </Row>
+                </Row>
+              )}
               {dialog?.confirmingDelete && selectedCount > 0 && (
                 <Row
                   gap="xs"
@@ -680,9 +598,11 @@ export function PermissionRulesSettings({
                 />
               )}
             </List>
+            {selectionMenu('dialog')}
           </DialogSurface>
         </div>
       )}
+      {selectionMenu('preview')}
       {editor && editingRule && (
         <div data-key="permission-rule-editor">
           <DialogSurface

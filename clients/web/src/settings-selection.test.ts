@@ -33,6 +33,15 @@ describe('settings selection (HS2-BR75V8)', () => {
     expect(selection).toEqual({ ids: ['a', 'b'], anchor: 'b' });
   });
 
+  it('keeps ids a filter hides through a toggle, but not through a plain click or Shift range (HS2-KEMJYW)', () => {
+    const shown = ['b', 'c', 'd'],
+      across = { ids: ['a', 'b', 'e'], anchor: 'b' };
+    expect(selectSettingsItem(across, shown, 'c', cmd, true)).toEqual({ ids: ['b', 'c', 'a', 'e'], anchor: 'c' });
+    expect(selectSettingsItem(across, shown, 'b', cmd, true)).toEqual({ ids: ['a', 'e'], anchor: 'b' });
+    expect(selectSettingsItem(across, shown, 'c', plain, true)).toEqual({ ids: ['c'], anchor: 'c' });
+    expect(selectSettingsItem(across, shown, 'd', shift, true)).toEqual({ ids: ['b', 'c', 'd'], anchor: 'b' });
+  });
+
   it('ignores a target the page does not list', () => {
     const selection = { ids: ['a'], anchor: 'a' };
     expect(selectSettingsItem(selection, items, 'gone', plain, true)).toBe(selection);

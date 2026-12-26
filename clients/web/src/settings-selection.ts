@@ -16,6 +16,7 @@ export const EMPTY_SETTINGS_SELECTION: SettingsSelection = { ids: [] };
  * Apply one click or key activation to a selection, the conventional desktop list model through Kerf's
  * `applySelection`: plain replaces, Cmd (Apple) or Ctrl toggles, Shift selects the range from the anchor.
  * `items` are the selectable ids in display order; a target outside them leaves the selection alone.
+ * A toggle keeps selected ids outside `items` (rows a filter hides) after the shown ones.
  */
 export function selectSettingsItem(
   selection: SettingsSelection,
@@ -25,14 +26,12 @@ export function selectSettingsItem(
   apple?: boolean,
 ): SettingsSelection {
   if (!items.includes(target)) return selection;
-  const next = applySelection({
-    items,
-    selected: selection.ids,
-    anchor: selection.anchor,
-    target,
-    gesture: selectionGesture(modifiers, apple),
-  });
-  return { ids: next.selected, anchor: next.anchor };
+  const gesture = selectionGesture(modifiers, apple),
+    next = applySelection({ items, selected: selection.ids, anchor: selection.anchor, target, gesture });
+  // HS2-KEMJYW: a list that filters its rows (Remembered answers) keeps selected ids it does not show
+  // through a Cmd/Ctrl toggle, as "keeps the rest" means; a plain click or Shift range still replaces.
+  const hidden = gesture === 'toggle' ? selection.ids.filter((id) => !items.includes(id)) : [];
+  return { ids: [...next.selected, ...hidden], anchor: next.anchor };
 }
 
 /**

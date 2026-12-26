@@ -64,6 +64,8 @@ export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>
   milestones: 'Milestone',
   // HS2-0HST1D: Settings › Orchestration's Templates.
   orchestration: 'Templates',
+  // HS2-KEMJYW: the Permissions page's recent remembered answers.
+  permissions: 'Answers',
 };
 
 /**

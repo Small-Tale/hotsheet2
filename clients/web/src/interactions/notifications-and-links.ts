@@ -1,4 +1,3 @@
-import { openPopupMenuAt } from '@kerfjs/ui/popup-menu';
 import { delegate, delegateCapture, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
@@ -32,7 +31,6 @@ import {
   NOTIFICATIONS_AND_LINKS_TARGETS,
 } from '../interaction-attrs/notifications-and-links';
 import { errorText } from '../json-value';
-import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import {
   parsePermissionAutomation,
   type PermissionAutomation,
@@ -102,12 +100,6 @@ export interface NotificationAndLinkInteractionsDependencies {
   readonly filterPermissionRules: (projectId: string, filters: Partial<PermissionRuleFilters>) => void;
   readonly loadMorePermissionRules: (projectId: string) => void;
   readonly togglePermissionRuleAction: (projectId: string, key: string, surface?: 'preview' | 'dialog') => void;
-  readonly selectPermissionRuleRow: (
-    projectId: string,
-    key: string,
-    modifiers: { toggle: boolean; range: boolean },
-    surface?: 'preview' | 'dialog',
-  ) => void;
   readonly selectVisiblePermissionRules: (projectId: string, surface?: 'preview' | 'dialog') => void;
   readonly permissionRuleActionsToCopy: (projectId: string, surface: 'preview' | 'dialog', key?: string) => string;
   readonly clearPermissionRuleSelection: (projectId: string, surface?: 'preview' | 'dialog') => void;
@@ -190,7 +182,6 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
     searchPermissionRules,
     filterPermissionRules,
     loadMorePermissionRules,
-    selectPermissionRuleRow,
     togglePermissionRuleAction,
     selectVisiblePermissionRules,
     permissionRuleActionsToCopy,
@@ -571,24 +562,6 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
     delegate(
       document.body,
       'click',
-      NOTIFICATIONS_AND_LINKS_ACTIONS.copyPermissionRuleAction.selector,
-      (_event, target) => {
-        const action = permissionRuleActionsToCopy(
-          selectedProjectId.value,
-          permissionSelectionSurface(target),
-          data(target).ruleKey,
-        );
-        if (action)
-          void navigator.clipboard.writeText(action).catch(() => {
-            error.value = 'Could not copy the action.';
-          });
-      },
-    ),
-  );
-  lifetime.add(
-    delegate(
-      document.body,
-      'click',
       NOTIFICATIONS_AND_LINKS_ACTIONS.copySelectedPermissionRuleActions.selector,
       (_event, target) => {
         const actions = permissionRuleActionsToCopy(selectedProjectId.value, permissionSelectionSurface(target));
@@ -600,68 +573,10 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
     ),
   );
   lifetime.add(
-    delegate(document.body, 'contextmenu', '[data-permission-rule]', (event, target) => {
-      if (target.getAttribute('data-rule-disabled') === 'true') return;
-      const key = target.getAttribute('data-permission-rule');
-      if (!key) return;
-      event.preventDefault();
-      const pointer = event as MouseEvent;
-      if (target.getAttribute('data-rule-selected') !== 'true')
-        selectPermissionRuleRow(
-          selectedProjectId.value,
-          key,
-          { toggle: false, range: false },
-          permissionSelectionSurface(target),
-        );
-      const { clientX, clientY } = pointer;
-      queueMicrotask(() => {
-        const row = [...document.querySelectorAll<HTMLElement>('[data-permission-rule]')].find(
-          (item) =>
-            item.getAttribute('data-permission-rule') === key &&
-            permissionSelectionSurface(item) === permissionSelectionSurface(target),
-        );
-        const menu = row?.querySelector<HTMLElement>('[data-permission-rule-menu]');
-        if (menu) openPopupMenuAt(menu, clientX, clientY);
-      });
-    }),
-  );
-  // HS2-XT3BA1: Shift+F10 or the context-menu key through the shared helper (one echo guard, one text-field rule).
-  lifetime.add(
-    wireKeyboardContextMenu(
-      document.body,
-      '[data-permission-rule] [data-action="select-permission-rule-row"]',
-      (target) => {
-        const menu = target
-          .closest('[data-permission-rule]')
-          ?.querySelector<HTMLElement>('[data-permission-rule-menu]');
-        if (!menu) return false;
-        const row = target.closest<HTMLElement>('[data-permission-rule]');
-        const key = row?.getAttribute('data-permission-rule');
-        if (key && row && row.getAttribute('data-rule-selected') !== 'true')
-          selectPermissionRuleRow(
-            selectedProjectId.value,
-            key,
-            { toggle: false, range: false },
-            permissionSelectionSurface(row),
-          );
-        const rect = target.getBoundingClientRect();
-        const surface = permissionSelectionSurface(row ?? target);
-        queueMicrotask(() => {
-          const current = [...document.querySelectorAll<HTMLElement>('[data-permission-rule]')].find(
-            (item) => item.getAttribute('data-permission-rule') === key && permissionSelectionSurface(item) === surface,
-          );
-          const currentMenu = current?.querySelector<HTMLElement>('[data-permission-rule-menu]');
-          if (currentMenu) openPopupMenuAt(currentMenu, rect.left + 20, rect.top + 20);
-        });
-        return true;
-      },
-    ),
-  );
-  lifetime.add(
     delegate(
       document.body,
       'dblclick',
-      NOTIFICATIONS_AND_LINKS_ACTIONS.selectPermissionRuleRow.selector,
+      NOTIFICATIONS_AND_LINKS_TARGETS.permissionRuleRow.selector,
       (_event, target) => {
         const key = data(target).ruleKey;
         if (!key) return;
@@ -762,28 +677,6 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
       (_event, target) => {
         const key = data(target).ruleKey;
         if (key) togglePermissionRuleAction(selectedProjectId.value, key, permissionSelectionSurface(target));
-      },
-    ),
-  );
-  lifetime.add(
-    delegate(
-      document.body,
-      'click',
-      NOTIFICATIONS_AND_LINKS_ACTIONS.selectPermissionRuleRow.selector,
-      (event, target) => {
-        const key = data(target).ruleKey;
-        if (key) {
-          const pointer = event as MouseEvent;
-          selectPermissionRuleRow(
-            selectedProjectId.value,
-            key,
-            {
-              toggle: pointer.metaKey || pointer.ctrlKey,
-              range: pointer.shiftKey,
-            },
-            permissionSelectionSurface(target),
-          );
-        }
       },
     ),
   );

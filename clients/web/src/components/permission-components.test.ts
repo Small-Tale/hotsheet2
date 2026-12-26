@@ -457,7 +457,8 @@ describe('orchestrator permission requests (HS2-XHQ1EH)', () => {
     expect(locked).toContain('Remembered Answers Locked');
     expect(locked).toContain('The orchestrator answers below are stored separately and still apply.');
     expect(locked).toContain('Start a codex session in API');
-    expect(locked).toContain('data-permission-rule-menu=');
+    // HS2-KEMJYW: the orchestrator rows stay selectable for the selection menu.
+    expect(locked).toContain('data-settings-page="permissions"');
     expect(locked).not.toContain('No Remembered Answers');
     const empty = String(PermissionRulesSettings({ rules: [], owner, locked: true }));
     expect(empty).toContain('Remembered Answers Locked');
@@ -525,13 +526,16 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
     const markup = String(PermissionRulesSettings({ rules }));
     expect(markup).toMatch(/data-component="list-header"[^]*<h3[^>]*>[^]*Remembered Answers/u);
     expect(markup.match(/data-permission-rule-scope=/g)).toHaveLength(3);
-    expect(markup.match(/data-action="select-permission-rule-row"/g)).toHaveLength(3);
-    expect(markup.match(/data-permission-rule-menu=/g)).toHaveLength(3);
+    // HS2-KEMJYW: the shared selectable settings rows, with no per-row menu and no in-page "…": the
+    // workspace toolbar's "…" acts on the preview's selection.
+    expect(markup.match(/data-action="select-settings-item"/g)).toHaveLength(3);
+    expect(markup.match(/data-settings-page="permissions"/g)).toHaveLength(3);
+    expect(markup).not.toContain('data-permission-rule-menu');
+    expect(markup).not.toContain('data-permission-rules-menu');
     expect(markup).toContain('data-permission-selection-surface="preview"');
-    expect(markup).toContain('data-component="toolbar-control-group"');
+    expect(markup).not.toContain('data-component="toolbar-control-group"');
+    expect(markup).not.toContain('Clear</');
     expect(markup).not.toContain('aria-label="Revoke');
-    expect(markup).toContain('data-scope="session"');
-    expect(markup).toContain('data-scope="always"');
     expect(markup).toContain('command-00000011');
     expect(markup).toContain('Show all 12 answers');
     const disclosure = markup.match(
@@ -550,7 +554,7 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
       expect(markup).toContain('data-lucide="shield-check"');
       expect(markup).toContain('; allowed"');
       expect(markup).not.toContain('>Allowed<');
-      expect(markup).not.toContain('kui-list-item__description');
+      expect(markup).not.toContain('>Denied<');
     }
   });
 
@@ -565,9 +569,17 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
                 expression: match_type === 'template' ? 'command-{{token}}' : '^command-[0-9]{8,8}$',
               }
             : undefined;
-        const markup = String(
-          PermissionRulesSettings({ rules: [{ ...defined(rules[0]), match_type, pattern }], dialog }),
-        );
+        const rule = { ...defined(rules[0]), match_type, pattern },
+          key = permissionRuleKey(rule),
+          // HS2-KEMJYW: the selected answer's open selection menu offers Edit Match.
+          open = { selected: [key], menu: { x: 0, y: 0 } },
+          markup = String(
+            PermissionRulesSettings({
+              rules: [rule],
+              dialog: dialog && { ...dialog, ...open },
+              preview: dialog ? undefined : open,
+            }),
+          );
         expect(markup).not.toContain('Exact match');
         expect(markup).not.toContain('Persistent · </span>');
         expect(markup).toContain('data-action="open-permission-rule-editor"');
@@ -748,22 +760,27 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
         },
       }),
     );
-    expect(dialog).toContain('data-rule-selected="true"');
-    expect(dialog).toContain('data-rule-disabled="true"');
+    // HS2-KEMJYW: Kerf paints the pressed row; a busy row is disabled and leaves the selectable rows.
+    const selectedRow = dialog
+      .match(/<button[^>]*data-settings-page="permission-answers"[^>]*>/gu)
+      ?.find((button) => button.includes(`data-rule-key="${selectedKey.replaceAll('"', '&quot;')}"`));
+    expect(selectedRow).toContain('aria-pressed="true"');
+    expect(selectedRow).toContain('data-settings-page="permission-answers"');
+    expect(dialog).toContain('data-kui-disabled');
+    expect(selectedRow).not.toContain('data-settings-selectable');
+    expect(selectedRow).toContain('disabled');
+    expect(dialog).not.toContain('data-rule-selected');
   });
 
   it('uses the same ListItem and leading shield slot in preview and dialog (HS2-1Q8EF7)', () => {
     const preview = String(PermissionRulesSettings({ rules })),
       dialog = String(PermissionRulesSettings({ rules, dialog: { query: '', visibleCount: 100 } }));
-    expect(preview.match(/class="permission-rules-settings__answer"><button[^>]*class="kui-list-item"/g)).toHaveLength(
-      3,
-    );
-    expect(dialog.match(/class="permission-rules-settings__answer"><button[^>]*class="kui-list-item"/g)).toHaveLength(
-      9,
-    );
+    const row = /data-permission-selection-surface="(?:preview|dialog)"><button[^>]*class="kui-list-item"/g;
+    expect(preview.match(row)).toHaveLength(3);
+    expect(dialog.match(row)).toHaveLength(9);
     expect(preview).toMatch(/class="kui-list-item__icon"><svg data-lucide="shield-/u);
     expect(dialog).toMatch(
-      /data-action="select-permission-rule-row"[^]*class="kui-list-item__icon"><svg data-lucide="shield-/u,
+      /data-action="select-settings-item"[^]*class="kui-list-item__icon"><svg data-lucide="shield-/u,
     );
     expect(dialog).not.toContain('type="checkbox"');
     expect(dialog).not.toContain('Select Shown');
@@ -1035,14 +1052,9 @@ describe('chat-scoped permission answers (HS2-JNHAYB)', () => {
     expect(markup).not.toContain('Details hidden');
     expect(markup).not.toContain('This project, always');
     expect(markup).toContain('rm -rf build');
-    expect(markup.match(/data-action="select-permission-rule-row"/g)).toHaveLength(2);
-    expect(markup.match(/data-permission-rule-menu=/g)).toHaveLength(2);
-    expect(markup).toContain('Copy Exact Action');
-    expect(markup).toContain('Edit Match');
-    expect(markup).toContain('Copy Selected Actions');
-    expect(markup).toContain('Remember Until Hot Sheet Restarts');
-    expect(markup).toContain('Delete Selected');
-    expect(markup).toContain('Selected Answer Actions');
+    expect(markup.match(/data-action="select-settings-item"/g)).toHaveLength(2);
+    expect(markup).not.toContain('data-permission-rule-menu');
+    expect(markup).not.toContain('Copy Exact Action');
     expect(markup).toContain('Could not revoke the rule.');
   });
   it('shows the exact action in preview and dialog without showing the fingerprint', () => {
@@ -1058,8 +1070,7 @@ describe('chat-scoped permission answers (HS2-JNHAYB)', () => {
     for (const dialog of [undefined, { query: '', visibleCount: 100 }]) {
       const markup = String(PermissionRulesSettings({ rules: [rule], dialog }));
       expect(markup).toContain('npm run test');
-      expect(markup).toContain('Selected Answer Actions');
-      expect(markup).toContain('data-action="copy-permission-rule-action"');
+      expect(markup).not.toContain('data-action="copy-permission-rule-action"');
     }
     expect(permissionRulesList([rule], 'npm run test', 100).rows).toEqual([rule]);
   });

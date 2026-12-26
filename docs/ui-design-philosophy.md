@@ -52,8 +52,9 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   `settings-selection-state.ts` (`SELECTABLE_SETTINGS_PAGES`) and `wireSettingsSelection`,
   and renders its rows in the shared `SettingsItemList`. Ticket groups is the first page;
   App Settings › Projects, Devices and Notifications and Settings › Commands follow (HS2-622N6C,
-  HS2-6348BN, HS2-Q10YY2, HS2-8VAEM7), as do AI tools › Backup AI Providers (HS2-ZXPBRX) and Ticket sources (HS2-PWVG2Q). Milestones
-  keeps its cards and its one selected card, which fills the inspector; the toolbar's "…" opens
+  HS2-6348BN, HS2-Q10YY2, HS2-8VAEM7), as do AI tools › Backup AI Providers (HS2-ZXPBRX), Ticket sources (HS2-PWVG2Q) and
+  Permissions › Remembered answers (HS2-KEMJYW), whose modal all-answers dialog carries the same "…" in its
+  header. Milestones keeps its cards and its one selected card, which fills the inspector; the toolbar's "…" opens
   that card's own menu (HS2-S0AC2V). Orchestration › Templates follows (HS2-0HST1D); its page
   id is the Orchestration category until HS2-H9ZRQM brings Projects to the same toolbar. Pages that list this computer's things rather
   than one project's join `APP_SCOPED_SETTINGS_PAGES`, so their selection is kept once for the
