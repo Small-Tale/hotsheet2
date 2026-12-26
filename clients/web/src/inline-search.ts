@@ -50,6 +50,8 @@ type InlineSearchTokenValue =
   | { kind: 'branch'; value: string; raw: string; label: string }
   /** `created-by:<actor id or role>` (HS2-F3WJ5Z): who created the ticket. */
   | { kind: 'created-by'; value: string; raw: string; label: string }
+  /** `priority:default` (HS2-QZQQAD): the ticket's stored (wire) priority; `urgent` names `highest`. */
+  | { kind: 'priority'; value: SearchPriority; raw: string; label: string }
   /** `due:<=2026-12-01`, `due:>7d` (HS2-SV5CM3): a bound on the effective due date; `value` is the bound. */
   | { kind: 'due'; value: string; bound: SearchDueBound; raw: string; label: string }
   /** `is:overdue` (HS2-SV5CM3): open work whose effective due date has passed in the project zone. */
@@ -83,7 +85,7 @@ export function toTokenSearchToken(token: InlineSearchToken): TokenSearchTokenLi
     label: token.label,
     offset: token.offset,
     accessibleLabel: token.label
-      .replace(/^(tag|group|type|milestone|branch):/, '$1 ')
+      .replace(/^(tag|group|type|milestone|branch|priority):/, '$1 ')
       .replace(/^created-by:/, 'created by '),
   };
 }
@@ -301,6 +303,21 @@ export function storeDueBefore(bound: SearchDueBound): string | undefined {
   return date.toISOString().slice(0, 10);
 }
 
+/** The stored priorities a `priority:` term names, highest first (HS2-QZQQAD). */
+export const SEARCH_PRIORITIES = ['highest', 'high', 'default', 'low', 'lowest'] as const;
+export type SearchPriority = (typeof SEARCH_PRIORITIES)[number];
+
+/**
+ * The stored priority a `priority:` value names (HS2-QZQQAD), ASCII case-insensitively, or
+ * `undefined` for any other value, which stays plain text. `urgent`, the client's label for
+ * `highest`, names `highest`. Mirrors `saved_views::search_priority` in Rust.
+ */
+export function searchPriority(value: string): SearchPriority | undefined {
+  const key = value.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  if (key === 'urgent') return 'highest';
+  return SEARCH_PRIORITIES.find((priority) => priority === key);
+}
+
 export function tokenFromRaw(raw: string): InlineSearchToken | undefined {
   const source = raw.trim();
   // HS2-SV5CM3: `is:overdue` reads due dates, not the lifecycle, so it is its own kind and the
@@ -342,6 +359,17 @@ export function tokenFromRaw(raw: string): InlineSearchToken | undefined {
     const value = ticketTypeKey(unquote(type[1] ?? ''));
     return value ? { kind: 'type', value, raw: `type:${value}`, label: `type:${value}` } : undefined;
   }
+  // HS2-QZQQAD: a known priority becomes a chip named by its stored value, as `type:` names a
+  // category id; any other value stays plain text.
+  const priority = source.match(/^priority:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
+  const priorityValue = priority ? searchPriority(unquote(priority[1] ?? '')) : undefined;
+  if (priorityValue)
+    return {
+      kind: 'priority',
+      value: priorityValue,
+      raw: `priority:${priorityValue}`,
+      label: `priority:${priorityValue}`,
+    };
   const milestone = source.match(/^milestone:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (milestone) {
     const value = unquote(milestone[1] ?? '').trim();
@@ -395,7 +423,7 @@ export function consumeSearchToken(input: string, force = false): { text: string
   const trimmed = input.trimEnd();
   const starts = [
     ...trimmed.matchAll(
-      /(?:^|\s)(is:|tag:|group:|type:|category:|milestone:|branch:|created-by:|due:|has:|attachment:|(?:created|completed|started|verified|archived|updated)-(?:before|after):)/gi,
+      /(?:^|\s)(is:|tag:|group:|type:|category:|priority:|milestone:|branch:|created-by:|due:|has:|attachment:|(?:created|completed|started|verified|archived|updated)-(?:before|after):)/gi,
     ),
   ];
   const start = starts.at(-1)?.index;
@@ -412,7 +440,7 @@ export function consumeSearchTokens(
   force = false,
 ): { text: string; tokens: InlineSearchToken[]; removed: ReadonlyArray<{ start: number; end: number }> } {
   const pattern =
-      /(?:^|[\s(])((?:is|tag|group|type|category|milestone|branch|created-by|due|has|attachment):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*)|(?:created|completed|started|verified|archived|updated)-(?:before|after):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*(?:\s+ago)?))(?=$|[\s)])/gi,
+      /(?:^|[\s(])((?:is|tag|group|type|category|priority|milestone|branch|created-by|due|has|attachment):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*)|(?:created|completed|started|verified|archived|updated)-(?:before|after):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*(?:\s+ago)?))(?=$|[\s)])/gi,
     result: InlineSearchToken[] = [],
     removed: Array<{ start: number; end: number }> = [];
   let text = '',
@@ -536,6 +564,11 @@ export function tokenQuery(tokens: readonly InlineSearchToken[]) {
     .reverse()
     .find((token): token is Extract<InlineSearchToken, { kind: 'type' }> => token.kind === 'type');
   if (type) query.category = type.value;
+  // HS2-QZQQAD: the index takes one priority; the last chip is sent and every chip applies locally.
+  const priority = [...tokens]
+    .reverse()
+    .find((token): token is Extract<InlineSearchToken, { kind: 'priority' }> => token.kind === 'priority');
+  if (priority) query.priority = priority.value;
   const attachment = [...tokens]
     .reverse()
     .find((token): token is Extract<InlineSearchToken, { kind: 'attachment' }> => token.kind === 'attachment');

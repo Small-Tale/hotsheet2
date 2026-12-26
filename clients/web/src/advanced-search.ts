@@ -261,6 +261,8 @@ function matchesTerm(ticket: TicketRow, value: string, now: number, context?: Se
   // HS2-Q5RDD1: `type:` (alias `category:`) compares the row's category id.
   if (token?.kind === 'type') return ticketTypeKey(ticket.category ?? '') === token.value;
   if (token?.kind === 'created-by') return creatorMatches(ticket.created_by, token.value);
+  // HS2-QZQQAD: the stored priority; a row without one has the default, as in Rust.
+  if (token?.kind === 'priority') return (ticket.priority ?? 'default') === token.value;
   // HS2-SV5CM3: milestone and due terms read the row's milestone id and due dates.
   if (token?.kind === 'milestone') return milestoneMatches(ticket, token.value, context);
   if (token?.kind === 'has' && token.value === 'milestone') return Boolean(ticket.milestone);

@@ -93,6 +93,23 @@ describe('advanced search semantics', () => {
     expect(rows.filter((ticket) => matchesSearchExpression(ticket, 'NOT is:ai-created'))).toEqual([human, unknown]);
     expect(filterAdvancedSearchResults(rows, 'is:ai-created AND is:not-started')).toEqual([ai]);
   });
+  it('HS2-QZQQAD matches priority: against the stored priority, under NOT, OR and case', () => {
+    const urgent = row('HS2-URGENT', 'not_started', { priority: 'highest' }),
+      plain = row('HS2-PLAIN', 'not_started', { priority: 'default' }),
+      unset = row('HS2-UNSET', 'not_started'),
+      lowest = row('HS2-LOWEST', 'started', { priority: 'lowest' }),
+      rows = [urgent, plain, unset, lowest];
+    const matching = (query: string) => rows.filter((ticket) => matchesSearchExpression(ticket, query));
+    // A row without a priority has the default, as in Rust.
+    expect(matching('priority:default')).toEqual([plain, unset]);
+    expect(matching('PRIORITY:"Default"')).toEqual([plain, unset]);
+    expect(matching('priority:urgent')).toEqual([urgent]);
+    expect(matching('priority:highest OR priority:lowest')).toEqual([urgent, lowest]);
+    expect(matching('NOT priority:default')).toEqual([urgent, lowest]);
+    expect(matching('priority:low')).toEqual([]);
+    expect(matching('priority:default AND is:started')).toEqual([]);
+    expect(filterAdvancedSearchResults(rows, '(priority:lowest OR priority:highest) AND is:started')).toEqual([lowest]);
+  });
   it('HS2-F3WJ5Z matches created-by: by creator id or role, case-insensitively and under NOT', () => {
     const intake = row('HS2-INTAKE', 'not_started', {
         tags: ['ux-review'],

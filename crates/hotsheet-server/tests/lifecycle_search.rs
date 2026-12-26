@@ -4,7 +4,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use hotsheet_model::{AttachmentActorRole, NoteActor, Status, Timestamp, Ulid};
+use hotsheet_model::{AttachmentActorRole, NoteActor, Priority, Status, Timestamp, Ulid};
 use hotsheet_server::{AppState, app};
 use hotsheet_ticketing::{FsStore, NewTicket, StoreMetadata, TicketPatch, ops};
 use tower::ServiceExt;
@@ -160,6 +160,12 @@ async fn hs2_27qcgc_boolean_expressions_filter_in_the_http_index() {
             NewTicket {
                 title: title.into(),
                 tags: tags.into_iter().map(str::to_owned).collect(),
+                // HS2-QZQQAD: only the cleanup has a chosen priority.
+                priority: if title == "Synthetic cleanup" {
+                    Priority::High
+                } else {
+                    Priority::Default
+                },
                 ..Default::default()
             },
             creator,
@@ -245,4 +251,18 @@ async fn hs2_27qcgc_boolean_expressions_filter_in_the_http_index() {
     assert_eq!(body[0]["title"], "Synthetic search feature");
     let (_, body) = list(format!("expr={}", encode("NOT created-by:human"))).await;
     assert_eq!(body.as_array().unwrap().len(), 2, "{body}");
+    // HS2-QZQQAD: `priority:` runs in the index, alone or inside a Boolean expression.
+    let (status, body) = list(format!("expr={}", encode("priority:default"))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.as_array().unwrap().len(), 2, "{body}");
+    let (status, body) = list(format!(
+        "expr={}",
+        encode("NOT priority:default OR created-by:ai")
+    ))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.as_array().unwrap().len(), 2, "{body}");
+    let (_, body) = list(format!("expr={}", encode("priority:high AND NOT tag:ui"))).await;
+    assert_eq!(body.as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body[0]["title"], "Synthetic cleanup");
 }

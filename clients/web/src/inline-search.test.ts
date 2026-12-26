@@ -18,7 +18,9 @@ import {
   parseSearchDate,
   sameInlineSearchState,
   SEARCH_LIFECYCLES,
+  SEARCH_PRIORITIES,
   searchDateLabel,
+  searchPriority,
   tokenFromRaw,
   tokenQuery,
   toTokenSearchToken,
@@ -354,6 +356,35 @@ describe('milestone and due search terms (HS2-SV5CM3)', () => {
     expect(usesAdvancedSearchExpression('login due:<=7d')).toBe(true);
     expect(toTokenSearchToken(defined(tokens[0])).accessibleLabel).toBe('milestone beta');
   });
+});
+
+it('HS2-QZQQAD reads priority: as a stored-priority chip sent as the indexed filter', () => {
+  expect(tokenFromRaw('priority:default')).toEqual({
+    kind: 'priority',
+    value: 'default',
+    raw: 'priority:default',
+    label: 'priority:default',
+  });
+  // Values compare ASCII case-insensitively and quote like `tag:`; `urgent` names `highest`.
+  expect(tokenFromRaw('PRIORITY:"High"')?.raw).toBe('priority:high');
+  expect(tokenFromRaw('priority:Urgent')).toMatchObject({ value: 'highest', raw: 'priority:highest' });
+  for (const value of SEARCH_PRIORITIES) expect(searchPriority(value.toUpperCase())).toBe(value);
+  // Any other value is plain text, like an unknown `is:` state.
+  expect(tokenFromRaw('priority:soon')).toBeUndefined();
+  expect(tokenFromRaw('priority:')).toBeUndefined();
+  expect(searchPriority('lo')).toBeUndefined();
+  expect(toTokenSearchToken(tokenFromRaw('priority:low')!).accessibleLabel).toBe('priority low');
+  const parsed = consumeSearchTokens('login priority:default tag:ui ');
+  expect(parsed.tokens.map((token) => token.kind)).toEqual(['priority', 'tag']);
+  expect(parsed.text.trim()).toBe('login');
+  expect(consumeSearchToken('triage priority:high ').token?.kind).toBe('priority');
+  expect(consumeSearchTokens('priority:soon ').tokens).toEqual([]);
+  // Without Boolean operators the chip is the index's `priority=` filter; the last chip is sent.
+  expect(tokenQuery(parsed.tokens)).toEqual({ priority: 'default', tags: 'ui' });
+  expect(tokenQuery(consumeSearchTokens('priority:high priority:low ').tokens)).toEqual({ priority: 'low' });
+  expect(effectiveSearch(parsed.text, parsed.tokens).text).not.toContain('priority:');
+  expect(usesAdvancedSearchExpression('priority:default')).toBe(false);
+  expect(storeSearchText('login priority:default')).toBe('login priority:default');
 });
 
 it('HS2-F3WJ5Z reads created-by: as its own token, kept in the evaluated search text', () => {

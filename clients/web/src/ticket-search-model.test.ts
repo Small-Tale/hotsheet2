@@ -141,6 +141,25 @@ describe('ticket search model (HS2-5JXBQY)', () => {
   });
 });
 
+describe('priority: search rules (HS2-QZQQAD)', () => {
+  const rule = ticketSearchRules(() => []).find((item) => item.name === 'priority')!;
+  const state = { query: '', tokens: [] } as unknown as Parameters<NonNullable<typeof rule.suggest>>[1];
+  it('completes the stored priorities by prefix, highest first', () => {
+    expect(rule.suggest!('', state)).toEqual(
+      ['highest', 'high', 'default', 'low', 'lowest'].map((value) => ({ value, label: `priority:${value}` })),
+    );
+    expect(rule.suggest!('Lo', state)).toEqual([
+      { value: 'low', label: 'priority:low' },
+      { value: 'lowest', label: 'priority:lowest' },
+    ]);
+  });
+  it('parses a known priority, names urgent as highest, and leaves other values unparsed', () => {
+    expect(rule.parse!('default')).toBe('default');
+    expect(rule.parse!('Urgent')).toBe('highest');
+    expect(rule.parse!('soon')).toBeUndefined();
+  });
+});
+
 describe('type: search rules (HS2-Q5RDD1)', () => {
   const rule = (name: string, types?: () => readonly string[]) =>
     ticketSearchRules(

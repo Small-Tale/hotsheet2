@@ -11,6 +11,7 @@ import {
   consumeSearchTokens,
   type InlineSearchToken,
   parseSearchDate,
+  SEARCH_PRIORITIES,
   type SearchDateDirection,
   type SearchDateField,
   searchDateLabel,
@@ -125,6 +126,19 @@ export function ticketSearchRules(
           .filter((title) => title.toLowerCase().startsWith(prefix))
           .slice(0, TICKET_SEARCH_TAG_SUGGESTION_LIMIT)
           .map((title) => ({ value: title, label: `milestone:${quoteTag(title)}` }));
+      },
+    },
+    // HS2-QZQQAD: `priority:` completes the stored priorities, highest first.
+    {
+      name: 'priority',
+      parse: parseAs('priority', 'priority'),
+      label: (value) => `priority:${value}`,
+      suggest: (input) => {
+        const prefix = input.replace(/^"/, '').trim().toLowerCase();
+        return SEARCH_PRIORITIES.filter((priority) => priority.startsWith(prefix)).map((priority) => ({
+          value: priority,
+          label: `priority:${priority}`,
+        }));
       },
     },
     { name: 'branch', parse: parseAs('branch', 'branch') },

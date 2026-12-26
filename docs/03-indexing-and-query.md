@@ -83,8 +83,8 @@ Relative minute, hour, day, and week values such as `updated-after:4h ago` are r
 search time.
 A native date/optional-time helper appears for lifecycle prefixes, and an adjacent help control
 opens the complete syntax guide without overloading the ordinary search placeholder. The guide
-groups compact, wrapping examples under Tags, Groups, Types, Milestones, Git Branches, Creators,
-Content, Workflow, and Dates, in that order (HS2-8RCS5A), with boolean and
+groups compact, wrapping examples under Tags, Groups, Types, Priorities, Milestones, Git Branches,
+Creators, Content, Workflow, and Dates, in that order (HS2-8RCS5A, HS2-QZQQAD), with boolean and
 date rules summarized separately so the full syntax remains scannable instead of becoming one
 long vertical list.
 Created, updated, completed, and verified use their persisted timestamps. Because the v2
@@ -766,6 +766,15 @@ query(filter, sort, text?, paging) -> TicketRow[]
   The web search sends it as the indexed `category=` filter (the last `type:` chip wins,
   like `group:`). Boolean expressions and the saved-view and notification language
   compare the same normalized id. `is:` stays reserved for lifecycle states.
+  **Priority (HS2-QZQQAD):** `priority:highest|high|default|low|lowest` matches a ticket's
+  stored priority, ASCII case-insensitively and quoted like `tag:`; `priority:urgent` names
+  `highest`, which the client labels Urgent. Any other value is plain text, like an unknown
+  `is:` state. The web search sends a priority chip as the indexed `priority=` filter (the
+  last chip is sent, and every priority chip still applies to the returned rows). Boolean
+  expressions, saved views, notifications, provider and plugin rows, and automation rule
+  searches (docs/39) compare the same stored value; the index compiles it to
+  `t.priority = ?`. A new ticket has the default priority, so `priority:default` finds
+  tickets nobody has prioritized yet.
   **Milestones and due dates (HS2-A820C1, [38](38-milestones.md) §38.3, §38.6):**
   `milestone=<id or title>` matches one milestone's tickets (a checkout resolves a title
   through its registry into `TicketQuery::milestone_ids`; an unknown title matches
@@ -1075,7 +1084,8 @@ id}` for a Git store (`store:{id}` for legacy metadata) or `connection:{connecti
   The `expr=` query parameter takes a Boolean search (`AND`, `OR`, `NOT`, parentheses, or
   implicit `AND`) that every ticket source evaluates itself (HS2-27QCGC).
   `saved_views::search_expression` compiles it into a `SearchExpression` of store-evaluable
-  terms: tags, groups (a checkout also resolves registry ids), `type:`, every `is:` state
+  terms: tags, groups (a checkout also resolves registry ids), `type:`, `priority:`
+  (HS2-QZQQAD), `created-by:`, every `is:` state
   including `waiting-on-you`, `has:group`, `has:attachment`, `has:media-annotation`,
   `attachment:` globs, the lifecycle date bounds, `milestone:` and `has:milestone` (a
   checkout resolves titles through its milestone registry; HS2-958JQ1), and text.

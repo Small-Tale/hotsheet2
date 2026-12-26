@@ -22,6 +22,8 @@ const SEARCH_SYNTAX_GROUPS: readonly { label: string; examples: readonly string[
   { label: 'Tags', examples: ['tag:client', 'tag:"needs design"'] },
   { label: 'Groups', examples: ['group:onboarding', 'group:"board polish"', 'has:group'] },
   { label: 'Types', examples: ['type:bug', 'type:feature'] },
+  // HS2-QZQQAD: a stored priority; `priority:urgent` also names `highest`.
+  { label: 'Priorities', examples: ['priority:highest', 'priority:default', 'priority:low'] },
   { label: 'Milestones', examples: ['milestone:"1.0 Stable"', 'has:milestone', 'due:<=7d', 'is:overdue'] },
   { label: 'Git Branches', examples: ['branch:release/stable'] },
   // HS2-F3WJ5Z: an actor id or a role.

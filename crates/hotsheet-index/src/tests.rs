@@ -4129,6 +4129,13 @@ fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
             )),
             _ => None,
         };
+        // HS2-QZQQAD: one urgent, one high and one lowest ticket; the rest keep the default.
+        ticket.priority = match title {
+            "Login bug" => hotsheet_model::Priority::Highest,
+            "Blocked fix" => hotsheet_model::Priority::High,
+            "Archived note" => hotsheet_model::Priority::Lowest,
+            _ => hotsheet_model::Priority::Default,
+        };
         store.write_ticket(&ticket).unwrap();
     }
     let index = Index::open_in_memory("s1").unwrap();
@@ -4171,6 +4178,11 @@ fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
         // Rows with no recorded creator satisfy NOT, as the evaluator reads them.
         ("NOT created-by:ux-review", 4),
         ("tag:auth AND NOT created-by:ai", 1),
+        ("priority:default", 3),
+        ("PRIORITY:urgent OR priority:\"High\"", 2),
+        ("tag:auth AND NOT priority:highest", 1),
+        ("NOT priority:default AND NOT is:archived", 2),
+        ("priority:lowest OR priority:low", 1),
     ] {
         let indexed = index_ids(&index.query(&query(text)).unwrap());
         assert_eq!(indexed, ops_ids(&store, &query(text)), "{text}");

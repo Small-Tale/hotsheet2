@@ -5496,6 +5496,7 @@ test('organizes search syntax help in the WorkspaceHeader demo', async ({ page }
     'Tags',
     'Groups',
     'Types',
+    'Priorities', // HS2-QZQQAD
     'Milestones',
     'Git Branches',
     'Creators', // HS2-F3WJ5Z, HS2-8RCS5A
@@ -11563,6 +11564,7 @@ test('completes tags, applies dates, and explains syntax in the TicketSearchFiel
     'Tags',
     'Groups',
     'Types',
+    'Priorities', // HS2-QZQQAD
     'Milestones',
     'Git Branches',
     'Creators', // HS2-F3WJ5Z, HS2-8RCS5A

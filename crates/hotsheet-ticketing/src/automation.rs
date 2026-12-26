@@ -404,6 +404,24 @@ mod tests {
         assert!(!rule_matches(&intake_rule, &split, now, None));
     }
 
+    /// HS2-QZQQAD: a rule searching `priority:default` matches a new ticket at the default
+    /// priority and stops matching once its priority is chosen.
+    #[test]
+    fn hs2_qzqqad_a_priority_rule_matches_only_default_priority_tickets() {
+        let now = time::OffsetDateTime::now_utc();
+        let rule = instructions_rule("priority:default");
+        let mut ticket = Ticket::default();
+        assert!(rule_matches(&rule, &ticket, now, None));
+        ticket.priority = hotsheet_model::Priority::High;
+        assert!(!rule_matches(&rule, &ticket, now, None));
+        assert!(rule_matches(
+            &instructions_rule("priority:high OR priority:urgent"),
+            &ticket,
+            now,
+            None
+        ));
+    }
+
     /// HS2-F3WJ5Z: the creator is the one fact a split cannot copy. The human `ux-review` intake
     /// matches `tag:ux-review AND created-by:ux-review`; an AI split carrying the tag and every
     /// attachment, including `review.json`, does not.

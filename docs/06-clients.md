@@ -7182,6 +7182,9 @@ or predates `expr`, the client reads again without it and evaluates all candidat
 `type:bug` (alias `category:`) filters by ticket category. It completes the built-in
 categories plus any custom category on a loaded ticket, and composes with `is:` states
 in the same indexed request (HS2-Q5RDD1).
+`priority:default` filters by stored priority (`highest`, `high`, `default`, `low`, `lowest`;
+`urgent` names `highest`). It completes those values and is sent as the indexed `priority=`
+filter, or evaluated in a Boolean expression like `type:` (HS2-QZQQAD).
 `milestone:`, `has:milestone`, `due:` and `is:overdue` follow docs/38 §38.6 (HS2-SV5CM3).
 `branch:release/stable` finds tickets with linked commits reachable from that Git branch (HS2-6E0H3X).
 `milestone:` completes titles from the checkout's milestone listing. The index takes

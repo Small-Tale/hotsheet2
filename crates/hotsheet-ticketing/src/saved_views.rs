@@ -303,6 +303,8 @@ enum Term {
     HasMilestone,
     /// `created-by:<actor id or role>` (HS2-F3WJ5Z), holding the unquoted, trimmed value.
     CreatedBy(String),
+    /// `priority:<highest|high|default|low|lowest>` (HS2-QZQQAD); `urgent` names `highest`.
+    Priority(hotsheet_model::Priority),
     /// `due:<2026-12-01`, `due:<=7d`, ... over the effective due date (HS2-A820C1).
     Due(DueBound),
     /// `is:overdue`: open, and its effective due has passed in the project zone.
@@ -398,6 +400,14 @@ fn classify(raw: &str, now: OffsetDateTime) -> Term {
         .filter(|key| !key.is_empty())
     {
         return Term::Type(key);
+    }
+    // HS2-QZQQAD: a priority value, or `urgent` (the client's name for `highest`). Any other
+    // value stays plain text, like an unknown `is:` state.
+    if let Some(priority) = strip_prefix_ci(raw, "priority:")
+        .map(unquote)
+        .and_then(|value| search_priority(&value))
+    {
+        return Term::Priority(priority);
     }
     if let Some(branch) = strip_prefix_ci(raw, "branch:")
         .map(unquote)
@@ -604,6 +614,7 @@ fn compile_term(
         },
         Term::HasMilestone => T::HasMilestone,
         Term::CreatedBy(value) => T::CreatedBy(value),
+        Term::Priority(priority) => T::Priority(priority),
         Term::Type(key) => T::Type(key),
         Term::Is(state) if state == "waiting-on-you" => T::WaitingOnYou,
         Term::Is(state) => T::Is(state.parse().map_err(|_| unsupported())?),
@@ -877,6 +888,7 @@ fn term_matches(raw: &str, at: &At<'_>) -> bool {
             .created_by
             .as_ref()
             .is_some_and(|actor| actor.matches_creator(&value)),
+        Term::Priority(priority) => t.priority == priority,
         Term::Due(bound) => due_matches(&bound, at),
         Term::Overdue => {
             // Open work as the roll-up counts it: not started, started, or Backlog.
@@ -929,6 +941,22 @@ fn term_matches(raw: &str, at: &At<'_>) -> bool {
 
 /// A category id as the web `ticketTypeKey` writes it (HS2-Q5RDD1): lower case, with each
 /// run of whitespace or hyphens as one underscore.
+/// The priority a `priority:` search value names (HS2-QZQQAD): a stored priority, ASCII
+/// case-insensitively, or `urgent`, the web client's label for `highest`. The web client's
+/// `searchPriority` applies the same rule.
+#[must_use]
+pub fn search_priority(value: &str) -> Option<hotsheet_model::Priority> {
+    use hotsheet_model::Priority as P;
+    Some(match value.trim().to_ascii_lowercase().as_str() {
+        "highest" | "urgent" => P::Highest,
+        "high" => P::High,
+        "default" => P::Default,
+        "low" => P::Low,
+        "lowest" => P::Lowest,
+        _ => return None,
+    })
+}
+
 pub fn category_key(value: &str) -> String {
     let mut key = String::new();
     let mut gap = false;
@@ -1124,6 +1152,49 @@ mod tests {
         assert!(matches("IS:AI-CREATED", &t));
         assert!(matches("is:ai-created AND tag:docs", &t));
         assert!(!matches("NOT is:ai-created", &t));
+    }
+
+    #[test]
+    fn hs2_qzqqad_priority_terms_match_the_stored_priority() {
+        use hotsheet_model::Priority;
+        let mut t = ticket();
+        // A new ticket has the default priority.
+        assert!(matches("priority:default", &t));
+        assert!(matches("PRIORITY:Default", &t));
+        assert!(matches("priority:\"default\"", &t));
+        assert!(!matches("priority:high", &t));
+        assert!(matches("NOT priority:high", &t));
+        assert!(matches("priority:high OR priority:default", &t));
+        assert!(!matches("priority:high AND priority:default", &t));
+        assert!(matches("tag:docs AND priority:default", &t));
+        for (value, priority) in [
+            ("highest", Priority::Highest),
+            ("urgent", Priority::Highest),
+            ("high", Priority::High),
+            ("default", Priority::Default),
+            ("low", Priority::Low),
+            ("lowest", Priority::Lowest),
+        ] {
+            t.priority = priority;
+            assert!(matches(&format!("priority:{value}"), &t), "{value}");
+            assert!(!matches(&format!("NOT priority:{value}"), &t), "{value}");
+        }
+        t.priority = Priority::Lowest;
+        assert!(!matches("priority:low", &t), "values compare whole");
+        assert!(!matches("priority:default", &t));
+        // An unknown or empty value is plain text, like an unknown `is:` state.
+        let now = time::OffsetDateTime::now_utc();
+        assert_eq!(
+            classify("priority:soon", now),
+            Term::Text("priority:soon".into())
+        );
+        assert_eq!(classify("priority:", now), Term::Text("priority:".into()));
+        assert_eq!(
+            classify("priority:Urgent", now),
+            Term::Priority(Priority::Highest)
+        );
+        // Store-evaluable: it compiles for the index and provider rows.
+        assert!(search_expression("priority:default AND NOT tag:x", now).is_ok());
     }
 
     #[test]

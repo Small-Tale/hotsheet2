@@ -874,6 +874,7 @@ fn provider_expression_matches(
             slug: &ticket.slug,
             category: &ticket.category,
             created_by: ticket.created_by.as_ref(),
+            priority: ticket.priority,
             attachment_names: ticket
                 .attachments
                 .iter()
@@ -3646,6 +3647,34 @@ mod tests {
 
     /// HS2-F3WJ5Z: provider and plugin rows carry `created_by`, so the host evaluates
     /// `created-by:` over them like stored tickets; a row with no creator never matches.
+    /// HS2-QZQQAD: provider and plugin rows carry their priority, so the host evaluates
+    /// `priority:` over them like stored tickets, alone and inside Boolean expressions.
+    #[test]
+    fn hs2_qzqqad_provider_rows_match_priority_expressions() {
+        let mut rows = created_rows();
+        rows[1].priority = Priority::Highest;
+        rows[2].priority = Priority::Low;
+        let now = time::OffsetDateTime::now_utc();
+        let page = |text: &str| {
+            let query = TicketQuery {
+                sort: crate::SortKey::Created,
+                expression: Some((
+                    text.to_owned(),
+                    crate::saved_views::search_expression(text, now).unwrap(),
+                )),
+                ..Default::default()
+            };
+            titles(&keyset_page_from_rows(rows.clone(), &query, None, 10))
+        };
+        assert_eq!(page("priority:URGENT"), ["ticket 2"]);
+        assert_eq!(
+            page("priority:highest OR priority:low"),
+            ["ticket 2", "ticket 3"]
+        );
+        assert_eq!(page("priority:default").len(), 5);
+        assert_eq!(page("NOT priority:default"), ["ticket 2", "ticket 3"]);
+    }
+
     #[test]
     fn hs2_f3wj5z_provider_rows_match_created_by_expressions() {
         let mut rows = created_rows();

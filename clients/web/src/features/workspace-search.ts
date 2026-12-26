@@ -287,12 +287,15 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     const group = [...effective.tokens].reverse().find((token) => token.kind === 'group')?.value,
       grouped = effective.tokens.some((token) => token.kind === 'has' && token.value === 'group'),
       type = [...effective.tokens].reverse().find((token) => token.kind === 'type')?.value,
+      // HS2-QZQQAD: the index reads one `priority=`; every priority chip must hold.
+      priorities = effective.tokens.flatMap((token) => (token.kind === 'priority' ? [token.value] : [])),
       milestone = [...effective.tokens].reverse().find((token) => token.kind === 'milestone')?.raw,
       withMilestone = effective.tokens.some((token) => token.kind === 'has' && token.value === 'milestone');
     return matched.filter((ticket) => {
       const name = ticketGroupValue(ticket);
       return (
         (type === undefined || ticketTypeKey(ticket.category ?? '') === type) &&
+        priorities.every((priority) => (ticket.priority ?? 'default') === priority) &&
         (milestone === undefined || matchesSearchExpression(ticket, milestone, Date.now(), undefined, context)) &&
         (!withMilestone || Boolean(ticket.milestone)) &&
         tags.every((tag) => ticket.tags.some((value) => value.toLowerCase() === tag)) &&

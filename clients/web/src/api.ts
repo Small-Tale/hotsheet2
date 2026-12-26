@@ -950,6 +950,8 @@ interface CheckoutTicketFilters {
   is?: string;
   /** A category id, from a `type:` search term (HS2-Q5RDD1). */
   category?: string;
+  /** A stored priority, from a `priority:` search term (HS2-QZQQAD). */
+  priority?: string;
   /** A milestone id or title, from a `milestone:` search term (HS2-SV5CM3). */
   milestone?: string;
   /** Only tickets with (`true`) or without (`false`) a milestone (HS2-SV5CM3). */

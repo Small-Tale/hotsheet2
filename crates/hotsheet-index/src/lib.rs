@@ -2379,6 +2379,11 @@ fn expression_sql(
                 args.push(Box::new(value));
                 "COALESCE(lower(json_extract(t.created_by_json,'$.role')) = ? OR lower(json_extract(t.created_by_json,'$.id')) = ?, 0)".into()
             }
+            // HS2-QZQQAD: the stored priority, as the structured `priority=` filter reads it.
+            T::Priority(priority) => {
+                args.push(Box::new(enum_str(priority)));
+                "t.priority = ?".into()
+            }
             T::Type(key) => {
                 args.push(Box::new(key.clone()));
                 // HS2-CC8MBX: `saved_views::category_key`, the documented rule, in Rust.

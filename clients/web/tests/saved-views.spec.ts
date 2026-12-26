@@ -538,6 +538,7 @@ test('offers tag completion, the date helper, and syntax help inside the saved-v
     'Tags',
     'Groups',
     'Types',
+    'Priorities', // HS2-QZQQAD
     'Milestones',
     'Git Branches',
     'Creators', // HS2-F3WJ5Z, HS2-8RCS5A
