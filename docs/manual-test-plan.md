@@ -531,6 +531,15 @@ Automated tests use an isolated credential vault and a closed loopback endpoint;
 3. Bind Source…, choose the ticket store, enter the channel and confirm the suggested repository. Confirm the badge moves to **Connected** without reloading the page. Push to the ticket store's repository from another clone: within seconds the binding's "Last hint" updates and the store's tickets arrive.
 4. Run `hotsheet-cli remote-change list` in a terminal and confirm it shows the same connection and binding with the credential as `stored`. Unbind, then Remove Connection…, and confirm the CLI list is empty.
 
+### Busy-turn claim-loss notice in installed terminals (HS2-23G0Z8)
+
+CI covers the hook process against a real server socket, and the installed Claude Code 2.1.352 and Codex 0.179.0 binaries were checked against loopback fake model APIs. This checks a whole interactive session in a Hot Sheet terminal with a real sync loss.
+
+1. Use two clones of a scratch Git ticket store sharing one bare remote, with Hot Sheet running for the first clone. In a Claude terminal on the first clone, claim a synthetic ticket and start a long turn that runs several tool calls (for example, a loop of short `sleep 2` commands).
+2. While the turn runs, claim the same ticket from the second clone with a different worker and let both sync. Confirm the ticket shows **Claim lost**, and that the Claude session, before its turn ends, says it was told its claim on that slug was lost and stops work on it. Confirm the banner is gone on the next ticket refresh after it has been told, and that no second loss prompt arrives on later sync passes.
+3. Repeat with a Codex terminal after reviewing the updated hook in `/hooks`. Confirm the same mid-turn notice. Then repeat with the hook left untrusted: confirm the notice arrives when the turn ends and the banner stays until then.
+4. Repeat step 2 with the session idle: confirm the notice starts a turn in that session and nowhere else, and that an unrelated terminal in the same project is never told.
+
 ### Native Codex terminal usage and halts (HS2-J14225, HS2-CYHAWB)
 
 The server follows each Codex terminal session's own rollout under its `CODEX_HOME`. CI covers this with synthetic rollouts; this checks an installed Codex, whose rollout format is observed rather than published.

@@ -2070,6 +2070,37 @@ fn claude_and_codex_hooks_report_session_connections() {
 }
 
 #[test]
+fn hs2_23g0z8_both_tools_read_lost_claims_at_each_tool_call() {
+    // Claude already routes every PreToolUse through the hook (the default `*` matcher);
+    // Codex gains a bounded PreToolUse so a busy turn reads a lost claim before its next tool.
+    for id in ["claude", "codex"] {
+        let plugin = builtin_plugins()
+            .into_iter()
+            .find(|plugin| plugin.manifest.id == id)
+            .expect("bundled plugin");
+        let hooks = plugin.manifest.hooks.expect("installs lifecycle hooks");
+        assert!(
+            hooks
+                .additional_events
+                .iter()
+                .any(|event| event == "PreToolUse"),
+            "{id}: {:?}",
+            hooks.additional_events
+        );
+        assert!(
+            !hooks.event_matchers.contains_key("PreToolUse"),
+            "{id}: every tool, not one tool"
+        );
+    }
+    let codex = builtin_plugins()
+        .into_iter()
+        .find(|plugin| plugin.manifest.id == "codex")
+        .and_then(|plugin| plugin.manifest.hooks)
+        .unwrap();
+    assert_eq!(codex.event_timeout_seconds.get("PreToolUse"), Some(&10));
+}
+
+#[test]
 fn bundled_guidance_requires_integrating_worktree_and_delegated_work() {
     // HS2-YVV6A0: a sub-agent finished a ticket in a git worktree, it was marked completed, and
     // the work never reached main. Every instruction body and the shared skill forbid that.

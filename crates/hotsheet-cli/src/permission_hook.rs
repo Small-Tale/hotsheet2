@@ -202,6 +202,45 @@ pub fn hook_connection(input: &Value) -> String {
         .to_string()
 }
 
+/// HS2-23G0Z8: whether this hook is a main-session tool call that may read its worker's lost
+/// claims before the tool runs. A subagent's tool call (`agent_id`) does not: context it adds
+/// reaches the subagent, not the session that holds the claim. Question tools belong to the
+/// session lifecycle and print their own answer.
+pub fn asks_for_claim_notices(input: &Value) -> bool {
+    input.get("hook_event_name").and_then(Value::as_str) == Some("PreToolUse")
+        && session_hook_event(input).is_none()
+        && input.get("agent_id").is_none_or(Value::is_null)
+        && input
+            .get("session_id")
+            .and_then(Value::as_str)
+            .is_some_and(|session| !session.is_empty())
+}
+
+/// HS2-23G0Z8: the model context a tool-boundary hook adds from the server's
+/// `{claim_conflicts: [{message, ...}]}` reply, or `None` when nothing was lost.
+pub fn claim_notice_context(reply: &Value) -> Option<String> {
+    let messages: Vec<&str> = reply
+        .get("claim_conflicts")?
+        .as_array()?
+        .iter()
+        .filter_map(|notice| notice.get("message").and_then(Value::as_str))
+        .filter(|message| !message.trim().is_empty())
+        .collect();
+    (!messages.is_empty()).then(|| messages.join("\n\n"))
+}
+
+/// HS2-23G0Z8: `PreToolUse` output that adds `context` for the model before the tool runs and
+/// decides nothing, so the provider's own permission flow and the tool call continue unchanged.
+/// Claude Code and Codex share this shape.
+pub fn tool_boundary_context_json(context: &str) -> Value {
+    json!({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "additionalContext": context,
+        }
+    })
+}
+
 /// Render a [`HookDecision`] as the legacy/headless PreToolUse hook output.
 pub fn hook_decision_json(decision: HookDecision) -> Value {
     let (word, reason) = match decision {
@@ -1026,5 +1065,85 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn hs2_23g0z8_only_a_main_session_tool_call_reads_lost_claims() {
+        let tool = json!({"hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash"});
+        assert!(super::asks_for_claim_notices(&tool));
+        let mut subagent = tool.clone();
+        subagent["agent_id"] = json!("agent-1");
+        assert!(
+            !super::asks_for_claim_notices(&subagent),
+            "a subagent's context is not the session's"
+        );
+        let mut null_agent = tool.clone();
+        null_agent["agent_id"] = Value::Null;
+        assert!(super::asks_for_claim_notices(&null_agent));
+        let question = json!({"hook_event_name": "PreToolUse", "session_id": "s",
+            "tool_name": "AskUserQuestion", "tool_input": {"questions": []}});
+        assert!(
+            !super::asks_for_claim_notices(&question),
+            "the question hook prints its own answer"
+        );
+        for event in [
+            "PermissionRequest",
+            "PostToolUse",
+            "UserPromptSubmit",
+            "Stop",
+        ] {
+            assert!(!super::asks_for_claim_notices(
+                &json!({"hook_event_name": event, "session_id": "s", "tool_name": "Bash"})
+            ));
+        }
+        assert!(!super::asks_for_claim_notices(
+            &json!({"hook_event_name": "PreToolUse", "session_id": "", "tool_name": "Bash"})
+        ));
+        assert!(!super::asks_for_claim_notices(
+            &json!({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
+        ));
+    }
+
+    #[test]
+    fn hs2_23g0z8_lost_claims_become_context_and_never_a_decision() {
+        assert_eq!(super::claim_notice_context(&json!({})), None);
+        assert_eq!(
+            super::claim_notice_context(&json!({"claim_conflicts": []})),
+            None
+        );
+        assert_eq!(
+            super::claim_notice_context(&json!({"claim_conflicts": [{"message": "  "}]})),
+            None
+        );
+        let reply = json!({"claim_conflicts": [
+            {"slug": "HS-1", "message": "Hot Sheet: your claim on HS-1 was lost."},
+            {"slug": "HS-2"},
+            {"slug": "HS-3", "message": "Hot Sheet: your claim on HS-3 was lost."},
+        ]});
+        let context = super::claim_notice_context(&reply).unwrap();
+        assert_eq!(
+            context,
+            "Hot Sheet: your claim on HS-1 was lost.\n\nHot Sheet: your claim on HS-3 was lost."
+        );
+        let output = super::tool_boundary_context_json(&context);
+        assert_eq!(
+            output,
+            json!({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "additionalContext": context,
+            }})
+        );
+        let specific = output["hookSpecificOutput"].as_object().unwrap();
+        for key in [
+            "permissionDecision",
+            "permissionDecisionReason",
+            "updatedInput",
+        ] {
+            assert!(
+                !specific.contains_key(key),
+                "{key}: the tool call continues unchanged"
+            );
+        }
+        assert!(output.get("continue").is_none() && output.get("decision").is_none());
     }
 }

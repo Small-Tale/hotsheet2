@@ -108,26 +108,96 @@ pub(crate) struct ClaudeTurnReq {
 pub(crate) struct ClaudeActivityReq {
     session_id: String,
     hook: serde_json::Value,
+    /// HS2-23G0Z8: the main session's `PreToolUse` asks for its worker's lost claims, which the
+    /// hook hands the model as context before the tool runs. A subagent's tool call does not ask:
+    /// its context is not the session's.
+    #[serde(default)]
+    claim_notices: bool,
+}
+
+/// What a tool-boundary hook reads (HS2-23G0Z8): the notices it hands the model.
+#[derive(Serialize)]
+pub(crate) struct ClaimNoticesReply {
+    claim_conflicts: Vec<hotsheet_ticketing::claim_gate::LostClaimNotice>,
+}
+
+/// `204` when nothing is pending, so an older hook that ignores the body behaves as before.
+fn notices_reply(
+    notices: Vec<hotsheet_ticketing::claim_gate::LostClaimNotice>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if notices.is_empty() {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    Json(ClaimNoticesReply {
+        claim_conflicts: notices,
+    })
+    .into_response()
 }
 
 /// Narrate an interactive Claude terminal session (HS2-5YCGH5): map its turn and tool hooks
 /// with the same [`hotsheet_ticketing::activity::claude_activity`] that driven turns use, and
 /// record the event to the terminal's project store, attributed to the session, the checkout,
 /// and the ticket the terminal's worker claims, under the per-turn volume admission. Only the
-/// session connected to this terminal may report; an unmapped hook records nothing.
+/// session connected to this terminal may report; an unmapped hook records nothing. A main
+/// session tool call that asks also reads its worker's lost claims (HS2-23G0Z8), after the
+/// event is recorded, so a failed report leaves them pending.
 pub(crate) async fn report_claude_activity(
     State(state): State<AppState>,
     Path(terminal): Path<String>,
     Json(body): Json<ClaudeActivityReq>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<axum::response::Response, ApiError> {
     check_claude_session(&state, &terminal, &body.session_id)?;
+    let recording = state.clone();
+    let id = terminal.clone();
+    let session_id = body.session_id.clone();
     tokio::task::spawn_blocking(move || {
-        record_terminal_claude_activity(&state, &terminal, &body.session_id, &body.hook)
+        record_terminal_claude_activity(&recording, &id, &session_id, &body.hook)
     })
     .await
     .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
     .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-    Ok(StatusCode::NO_CONTENT)
+    if !body.claim_notices {
+        return Ok(notices_reply(Vec::new()));
+    }
+    let notices = crate::claim_conflict_push::take_terminal_notices(
+        &state,
+        &terminal,
+        Some(&body.session_id),
+    )
+    .await;
+    Ok(notices_reply(notices))
+}
+
+/// `POST /terminals/{id}/claim-notices` body (HS2-23G0Z8).
+#[derive(Deserialize)]
+pub(crate) struct ClaimNoticesReq {
+    agent: String,
+    session_id: String,
+}
+
+/// `POST /terminals/{id}/claim-notices` (HS2-23G0Z8): a tool-boundary hook of the AI session
+/// connected to this terminal (Codex's `PreToolUse`) reads its worker's lost claims, to hand the
+/// model before the tool runs. Reading acknowledges them. Another session, or a terminal with no
+/// connected session, is refused like a Claude report.
+pub(crate) async fn take_claim_notices(
+    State(state): State<AppState>,
+    Path(terminal): Path<String>,
+    Json(body): Json<ClaimNoticesReq>,
+) -> Result<axum::response::Response, ApiError> {
+    if !super::is_connected_session(&state, &terminal, &body.agent, &body.session_id) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "AI terminal session not connected",
+        ));
+    }
+    let notices = crate::claim_conflict_push::take_terminal_notices(
+        &state,
+        &terminal,
+        Some(&body.session_id),
+    )
+    .await;
+    Ok(notices_reply(notices))
 }
 
 /// Map one Claude hook of terminal `terminal`'s session and record it to the terminal's project

@@ -822,12 +822,47 @@ text item after the result itself, and an object result also gains `claim_confli
 naming another worker, a provider connection, or any other tool (orchestration, jobs, resources,
 remotes, machine-wide settings) never consumes a notice, and
 an older server without the route (404) adds nothing. The terminal push, CLI and MCP share one
-message text (`claim_gate::conflict_message`). CLI and MCP acknowledge the returned notice;
-a confirmed session push acknowledges acceptance by its transport. In particular, Codex can
-acknowledge queueing while its current turn continues (HS2-ACPYJW; see the measured Codex
-behavior in [the drive transport interface](13-drive-transport-interface.md#codex-codex-queue-a-reported-mechanism)).
-The pending record cannot guarantee active-turn consumption. HS2-23G0Z8 tracks timely
-active-turn notification; the durable progress guard below still applies after acknowledgement.
+message text (`claim_gate::conflict_message`). CLI and MCP acknowledge the returned notice.
+
+**Telling a busy session at its next tool call (HS2-23G0Z8).** A queued prompt reaches the model
+of a busy session only when its turn ends: Codex acknowledges the queue at once and reads it after
+the turn (HS2-ACPYJW; see the measured Codex behavior in
+[the drive transport interface](13-drive-transport-interface.md#codex-codex-queue-a-reported-mechanism)).
+Both supported tools instead run a `PreToolUse` hook before every tool call and accept hook
+context for the model there, so a session in a Hot Sheet terminal reads its loss before its next
+tool runs, in the same turn. Hot Sheet does not interrupt the turn: neither the Codex TUI nor
+Claude offers a turn interrupt correlated with one worker, and terminal control keys would cut
+unrelated work.
+
+- **The read.** A Claude session's main tool call already reports to
+  `POST /terminals/{id}/claude-activity`; it now sends `claim_notices: true` and a `200` reply
+  carries `{claim_conflicts: [...]}` (the CLI/MCP shape). Codex's `PreToolUse` hook calls
+  `POST /terminals/{id}/claim-notices` with `{agent, session_id}`. Either way the server answers
+  only the session connected to that terminal (another or an earlier session gets `409`), takes the
+  pending losses of the terminal's worker (`HOTSHEET_WORKER_ID` of its PTY) from the stores the
+  terminal's checkout claims from, and acknowledges them. With nothing pending it answers `204`, the
+  answer older hooks expect. The hook prints
+  `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"<messages>"}}` and no
+  decision, so the tool call and the tool's own permission flow continue unchanged. A subagent's
+  tool call (`agent_id`), a question tool and a hook under a shared Codex app-server read nothing.
+- **Turn-aware transport.** For each pending loss the sync pass looks at the losing terminal's
+  reported turn (§13 hook turns: Claude's prompt/stop hooks, Codex's rollout). A busy turn whose
+  session's hook has asked for notices holds the loss for that hook instead of queueing it; when
+  the turn ends with the loss still unread, the now-idle session is pushed it at once. Any other
+  session is pushed through its transport once per session, not again on every pass. A confirmed
+  receipt into an idle session is the delivery and is acknowledged. A confirmed receipt into a
+  busy turn is acceptance only: the loss stays pending (so the web **Claim lost** banner and the
+  CLI/MCP fallback stay accurate) and is acknowledged when that turn ends. An unconfirmed receipt
+  (Claude's inbox socket) stays pending for the hook, CLI or MCP.
+- **Sessions.** The record of what each terminal session was pushed or holds is in memory. A new
+  session id in the terminal, or a session that ended, starts over, so a restarted session is told
+  again and unread losses stay pending in the store. A server restart repeats at most one push per
+  session. An idle Claude session woken by its inbox can read the same loss again at its first tool
+  call, because the inbox cannot confirm delivery; the text is identical and the read acknowledges
+  it.
+- **Without the hook.** A Codex session that has not trusted the new hook in `/hooks`, or a session
+  with no hook, keeps the queued delivery above. The durable progress guard below applies in every
+  case.
 
 **Work progress after loss (HS2-NMZX5D).** The durable Release in claim history remains the
 authority after a pending notice has been consumed. A ticket update naming the losing AI actor

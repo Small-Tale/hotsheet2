@@ -2049,6 +2049,10 @@ otherwise-safe Read/Edit/tool call into a Hot Sheet prompt (HS2-N4R6F3). Headles
 sessions do not support that lifecycle event, so their launcher explicitly marks the
 same installed adapter to retain `PreToolUse` bridging. Unmarked interactive
 `PreToolUse` events emit no decision and preserve Claude's native permission flow.
+HS2-23G0Z8: such an event may still print `additionalContext` alone, the terminal worker's
+lost claims, which the model reads before the tool runs (`docs/36` §36.14). Codex's hooks gain
+the same bounded `PreToolUse` event (10 s timeout, one 2 s request) for that read; it never
+decides, and an untrusted hook leaves the queued delivery in place.
 
 Codex uses the same documented `PermissionRequest` input and nested allow/deny output
 contract. Its plugin declaratively installs the shared adapter in `.codex/hooks.json`;

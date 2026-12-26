@@ -106,9 +106,45 @@ pub(crate) fn usage_target_for_checkout(
     checkout_id: Option<&str>,
     workers: &[&str],
 ) -> Result<UsageTarget, StoreError> {
+    let (candidates, fallback) = claim_search(state, checkout_id);
+    let now = now();
+    let mut held = Vec::new();
+    for search in &candidates {
+        if let Some(ticket) = held_ticket(search, workers, &now)? {
+            held.push((&search.0, ticket));
+        }
+    }
+    if let [(store, ticket)] = held.as_slice() {
+        return Ok(UsageTarget {
+            store: (*store).clone(),
+            ticket: Some(ticket.clone()),
+        });
+    }
+    Ok(UsageTarget {
+        store: fallback.unwrap_or_else(|| state.store.clone()),
+        ticket: None,
+    })
+}
+
+/// HS2-23G0Z8: every store terminal `id`'s worker may hold a claim in, the same candidates
+/// [`terminal_usage_target`] searches: its checkout's claim sources, else every hosted store.
+pub(crate) fn terminal_claim_stores(state: &AppState, id: &str) -> Vec<FsStore> {
+    claim_search(state, terminal_usage_checkout(state, id).as_deref())
+        .0
+        .into_iter()
+        .map(|(store, _)| store)
+        .collect()
+}
+
+/// The stores to search for a claim of a terminal in `checkout_id`, and the checkout's usage
+/// store when it names one.
+fn claim_search(
+    state: &AppState,
+    checkout_id: Option<&str>,
+) -> (Vec<ClaimSearch>, Option<FsStore>) {
     let checkout =
         checkout_id.and_then(|checkout_id| state.checkout_registry.describe(checkout_id).ok());
-    let (candidates, fallback) = match &checkout {
+    match &checkout {
         Some(checkout) => {
             let stores: Vec<ClaimSearch> = checkout
                 .claim_next_sources()
@@ -134,24 +170,7 @@ pub(crate) fn usage_target_for_checkout(
             );
             (stores, None)
         }
-    };
-    let now = now();
-    let mut held = Vec::new();
-    for search in &candidates {
-        if let Some(ticket) = held_ticket(search, workers, &now)? {
-            held.push((&search.0, ticket));
-        }
     }
-    if let [(store, ticket)] = held.as_slice() {
-        return Ok(UsageTarget {
-            store: (*store).clone(),
-            ticket: Some(ticket.clone()),
-        });
-    }
-    Ok(UsageTarget {
-        store: fallback.unwrap_or_else(|| state.store.clone()),
-        ticket: None,
-    })
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@ mod change_contract;
 pub mod ci_follow;
 pub mod ci_status;
 pub mod claim_conflict_push;
+pub mod claim_notice_ledger;
 pub mod client_drive;
 mod code_plugins;
 mod code_ref_watch;
@@ -537,6 +538,9 @@ pub struct AppState {
     /// HS2-2AN9C8: Claude and Codex turn state their hooks and rollouts report, which
     /// overrides the OSC 133 busy inference neither tool feeds.
     terminal_hook_turns: Arc<Mutex<routes::terminals::hook_turns::HookTurns>>,
+    /// HS2-23G0Z8: which lost-claim notices each terminal session was pushed or holds for its
+    /// tool-boundary hook, in memory only.
+    claim_notices: Arc<claim_conflict_push::ClaimNotices>,
     /// Per-terminal follows of a Codex session's own rollout, for halt detection and usage
     /// (HS2-CYHAWB). Dropping an entry stops its watcher.
     codex_session_watches: Arc<
@@ -872,6 +876,7 @@ impl AppState {
             feedback_primary_choices: Arc::default(),
             terminal_ai_last_reports: Arc::new(Mutex::new(std::collections::HashMap::new())),
             terminal_hook_turns: Arc::default(),
+            claim_notices: Arc::default(),
             codex_session_watches: Arc::default(),
             target_store_watches: Arc::default(),
             code_ref_watches: Arc::default(),
@@ -3511,6 +3516,11 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/terminals/{id}/claude-activity",
             post(report_claude_activity),
+        )
+        // A Codex session's PreToolUse hook reads its worker's lost claims (HS2-23G0Z8).
+        .route(
+            "/terminals/{id}/claim-notices",
+            post(routes::terminals::take_claim_notices),
         )
         // Claude subagent hooks from any session count as live progress (HS2-X0ZSZ8).
         .route(

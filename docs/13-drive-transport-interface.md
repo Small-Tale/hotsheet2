@@ -637,7 +637,10 @@ capture is `crates/hotsheet-aitools/tests/fixtures/codex-0.162.1-session-queue.j
   28 ms. The CLI warning was available 59 ms and 64 ms after losing sync returned. The native
   queue command exposes no interrupt option. This fixture measures the CLI queue and fallback;
   it does not reproduce the live server dispatch path or measure the current Claude inbox.
-  HS2-23G0Z8 tracks a timely active-turn alert with exact worker/ticket/turn correlation.
+  A lost claim therefore does not rely on the queue while the session is busy: Codex's
+  `PreToolUse` hook reads it before the next tool call, and a queue receipt into a busy turn is
+  acknowledged only when the turn ends (HS2-23G0Z8,
+  [§36.14](36-resource-claims.md#3614-the-git-ref-backend-and-ticket-claims-across-machines-hs2-wjf0d8)).
 - **Command.** Not supported (`422 session_push_unsupported`).
 - **Reach.** The queue is stored per `CODEX_HOME`, so a TUI started with `--no-daemon` under the
   same home is still reached. A thread the home does not know exits 1 with

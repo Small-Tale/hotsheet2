@@ -16567,6 +16567,14 @@ paths:
     post:
       operationId: report_claude_activity
       responses:
+        '200':
+          description:
+            The main session's tool call asked (`claim_notices`) and its terminal worker had lost claims, now
+            acknowledged; the hook hands them to the model before the tool runs (HS2-23G0Z8).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimConflicts'
         '204':
           description: Completed with no response body.
         '400':
@@ -16599,6 +16607,45 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ClaudeActivityRequest'
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /terminals/{id}/claim-notices:
+    post:
+      operationId: take_claim_notices
+      description:
+        A tool-boundary hook (Codex `PreToolUse`) of the session connected to this terminal reads its worker's lost
+        claims, acknowledged as returned (HS2-23G0Z8).
+      responses:
+        '200':
+          description: The terminal worker's lost claims, read once.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimConflicts'
+        '204':
+          description: Nothing is pending.
+        '409':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimNoticesRequest'
     parameters:
       - name: id
         in: path
@@ -43840,6 +43887,23 @@ components:
         hook:
           type: object
           additionalProperties: true
+        claim_notices:
+          description:
+            A main-session tool call asks for its terminal worker's lost claims; a subagent's tool call does not
+            (HS2-23G0Z8).
+          type: boolean
+      additionalProperties: false
+    ClaimNoticesRequest:
+      description: The AI session a tool-boundary hook reports for (HS2-23G0Z8).
+      type: object
+      required:
+        - agent
+        - session_id
+      properties:
+        agent:
+          type: string
+        session_id:
+          type: string
       additionalProperties: false
     SubagentProgressRequest:
       description:

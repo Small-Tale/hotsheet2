@@ -18,7 +18,7 @@ mod startup_broker_tests;
 pub(crate) mod usage_store;
 
 pub(crate) use attach::attach_terminal;
-pub(crate) use claude_usage::{report_claude_activity, report_claude_turn};
+pub(crate) use claude_usage::{report_claude_activity, report_claude_turn, take_claim_notices};
 pub use claude_usage::{resume_claude_usage_follows, stop_claude_usage_follows};
 pub use codex_watch::resume_codex_session_watches;
 pub(crate) use launch::{
@@ -38,6 +38,7 @@ pub(crate) use signals::{
     resolve_terminal_question, revoke_permission_rule, try_live_terminal_infos,
     update_permission_rule, write_terminal,
 };
+pub(crate) use usage_store::terminal_claim_stores;
 
 use crate::AppState;
 use crate::api_error::ApiError;
@@ -1060,12 +1061,45 @@ pub(crate) fn note_hook_turn(state: &AppState, id: &str, boundary: hook_turns::T
         boundary,
         crate::routes::permissions::now_ms(),
     );
+    // HS2-23G0Z8: the session is idle now, so what waited for the turn proceeds.
+    if boundary == hook_turns::TurnBoundary::Ended {
+        crate::claim_conflict_push::turn_ended(state, id);
+    }
 }
 
 /// HS2-2AN9C8: terminal `id`'s session ended; its next session starts unreported.
 pub(crate) fn forget_hook_turn(state: &AppState, id: &str) {
     use hotsheet_sync::LockExt;
     state.terminal_hook_turns.lock_or_recover().forget(id);
+    crate::claim_conflict_push::forget_terminal(state, id);
+}
+
+/// HS2-23G0Z8: the session id terminal `id`'s AI session reported, if it is connected.
+pub(crate) fn terminal_session_id(state: &AppState, id: &str) -> Option<String> {
+    use hotsheet_sync::LockExt;
+    state
+        .terminal_ai_connections
+        .lock_or_recover()
+        .get(id)
+        .and_then(|connection| connection.session_id.clone())
+}
+
+/// HS2-23G0Z8: whether `session_id` is the session connected to terminal `id` for `agent`.
+pub(crate) fn is_connected_session(
+    state: &AppState,
+    id: &str,
+    agent: &str,
+    session_id: &str,
+) -> bool {
+    use hotsheet_sync::LockExt;
+    state
+        .terminal_ai_connections
+        .lock_or_recover()
+        .get(id)
+        .is_some_and(|connection| {
+            connection.agent.as_deref() == Some(agent)
+                && connection.session_id.as_deref() == Some(session_id)
+        })
 }
 
 /// HS2-2AN9C8: whether terminal `id` is busy, by its tool's report when it made one.

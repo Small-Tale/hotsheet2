@@ -924,8 +924,11 @@ pub(crate) fn cmd_permission_hook(installed_agent: Option<&str>) -> Result<()> {
     let input: serde_json::Value =
         serde_json::from_reader(std::io::stdin()).unwrap_or(serde_json::Value::Null);
     // HS2-5YCGH5: narrate an interactive Claude session in a Hot Sheet terminal. Best effort and
-    // silent; never changes the hook's decision or output.
-    report_claude_activity_hook(installed_agent, &input);
+    // silent; never changes the hook's decision. HS2-23G0Z8: the same report of a main-session
+    // tool call reads the worker's lost claims, and a Codex tool call asks for them, so a busy
+    // session is told at its next tool call. They become model context only.
+    let claim_notices = report_claude_activity_hook(installed_agent, &input)
+        .or_else(|| codex_claim_notices(installed_agent, &input));
     // HS2-X0ZSZ8: a subagent starting, finishing or calling a tool is progress for the
     // checkout's store. Best effort and silent, like the narration report above.
     report_subagent_progress(installed_agent, &input);
@@ -976,6 +979,12 @@ pub(crate) fn cmd_permission_hook(installed_agent: Option<&str>) -> Result<()> {
     // before Claude evaluates its own rules. Leave those calls alone and wait for the
     // PermissionRequest event that means Claude would actually show a dialog.
     if !should_bridge_permission(event, headless_pre_tool) {
+        if let Some(context) = claim_notices {
+            println!(
+                "{}",
+                hotsheet_cli::permission_hook::tool_boundary_context_json(&context)
+            );
+        }
         return Ok(());
     }
 
@@ -1021,7 +1030,14 @@ pub(crate) fn cmd_permission_hook(installed_agent: Option<&str>) -> Result<()> {
     };
     let output = match event {
         PermissionHookEvent::PermissionRequest => permission_request_decision_json(decision),
-        PermissionHookEvent::PreToolUse => Some(hook_decision_json(decision)),
+        PermissionHookEvent::PreToolUse => {
+            let mut output = hook_decision_json(decision);
+            // A notice already read is never dropped: it rides on the decision.
+            if let Some(context) = &claim_notices {
+                output["hookSpecificOutput"]["additionalContext"] = context.as_str().into();
+            }
+            Some(output)
+        }
         PermissionHookEvent::Other => None,
     };
     if let Some(output) = output {
@@ -1061,34 +1077,78 @@ fn hook_under_shared_host(installed_agent: Option<&str>) -> bool {
 /// driven turns. Only a Hot Sheet terminal session forwards: a Hot Sheet-driven headless session
 /// (`HOTSHEET_CLAUDE_PRETOOLUSE`) already records its activity, and no terminal or no reachable
 /// server sends nothing. A failed report is ignored.
-fn report_claude_activity_hook(installed_agent: Option<&str>, input: &serde_json::Value) {
+///
+/// HS2-23G0Z8: a main-session tool call also asks for the worker's lost claims; the returned
+/// context is what the hook hands the model before the tool runs.
+fn report_claude_activity_hook(
+    installed_agent: Option<&str>,
+    input: &serde_json::Value,
+) -> Option<String> {
     if installed_agent != Some("claude")
         || std::env::var("HOTSHEET_CLAUDE_PRETOOLUSE").as_deref() == Ok("1")
     {
-        return;
+        return None;
     }
-    let Some(payload) = hotsheet_cli::permission_hook::claude_activity_payload(input) else {
-        return;
-    };
-    let Some(terminal) = hook_terminal_id(installed_agent).filter(|id| !id.is_empty()) else {
-        return;
-    };
-    let Some((url, secret)) = hook_server_route() else {
-        return;
-    };
+    let mut payload = hotsheet_cli::permission_hook::claude_activity_payload(input)?;
+    if hotsheet_cli::permission_hook::asks_for_claim_notices(input) {
+        payload["claim_notices"] = true.into();
+    }
+    let terminal = hook_terminal_id(installed_agent).filter(|id| !id.is_empty())?;
+    let (url, secret) = hook_server_route()?;
     let endpoint = format!(
         "{}/terminals/{}/claude-activity",
         url.trim_end_matches('/'),
         urlencoding_component(&terminal)
     );
-    let _ = hotsheet_http::agent()
-        .post(&endpoint)
-        .header("X-Hotsheet-Secret", &secret)
+    post_for_claim_notices(&endpoint, &secret, &payload)
+}
+
+/// HS2-23G0Z8: a Codex session's main tool call in a Hot Sheet terminal reads its worker's lost
+/// claims (`POST /terminals/{id}/claim-notices`). A hook under a shared app-server names no
+/// terminal and asks nothing: its session could be any tab's.
+fn codex_claim_notices(installed_agent: Option<&str>, input: &serde_json::Value) -> Option<String> {
+    let env_agent = hotsheet_cli::launched_env::value("HOTSHEET_AGENT");
+    if installed_agent.or(env_agent.as_deref()) != Some("codex")
+        || !hotsheet_cli::permission_hook::asks_for_claim_notices(input)
+    {
+        return None;
+    }
+    let terminal = hook_terminal_id(installed_agent).filter(|id| !id.is_empty())?;
+    let (url, secret) = hook_server_route()?;
+    let endpoint = format!(
+        "{}/terminals/{}/claim-notices",
+        url.trim_end_matches('/'),
+        urlencoding_component(&terminal)
+    );
+    let body = serde_json::json!({
+        "agent": "codex",
+        "session_id": input.get("session_id").and_then(serde_json::Value::as_str),
+    });
+    post_for_claim_notices(&endpoint, &secret, &body)
+}
+
+/// Post one bounded hook report and read any lost-claim context from the reply. A refused or
+/// failed report reads nothing; the losses stay pending for the next tool call, the CLI or MCP.
+fn post_for_claim_notices(
+    endpoint: &str,
+    secret: &str,
+    body: &serde_json::Value,
+) -> Option<String> {
+    let mut response = hotsheet_http::agent()
+        .post(endpoint)
+        .header("X-Hotsheet-Secret", secret)
         .header("Content-Type", "application/json")
         .config()
         .timeout_global(Some(std::time::Duration::from_secs(2)))
         .build()
-        .send(payload.to_string());
+        .send(body.to_string())
+        .ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
+    let reply: serde_json::Value =
+        serde_json::from_str(&response.body_mut().read_to_string().ok()?).ok()?;
+    hotsheet_cli::permission_hook::claim_notice_context(&reply)
 }
 
 /// Report a Claude subagent's start, finish or tool call as progress for the store of the
