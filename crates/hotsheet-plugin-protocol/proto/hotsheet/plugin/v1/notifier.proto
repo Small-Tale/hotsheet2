@@ -1,0 +1,140 @@
+// The `notifier` capability (docs/38 §38.10, docs/32, HS2-MSZSQ8): a plugin that owns one
+// or more notifiers delivers an already rendered message to a channel. The host keeps the
+// message model, capability-driven rendering, channels, rules, secret resolution, the
+// dispatcher (quiet hours, limits, retries) and the delivery log; the plugin owns only the
+// provider-specific client (an HTTP API, SMTP, speech).
+syntax = "proto3";
+
+package hotsheet.plugin.v1;
+
+import "hotsheet/plugin/v1/envelope.proto";
+
+service Notifier {
+  // The notifiers this plugin serves, with the capabilities the host renders to and the
+  // settings a channel of each one takes. Capabilities come from the plugin, not the
+  // manifest (docs/38 §38.10).
+  rpc Describe(Empty) returns (NotifierDescribeReply);
+  // Delivers one rendered message for one channel. A delivery the provider refused is a
+  // reply with `failure`, never a protocol error, so the dispatcher's retry decision and
+  // the user-visible error text are the plugin's own.
+  rpc Deliver(NotifierDeliverRequest) returns (NotifierDeliverReply);
+}
+
+message NotifierDescribeReply {
+  repeated NotifierDescription notifiers = 1;
+}
+
+message NotifierDescription {
+  // A short lowercase slug, unique among the plugin's notifiers.
+  string id = 1;
+  string display_name = 2;
+  string description = 3;
+  NotifierCapabilities capabilities = 4;
+  repeated NotifierSettingField settings = 5;
+}
+
+// What a notifier can carry (docs/32 §32.3).
+message NotifierCapabilities {
+  // Accepted body formats: "markdown", "html" or "plain".
+  repeated string formats = 1;
+  // Title byte cap; 0 means the notifier has no separate title.
+  uint64 max_title_bytes = 2;
+  uint64 max_body_bytes = 3;
+  NotifierAttachmentLimits attachments = 4;
+  bool priority = 5;
+  bool click_url = 6;
+  bool audio = 7;
+}
+
+message NotifierAttachmentLimits {
+  // 0 means the notifier carries no attachments.
+  uint64 max_count = 1;
+  uint64 max_bytes = 2;
+  uint64 max_total_bytes = 3;
+  bool images_only = 4;
+}
+
+message NotifierSettingField {
+  string key = 1;
+  string label = 2;
+  // "string", "list", "number", "bool", "choice" or "secret".
+  string kind = 3;
+  // The fixed choices of a "choice" field.
+  repeated string choices = 4;
+  bool required = 5;
+  // The default value, JSON-encoded.
+  optional string default_json = 6;
+  optional string help = 7;
+}
+
+message NotifierDeliverRequest {
+  // Which of the plugin's notifiers delivers.
+  string notifier_id = 1;
+  // The configured channel id.
+  string channel_id = 2;
+  // The channel's settings with defaults applied and secrets resolved, each value
+  // JSON-encoded (as `ticket_source.Configure` settings). Sent only in this request; the
+  // plugin must not persist them, and the host redacts the secret values from its log.
+  map<string, string> settings = 3;
+  NotifierMessage message = 4;
+}
+
+// The message as this notifier will send it, already degraded to its capabilities.
+message NotifierMessage {
+  // The event's wire name, for example "ticket.status_changed".
+  string event = 1;
+  // "info", "success", "warning" or "error".
+  string severity = 2;
+  // Absent when the notifier has no title field.
+  optional string title = 3;
+  string body = 4;
+  // "markdown", "html" or "plain".
+  string format = 5;
+  // A plain-text alternative of an HTML body.
+  optional string plain_alternative = 6;
+  // Present only when the notifier supports a click URL.
+  optional string url = 7;
+  repeated NotifierAttachment attachments = 8;
+  optional string project = 9;
+  optional string project_name = 10;
+  optional NotifierTicket ticket = 11;
+  bool truncated = 12;
+  uint64 omitted_attachments = 13;
+}
+
+message NotifierAttachment {
+  string name = 1;
+  string content_type = 2;
+  bytes data = 3;
+}
+
+// Ticket identifiers and labels; never note text.
+message NotifierTicket {
+  string slug = 1;
+  optional string title = 2;
+  optional string status = 3;
+  optional string previous_status = 4;
+  optional string category = 5;
+  optional string priority = 6;
+  repeated string tags = 7;
+  repeated NotifierViewRef views = 8;
+}
+
+message NotifierViewRef {
+  string checkout = 1;
+  string view = 2;
+}
+
+message NotifierDeliverReply {
+  // The provider-side message id, when the provider returns one.
+  optional string message_id = 1;
+  // Set when the delivery failed.
+  optional NotifierDeliveryFailure failure = 2;
+}
+
+message NotifierDeliveryFailure {
+  string message = 1;
+  // Network errors, 5xx, rate limits and timeouts are retried with backoff; bad settings
+  // and refused credentials are not.
+  bool retryable = 2;
+}

@@ -4925,6 +4925,1913 @@ impl<'de> serde::Deserialize<'de> for Log {
         deserializer.deserialize_struct("hotsheet.plugin.v1.Log", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for NotifierAttachment {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.name.is_empty() {
+            len += 1;
+        }
+        if !self.content_type.is_empty() {
+            len += 1;
+        }
+        if !self.data.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierAttachment", len)?;
+        if !self.name.is_empty() {
+            struct_ser.serialize_field("name", &self.name)?;
+        }
+        if !self.content_type.is_empty() {
+            struct_ser.serialize_field("contentType", &self.content_type)?;
+        }
+        if !self.data.is_empty() {
+            struct_ser.serialize_field("data", pbjson::private::base64::Engine::encode(&pbjson::private::base64::engine::general_purpose::STANDARD, &self.data).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierAttachment {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "name",
+            "content_type",
+            "contentType",
+            "data",
+        ];
+
+        enum GeneratedField {
+            Name,
+            ContentType,
+            Data,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "name" => Ok(GeneratedField::Name),
+                            "contentType" | "content_type" => Ok(GeneratedField::ContentType),
+                            "data" => Ok(GeneratedField::Data),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierAttachment;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierAttachment")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierAttachment, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut name__ = None;
+                let mut content_type__ = None;
+                let mut data__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Name => {
+                            if name__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("name"));
+                            }
+                            name__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ContentType => {
+                            if content_type__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("contentType"));
+                            }
+                            content_type__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Data => {
+                            if data__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("data"));
+                            }
+                            data__ =
+                                Some(map_.next_value::<::pbjson::private::BytesDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierAttachment {
+                    name: name__.unwrap_or_default(),
+                    content_type: content_type__.unwrap_or_default(),
+                    data: data__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierAttachment", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierAttachmentLimits {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.max_count != 0 {
+            len += 1;
+        }
+        if self.max_bytes != 0 {
+            len += 1;
+        }
+        if self.max_total_bytes != 0 {
+            len += 1;
+        }
+        if self.images_only {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierAttachmentLimits", len)?;
+        if self.max_count != 0 {
+            struct_ser.serialize_field("maxCount", ToString::to_string(&self.max_count).as_str())?;
+        }
+        if self.max_bytes != 0 {
+            struct_ser.serialize_field("maxBytes", ToString::to_string(&self.max_bytes).as_str())?;
+        }
+        if self.max_total_bytes != 0 {
+            struct_ser.serialize_field("maxTotalBytes", ToString::to_string(&self.max_total_bytes).as_str())?;
+        }
+        if self.images_only {
+            struct_ser.serialize_field("imagesOnly", &self.images_only)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierAttachmentLimits {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "max_count",
+            "maxCount",
+            "max_bytes",
+            "maxBytes",
+            "max_total_bytes",
+            "maxTotalBytes",
+            "images_only",
+            "imagesOnly",
+        ];
+
+        enum GeneratedField {
+            MaxCount,
+            MaxBytes,
+            MaxTotalBytes,
+            ImagesOnly,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "maxCount" | "max_count" => Ok(GeneratedField::MaxCount),
+                            "maxBytes" | "max_bytes" => Ok(GeneratedField::MaxBytes),
+                            "maxTotalBytes" | "max_total_bytes" => Ok(GeneratedField::MaxTotalBytes),
+                            "imagesOnly" | "images_only" => Ok(GeneratedField::ImagesOnly),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierAttachmentLimits;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierAttachmentLimits")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierAttachmentLimits, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut max_count__ = None;
+                let mut max_bytes__ = None;
+                let mut max_total_bytes__ = None;
+                let mut images_only__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::MaxCount => {
+                            if max_count__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("maxCount"));
+                            }
+                            max_count__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::MaxBytes => {
+                            if max_bytes__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("maxBytes"));
+                            }
+                            max_bytes__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::MaxTotalBytes => {
+                            if max_total_bytes__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("maxTotalBytes"));
+                            }
+                            max_total_bytes__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::ImagesOnly => {
+                            if images_only__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("imagesOnly"));
+                            }
+                            images_only__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierAttachmentLimits {
+                    max_count: max_count__.unwrap_or_default(),
+                    max_bytes: max_bytes__.unwrap_or_default(),
+                    max_total_bytes: max_total_bytes__.unwrap_or_default(),
+                    images_only: images_only__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierAttachmentLimits", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierCapabilities {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.formats.is_empty() {
+            len += 1;
+        }
+        if self.max_title_bytes != 0 {
+            len += 1;
+        }
+        if self.max_body_bytes != 0 {
+            len += 1;
+        }
+        if self.attachments.is_some() {
+            len += 1;
+        }
+        if self.priority {
+            len += 1;
+        }
+        if self.click_url {
+            len += 1;
+        }
+        if self.audio {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierCapabilities", len)?;
+        if !self.formats.is_empty() {
+            struct_ser.serialize_field("formats", &self.formats)?;
+        }
+        if self.max_title_bytes != 0 {
+            struct_ser.serialize_field("maxTitleBytes", ToString::to_string(&self.max_title_bytes).as_str())?;
+        }
+        if self.max_body_bytes != 0 {
+            struct_ser.serialize_field("maxBodyBytes", ToString::to_string(&self.max_body_bytes).as_str())?;
+        }
+        if let Some(v) = self.attachments.as_ref() {
+            struct_ser.serialize_field("attachments", v)?;
+        }
+        if self.priority {
+            struct_ser.serialize_field("priority", &self.priority)?;
+        }
+        if self.click_url {
+            struct_ser.serialize_field("clickUrl", &self.click_url)?;
+        }
+        if self.audio {
+            struct_ser.serialize_field("audio", &self.audio)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierCapabilities {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "formats",
+            "max_title_bytes",
+            "maxTitleBytes",
+            "max_body_bytes",
+            "maxBodyBytes",
+            "attachments",
+            "priority",
+            "click_url",
+            "clickUrl",
+            "audio",
+        ];
+
+        enum GeneratedField {
+            Formats,
+            MaxTitleBytes,
+            MaxBodyBytes,
+            Attachments,
+            Priority,
+            ClickUrl,
+            Audio,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "formats" => Ok(GeneratedField::Formats),
+                            "maxTitleBytes" | "max_title_bytes" => Ok(GeneratedField::MaxTitleBytes),
+                            "maxBodyBytes" | "max_body_bytes" => Ok(GeneratedField::MaxBodyBytes),
+                            "attachments" => Ok(GeneratedField::Attachments),
+                            "priority" => Ok(GeneratedField::Priority),
+                            "clickUrl" | "click_url" => Ok(GeneratedField::ClickUrl),
+                            "audio" => Ok(GeneratedField::Audio),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierCapabilities;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierCapabilities")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierCapabilities, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut formats__ = None;
+                let mut max_title_bytes__ = None;
+                let mut max_body_bytes__ = None;
+                let mut attachments__ = None;
+                let mut priority__ = None;
+                let mut click_url__ = None;
+                let mut audio__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Formats => {
+                            if formats__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("formats"));
+                            }
+                            formats__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::MaxTitleBytes => {
+                            if max_title_bytes__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("maxTitleBytes"));
+                            }
+                            max_title_bytes__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::MaxBodyBytes => {
+                            if max_body_bytes__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("maxBodyBytes"));
+                            }
+                            max_body_bytes__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Attachments => {
+                            if attachments__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("attachments"));
+                            }
+                            attachments__ = map_.next_value()?;
+                        }
+                        GeneratedField::Priority => {
+                            if priority__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("priority"));
+                            }
+                            priority__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ClickUrl => {
+                            if click_url__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("clickUrl"));
+                            }
+                            click_url__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Audio => {
+                            if audio__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("audio"));
+                            }
+                            audio__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierCapabilities {
+                    formats: formats__.unwrap_or_default(),
+                    max_title_bytes: max_title_bytes__.unwrap_or_default(),
+                    max_body_bytes: max_body_bytes__.unwrap_or_default(),
+                    attachments: attachments__,
+                    priority: priority__.unwrap_or_default(),
+                    click_url: click_url__.unwrap_or_default(),
+                    audio: audio__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierCapabilities", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierDeliverReply {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.message_id.is_some() {
+            len += 1;
+        }
+        if self.failure.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierDeliverReply", len)?;
+        if let Some(v) = self.message_id.as_ref() {
+            struct_ser.serialize_field("messageId", v)?;
+        }
+        if let Some(v) = self.failure.as_ref() {
+            struct_ser.serialize_field("failure", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierDeliverReply {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "message_id",
+            "messageId",
+            "failure",
+        ];
+
+        enum GeneratedField {
+            MessageId,
+            Failure,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "messageId" | "message_id" => Ok(GeneratedField::MessageId),
+                            "failure" => Ok(GeneratedField::Failure),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierDeliverReply;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierDeliverReply")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierDeliverReply, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut message_id__ = None;
+                let mut failure__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::MessageId => {
+                            if message_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("messageId"));
+                            }
+                            message_id__ = map_.next_value()?;
+                        }
+                        GeneratedField::Failure => {
+                            if failure__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("failure"));
+                            }
+                            failure__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierDeliverReply {
+                    message_id: message_id__,
+                    failure: failure__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierDeliverReply", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierDeliverRequest {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.notifier_id.is_empty() {
+            len += 1;
+        }
+        if !self.channel_id.is_empty() {
+            len += 1;
+        }
+        if !self.settings.is_empty() {
+            len += 1;
+        }
+        if self.message.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierDeliverRequest", len)?;
+        if !self.notifier_id.is_empty() {
+            struct_ser.serialize_field("notifierId", &self.notifier_id)?;
+        }
+        if !self.channel_id.is_empty() {
+            struct_ser.serialize_field("channelId", &self.channel_id)?;
+        }
+        if !self.settings.is_empty() {
+            struct_ser.serialize_field("settings", &self.settings)?;
+        }
+        if let Some(v) = self.message.as_ref() {
+            struct_ser.serialize_field("message", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierDeliverRequest {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "notifier_id",
+            "notifierId",
+            "channel_id",
+            "channelId",
+            "settings",
+            "message",
+        ];
+
+        enum GeneratedField {
+            NotifierId,
+            ChannelId,
+            Settings,
+            Message,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "notifierId" | "notifier_id" => Ok(GeneratedField::NotifierId),
+                            "channelId" | "channel_id" => Ok(GeneratedField::ChannelId),
+                            "settings" => Ok(GeneratedField::Settings),
+                            "message" => Ok(GeneratedField::Message),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierDeliverRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierDeliverRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierDeliverRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut notifier_id__ = None;
+                let mut channel_id__ = None;
+                let mut settings__ = None;
+                let mut message__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::NotifierId => {
+                            if notifier_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("notifierId"));
+                            }
+                            notifier_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ChannelId => {
+                            if channel_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("channelId"));
+                            }
+                            channel_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Settings => {
+                            if settings__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("settings"));
+                            }
+                            settings__ = Some(
+                                map_.next_value::<std::collections::HashMap<_, _>>()?
+                            );
+                        }
+                        GeneratedField::Message => {
+                            if message__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("message"));
+                            }
+                            message__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierDeliverRequest {
+                    notifier_id: notifier_id__.unwrap_or_default(),
+                    channel_id: channel_id__.unwrap_or_default(),
+                    settings: settings__.unwrap_or_default(),
+                    message: message__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierDeliverRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierDeliveryFailure {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.message.is_empty() {
+            len += 1;
+        }
+        if self.retryable {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierDeliveryFailure", len)?;
+        if !self.message.is_empty() {
+            struct_ser.serialize_field("message", &self.message)?;
+        }
+        if self.retryable {
+            struct_ser.serialize_field("retryable", &self.retryable)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierDeliveryFailure {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "message",
+            "retryable",
+        ];
+
+        enum GeneratedField {
+            Message,
+            Retryable,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "message" => Ok(GeneratedField::Message),
+                            "retryable" => Ok(GeneratedField::Retryable),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierDeliveryFailure;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierDeliveryFailure")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierDeliveryFailure, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut message__ = None;
+                let mut retryable__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Message => {
+                            if message__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("message"));
+                            }
+                            message__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Retryable => {
+                            if retryable__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("retryable"));
+                            }
+                            retryable__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierDeliveryFailure {
+                    message: message__.unwrap_or_default(),
+                    retryable: retryable__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierDeliveryFailure", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierDescribeReply {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.notifiers.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierDescribeReply", len)?;
+        if !self.notifiers.is_empty() {
+            struct_ser.serialize_field("notifiers", &self.notifiers)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierDescribeReply {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "notifiers",
+        ];
+
+        enum GeneratedField {
+            Notifiers,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "notifiers" => Ok(GeneratedField::Notifiers),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierDescribeReply;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierDescribeReply")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierDescribeReply, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut notifiers__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Notifiers => {
+                            if notifiers__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("notifiers"));
+                            }
+                            notifiers__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierDescribeReply {
+                    notifiers: notifiers__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierDescribeReply", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierDescription {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.id.is_empty() {
+            len += 1;
+        }
+        if !self.display_name.is_empty() {
+            len += 1;
+        }
+        if !self.description.is_empty() {
+            len += 1;
+        }
+        if self.capabilities.is_some() {
+            len += 1;
+        }
+        if !self.settings.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierDescription", len)?;
+        if !self.id.is_empty() {
+            struct_ser.serialize_field("id", &self.id)?;
+        }
+        if !self.display_name.is_empty() {
+            struct_ser.serialize_field("displayName", &self.display_name)?;
+        }
+        if !self.description.is_empty() {
+            struct_ser.serialize_field("description", &self.description)?;
+        }
+        if let Some(v) = self.capabilities.as_ref() {
+            struct_ser.serialize_field("capabilities", v)?;
+        }
+        if !self.settings.is_empty() {
+            struct_ser.serialize_field("settings", &self.settings)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierDescription {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "id",
+            "display_name",
+            "displayName",
+            "description",
+            "capabilities",
+            "settings",
+        ];
+
+        enum GeneratedField {
+            Id,
+            DisplayName,
+            Description,
+            Capabilities,
+            Settings,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "id" => Ok(GeneratedField::Id),
+                            "displayName" | "display_name" => Ok(GeneratedField::DisplayName),
+                            "description" => Ok(GeneratedField::Description),
+                            "capabilities" => Ok(GeneratedField::Capabilities),
+                            "settings" => Ok(GeneratedField::Settings),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierDescription;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierDescription")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierDescription, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut id__ = None;
+                let mut display_name__ = None;
+                let mut description__ = None;
+                let mut capabilities__ = None;
+                let mut settings__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Id => {
+                            if id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("id"));
+                            }
+                            id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::DisplayName => {
+                            if display_name__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("displayName"));
+                            }
+                            display_name__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Description => {
+                            if description__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("description"));
+                            }
+                            description__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Capabilities => {
+                            if capabilities__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("capabilities"));
+                            }
+                            capabilities__ = map_.next_value()?;
+                        }
+                        GeneratedField::Settings => {
+                            if settings__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("settings"));
+                            }
+                            settings__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierDescription {
+                    id: id__.unwrap_or_default(),
+                    display_name: display_name__.unwrap_or_default(),
+                    description: description__.unwrap_or_default(),
+                    capabilities: capabilities__,
+                    settings: settings__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierDescription", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierMessage {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.event.is_empty() {
+            len += 1;
+        }
+        if !self.severity.is_empty() {
+            len += 1;
+        }
+        if self.title.is_some() {
+            len += 1;
+        }
+        if !self.body.is_empty() {
+            len += 1;
+        }
+        if !self.format.is_empty() {
+            len += 1;
+        }
+        if self.plain_alternative.is_some() {
+            len += 1;
+        }
+        if self.url.is_some() {
+            len += 1;
+        }
+        if !self.attachments.is_empty() {
+            len += 1;
+        }
+        if self.project.is_some() {
+            len += 1;
+        }
+        if self.project_name.is_some() {
+            len += 1;
+        }
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if self.truncated {
+            len += 1;
+        }
+        if self.omitted_attachments != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierMessage", len)?;
+        if !self.event.is_empty() {
+            struct_ser.serialize_field("event", &self.event)?;
+        }
+        if !self.severity.is_empty() {
+            struct_ser.serialize_field("severity", &self.severity)?;
+        }
+        if let Some(v) = self.title.as_ref() {
+            struct_ser.serialize_field("title", v)?;
+        }
+        if !self.body.is_empty() {
+            struct_ser.serialize_field("body", &self.body)?;
+        }
+        if !self.format.is_empty() {
+            struct_ser.serialize_field("format", &self.format)?;
+        }
+        if let Some(v) = self.plain_alternative.as_ref() {
+            struct_ser.serialize_field("plainAlternative", v)?;
+        }
+        if let Some(v) = self.url.as_ref() {
+            struct_ser.serialize_field("url", v)?;
+        }
+        if !self.attachments.is_empty() {
+            struct_ser.serialize_field("attachments", &self.attachments)?;
+        }
+        if let Some(v) = self.project.as_ref() {
+            struct_ser.serialize_field("project", v)?;
+        }
+        if let Some(v) = self.project_name.as_ref() {
+            struct_ser.serialize_field("projectName", v)?;
+        }
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if self.truncated {
+            struct_ser.serialize_field("truncated", &self.truncated)?;
+        }
+        if self.omitted_attachments != 0 {
+            struct_ser.serialize_field("omittedAttachments", ToString::to_string(&self.omitted_attachments).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierMessage {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "event",
+            "severity",
+            "title",
+            "body",
+            "format",
+            "plain_alternative",
+            "plainAlternative",
+            "url",
+            "attachments",
+            "project",
+            "project_name",
+            "projectName",
+            "ticket",
+            "truncated",
+            "omitted_attachments",
+            "omittedAttachments",
+        ];
+
+        enum GeneratedField {
+            Event,
+            Severity,
+            Title,
+            Body,
+            Format,
+            PlainAlternative,
+            Url,
+            Attachments,
+            Project,
+            ProjectName,
+            Ticket,
+            Truncated,
+            OmittedAttachments,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "event" => Ok(GeneratedField::Event),
+                            "severity" => Ok(GeneratedField::Severity),
+                            "title" => Ok(GeneratedField::Title),
+                            "body" => Ok(GeneratedField::Body),
+                            "format" => Ok(GeneratedField::Format),
+                            "plainAlternative" | "plain_alternative" => Ok(GeneratedField::PlainAlternative),
+                            "url" => Ok(GeneratedField::Url),
+                            "attachments" => Ok(GeneratedField::Attachments),
+                            "project" => Ok(GeneratedField::Project),
+                            "projectName" | "project_name" => Ok(GeneratedField::ProjectName),
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "truncated" => Ok(GeneratedField::Truncated),
+                            "omittedAttachments" | "omitted_attachments" => Ok(GeneratedField::OmittedAttachments),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierMessage;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierMessage")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierMessage, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut event__ = None;
+                let mut severity__ = None;
+                let mut title__ = None;
+                let mut body__ = None;
+                let mut format__ = None;
+                let mut plain_alternative__ = None;
+                let mut url__ = None;
+                let mut attachments__ = None;
+                let mut project__ = None;
+                let mut project_name__ = None;
+                let mut ticket__ = None;
+                let mut truncated__ = None;
+                let mut omitted_attachments__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Event => {
+                            if event__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("event"));
+                            }
+                            event__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Severity => {
+                            if severity__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("severity"));
+                            }
+                            severity__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Title => {
+                            if title__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("title"));
+                            }
+                            title__ = map_.next_value()?;
+                        }
+                        GeneratedField::Body => {
+                            if body__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("body"));
+                            }
+                            body__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Format => {
+                            if format__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("format"));
+                            }
+                            format__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::PlainAlternative => {
+                            if plain_alternative__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("plainAlternative"));
+                            }
+                            plain_alternative__ = map_.next_value()?;
+                        }
+                        GeneratedField::Url => {
+                            if url__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("url"));
+                            }
+                            url__ = map_.next_value()?;
+                        }
+                        GeneratedField::Attachments => {
+                            if attachments__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("attachments"));
+                            }
+                            attachments__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Project => {
+                            if project__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("project"));
+                            }
+                            project__ = map_.next_value()?;
+                        }
+                        GeneratedField::ProjectName => {
+                            if project_name__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("projectName"));
+                            }
+                            project_name__ = map_.next_value()?;
+                        }
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Truncated => {
+                            if truncated__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("truncated"));
+                            }
+                            truncated__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::OmittedAttachments => {
+                            if omitted_attachments__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("omittedAttachments"));
+                            }
+                            omitted_attachments__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierMessage {
+                    event: event__.unwrap_or_default(),
+                    severity: severity__.unwrap_or_default(),
+                    title: title__,
+                    body: body__.unwrap_or_default(),
+                    format: format__.unwrap_or_default(),
+                    plain_alternative: plain_alternative__,
+                    url: url__,
+                    attachments: attachments__.unwrap_or_default(),
+                    project: project__,
+                    project_name: project_name__,
+                    ticket: ticket__,
+                    truncated: truncated__.unwrap_or_default(),
+                    omitted_attachments: omitted_attachments__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierMessage", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierSettingField {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.key.is_empty() {
+            len += 1;
+        }
+        if !self.label.is_empty() {
+            len += 1;
+        }
+        if !self.kind.is_empty() {
+            len += 1;
+        }
+        if !self.choices.is_empty() {
+            len += 1;
+        }
+        if self.required {
+            len += 1;
+        }
+        if self.default_json.is_some() {
+            len += 1;
+        }
+        if self.help.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierSettingField", len)?;
+        if !self.key.is_empty() {
+            struct_ser.serialize_field("key", &self.key)?;
+        }
+        if !self.label.is_empty() {
+            struct_ser.serialize_field("label", &self.label)?;
+        }
+        if !self.kind.is_empty() {
+            struct_ser.serialize_field("kind", &self.kind)?;
+        }
+        if !self.choices.is_empty() {
+            struct_ser.serialize_field("choices", &self.choices)?;
+        }
+        if self.required {
+            struct_ser.serialize_field("required", &self.required)?;
+        }
+        if let Some(v) = self.default_json.as_ref() {
+            struct_ser.serialize_field("defaultJson", v)?;
+        }
+        if let Some(v) = self.help.as_ref() {
+            struct_ser.serialize_field("help", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierSettingField {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "key",
+            "label",
+            "kind",
+            "choices",
+            "required",
+            "default_json",
+            "defaultJson",
+            "help",
+        ];
+
+        enum GeneratedField {
+            Key,
+            Label,
+            Kind,
+            Choices,
+            Required,
+            DefaultJson,
+            Help,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "key" => Ok(GeneratedField::Key),
+                            "label" => Ok(GeneratedField::Label),
+                            "kind" => Ok(GeneratedField::Kind),
+                            "choices" => Ok(GeneratedField::Choices),
+                            "required" => Ok(GeneratedField::Required),
+                            "defaultJson" | "default_json" => Ok(GeneratedField::DefaultJson),
+                            "help" => Ok(GeneratedField::Help),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierSettingField;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierSettingField")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierSettingField, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut key__ = None;
+                let mut label__ = None;
+                let mut kind__ = None;
+                let mut choices__ = None;
+                let mut required__ = None;
+                let mut default_json__ = None;
+                let mut help__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Key => {
+                            if key__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("key"));
+                            }
+                            key__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Label => {
+                            if label__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("label"));
+                            }
+                            label__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Kind => {
+                            if kind__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("kind"));
+                            }
+                            kind__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Choices => {
+                            if choices__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("choices"));
+                            }
+                            choices__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Required => {
+                            if required__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("required"));
+                            }
+                            required__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::DefaultJson => {
+                            if default_json__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("defaultJson"));
+                            }
+                            default_json__ = map_.next_value()?;
+                        }
+                        GeneratedField::Help => {
+                            if help__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("help"));
+                            }
+                            help__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierSettingField {
+                    key: key__.unwrap_or_default(),
+                    label: label__.unwrap_or_default(),
+                    kind: kind__.unwrap_or_default(),
+                    choices: choices__.unwrap_or_default(),
+                    required: required__.unwrap_or_default(),
+                    default_json: default_json__,
+                    help: help__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierSettingField", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierTicket {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.slug.is_empty() {
+            len += 1;
+        }
+        if self.title.is_some() {
+            len += 1;
+        }
+        if self.status.is_some() {
+            len += 1;
+        }
+        if self.previous_status.is_some() {
+            len += 1;
+        }
+        if self.category.is_some() {
+            len += 1;
+        }
+        if self.priority.is_some() {
+            len += 1;
+        }
+        if !self.tags.is_empty() {
+            len += 1;
+        }
+        if !self.views.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierTicket", len)?;
+        if !self.slug.is_empty() {
+            struct_ser.serialize_field("slug", &self.slug)?;
+        }
+        if let Some(v) = self.title.as_ref() {
+            struct_ser.serialize_field("title", v)?;
+        }
+        if let Some(v) = self.status.as_ref() {
+            struct_ser.serialize_field("status", v)?;
+        }
+        if let Some(v) = self.previous_status.as_ref() {
+            struct_ser.serialize_field("previousStatus", v)?;
+        }
+        if let Some(v) = self.category.as_ref() {
+            struct_ser.serialize_field("category", v)?;
+        }
+        if let Some(v) = self.priority.as_ref() {
+            struct_ser.serialize_field("priority", v)?;
+        }
+        if !self.tags.is_empty() {
+            struct_ser.serialize_field("tags", &self.tags)?;
+        }
+        if !self.views.is_empty() {
+            struct_ser.serialize_field("views", &self.views)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierTicket {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "slug",
+            "title",
+            "status",
+            "previous_status",
+            "previousStatus",
+            "category",
+            "priority",
+            "tags",
+            "views",
+        ];
+
+        enum GeneratedField {
+            Slug,
+            Title,
+            Status,
+            PreviousStatus,
+            Category,
+            Priority,
+            Tags,
+            Views,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "slug" => Ok(GeneratedField::Slug),
+                            "title" => Ok(GeneratedField::Title),
+                            "status" => Ok(GeneratedField::Status),
+                            "previousStatus" | "previous_status" => Ok(GeneratedField::PreviousStatus),
+                            "category" => Ok(GeneratedField::Category),
+                            "priority" => Ok(GeneratedField::Priority),
+                            "tags" => Ok(GeneratedField::Tags),
+                            "views" => Ok(GeneratedField::Views),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierTicket;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierTicket")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierTicket, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut slug__ = None;
+                let mut title__ = None;
+                let mut status__ = None;
+                let mut previous_status__ = None;
+                let mut category__ = None;
+                let mut priority__ = None;
+                let mut tags__ = None;
+                let mut views__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Slug => {
+                            if slug__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("slug"));
+                            }
+                            slug__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Title => {
+                            if title__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("title"));
+                            }
+                            title__ = map_.next_value()?;
+                        }
+                        GeneratedField::Status => {
+                            if status__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("status"));
+                            }
+                            status__ = map_.next_value()?;
+                        }
+                        GeneratedField::PreviousStatus => {
+                            if previous_status__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("previousStatus"));
+                            }
+                            previous_status__ = map_.next_value()?;
+                        }
+                        GeneratedField::Category => {
+                            if category__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("category"));
+                            }
+                            category__ = map_.next_value()?;
+                        }
+                        GeneratedField::Priority => {
+                            if priority__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("priority"));
+                            }
+                            priority__ = map_.next_value()?;
+                        }
+                        GeneratedField::Tags => {
+                            if tags__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tags"));
+                            }
+                            tags__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Views => {
+                            if views__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("views"));
+                            }
+                            views__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierTicket {
+                    slug: slug__.unwrap_or_default(),
+                    title: title__,
+                    status: status__,
+                    previous_status: previous_status__,
+                    category: category__,
+                    priority: priority__,
+                    tags: tags__.unwrap_or_default(),
+                    views: views__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierTicket", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for NotifierViewRef {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.checkout.is_empty() {
+            len += 1;
+        }
+        if !self.view.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.NotifierViewRef", len)?;
+        if !self.checkout.is_empty() {
+            struct_ser.serialize_field("checkout", &self.checkout)?;
+        }
+        if !self.view.is_empty() {
+            struct_ser.serialize_field("view", &self.view)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for NotifierViewRef {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "checkout",
+            "view",
+        ];
+
+        enum GeneratedField {
+            Checkout,
+            View,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "checkout" => Ok(GeneratedField::Checkout),
+                            "view" => Ok(GeneratedField::View),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = NotifierViewRef;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.NotifierViewRef")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<NotifierViewRef, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut checkout__ = None;
+                let mut view__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Checkout => {
+                            if checkout__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("checkout"));
+                            }
+                            checkout__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::View => {
+                            if view__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("view"));
+                            }
+                            view__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(NotifierViewRef {
+                    checkout: checkout__.unwrap_or_default(),
+                    view: view__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.NotifierViewRef", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for PluginError {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where

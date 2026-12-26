@@ -20,6 +20,7 @@ pub mod ai_drive;
 pub mod diagnostics;
 mod error;
 pub mod handshake;
+pub mod notifier;
 pub mod serve;
 pub mod ticket_source;
 pub mod wire;

@@ -4,6 +4,8 @@
 external plugins, rules, the server router, REST administration, and the headless CLI
 shipped in HS2-R5HTZN. The `webhook`, `slack`, `teams`, and `twilio` built-ins shipped in
 HS2-97ZHMM. App Settings → Notifications in the web client shipped in HS2-DPBJJA (§32.9.1).
+The `notifier` plugin contract and the first-party `hs-notifier` executable are built
+but not yet routed (HS2-MSZSQ8, §32.6.1).
 
 Hot Sheet raises events that a person may need to hear about when they are not
 looking at the app: a ticket finished or became blocked, an AI asked for feedback or
@@ -248,6 +250,82 @@ tail is reported. A plugin that outlives its timeout is killed.
   re-trusts changed code. Only `channel trust` (or `POST
 /notification-channels/{id}/trust`) approves the current content. `notify config`
   marks channels whose plugin changed. Built-in notifiers need no approval.
+
+### 32.6.1 Notifiers on the shared plugin protocol (HS2-MSZSQ8)
+
+Notifiers are moving onto the one plugin protocol for code-bearing plugins
+([38](38-plugin-protocol.md) §38.10). The work is staged so that users see no change
+until a stage is verified.
+
+**What stays in the host.** These pieces are the same for every notifier, so they stay
+in `hotsheet-notify`:
+
+- the `Message` model and event kinds;
+- capability-driven rendering and degradation (§32.4);
+- channel, rule and router configuration and its validation (§32.5);
+- secret resolution from the key registry;
+- the dispatcher: quiet hours, hourly limits, cooldowns, retries with backoff and held
+  summaries (§32.7);
+- the delivery log, privacy rules and the CLI and REST workflows (§32.9);
+- the supervisor and its trust gate, in `hotsheet-plugin-host`.
+
+**What moves.** Each notifier's provider-specific client moves behind the `notifier`
+capability: the HTTP APIs, SMTP and speech. The built-ins become one first-party plugin
+executable, `hs-notifier`, which serves all seven with the same code the host runs today.
+This follows the `ai_drive` pattern ([05](05-ai-tool-plugins.md) §5.5). It also removes
+provider-specific behavior from the host crates (HS2-FR0PAE, HS2-WXBD02). One package
+means one approval and one process. Legacy external notifiers in `notifiers/` keep their
+one-shot protocol (§32.6) for one release. Code-bearing packages that declare
+`capabilities = ["notifier"]` are their upgrade path.
+
+**Contract.** `notifier.proto` defines two methods:
+
+- **`notifier.Describe`** returns each notifier the package serves: its id, names,
+  capabilities and typed settings, in the shapes of §32.3.
+- **`notifier.Deliver`** takes `{notifier_id, channel_id, settings, message}`, where
+  `message` is the already rendered message. Each setting value is JSON-encoded, with
+  defaults applied and secrets resolved. The reply is `{message_id?}`, or a typed
+  `failure{message, retryable}`.
+
+A refused delivery is therefore a reply rather than a protocol error, and the
+dispatcher's retry decision and error text are the notifier's own. Protocol failures are
+reported as `notifier plugin <id>: …`:
+
+- a crash, a deadline, an unavailable process, a cancellation, a rate limit or an
+  internal plugin error is retryable;
+- a refused or malformed request is permanent.
+
+A delivery's deadline is 330 seconds. A channel whose `timeout_seconds` setting is
+longer gets that timeout plus 30 seconds.
+
+Resolved credentials travel only in the `Deliver` request. The host registers the
+secret-typed values with that process's log redaction before it sends the request
+(`PluginHost::call_with_secrets`, docs/38 §38.5). The request's `Debug` output names the
+setting keys only, never their values or the message text.
+
+**Built (stage 1).** The contract is in place, along with `hs-notifier` and both sides
+in `hotsheet_notify::notifier_plugin`: `NotifierHandler` serves the plugin side, and
+`PluginNotifier` with `describe` is the host side. Conformance runs `hs-notifier` under
+the real supervisor over JSON-RPC and protobuf, in `crates/hotsheet-notify/tests/notifier_plugin.rs`.
+It compares the plugin path with the in-process built-ins:
+
+- the advertised descriptors;
+- the exact webhook and ntfy requests, including the HMAC signature and attachment bytes;
+- the provider id;
+- the error text and retry decision for 5xx, 4xx and invalid settings;
+- a package changed after approval, which is refused;
+- the dispatcher's retry flow.
+
+Nothing routes through the plugin yet.
+
+**Remaining stages.**
+
+- HS2-4JVJEV delivers built-in channels through the approved package, with a native
+  fallback. Like the `ai-drive` package, discovery grants no consent.
+- HS2-V9TA0W loads third-party notifier packages, adds the legacy deprecation warning,
+  and publishes the author upgrade path.
+- HS2-PT5ZYX moves the built-in clients out of `hotsheet-notify` and adds the
+  HS2-WXBD02 notify-host policy.
 
 ## 32.7 Dispatch
 
@@ -955,25 +1033,29 @@ is ignored. A channel stays busy until every action started on it has finished (
 
 ## 32.12 Status and follow-ups
 
-| Item                                                                       | Status  | Ticket     |
-| -------------------------------------------------------------------------- | ------- | ---------- |
-| Contract, rendering, built-ins, external plugins, rules, router, CLI, REST | Shipped | HS2-R5HTZN |
-| Web settings for channels and rules                                        | Shipped | HS2-DPBJJA |
-| Webhook, Slack, Teams, SMS notifiers                                       | Shipped | HS2-97ZHMM |
-| MMS image attachments through Twilio                                       | Planned | HS2-K57DK0 |
-| External plugin digest trust gate                                          | Shipped | HS2-208RB1 |
-| Text, checkout, quiet-hour, and rate-limit filters                         | Shipped | HS2-4JG95G |
-| Saved-view rules                                                           | Shipped | HS2-G8NXNC |
-| Batched summaries of held messages                                         | Shipped | HS2-CFMSP2 |
-| Choosing saved views, categories, and priorities in the web rule dialog    | Shipped | HS2-DNQFB8 |
-| Click-through links                                                        | Shipped | HS2-04J8WS |
-| Configuration write lock                                                   | Shipped | HS2-YGNDET |
-| Transitions without a running server (CLI)                                 | Shipped | HS2-8VAXXA |
-| Transitions from serverless MCP writes                                     | Shipped | HS2-FYZ5S9 |
-| `digest` producer                                                          | Planned | HS2-D33WPH |
-| `project.stopped` producer (claims: finished and stalled)                  | Shipped | HS2-2MM07G |
-| `job.finished` and `job.failed` from the server's Job watcher              | Shipped | HS2-FCBYC8 |
-| Job outcomes without a running server (CLI and Job monitor)                | Shipped | HS2-N60FGT |
-| Idle-while-claimed and halted-session signals; configurable windows        | Shipped | HS2-P57XHV |
-| Main CI status in the live state, reported locally                         | Shipped | HS2-M8HHEA |
-| Credentials redacted from request `Debug` and transport errors             | Shipped | HS2-CQNE4E |
+| Item                                                                        | Status  | Ticket     |
+| --------------------------------------------------------------------------- | ------- | ---------- |
+| Contract, rendering, built-ins, external plugins, rules, router, CLI, REST  | Shipped | HS2-R5HTZN |
+| Web settings for channels and rules                                         | Shipped | HS2-DPBJJA |
+| Webhook, Slack, Teams, SMS notifiers                                        | Shipped | HS2-97ZHMM |
+| MMS image attachments through Twilio                                        | Planned | HS2-K57DK0 |
+| External plugin digest trust gate                                           | Shipped | HS2-208RB1 |
+| Text, checkout, quiet-hour, and rate-limit filters                          | Shipped | HS2-4JG95G |
+| Saved-view rules                                                            | Shipped | HS2-G8NXNC |
+| Batched summaries of held messages                                          | Shipped | HS2-CFMSP2 |
+| Choosing saved views, categories, and priorities in the web rule dialog     | Shipped | HS2-DNQFB8 |
+| Click-through links                                                         | Shipped | HS2-04J8WS |
+| Configuration write lock                                                    | Shipped | HS2-YGNDET |
+| Transitions without a running server (CLI)                                  | Shipped | HS2-8VAXXA |
+| Transitions from serverless MCP writes                                      | Shipped | HS2-FYZ5S9 |
+| `digest` producer                                                           | Planned | HS2-D33WPH |
+| `project.stopped` producer (claims: finished and stalled)                   | Shipped | HS2-2MM07G |
+| `job.finished` and `job.failed` from the server's Job watcher               | Shipped | HS2-FCBYC8 |
+| Job outcomes without a running server (CLI and Job monitor)                 | Shipped | HS2-N60FGT |
+| Idle-while-claimed and halted-session signals; configurable windows         | Shipped | HS2-P57XHV |
+| Main CI status in the live state, reported locally                          | Shipped | HS2-M8HHEA |
+| Credentials redacted from request `Debug` and transport errors              | Shipped | HS2-CQNE4E |
+| `notifier` plugin contract, `hs-notifier`, conformance over both transports | Built   | HS2-MSZSQ8 |
+| Built-in channels delivered through the approved `notifiers` package        | Planned | HS2-4JVJEV |
+| Third-party notifier packages, legacy deprecation, author upgrade path      | Planned | HS2-V9TA0W |
+| Built-in clients moved out of the host crate; notify-host policy            | Planned | HS2-PT5ZYX |

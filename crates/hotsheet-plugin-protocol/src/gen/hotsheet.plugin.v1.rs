@@ -1929,3 +1929,195 @@ pub mod ai_drive_methods {
         super::AiDrivePermissionAnswerReply,
     > = UnaryMethod::new("ai_drive.AnswerPermission");
 }
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NotifierDescribeReply {
+    #[prost(message, repeated, tag = "1")]
+    pub notifiers: ::prost::alloc::vec::Vec<NotifierDescription>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NotifierDescription {
+    /// A short lowercase slug, unique among the plugin's notifiers.
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub display_name: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub description: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "4")]
+    pub capabilities: ::core::option::Option<NotifierCapabilities>,
+    #[prost(message, repeated, tag = "5")]
+    pub settings: ::prost::alloc::vec::Vec<NotifierSettingField>,
+}
+/// What a notifier can carry (docs/32 §32.3).
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NotifierCapabilities {
+    /// Accepted body formats: "markdown", "html" or "plain".
+    #[prost(string, repeated, tag = "1")]
+    pub formats: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Title byte cap; 0 means the notifier has no separate title.
+    #[prost(uint64, tag = "2")]
+    pub max_title_bytes: u64,
+    #[prost(uint64, tag = "3")]
+    pub max_body_bytes: u64,
+    #[prost(message, optional, tag = "4")]
+    pub attachments: ::core::option::Option<NotifierAttachmentLimits>,
+    #[prost(bool, tag = "5")]
+    pub priority: bool,
+    #[prost(bool, tag = "6")]
+    pub click_url: bool,
+    #[prost(bool, tag = "7")]
+    pub audio: bool,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct NotifierAttachmentLimits {
+    /// 0 means the notifier carries no attachments.
+    #[prost(uint64, tag = "1")]
+    pub max_count: u64,
+    #[prost(uint64, tag = "2")]
+    pub max_bytes: u64,
+    #[prost(uint64, tag = "3")]
+    pub max_total_bytes: u64,
+    #[prost(bool, tag = "4")]
+    pub images_only: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NotifierSettingField {
+    #[prost(string, tag = "1")]
+    pub key: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub label: ::prost::alloc::string::String,
+    /// "string", "list", "number", "bool", "choice" or "secret".
+    #[prost(string, tag = "3")]
+    pub kind: ::prost::alloc::string::String,
+    /// The fixed choices of a "choice" field.
+    #[prost(string, repeated, tag = "4")]
+    pub choices: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(bool, tag = "5")]
+    pub required: bool,
+    /// The default value, JSON-encoded.
+    #[prost(string, optional, tag = "6")]
+    pub default_json: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "7")]
+    pub help: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct NotifierDeliverRequest {
+    /// Which of the plugin's notifiers delivers.
+    #[prost(string, tag = "1")]
+    pub notifier_id: ::prost::alloc::string::String,
+    /// The configured channel id.
+    #[prost(string, tag = "2")]
+    pub channel_id: ::prost::alloc::string::String,
+    /// The channel's settings with defaults applied and secrets resolved, each value
+    /// JSON-encoded (as `ticket_source.Configure` settings). Sent only in this request; the
+    /// plugin must not persist them, and the host redacts the secret values from its log.
+    #[prost(map = "string, string", tag = "3")]
+    pub settings: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+    #[prost(message, optional, tag = "4")]
+    pub message: ::core::option::Option<NotifierMessage>,
+}
+/// The message as this notifier will send it, already degraded to its capabilities.
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct NotifierMessage {
+    /// The event's wire name, for example "ticket.status_changed".
+    #[prost(string, tag = "1")]
+    pub event: ::prost::alloc::string::String,
+    /// "info", "success", "warning" or "error".
+    #[prost(string, tag = "2")]
+    pub severity: ::prost::alloc::string::String,
+    /// Absent when the notifier has no title field.
+    #[prost(string, optional, tag = "3")]
+    pub title: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "4")]
+    pub body: ::prost::alloc::string::String,
+    /// "markdown", "html" or "plain".
+    #[prost(string, tag = "5")]
+    pub format: ::prost::alloc::string::String,
+    /// A plain-text alternative of an HTML body.
+    #[prost(string, optional, tag = "6")]
+    pub plain_alternative: ::core::option::Option<::prost::alloc::string::String>,
+    /// Present only when the notifier supports a click URL.
+    #[prost(string, optional, tag = "7")]
+    pub url: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "8")]
+    pub attachments: ::prost::alloc::vec::Vec<NotifierAttachment>,
+    #[prost(string, optional, tag = "9")]
+    pub project: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "10")]
+    pub project_name: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "11")]
+    pub ticket: ::core::option::Option<NotifierTicket>,
+    #[prost(bool, tag = "12")]
+    pub truncated: bool,
+    #[prost(uint64, tag = "13")]
+    pub omitted_attachments: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NotifierAttachment {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub content_type: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "3")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+}
+/// Ticket identifiers and labels; never note text.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NotifierTicket {
+    #[prost(string, tag = "1")]
+    pub slug: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "2")]
+    pub title: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub status: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "4")]
+    pub previous_status: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "5")]
+    pub category: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "6")]
+    pub priority: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "7")]
+    pub tags: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "8")]
+    pub views: ::prost::alloc::vec::Vec<NotifierViewRef>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NotifierViewRef {
+    #[prost(string, tag = "1")]
+    pub checkout: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub view: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NotifierDeliverReply {
+    /// The provider-side message id, when the provider returns one.
+    #[prost(string, optional, tag = "1")]
+    pub message_id: ::core::option::Option<::prost::alloc::string::String>,
+    /// Set when the delivery failed.
+    #[prost(message, optional, tag = "2")]
+    pub failure: ::core::option::Option<NotifierDeliveryFailure>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NotifierDeliveryFailure {
+    #[prost(string, tag = "1")]
+    pub message: ::prost::alloc::string::String,
+    /// Network errors, 5xx, rate limits and timeouts are retried with backoff; bad settings
+    /// and refused credentials are not.
+    #[prost(bool, tag = "2")]
+    pub retryable: bool,
+}
+pub mod notifier_methods {
+    use crate::ticket_source::UnaryMethod;
+    pub const DESCRIBE: UnaryMethod<super::Empty, super::NotifierDescribeReply> = UnaryMethod::new(
+        "notifier.Describe",
+    );
+    pub const DELIVER: UnaryMethod<
+        super::NotifierDeliverRequest,
+        super::NotifierDeliverReply,
+    > = UnaryMethod::new("notifier.Deliver");
+}

@@ -18,6 +18,7 @@ pub mod jobs;
 pub mod links;
 pub mod message;
 pub mod notifier;
+pub mod notifier_plugin;
 pub mod privacy;
 pub mod registry;
 pub mod remote_change;

@@ -616,12 +616,24 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
 
 ## 38.10 Capability: `notifier`
 
-- **Method.** `Deliver{channel_id, settings, message}` → `{id?, retryable}`, with
-  `PluginError` on failure.
-- **Capabilities.** The capabilities ([32](32-notifier-plugins.md)) are returned in the
-  handshake rather than in the manifest.
-- **Migration.** HS2-MSZSQ8 moves external notifiers to this protocol and decides
-  whether the built-ins move.
+- **Methods.** `notifier.proto` defines two (HS2-MSZSQ8):
+  - `Describe` returns the notifiers a package serves. Each has an id, capabilities and
+    typed settings ([32](32-notifier-plugins.md) §32.3). These come from the plugin, not
+    the manifest.
+  - `Deliver{notifier_id, channel_id, settings, message}` returns `{message_id?}` or a
+    typed `failure{message, retryable}`. A refused delivery is a reply, not a
+    `PluginError`. Settings are JSON-encoded values with secrets resolved, and `message`
+    is the host-rendered message.
+- **Secrets.** The host sends a delivery with `PluginHost::call_with_secrets`, so the
+  secret-typed setting values are redacted from that process's log (§38.5).
+- **Built-ins move.** The first-party `hs-notifier` executable serves every built-in
+  notifier with the in-process code. Rendering, rules, the dispatcher and the delivery
+  log stay in the host. The per-piece decision, its reasoning and the stages are in
+  [32](32-notifier-plugins.md) §32.6.1.
+- **Built (stage 1).** Conformance over both transports compares the plugin path with
+  in-process delivery in `crates/hotsheet-notify/tests/notifier_plugin.rs`.
+- **Remaining.** Routing the built-ins through the approved package with native fallback
+  is HS2-4JVJEV. Third-party packages and the legacy deprecation are HS2-V9TA0W.
 
 ## 38.11 Conformance and SDK
 
@@ -762,7 +774,8 @@ carry no tool- or provider-specific code.
 - HS2-5P32MR: `ticket_source` capability, with the GitHub, GitLab and Jira plugins moved out.
 - HS2-0M14YS: SDK, author guide, example plugin, and conformance through `plugin verify`.
 - HS2-8Q4K4S: `ai_drive` capability, with tool-specific drives moved out.
-- HS2-MSZSQ8: `notifier` capability and migration of external notifiers.
+- HS2-MSZSQ8: `notifier` capability and migration of external notifiers; staged as
+  HS2-4JVJEV (route), HS2-V9TA0W (third-party packages) and HS2-PT5ZYX (host boundary).
 - HS2-WXBD02: policy test that host crates carry no tool- or provider-specific code.
 - Follow-ups filed by HS2-XE0ZVB:
   - code signing for third-party plugins (HS2-A14SKY);

@@ -8,7 +8,15 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[[bin]]
+# HS2-MSZSQ8: the first-party notifier plugin executable (docs/38 §38.10).
+name = "hs-notifier"
+path = "src/bin/hs-notifier.rs"
+
 [dependencies]
+# HS2-MSZSQ8: the notifier plugin capability, host and plugin sides.
+hotsheet-plugin-protocol.workspace = true
+hotsheet-plugin-host.workspace = true
 serde = { workspace = true }
 serde_json.workspace = true
 thiserror.workspace = true
