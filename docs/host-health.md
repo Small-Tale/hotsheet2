@@ -307,7 +307,13 @@ cannot feel live. While a client shows the CPU card, a separate live feed (HS2-C
 per-core CPU every 2 seconds:
 
 - **Readers.** macOS reads `host_processor_info` (no subprocess). Linux reads the `cpuN` lines of
-  `/proc/stat`. Other platforms, Windows included, answer `unsupported`, and the client stops asking.
+  `/proc/stat`. Windows (HS2-EN52GE) reads `NtQuerySystemInformation`
+  `SystemProcessorPerformanceInformation`, also without a subprocess: each logical processor's busy
+  ticks are kernel time minus idle time plus user time, and its total ticks are kernel plus user
+  time (Windows kernel time includes idle time). That call covers only one processor group, so a
+  machine with more than 64 logical processors, where the entries do not cover every active
+  processor, reads as `unavailable` rather than a partial machine (HS2-FJPHBT). Other platforms
+  answer `unsupported`, and the client stops asking.
   The host health sampler being off (`HOTSHEET_HOST_HEALTH_SAMPLER=off`) also answers `unsupported`.
 - **Long poll.** `GET /host-health/cpu?after=<seq>&timeout_ms=<n>` (`HostCpuFrame` in the OpenAPI
   contract) returns as soon as the server holds a frame newer than `after`. With no newer frame it
@@ -346,8 +352,8 @@ per-core CPU every 2 seconds:
     `/sys/devices/cpu_atom/cpus` (efficiency). Otherwise it buckets each CPU's `cpu_capacity`:
     the highest tier is performance, the lowest efficiency, and any between standard. Kinds are
     aligned to the `/proc/stat` CPU ids, so offline CPUs do not shift them.
-  - The fields are omitted when no core's kind is known (a uniform machine, Windows, other
-    platforms), and from any frame whose core count differs.
+  - The fields are omitted when no core's kind is known (a uniform machine, Windows until
+    HS2-EK079F, other platforms), and from any frame whose core count differs.
 - **No ring traffic.** Frames are not change events. They never enter the cursored change
   ring, so the threshold-crossing replay is unchanged.
 - **Client.** Visible Stats, sidebar and Systems surfaces follow `host_cpu` through their project
