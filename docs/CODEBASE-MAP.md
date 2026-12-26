@@ -1933,7 +1933,12 @@ adapter (`admit_handoff`, `admitted_handoff`, `abandon_admitted`,
 keeps an admitted claim marker on a deliberate release (`claim_gate::after_write`), and adds
 `hotsheet-cli managed-admission`, `managed-complete --admitted` and
 `coordination worker --completion-operation` (pool schema ten,
-`COMPLETION_ADMISSION_SCHEMA`). The runnable serial integration entry
+`COMPLETION_ADMISSION_SCHEMA`). HS2-K3D6CP abandons a review-returned handoff's
+admission. `Assignment::abandoned_admission` (coordination `contract.rs`,
+`completion_abandonment_tests.rs`) decides it, and
+`SerialCompletion::abandon_admitted_if_present` makes the retirement replayable.
+`dispatch/managed_completion.rs` `abandon_left_admission` runs after `review-return`
+and the `pr-sync` return. The runnable serial integration entry
 point and code-publication proof binding are tracked in HS2-RZ7DB9.
 `ops.rs` guards ordinary lifecycle changes to managed tickets.
 `provider.rs` checks source retirement before a provider Move may create a

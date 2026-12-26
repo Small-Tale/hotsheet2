@@ -29,6 +29,8 @@ pub mod checkout_location;
 #[cfg(test)]
 mod checkout_location_tests;
 #[cfg(test)]
+mod completion_abandonment_tests;
+#[cfg(test)]
 mod completion_admission_tests;
 pub mod contract;
 pub mod development_strategy;

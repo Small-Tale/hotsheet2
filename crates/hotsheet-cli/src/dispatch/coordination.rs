@@ -927,6 +927,10 @@ enum CoordinationCmd {
         evidence_note: String,
         #[arg(long, required = true)]
         inspected: bool,
+        /// HS2-K3D6CP: full canonical Git ticket branch of an admitted handoff, whose
+        /// admission the return abandons on the ticket remote.
+        #[arg(long, default_value = "refs/heads/main")]
+        ticket_branch: String,
     },
     /// End only when work/CI are not in flight. Never treat unavailable provider data as empty.
     Finish {
@@ -1786,6 +1790,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             assignment,
             evidence_note,
             inspected,
+            ticket_branch,
         } => {
             anyhow::ensure!(
                 inspected,
@@ -1798,6 +1803,17 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
                 &assignment,
                 &evidence_note,
             )?;
+            // HS2-K3D6CP: the returned handoff leaves batch integration for good, so its
+            // admission is retired after the durable return. Replaying this command with
+            // the same evidence repairs an abandonment that never ran.
+            if let Some(report) = super::managed_completion::abandon_left_admission(
+                &coordinator,
+                &args.project,
+                &assignment,
+                &ticket_branch,
+            )? {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            }
         }
         CoordinationCmd::Finish {
             integrator: i,

@@ -372,6 +372,29 @@ impl<'a> SerialCompletion<'a> {
         Ok(self.store.abandon_admission(operation)?)
     }
 
+    /// [`Self::abandon_admitted`] for a paired coordination transition (HS2-K3D6CP): an
+    /// admission that is already gone returns `false`, so replaying the transition repairs
+    /// an abandonment the first attempt never reached. Another ticket's operation, a
+    /// reservation or a receipt still refuses.
+    pub fn abandon_admitted_if_present(
+        &self,
+        operation: Ulid,
+    ) -> Result<bool, SerialCompletionError> {
+        if self.store.admission(operation)?.is_none() {
+            return Ok(false);
+        }
+        match self.abandon_admitted(operation) {
+            Ok(()) => Ok(true),
+            // A concurrent abandonment retired it between the read and the push.
+            Err(SerialCompletionError::Completion(CompletionError::MissingReservation))
+                if self.store.admission(operation)?.is_none() =>
+            {
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Finalize an admitted batch member at batch green or staged promotion (HS2-H1CBM8).
     /// The admitted claim identity stands in for the live lease and the canonical
     /// `claimed_by`, which the worker released at handoff. The candidate is prepared on
