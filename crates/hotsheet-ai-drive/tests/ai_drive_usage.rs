@@ -568,13 +568,15 @@ fn hs2_k6gw4e_readers_stay_in_process_unless_the_package_is_approved_and_fall_ba
         .unwrap()
         .path();
     {
-        use std::io::Write as _;
-        std::fs::OpenOptions::new()
-            .append(true)
-            .open(&staged)
-            .unwrap()
-            .write_all(b"\0")
+        // Replace the file rather than append in place: Linux refuses to write an executable a
+        // still-running plugin process holds open (ETXTBSY), but a rename over it is allowed.
+        let mut bytes = std::fs::read(&staged).unwrap();
+        bytes.push(0);
+        let changed = staged.with_extension("changed");
+        std::fs::write(&changed, &bytes).unwrap();
+        std::fs::set_permissions(&changed, std::fs::metadata(&staged).unwrap().permissions())
             .unwrap();
+        std::fs::rename(&changed, &staged).unwrap();
     }
     assert!(!UsageReaders::admitted(Some(&world.route(Wire::Json))).uses_plugin());
 }
