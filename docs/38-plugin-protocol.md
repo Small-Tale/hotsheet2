@@ -573,9 +573,27 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
   sessions and jobs.
 - **The plugin owns** the tool-specific client: the Claude stream-json channel, the
   Codex app-server protocol, and transcript or rollout watchers.
-- **ACP and the generic spawn drive** are standard protocol shapes and may stay as host
-  transports that manifest-only plugins select. HS2-8Q4K4S decides each case and
-  records the reasoning in [05](05-ai-tool-plugins.md).
+- **ACP and the generic spawn drive** are standard protocol shapes and stay as host
+  transports that manifest-only plugins select. The per-piece decision and its reasoning
+  are in [05](05-ai-tool-plugins.md) §5.5 (HS2-8Q4K4S).
+- **Built (HS2-8Q4K4S, stage 1).** `ai_drive.proto` defines these methods:
+  - **`Info{drive}`** returns `{transport, supports_interrupt}`.
+  - **`Run`** streams `started`, then the turn's events, then exactly one `finished`
+    item (`{done, session_id, session_cost_usd}`) or `failed` item. `failed` carries a
+    typed launch failure and whether the connection was registered.
+  - **`Interrupt{connection_id}`** requests a Stop while the stream continues.
+    Cancelling `Run` abandons the turn and interrupts it.
+  - **Inputs.** The AI-tool manifest's `[drive]` declaration travels as data in each
+    request, together with the launch inputs and the environment a host-launched tool
+    would inherit. `AiDriveRunRequest` and `AiDriveEnv` never print values in debug
+    output.
+  - **Plugin side.** `hs-ai-drive` (in `hotsheet-aitools`) serves the built-in
+    transports.
+  - **Host side.** `hotsheet_aitools::ai_drive_plugin::run_plugin_trigger` drives it.
+    Conformance against `hs-fake-agent` (spawn and scripted Claude stream-json) runs
+    over both transports in `crates/hotsheet-aitools/tests/ai_drive_plugin.rs`.
+  - **Not yet built.** `AnswerPermission` and route activation come next
+    (HS2-MP8ZRQ, HS2-FDNC72).
 
 ## 38.10 Capability: `notifier`
 

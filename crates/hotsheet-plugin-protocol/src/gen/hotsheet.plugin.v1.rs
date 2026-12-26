@@ -1632,3 +1632,243 @@ pub mod host_methods {
         "host.Progress",
     );
 }
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveInterruptRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AiDriveInterruptReply {
+    /// Whether a running turn of that connection received the request.
+    #[prost(bool, tag = "1")]
+    pub found: bool,
+}
+/// The AI-tool manifest's `\[drive\]` declaration that a turn needs (docs/13).
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveDeclaration {
+    /// The AI-tool plugin id, for diagnostics.
+    #[prost(string, tag = "1")]
+    pub tool_id: ::prost::alloc::string::String,
+    /// "spawn", "claude-channel", "app-server" or "acp".
+    #[prost(string, tag = "2")]
+    pub transport: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub program: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "4")]
+    pub args: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// "arg" or "stdin".
+    #[prost(string, tag = "5")]
+    pub content: ::prost::alloc::string::String,
+    #[prost(bool, tag = "6")]
+    pub interrupt: bool,
+    #[prost(string, optional, tag = "7")]
+    pub resume_flag: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "8")]
+    pub error_line: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "9")]
+    pub model_flag: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "10")]
+    pub effort_flag: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveInfoRequest {
+    #[prost(message, optional, tag = "1")]
+    pub drive: ::core::option::Option<AiDriveDeclaration>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveInfo {
+    /// The transport the plugin built for the declaration, as declared.
+    #[prost(string, tag = "1")]
+    pub transport: ::prost::alloc::string::String,
+    #[prost(bool, tag = "2")]
+    pub supports_interrupt: bool,
+}
+/// One environment variable, in the order it is applied.
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct AiDriveEnv {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub value: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct AiDriveRunRequest {
+    #[prost(message, optional, tag = "1")]
+    pub drive: ::core::option::Option<AiDriveDeclaration>,
+    #[prost(string, tag = "2")]
+    pub cwd: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub prompt: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "4")]
+    pub model: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "5")]
+    pub effort: ::core::option::Option<::prost::alloc::string::String>,
+    /// "main", "worker" or "drive_spawned".
+    #[prost(string, tag = "6")]
+    pub role: ::prost::alloc::string::String,
+    #[prost(string, tag = "7")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "8")]
+    pub resume: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(double, optional, tag = "9")]
+    pub session_cost_baseline_usd: ::core::option::Option<f64>,
+    #[prost(string, optional, tag = "10")]
+    pub mcp_config: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "11")]
+    pub permission_mode: ::core::option::Option<::prost::alloc::string::String>,
+    /// Extra environment for the launched tool, applied after `inherited_env`.
+    #[prost(message, repeated, tag = "12")]
+    pub env: ::prost::alloc::vec::Vec<AiDriveEnv>,
+    /// The environment the tool would inherit from the host. A plugin process starts with a
+    /// cleared environment, so the host sends what its own launch would have passed on.
+    #[prost(message, repeated, tag = "13")]
+    pub inherited_env: ::prost::alloc::vec::Vec<AiDriveEnv>,
+    #[prost(string, optional, tag = "14")]
+    pub journal_home: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "15")]
+    pub project_id: ::prost::alloc::string::String,
+    #[prost(bool, tag = "16")]
+    pub shared_daemon: bool,
+    #[prost(uint64, tag = "17")]
+    pub now_ms: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveUsage {
+    #[prost(string, optional, tag = "1")]
+    pub model: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, tag = "2")]
+    pub tokens_in: u64,
+    #[prost(uint64, tag = "3")]
+    pub tokens_out: u64,
+    #[prost(uint64, tag = "4")]
+    pub cache_read_in: u64,
+    #[prost(double, optional, tag = "5")]
+    pub cost_usd: ::core::option::Option<f64>,
+    #[prost(message, optional, tag = "6")]
+    pub context: ::core::option::Option<AiDriveConversationContext>,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AiDriveConversationContext {
+    #[prost(uint64, optional, tag = "1")]
+    pub used_tokens: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "2")]
+    pub context_window_tokens: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "3")]
+    pub total_input_tokens: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "4")]
+    pub total_output_tokens: ::core::option::Option<u64>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDrivePermissionAsked {
+    #[prost(string, tag = "1")]
+    pub tool: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub summary: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveNativeActivity {
+    #[prost(string, tag = "1")]
+    pub source: ::prost::alloc::string::String,
+    /// The tool's native protocol object, as JSON text.
+    #[prost(string, tag = "2")]
+    pub payload_json: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveFailedTurn {
+    #[prost(int32, tag = "1")]
+    pub exit_code: i32,
+    #[prost(string, optional, tag = "2")]
+    pub message: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub error_type: ::core::option::Option<::prost::alloc::string::String>,
+    /// The host's `ProviderLimit` as JSON text.
+    #[prost(string, optional, tag = "4")]
+    pub provider_limit_json: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveDone {
+    #[prost(oneof = "ai_drive_done::Reason", tags = "1, 2, 3")]
+    pub reason: ::core::option::Option<ai_drive_done::Reason>,
+}
+/// Nested message and enum types in `AiDriveDone`.
+pub mod ai_drive_done {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Reason {
+        #[prost(message, tag = "1")]
+        Completed(super::Empty),
+        #[prost(message, tag = "2")]
+        Failed(super::AiDriveFailedTurn),
+        #[prost(message, tag = "3")]
+        Interrupted(super::Empty),
+    }
+}
+/// How the turn ended, and the session to resume next turn.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveTurnFinished {
+    #[prost(message, optional, tag = "1")]
+    pub done: ::core::option::Option<AiDriveDone>,
+    #[prost(string, optional, tag = "2")]
+    pub session_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(double, optional, tag = "3")]
+    pub session_cost_usd: ::core::option::Option<f64>,
+}
+/// The turn could not run. `kind` is "not_drivable", "launch", "connect", "spawn",
+/// "not_connected", "app_server" or "protocol"; `program` and `io_kind` (a Rust
+/// `std::io::ErrorKind` name) are set for "launch" and "spawn".
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRunFailure {
+    #[prost(string, tag = "1")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub program: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub message: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub io_kind: ::prost::alloc::string::String,
+    /// Whether the turn's connection was registered before the failure: a drive that refuses
+    /// the turn after registration leaves it registered in the host, as an in-process run does.
+    #[prost(bool, tag = "5")]
+    pub registered: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRunItem {
+    #[prost(oneof = "ai_drive_run_item::Event", tags = "1, 2, 3, 4, 5, 6, 7")]
+    pub event: ::core::option::Option<ai_drive_run_item::Event>,
+}
+/// Nested message and enum types in `AiDriveRunItem`.
+pub mod ai_drive_run_item {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Event {
+        #[prost(string, tag = "1")]
+        Output(::prost::alloc::string::String),
+        #[prost(message, tag = "2")]
+        PermissionAsked(super::AiDrivePermissionAsked),
+        #[prost(message, tag = "3")]
+        Usage(super::AiDriveUsage),
+        #[prost(message, tag = "4")]
+        NativeActivity(super::AiDriveNativeActivity),
+        #[prost(message, tag = "5")]
+        Finished(super::AiDriveTurnFinished),
+        #[prost(message, tag = "6")]
+        Failed(super::AiDriveRunFailure),
+        /// The turn was sent; the host registers the connection busy from here.
+        #[prost(message, tag = "7")]
+        Started(super::Empty),
+    }
+}
+pub mod ai_drive_methods {
+    use crate::ticket_source::StreamMethod;
+    use crate::ticket_source::UnaryMethod;
+    pub const INFO: UnaryMethod<super::AiDriveInfoRequest, super::AiDriveInfo> = UnaryMethod::new(
+        "ai_drive.Info",
+    );
+    pub const RUN: StreamMethod<super::AiDriveRunRequest, super::AiDriveRunItem> = StreamMethod::new(
+        "ai_drive.Run",
+    );
+    pub const INTERRUPT: UnaryMethod<
+        super::AiDriveInterruptRequest,
+        super::AiDriveInterruptReply,
+    > = UnaryMethod::new("ai_drive.Interrupt");
+}

@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use hotsheet_plugins::Plugin;
+use hotsheet_plugins::{DriveSpec, Plugin};
 
 use crate::acp::{AcpSession, AcpStdio};
 use crate::claude::{ClaudeChannel, ClaudeStreamSpawnOptions, ClaudeStreamTransport};
@@ -15,7 +15,7 @@ use crate::codex::{
     ensure_codex_daemon_in,
 };
 use crate::drive::{DoneReason, DriveCtx, TurnControl, TurnEvent};
-use crate::host::{TriggerError, TriggerRequest, trigger};
+use crate::host::{TriggerError, TriggerRequest, trigger_declared};
 use crate::registry::{ConnectionRegistry, Role};
 use crate::system::TrackedSystemSpawner;
 
@@ -116,6 +116,49 @@ pub fn run_trigger_controlled(
         .drive
         .as_ref()
         .ok_or_else(|| LiveError::NotDrivable(plugin.id().to_string()))?;
+    let activity = plugin
+        .manifest
+        .activity
+        .as_ref()
+        .map(|spec| spec.source.as_str());
+    run_declared(
+        plugin.id(),
+        spec,
+        ActivityMapping::Declared(activity),
+        t,
+        registry,
+        control,
+        &mut || {},
+        on_event,
+    )
+}
+
+/// How native activity events leave a driven turn (HS2-8Q4K4S).
+#[derive(Clone, Copy)]
+pub(crate) enum ActivityMapping<'a> {
+    /// The host's mapping: observable only under the AI-tool plugin's declared source.
+    Declared(Option<&'a str>),
+    /// An `ai_drive` plugin passes each event through; its host applies the mapping.
+    Unmapped,
+}
+
+/// Drive one real turn of the tool `tool` from its `[drive]` declaration, as
+/// [`run_trigger_controlled`] does for a whole plugin. `on_started` runs once the turn has
+/// been sent and its connection registered busy (HS2-8Q4K4S).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "HS2-8Q4K4S: the plugin-side entry shares the in-process trigger's inputs"
+)]
+pub(crate) fn run_declared(
+    tool: &str,
+    spec: &DriveSpec,
+    activity: ActivityMapping<'_>,
+    t: &LiveTrigger,
+    registry: &mut ConnectionRegistry,
+    control: Option<&TurnControl>,
+    on_started: &mut dyn FnMut(),
+    on_event: &mut dyn FnMut(&TurnEvent),
+) -> Result<TurnDone, LiveError> {
     let program = spec.program.clone();
     let process_context = |purpose| {
         t.journal_home
@@ -169,7 +212,9 @@ pub fn run_trigger_controlled(
                 channel: Some(&channel),
                 acp: None,
             };
-            drive_and_stream(plugin, t, &ctx, registry, control, on_event)
+            drive_and_stream(
+                tool, spec, activity, t, &ctx, registry, control, on_started, on_event,
+            )
         }
         "app-server" => {
             // Two shapes of the persistent app-server (docs/13 §13.5):
@@ -212,7 +257,9 @@ pub fn run_trigger_controlled(
                 channel: None,
                 acp: None,
             };
-            drive_and_stream(plugin, t, &ctx, registry, control, on_event)
+            drive_and_stream(
+                tool, spec, activity, t, &ctx, registry, control, on_started, on_event,
+            )
         }
         "acp" => {
             let transport = AcpStdio::spawn_with_context(
@@ -229,7 +276,7 @@ pub fn run_trigger_controlled(
             // ACP permission asks reach the same bridge and popup as Codex approvals
             // (HS2-K6HH96); without a bridge they are refused, never granted.
             if let Some(policy) = permission_policy(t) {
-                acp.set_permission_policy(policy, plugin.id().to_string());
+                acp.set_permission_policy(policy, tool.to_string());
             }
             // Stop reaches a turn parked on a permission ask, which streams nothing.
             if let Some(control) = control {
@@ -245,7 +292,9 @@ pub fn run_trigger_controlled(
                 channel: None,
                 acp: Some(&acp),
             };
-            drive_and_stream(plugin, t, &ctx, registry, control, on_event)
+            drive_and_stream(
+                tool, spec, activity, t, &ctx, registry, control, on_started, on_event,
+            )
         }
         "spawn" => {
             let ctx = DriveCtx {
@@ -258,9 +307,11 @@ pub fn run_trigger_controlled(
                 channel: None,
                 acp: None,
             };
-            drive_and_stream(plugin, t, &ctx, registry, control, on_event)
+            drive_and_stream(
+                tool, spec, activity, t, &ctx, registry, control, on_started, on_event,
+            )
         }
-        _ => Err(LiveError::NotDrivable(plugin.id().to_string())),
+        _ => Err(LiveError::NotDrivable(tool.to_string())),
     }
 }
 
@@ -313,17 +364,25 @@ fn connect_shared_daemon(
         .map_err(|e| LiveError::Connect(program.to_string(), e.to_string()))
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "HS2-8Q4K4S: one turn's declaration, inputs, registry and observers"
+)]
 fn drive_and_stream(
-    plugin: &Plugin,
+    tool: &str,
+    spec: &DriveSpec,
+    activity: ActivityMapping<'_>,
     t: &LiveTrigger,
     ctx: &DriveCtx,
     registry: &mut ConnectionRegistry,
     control: Option<&TurnControl>,
+    on_started: &mut dyn FnMut(),
     on_event: &mut dyn FnMut(&TurnEvent),
 ) -> Result<TurnDone, LiveError> {
     let project = t.cwd.display().to_string();
-    let out = trigger(
-        plugin,
+    let out = trigger_declared(
+        tool,
+        spec,
         TriggerRequest {
             project: &project,
             role: t.role,
@@ -340,6 +399,7 @@ fn drive_and_stream(
         TriggerError::Drive(d) => LiveError::Drive(d),
     })?;
 
+    on_started();
     let conn_id = out.connection_id.clone();
     let mut turn = out.turn;
     // Heartbeat the connection's busy state at a **live** clock so an external observer
@@ -352,18 +412,7 @@ fn drive_and_stream(
     // A native payload is observable only when the plugin declares the activity
     // capability. The manifest's source is authoritative, keeping custom plugins and
     // capability omission honest even when they reuse a built-in transport.
-    let activity_source = plugin.manifest.activity.as_ref().map(|spec| &spec.source);
-    let mut capability_event = |event: &TurnEvent| match event {
-        TurnEvent::NativeActivity { payload, .. } => {
-            if let Some(source) = activity_source {
-                on_event(&TurnEvent::NativeActivity {
-                    source: source.clone(),
-                    payload: payload.clone(),
-                });
-            }
-        }
-        _ => on_event(event),
-    };
+    let mut capability_event = |event: &TurnEvent| map_activity(activity, event, on_event);
     let reason = pump_turn(
         turn.as_mut(),
         &conn_id,
@@ -386,13 +435,33 @@ fn drive_and_stream(
     })
 }
 
+/// Deliver `event` under `activity`'s mapping: a declared source replaces the transport's,
+/// and a tool without one has no observable native activity.
+pub(crate) fn map_activity(
+    activity: ActivityMapping<'_>,
+    event: &TurnEvent,
+    on_event: &mut dyn FnMut(&TurnEvent),
+) {
+    match (activity, event) {
+        (ActivityMapping::Declared(source), TurnEvent::NativeActivity { payload, .. }) => {
+            if let Some(source) = source {
+                on_event(&TurnEvent::NativeActivity {
+                    source: source.to_string(),
+                    payload: payload.clone(),
+                });
+            }
+        }
+        _ => on_event(event),
+    }
+}
+
 /// Drain a turn's streaming events, heartbeating the connection busy at each one (via
 /// `clock`, so an external observer's `is_busy` tracks the live turn) and setting it idle
 /// on the terminal `Done` (`docs/13` §13.4, HS2-34X6BW). A non-streaming drive (spawn /
 /// app-server: no events) falls back to the terminal wait — it registered busy at trigger
 /// time and goes idle here. Pure over the injected `clock`, so the busy feed is testable
 /// with a fake `TurnHandle` + a scripted clock, no real tool.
-fn pump_turn(
+pub(crate) fn pump_turn(
     turn: &mut dyn crate::drive::TurnHandle,
     conn_id: &str,
     registry: &mut ConnectionRegistry,

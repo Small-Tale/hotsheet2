@@ -1869,6 +1869,48 @@ The v1 tools exercise two shapes: **Claude** (persistent channel) and **Codex**
 this trait boundary right early (HS2-67) is what lets a third tool be nearly
 declarative.
 
+### Runtime-loaded drives (HS2-8Q4K4S)
+
+Tool-specific drive behavior leaves the host for runtime-loaded `ai_drive` plugins
+(maintainer, 2026-11-27, HS2-FR0PAE; protocol in [38](38-plugin-protocol.md) §38.9).
+
+Decision per piece of `hotsheet-aitools`. A piece stays in the host when it is a generic
+shape that manifest-only plugins select by declaration, or shared machinery the docs/38
+§38.12 list keeps in core. A piece moves when only one tool speaks it.
+
+| Piece                                                                                                                      | Decision            | Why                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `drive.rs` types, `registry.rs`, `host.rs`, the `live.rs` pump and busy heartbeats                                         | Stays               | The host-side interface every drive, in process or plugin, reports through.                                       |
+| `spawn.rs` (spawn per turn)                                                                                                | Stays               | A generic shape fully described by manifest data (`program`, `args`, `content`, `resume_flag`, `error_line`).     |
+| `acp.rs` (Agent Client Protocol)                                                                                           | Stays               | An open protocol several vendors speak (OpenCode, Goose, Kiro); a new ACP tool stays declarative.                 |
+| Permission bridge, vault, patterns and suggestions                                                                         | Stays               | Shared machinery (§5.7); plugins ask the host, never keep decisions.                                              |
+| `procio`, `system`, `ports`, `launched_env`, `CommandModelCatalog`, `provider_usage`, `usage_resets`, `structured_failure` | Stays               | Tool-neutral process, metrics and failure helpers.                                                                |
+| `claude.rs`, `claude_status_line.rs`, `claude_transcript_usage.rs`                                                         | Moves               | Claude's stream-json channel and its private files.                                                               |
+| `codex.rs`, `codex/`, `codex_rollout_watch.rs`, `appserver.rs`, the Codex home in `launch_safety`                          | Moves               | Only Codex speaks the app-server thread/turn protocol, so `AppServerDrive` is Codex's drive, not a generic shape. |
+| `session_push/{claude,codex,opencode*}`, `anthropic_billing`, `openai_billing`                                             | Moves (later stage) | Tool- or provider-specific clients; decided per mechanism in HS2-45SNE9.                                          |
+
+**Built (stage 1).** The `ai_drive` contract, `hotsheet_aitools::ai_drive_plugin`, and
+the first-party `hs-ai-drive` executable:
+
+- **Plugin side.** `AiDriveHandler` serves `ai_drive.Info`, `ai_drive.Run` and
+  `ai_drive.Interrupt` with the same drive code the host runs in process.
+- **Host side.** `run_plugin_trigger` runs a live trigger through the plugin supervisor.
+  It returns the same `TurnDone` and the same `LiveError` text and `io::ErrorKind`, and
+  streams the same events. It keeps the connection registry effects, busy heartbeats,
+  activity mapping and Stop behavior of `run_trigger_controlled`.
+- **Environment.** The plugin process starts with the supervisor's cleared environment.
+  `Run` therefore carries the environment a host-launched tool would inherit, minus the
+  repository and build-pin variables every launch removes. An explicit pair replaces an
+  inherited variable of the same name. The plugin removes its own `HOTSHEET_PLUGIN_*`
+  variables, so the tool's environment is unchanged.
+- **Not yet routed.** Nothing selects the plugin path yet, so users see no change.
+- **Remaining stages:**
+  - HS2-FDNC72: Claude route activation and packaging;
+  - HS2-MP8ZRQ: Codex app-server plus the permission round trip. Until then a trigger that
+    carries a permission bridge for `app-server` or `acp` is refused;
+  - HS2-K6GW4E: usage and transcript watchers;
+  - HS2-45SNE9: the physical code move and the HS2-WXBD02 policy.
+
 ## 5.6 Connection registry & busy tracking (list connections; track busy-ness)
 
 > **Status: registry + busy wired (HS2-107/34X6BW/4M67VN).** `hotsheet_aitools::ConnectionRegistry`

@@ -1309,6 +1309,8 @@ dependencies = [
  "getrandom 0.3.4",
  "hotsheet-http",
  "hotsheet-jobs",
+ "hotsheet-plugin-host",
+ "hotsheet-plugin-protocol",
  "hotsheet-plugins",
  "hotsheet-process-journal",
  "hotsheet-sync",

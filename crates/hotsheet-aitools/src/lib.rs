@@ -10,6 +10,7 @@
 //! async `TurnEvent` stream land next.
 
 pub mod acp;
+pub mod ai_drive_plugin;
 pub mod anthropic_billing;
 pub mod api_throughput;
 pub mod appserver;

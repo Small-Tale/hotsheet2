@@ -46,6 +46,19 @@ type SharedWriter = Arc<Mutex<Box<dyn Write + Send>>>;
 struct CancelState {
     cancelled: Mutex<bool>,
     changed: Condvar,
+    /// HS2-8Q4K4S: callbacks run once when the host cancels the call.
+    on_cancel: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+}
+
+impl CancelState {
+    fn cancel(&self) {
+        *lock(&self.cancelled) = true;
+        self.changed.notify_all();
+        let callbacks = std::mem::take(&mut *lock(&self.on_cancel));
+        for callback in callbacks {
+            callback();
+        }
+    }
 }
 
 /// The context of one call: its transport, stream output, cancellation and deadline.
@@ -111,6 +124,20 @@ impl CallContext {
             .wait_timeout_while(guard, timeout, |cancelled| !*cancelled)
             .unwrap_or_else(PoisonError::into_inner);
         *guard
+    }
+
+    /// Runs `callback` once when the host cancels this call, at once if it already has
+    /// (HS2-8Q4K4S). A call blocked in other work, such as a running AI turn, learns of the
+    /// cancel without polling. The callback runs on the plugin's input thread, so it must
+    /// only signal, never block.
+    pub fn on_cancel(&self, callback: impl FnOnce() + Send + 'static) {
+        let mut callbacks = lock(&self.cancel.on_cancel);
+        if *lock(&self.cancel.cancelled) {
+            drop(callbacks);
+            callback();
+        } else {
+            callbacks.push(Box::new(callback));
+        }
     }
 
     /// When the host stops waiting, if it set a deadline.
@@ -209,9 +236,9 @@ pub fn serve(
                 }));
             }
             Message::Cancel { id } => {
-                if let Some(state) = lock(&calls).get(&id) {
-                    *lock(&state.cancelled) = true;
-                    state.changed.notify_all();
+                let state = lock(&calls).get(&id).cloned();
+                if let Some(state) = state {
+                    state.cancel();
                 }
             }
             // Host-to-plugin answers and logs have no plugin-side consumer in v1.
@@ -222,4 +249,48 @@ pub fn serve(
         let _ = handle.join(); // see above
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    fn context() -> CallContext {
+        CallContext {
+            id: 1,
+            transport: Transport::Json,
+            out: Arc::new(Mutex::new(Box::new(io::sink()))),
+            cancel: Arc::default(),
+            deadline: None,
+        }
+    }
+
+    #[test]
+    fn hs2_8q4k4s_cancel_callbacks_run_once_and_late_ones_run_at_once() {
+        let ctx = context();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let counted = runs.clone();
+        ctx.on_cancel(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        });
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            0,
+            "nothing runs before a cancel"
+        );
+        ctx.cancel.cancel();
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        assert!(ctx.is_cancelled());
+        // A repeated cancel does not run a callback again.
+        ctx.cancel.cancel();
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        // A callback registered after the cancel runs at once.
+        let late = runs.clone();
+        ctx.on_cancel(move || {
+            late.fetch_add(1, Ordering::SeqCst);
+        });
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+    }
 }

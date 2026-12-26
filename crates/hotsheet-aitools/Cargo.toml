@@ -13,8 +13,16 @@ rust-version.workspace = true
 # Production builds do not enable this feature and retain the OS Keychain backend.
 test-permission-vault = ["hotsheet-ticketing/test-credentials"]
 
+[[bin]]
+# HS2-8Q4K4S: the first-party ai_drive plugin executable (docs/38 §38.9).
+name = "hs-ai-drive"
+path = "src/bin/hs-ai-drive.rs"
+
 [dependencies]
 hotsheet-sync.workspace = true
+# HS2-8Q4K4S: the ai_drive plugin capability, host and plugin sides.
+hotsheet-plugin-protocol.workspace = true
+hotsheet-plugin-host.workspace = true
 hotsheet-process-journal.workspace = true
 hotsheet-tls.workspace = true
 hotsheet-plugins.workspace = true

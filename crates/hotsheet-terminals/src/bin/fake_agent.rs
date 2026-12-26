@@ -42,8 +42,17 @@
 //!   --spawn-hold-ms 500   # start a child that holds the inherited streams this long (HS2-5E0D96)
 //!   --require-unset N     # exit 1 at once if environment variable N is set (HS2-5E0D96)
 //!   --require-set N       # exit 1 at once unless environment variable N is set and non-empty
+//!   --claude-init s1      # print a Claude stream-json `system/init` for session s1 (HS2-8Q4K4S)
+//!   --claude-reply text   # print a Claude stream-json assistant message with this text
+//!   --claude-result 0.25  # print a successful Claude `result` with fixed usage and this cost
+//!   --claude-error        # print a failed Claude `result` (`error_during_execution`)
 //!   --                    # end of the script; later arguments are positional ({arg:1}, …)
 //! ```
+//!
+//! HS2-8Q4K4S: when `HS_FAKE_AGENT_SCRIPT` is set, its whitespace-separated flags are the
+//! whole script and the command line is ignored. A host that launches a tool with a fixed
+//! argument list (the Claude stream-json channel) can then script this program as that
+//! tool through the environment alone.
 //!
 //! HS2-6EW369: tests that spawned `/bin/sh -c …`, `/bin/echo` or `/bin/sleep` use this program
 //! instead, through `crates/test-support/fixture_program.rs`, so they run unchanged on Windows.
@@ -77,6 +86,9 @@ const WAIT_ABANDONED_EXIT: i32 = 125;
 /// (`.config/nextest.toml`), so no test still waits on a fixture held longer. A test process
 /// killed that way never removes its directory; this bound ends the fixture anyway.
 const WAIT_FILE_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+/// HS2-8Q4K4S: a script that replaces the command line (see the module docs).
+const SCRIPT_VARIABLE: &str = "HS_FAKE_AGENT_SCRIPT";
 
 /// HS2-CS791H: a test may shorten [`WAIT_FILE_LIMIT`] (milliseconds) to prove the bound.
 const WAIT_FILE_LIMIT_VARIABLE: &str = "HS_FAKE_AGENT_WAIT_LIMIT_MS";
@@ -115,7 +127,12 @@ fn wait_for_file(path: &Path, owner: Option<u32>) -> Result<(), String> {
 }
 
 fn main() {
-    let all = expand_runs(std::env::args().skip(1).collect());
+    let all = match std::env::var(SCRIPT_VARIABLE) {
+        Ok(script) => expand_runs(vec!["--run".to_string(), script]),
+        Err(_) => expand_runs(std::env::args().skip(1).collect()),
+    };
+    // HS2-8Q4K4S: the session the last `--claude-init` reported.
+    let mut claude_session = String::new();
     // HS2-6EW369: everything after `--` is positional, like a shell's `"$@"`.
     let (args, positional) = match all.iter().position(|arg| arg == "--") {
         Some(end) => (all[..end].to_vec(), all[end + 1..].to_vec()),
@@ -342,6 +359,45 @@ fn main() {
                     std::process::exit(1);
                 }
                 i += 1;
+            }
+            "--claude-init" => {
+                claude_session = val(i).to_string();
+                let record = serde_json::json!({
+                    "type": "system", "subtype": "init", "session_id": claude_session,
+                });
+                let _ = writeln!(w, "{record}");
+                i += 1;
+            }
+            "--claude-reply" => {
+                let record = serde_json::json!({
+                    "type": "assistant",
+                    "message": {
+                        "role": "assistant", "id": "msg-fake-agent",
+                        "content": [{ "type": "text", "text": val(i) }],
+                    },
+                    "session_id": claude_session,
+                });
+                let _ = writeln!(w, "{record}");
+                i += 1;
+            }
+            "--claude-result" => {
+                let record = serde_json::json!({
+                    "type": "result", "subtype": "success", "is_error": false,
+                    "result": "done", "session_id": claude_session,
+                    "total_cost_usd": val(i).parse::<f64>().unwrap_or(0.0),
+                    "usage": {
+                        "input_tokens": 120, "cache_read_input_tokens": 30, "output_tokens": 40,
+                    },
+                });
+                let _ = writeln!(w, "{record}");
+                i += 1;
+            }
+            "--claude-error" => {
+                let record = serde_json::json!({
+                    "type": "result", "subtype": "error_during_execution", "is_error": true,
+                    "result": "the fake turn failed", "session_id": claude_session,
+                });
+                let _ = writeln!(w, "{record}");
             }
             other => {
                 eprintln!("hs-fake-agent: unknown flag {other}");

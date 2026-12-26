@@ -16,6 +16,7 @@ pub mod v1 {
     include!("gen/hotsheet.plugin.v1.serde.rs");
 }
 
+pub mod ai_drive;
 pub mod diagnostics;
 mod error;
 pub mod handshake;

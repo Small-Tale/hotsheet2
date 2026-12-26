@@ -13,6 +13,7 @@ pub const PROTO_FILES: &[&str] = &[
     "proto/hotsheet/plugin/v1/diagnostics.proto",
     "proto/hotsheet/plugin/v1/ticket_source.proto",
     "proto/hotsheet/plugin/v1/host.proto",
+    "proto/hotsheet/plugin/v1/ai_drive.proto",
 ];
 
 /// The generated files `generate` writes into `out_dir`.
@@ -35,6 +36,9 @@ pub fn generate(crate_dir: &Path, out_dir: &Path) -> io::Result<()> {
             ".hotsheet.plugin.v1.TicketSourceCompleteAuthRequest",
             ".hotsheet.plugin.v1.TicketSourceAuthCredentials",
             ".hotsheet.plugin.v1.HostStoreCredentialRequest",
+            // HS2-8Q4K4S: the launch environment can carry credentials.
+            ".hotsheet.plugin.v1.AiDriveRunRequest",
+            ".hotsheet.plugin.v1.AiDriveEnv",
         ])
         .out_dir(out_dir)
         .service_generator(Box::new(StdioMethods))
@@ -144,6 +148,7 @@ impl prost_build::ServiceGenerator for StdioMethods {
         let (module, capability) = match service.proto_name.as_str() {
             "TicketSource" => ("ticket_source_methods", "ticket_source"),
             "Host" => ("host_methods", "host"),
+            "AiDrive" => ("ai_drive_methods", "ai_drive"),
             _ => return,
         };
         writeln!(buf, "pub mod {module} {{").expect("writing to a String cannot fail");

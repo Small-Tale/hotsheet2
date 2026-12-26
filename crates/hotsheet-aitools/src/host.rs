@@ -5,7 +5,7 @@
 //! Tool-id-free (`docs/05` §5.1): the drive is chosen by the manifest's declared
 //! transport, never by branching on which tool it is.
 
-use hotsheet_plugins::Plugin;
+use hotsheet_plugins::{DriveSpec, Plugin};
 
 use crate::acp::AcpDrive;
 use crate::appserver::AppServerDrive;
@@ -18,7 +18,12 @@ use crate::spawn::{ContentMode, SpawnConfig, SpawnDrive};
 /// Build a [`Drive`] from a plugin's `[drive]` declaration, or `None` if the plugin
 /// isn't drivable (no `[drive]`) or declares a transport not built yet.
 pub fn drive_for(plugin: &Plugin) -> Option<Box<dyn Drive>> {
-    let spec = plugin.manifest.drive.as_ref()?;
+    drive_for_spec(plugin.manifest.drive.as_ref()?)
+}
+
+/// [`drive_for`] from the `[drive]` declaration alone, which an `ai_drive` plugin receives
+/// from the host instead of the whole AI-tool plugin (HS2-8Q4K4S).
+pub fn drive_for_spec(spec: &DriveSpec) -> Option<Box<dyn Drive>> {
     match spec.transport.as_str() {
         // Persistent daemon — a turn on a resumed thread (Codex). The drive uses the
         // injected `AppServerClient`; `program`/`args` aren't its launch line, but `program`
@@ -108,6 +113,22 @@ pub fn trigger(
     ctx: &DriveCtx,
     registry: &mut ConnectionRegistry,
 ) -> Result<Triggered, TriggerError> {
+    let spec = plugin
+        .manifest
+        .drive
+        .as_ref()
+        .ok_or_else(|| TriggerError::NotDrivable(plugin.id().to_string()))?;
+    trigger_declared(plugin.id(), spec, request, ctx, registry)
+}
+
+/// [`trigger`] for a tool id and its `[drive]` declaration (HS2-8Q4K4S).
+pub(crate) fn trigger_declared(
+    tool: &str,
+    spec: &DriveSpec,
+    request: TriggerRequest<'_>,
+    ctx: &DriveCtx,
+    registry: &mut ConnectionRegistry,
+) -> Result<Triggered, TriggerError> {
     let TriggerRequest {
         project,
         role,
@@ -116,12 +137,11 @@ pub fn trigger(
         resume,
         now_ms,
     } = request;
-    let drive =
-        drive_for(plugin).ok_or_else(|| TriggerError::NotDrivable(plugin.id().to_string()))?;
+    let drive = drive_for_spec(spec).ok_or_else(|| TriggerError::NotDrivable(tool.to_string()))?;
     let connection_id = registry.register(Connection {
         id: conn_id,
         project: project.to_string(),
-        tool: plugin.id().to_string(),
+        tool: tool.to_string(),
         role,
         transport: drive.info().transport,
         pid: None,

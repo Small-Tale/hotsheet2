@@ -1,0 +1,164 @@
+// The `ai_drive` capability (docs/38 §38.9, HS2-8Q4K4S): a plugin that owns an AI tool's
+// drive starts the tool, runs one turn and streams its events. The host keeps terminals,
+// the permission bridge, metrics storage, sessions and jobs. It sends the tool's declared
+// drive (manifest data) and the launch inputs; it maps the streamed events onto its own
+// `TurnEvent`, connection registry and activity sources.
+syntax = "proto3";
+
+package hotsheet.plugin.v1;
+
+import "hotsheet/plugin/v1/envelope.proto";
+
+service AiDrive {
+  // What the declared drive is and whether its turns can be interrupted.
+  rpc Info(AiDriveInfoRequest) returns (AiDriveInfo);
+  // Runs one turn. `started` comes once the turn is under way; the last item is
+  // `finished` or `failed`. Cancelling the call abandons the turn, which the plugin then
+  // interrupts when the drive supports it.
+  rpc Run(AiDriveRunRequest) returns (stream AiDriveRunItem);
+  // Asks the running turn of `connection_id` to stop. The turn still streams to its end,
+  // and its `finished` item reports `interrupted` when the drive acted.
+  rpc Interrupt(AiDriveInterruptRequest) returns (AiDriveInterruptReply);
+}
+
+message AiDriveInterruptRequest {
+  string connection_id = 1;
+}
+
+message AiDriveInterruptReply {
+  // Whether a running turn of that connection received the request.
+  bool found = 1;
+}
+
+// The AI-tool manifest's `[drive]` declaration that a turn needs (docs/13).
+message AiDriveDeclaration {
+  // The AI-tool plugin id, for diagnostics.
+  string tool_id = 1;
+  // "spawn", "claude-channel", "app-server" or "acp".
+  string transport = 2;
+  string program = 3;
+  repeated string args = 4;
+  // "arg" or "stdin".
+  string content = 5;
+  bool interrupt = 6;
+  optional string resume_flag = 7;
+  optional string error_line = 8;
+  optional string model_flag = 9;
+  optional string effort_flag = 10;
+}
+
+message AiDriveInfoRequest {
+  AiDriveDeclaration drive = 1;
+}
+
+message AiDriveInfo {
+  // The transport the plugin built for the declaration, as declared.
+  string transport = 1;
+  bool supports_interrupt = 2;
+}
+
+// One environment variable, in the order it is applied.
+message AiDriveEnv {
+  string name = 1;
+  string value = 2;
+}
+
+message AiDriveRunRequest {
+  AiDriveDeclaration drive = 1;
+  string cwd = 2;
+  string prompt = 3;
+  optional string model = 4;
+  optional string effort = 5;
+  // "main", "worker" or "drive_spawned".
+  string role = 6;
+  string connection_id = 7;
+  optional string resume = 8;
+  optional double session_cost_baseline_usd = 9;
+  optional string mcp_config = 10;
+  optional string permission_mode = 11;
+  // Extra environment for the launched tool, applied after `inherited_env`.
+  repeated AiDriveEnv env = 12;
+  // The environment the tool would inherit from the host. A plugin process starts with a
+  // cleared environment, so the host sends what its own launch would have passed on.
+  repeated AiDriveEnv inherited_env = 13;
+  optional string journal_home = 14;
+  string project_id = 15;
+  bool shared_daemon = 16;
+  uint64 now_ms = 17;
+}
+
+message AiDriveUsage {
+  optional string model = 1;
+  uint64 tokens_in = 2;
+  uint64 tokens_out = 3;
+  uint64 cache_read_in = 4;
+  optional double cost_usd = 5;
+  optional AiDriveConversationContext context = 6;
+}
+
+message AiDriveConversationContext {
+  optional uint64 used_tokens = 1;
+  optional uint64 context_window_tokens = 2;
+  optional uint64 total_input_tokens = 3;
+  optional uint64 total_output_tokens = 4;
+}
+
+message AiDrivePermissionAsked {
+  string tool = 1;
+  string summary = 2;
+}
+
+message AiDriveNativeActivity {
+  string source = 1;
+  // The tool's native protocol object, as JSON text.
+  string payload_json = 2;
+}
+
+message AiDriveFailedTurn {
+  int32 exit_code = 1;
+  optional string message = 2;
+  optional string error_type = 3;
+  // The host's `ProviderLimit` as JSON text.
+  optional string provider_limit_json = 4;
+}
+
+message AiDriveDone {
+  oneof reason {
+    Empty completed = 1;
+    AiDriveFailedTurn failed = 2;
+    Empty interrupted = 3;
+  }
+}
+
+// How the turn ended, and the session to resume next turn.
+message AiDriveTurnFinished {
+  AiDriveDone done = 1;
+  optional string session_id = 2;
+  optional double session_cost_usd = 3;
+}
+
+// The turn could not run. `kind` is "not_drivable", "launch", "connect", "spawn",
+// "not_connected", "app_server" or "protocol"; `program` and `io_kind` (a Rust
+// `std::io::ErrorKind` name) are set for "launch" and "spawn".
+message AiDriveRunFailure {
+  string kind = 1;
+  string program = 2;
+  string message = 3;
+  string io_kind = 4;
+  // Whether the turn's connection was registered before the failure: a drive that refuses
+  // the turn after registration leaves it registered in the host, as an in-process run does.
+  bool registered = 5;
+}
+
+message AiDriveRunItem {
+  oneof event {
+    string output = 1;
+    AiDrivePermissionAsked permission_asked = 2;
+    AiDriveUsage usage = 3;
+    AiDriveNativeActivity native_activity = 4;
+    AiDriveTurnFinished finished = 5;
+    AiDriveRunFailure failed = 6;
+    // The turn was sent; the host registers the connection busy from here.
+    Empty started = 7;
+  }
+}
