@@ -9623,6 +9623,55 @@ paths:
         required: true
         schema:
           type: string
+  /checkouts/{reference}/repository/freshness:
+    post:
+      operationId: check_checkout_repository_freshness
+      description: >-
+        Check the checkout's upstream remote tip now with a read-only git ls-remote (HS2-QFCZFM), coalesced with a
+        running check. Never fetches or writes refs. A changed result also publishes repository_changed.
+      responses:
+        '200':
+          description: Server-owned response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteFreshness'
+        '400':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '422':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
   /checkouts/{reference}/repository/size:
     get:
       operationId: checkout_repository_size
@@ -45061,6 +45110,68 @@ components:
           items:
             $ref: '#/components/schemas/FollowUpEvidence'
       additionalProperties: false
+    RemoteFreshness:
+      type: object
+      description: >-
+        A code checkout's upstream remote tip against its last fetch (HS2-QFCZFM). changed means the tip differs from
+        the last-fetched tracking ref, never that the checkout is behind.
+      required:
+        - state
+        - reason
+        - remote
+        - remote_ref
+        - remote_tip
+        - tracking_tip
+        - checked_at_ms
+        - last_success_ms
+        - error
+      properties:
+        state:
+          type: string
+          enum:
+            - current
+            - changed
+            - unknown
+            - unchecked
+            - unavailable
+        reason:
+          anyOf:
+            - type: string
+              enum:
+                - detached
+                - no_upstream
+                - local_upstream
+                - remote_branch_missing
+            - type: 'null'
+        remote:
+          anyOf:
+            - type: string
+            - type: 'null'
+        remote_ref:
+          anyOf:
+            - type: string
+            - type: 'null'
+        remote_tip:
+          anyOf:
+            - type: string
+            - type: 'null'
+        tracking_tip:
+          anyOf:
+            - type: string
+            - type: 'null'
+        checked_at_ms:
+          anyOf:
+            - type: integer
+            - type: 'null'
+        last_success_ms:
+          anyOf:
+            - type: integer
+            - type: 'null'
+        error:
+          anyOf:
+            - type: string
+            - type: 'null'
+      additionalProperties: false
     RepositoryOverview:
       type: object
       required:
@@ -45136,6 +45247,10 @@ components:
             - type: 'null'
         truncated:
           type: boolean
+        remote_freshness:
+          anyOf:
+            - $ref: '#/components/schemas/RemoteFreshness'
+            - type: 'null'
       additionalProperties: false
     RepositoryFilePage:
       type: object

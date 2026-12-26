@@ -156,6 +156,7 @@ import {
   parseRemoteChangeChange,
   parseRemoteChangeList,
   parseRemoteChangeTestReport,
+  parseRemoteFreshness,
   parseRemovedOrchestrationProject,
   parseRepositoryCommitPage,
   parseRepositoryFilePage,
@@ -1110,6 +1111,19 @@ export interface RepositoryFile {
   conflicted: boolean;
 }
 export type RepositoryPlatform = 'macos' | 'windows' | 'linux';
+/** HS2-QFCZFM: the upstream's remote tip against the last fetch, from a read-only check. */
+export interface RemoteFreshness {
+  /** `changed`: the remote tip differs from the last-fetched tracking ref (never "behind"). */
+  state: 'current' | 'changed' | 'unknown' | 'unchecked' | 'unavailable';
+  reason: 'detached' | 'no_upstream' | 'local_upstream' | 'remote_branch_missing' | null;
+  remote: string | null;
+  remote_ref: string | null;
+  remote_tip: string | null;
+  tracking_tip: string | null;
+  checked_at_ms: number | null;
+  last_success_ms: number | null;
+  error: string | null;
+}
 export interface RepositoryStatus {
   initialized?: boolean;
   branch?: string;
@@ -1129,6 +1143,7 @@ export interface RepositoryStatus {
   ranges?: CodeReviewRange[];
   difftool?: string;
   truncated?: boolean;
+  remote_freshness?: RemoteFreshness | null;
 }
 export interface RepositoryPage<T> {
   items: T[];
@@ -3814,6 +3829,11 @@ export class Api {
     `${this.checkoutAttachmentUrl(checkout, id, attachmentId)}/original`;
   repositoryStatus = (checkout: string) =>
     this.parsed(parseRepositoryStatus, `/checkouts/${encodeURIComponent(checkout)}/repository/status`);
+  /** HS2-QFCZFM: check the upstream's remote tip now (read-only `git ls-remote`, coalesced). */
+  checkRepositoryFreshness = (checkout: string) =>
+    this.parsed(parseRemoteFreshness, `/checkouts/${encodeURIComponent(checkout)}/repository/freshness`, {
+      method: 'POST',
+    });
   initializeRepository = (checkout: string) =>
     this.parsed(parseRepositoryStatus, `/checkouts/${encodeURIComponent(checkout)}/repository/init`, {
       method: 'POST',

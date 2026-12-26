@@ -40,6 +40,9 @@ pub struct RepositoryOverview {
     pub ranges: Vec<CodeReviewRange>,
     pub difftool: Option<String>,
     pub truncated: bool,
+    /// HS2-QFCZFM: the upstream's remote tip against the last fetch. The status route fills
+    /// it from the server's last observation; other overview reads leave it unset.
+    pub remote_freshness: Option<hotsheet_ticketing::remote_freshness::RemoteFreshness>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -130,6 +133,7 @@ pub fn discover(root: &Path) -> Result<RepositoryOverview, RepositoryBrowserErro
                 ranges: Vec::new(),
                 difftool: None,
                 truncated: false,
+                remote_freshness: None,
             });
         }
         Err(error) => return Err(error.into()),
@@ -147,6 +151,7 @@ pub fn discover(root: &Path) -> Result<RepositoryOverview, RepositoryBrowserErro
         ranges,
         difftool,
         truncated: false,
+        remote_freshness: None,
     })
 }
 

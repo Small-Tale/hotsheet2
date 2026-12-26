@@ -153,6 +153,39 @@ describe('RepositoryStatusPopover', () => {
     expect(markup).not.toContain('<dt>Branch</dt>');
   });
 
+  it('shows the remote freshness row in the synchronization table for every state (HS2-QFCZFM)', () => {
+    const remote = (freshness: RepositoryStatus['remote_freshness']) =>
+      String(RepositoryStatusPopover({ status: status({ remote_freshness: freshness }), view: 'staged' }));
+    const base = {
+      reason: null,
+      remote: 'origin',
+      remote_ref: 'refs/heads/main',
+      remote_tip: 'b'.repeat(40),
+      tracking_tip: 'a'.repeat(40),
+      checked_at_ms: Date.now(),
+      last_success_ms: Date.now(),
+      error: null,
+    } as const;
+    const changed = remote({ ...base, state: 'changed' });
+    expect(changed).toContain('<span class="kui-value-table__label">Remote</span>');
+    expect(changed).toContain('data-remote-freshness="changed"');
+    expect(changed).toContain('Changed since last fetch');
+    expect(changed).toMatch(/Checked \S/);
+    // Local ahead/behind keep their own rows; the remote row never claims "behind".
+    expect(changed).toContain('<span class="kui-value-table__label">Behind</span>');
+    const failed = remote({ ...base, state: 'unknown', error: 'fatal: could not read from remote' });
+    expect(failed).toContain('data-remote-freshness="unknown"');
+    expect(failed).toContain('fatal: could not read from remote');
+    expect(remote({ ...base, state: 'current' })).toContain('Matches last fetch');
+    const none = remote(null);
+    expect(none).toContain('data-remote-freshness="none"');
+    expect(none).toContain('Not checked');
+    expect(none).not.toContain('Checked ');
+    expect(remote({ ...base, state: 'unavailable', reason: 'no_upstream', checked_at_ms: null })).toContain(
+      'No upstream branch',
+    );
+  });
+
   it('renders value cells, selectable views, and iconic file status in a master-detail layout', () => {
     const markup = String(RepositoryStatusPopover({ status: status(), view: 'staged' }));
     for (const text of [
@@ -167,7 +200,7 @@ describe('RepositoryStatusPopover', () => {
       'Commits',
     ])
       expect(markup).toContain(text);
-    expect(markup.match(/class="kui-value-table__row"/g)).toHaveLength(4);
+    expect(markup.match(/class="kui-value-table__row"/g)).toHaveLength(5);
     expect(markup).toContain('aria-current="page"');
     expect(markup).toContain('data-component="list-header"');
     expect(markup.match(/data-component="list-item"/g)).toHaveLength(5);

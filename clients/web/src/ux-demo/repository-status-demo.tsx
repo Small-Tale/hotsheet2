@@ -6,7 +6,7 @@ import { wireNavStack } from '@kerfjs/ui/wire-nav-stack';
 import { computed, delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import type { MilestoneSearchSummary, RepositoryStatus } from '../api';
+import type { MilestoneSearchSummary, RemoteFreshness, RepositoryStatus } from '../api';
 import type { ChangeEvidenceView } from '../components/change-evidence-dialog';
 import { wireRepositoryBrowser } from '../components/repository-status-interactions';
 import {
@@ -24,6 +24,15 @@ import { DemoSettingsForm } from './demo-settings-form';
 import { syncSettingsControls } from './settings-controls';
 
 export type RepositoryDemoScenario = 'clean' | 'dirty' | 'ahead' | 'behind' | 'diverged' | 'conflicted' | 'error';
+/** HS2-QFCZFM: the Remote row's states, from the server's read-only remote-tip check. */
+export type RepositoryDemoRemote = 'changed' | 'current' | 'unknown' | 'unchecked' | 'no_upstream';
+const remoteDemoChoices: readonly { value: RepositoryDemoRemote; label: string }[] = [
+  { value: 'changed', label: 'Changed Since Last Fetch' },
+  { value: 'current', label: 'Matches Last Fetch' },
+  { value: 'unknown', label: 'Check Failed' },
+  { value: 'unchecked', label: 'Not Checked Yet' },
+  { value: 'no_upstream', label: 'No Upstream' },
+];
 
 const repositoryDemoMilestone = signal('');
 const repositoryDemoMilestones = [
@@ -35,6 +44,7 @@ export const repositoryDemoEvent = signal('Choose a view or open a file or commi
 export const repositoryDemoComparison = signal<CodeReviewComparison>({ active: false, side: 'a' });
 export const repositoryDemoExpandedCommits = signal<string[]>([]);
 export const repositoryDemoScenario = signal<RepositoryDemoScenario>('conflicted');
+export const repositoryDemoRemote = signal<RepositoryDemoRemote>('changed');
 export const changeEvidenceDemoView = signal<ChangeEvidenceView>('tests');
 export const repositoryDemoFileMenu = signal<RepositoryFileMenu | undefined>(undefined);
 export const repositoryDemoSelectedFiles = signal<string[]>([]);
@@ -103,6 +113,46 @@ const status: RepositoryStatus = {
   ],
 };
 
+/** A fixed check time keeps the demo's copy stable. */
+const demoCheckedAt = new Date(2026, 11, 26, 14, 5).getTime();
+
+export function remoteFreshnessForDemo(remote: RepositoryDemoRemote): RemoteFreshness {
+  const base: RemoteFreshness = {
+    state: 'current',
+    reason: null,
+    remote: 'origin',
+    remote_ref: 'refs/heads/main',
+    remote_tip: 'c'.repeat(40),
+    tracking_tip: 'c'.repeat(40),
+    checked_at_ms: demoCheckedAt,
+    last_success_ms: demoCheckedAt,
+    error: null,
+  };
+  if (remote === 'changed') return { ...base, state: 'changed', remote_tip: 'd'.repeat(40) };
+  if (remote === 'unknown')
+    return {
+      ...base,
+      state: 'unknown',
+      checked_at_ms: demoCheckedAt + 30 * 60_000,
+      error: "fatal: unable to access 'https://example.invalid/repo.git/': Could not resolve host",
+    };
+  if (remote === 'unchecked')
+    return { ...base, state: 'unchecked', remote_tip: null, checked_at_ms: null, last_success_ms: null };
+  if (remote === 'no_upstream')
+    return {
+      ...base,
+      state: 'unavailable',
+      reason: 'no_upstream',
+      remote: null,
+      remote_ref: null,
+      remote_tip: null,
+      tracking_tip: null,
+      checked_at_ms: null,
+      last_success_ms: null,
+    };
+  return base;
+}
+
 export function repositoryStatusForScenario(scenario: RepositoryDemoScenario): RepositoryStatus | null {
   if (scenario === 'error') return null;
   if (scenario === 'conflicted') return status;
@@ -122,15 +172,22 @@ export function repositoryStatusForScenario(scenario: RepositoryDemoScenario): R
   return { ...withoutChanges, ahead: 0, behind: 0 };
 }
 
+function withDemoRemote(status: RepositoryStatus | null, remote: RepositoryDemoRemote): RepositoryStatus | null {
+  return status && { ...status, remote_freshness: remoteFreshnessForDemo(remote) };
+}
+
 export function resetRepositoryStatusDemo(root?: ParentNode): void {
   repositoryDemoScenario.value = 'conflicted';
+  repositoryDemoRemote.value = 'changed';
   repositoryDemoMilestone.value = '';
   repositoryDemoDetailActive.value = false;
   repositoryDemoSelectedFiles.value = [];
   repositoryDemoFileMenu.value = undefined;
   repositoryDemoClient.value = 'host';
   if (root)
-    syncSettingsControls(root, 'repository-status-popover', { values: { scenario: 'conflicted', device: 'host' } });
+    syncSettingsControls(root, 'repository-status-popover', {
+      values: { scenario: 'conflicted', remote: 'changed', device: 'host' },
+    });
 }
 
 export function RepositoryStatusPopoverDemo() {
@@ -143,7 +200,7 @@ export function RepositoryStatusPopoverDemo() {
     >
       <RepositoryStatusPopover
         embedded
-        status={repositoryStatusForScenario(scenario)}
+        status={withDemoRemote(repositoryStatusForScenario(scenario), repositoryDemoRemote.value)}
         error={scenario === 'error' ? 'git status failed: repository is unavailable' : ''}
         view={repositoryDemoView.value}
         compact={repositoryDemoCompact.value}
@@ -187,6 +244,7 @@ export function RepositoryStatusPopoverSettings() {
           label: value.charAt(0).toUpperCase() + value.slice(1),
         }))}
       />
+      <Select name="remote" label="Remote" value={repositoryDemoRemote.value} choices={remoteDemoChoices} />
       <DeviceSetting value={repositoryDemoClient.value} />
       <Button type="button" action={'reset-settings'}>
         Reset
@@ -263,6 +321,11 @@ function wireRepositoryStatusDemo(root: HTMLElement): () => void {
   demoListeners.add(
     delegate(root, 'click', DEMO_ACTIONS.openRepositoryReview.selector, (_event, target) => {
       repositoryDemoEvent.value = `Would open ${(target as HTMLElement).dataset.reviewMode} review in Glassbox.`;
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'change', '[data-settings="repository-status-popover"] [name="remote"]', (_event, target) => {
+      repositoryDemoRemote.value = (target as FormControl).value as RepositoryDemoRemote;
     }),
   );
   demoListeners.add(

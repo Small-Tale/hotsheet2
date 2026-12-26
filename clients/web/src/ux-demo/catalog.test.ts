@@ -43,6 +43,8 @@ import {
 import { haltedSessionDemoKind, HaltedSessionPopupDemo } from './halted-session-demo';
 import { QuickTicketComposerSettings } from './quick-ticket-composer-demo';
 import {
+  remoteFreshnessForDemo,
+  repositoryDemoRemote,
   repositoryDemoScenario,
   repositoryStatusForScenario,
   RepositoryStatusPopoverDemo,
@@ -1109,8 +1111,28 @@ describe('UX demo catalog', () => {
     ]);
     expect(repositoryStatusForScenario('error')).toBeNull();
     repositoryDemoScenario.value = 'clean';
+    repositoryDemoRemote.value = 'unknown';
     resetRepositoryStatusDemo();
     expect(repositoryDemoScenario.value).toBe('conflicted');
+    expect(repositoryDemoRemote.value).toBe('changed');
+  });
+
+  it('offers every remote freshness state in the repository-status demo (HS2-QFCZFM)', () => {
+    const settings = String(RepositoryStatusPopoverSettings());
+    const states = {
+      changed: 'changed',
+      current: 'current',
+      unknown: 'unknown',
+      unchecked: 'unchecked',
+      no_upstream: 'unavailable',
+    } as const;
+    for (const [remote, state] of Object.entries(states)) {
+      expect(settings).toContain(`value="${remote}"`);
+      expect(remoteFreshnessForDemo(remote as keyof typeof states).state).toBe(state);
+      repositoryDemoRemote.value = remote as keyof typeof states;
+      expect(String(RepositoryStatusPopoverDemo())).toContain(`data-remote-freshness="${state}"`);
+    }
+    resetRepositoryStatusDemo();
   });
 
   it('offers and resets every server compatibility detail state', () => {

@@ -8,6 +8,7 @@ import type { RepositoryDetailState, RepositorySetupStep, RepositoryStatusView }
 type RepositoryApi = Pick<
   Api,
   | 'repositoryStatus'
+  | 'checkRepositoryFreshness'
   | 'initializeRepository'
   | 'configureRepositoryRemote'
   | 'repositoryCommits'
@@ -42,12 +43,21 @@ export function createRepositoryWorkflow({ project, api = (path) => new Api(path
     refreshingProjectId: string | undefined,
     setupProjectId: string | undefined;
 
-  async function refreshRepositoryStatus(): Promise<boolean> {
+  /**
+   * Read the repository status. With `remote`, an explicit Refresh first asks the server to check
+   * the upstream's remote tip (HS2-QFCZFM, event-driven only: no timer ever calls this). A failed
+   * check still reads the status, which carries the server's last result and its error.
+   */
+  async function refreshRepositoryStatus({ remote = false }: { remote?: boolean } = {}): Promise<boolean> {
     const current = project();
     if (!current || (repositoryRefreshing.value && refreshingProjectId === current.id)) return false;
     refreshingProjectId = current.id;
     repositoryRefreshing.value = true;
     try {
+      if (remote)
+        await api(current.apiPath)
+          .checkRepositoryFreshness(current.id)
+          .catch(() => undefined);
       const status = await api(current.apiPath).repositoryStatus(current.id);
       if (project()?.id !== current.id) return false;
       repository.value = status;

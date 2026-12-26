@@ -478,6 +478,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/first-turn-fallback.ts # Drive and refused first turns move to the next provider (HS2-E0QB55): the done event's provider_limit, the Drive walk plan (idle terminal, then Drive chat), the next untried providers, the move toast and the first-turn watches
     src/launch-availability.ts # Per-project launch availability readings: read when a chat fails or a limit halt shows, then on tool_capacity events and resyncs, one local timer for the earliest reset (HS2-NAR3Y0)
     src/repository-state.ts   #   Pure repository setup/view/detail state contracts shared by workflow and UI
+    src/repository-freshness.ts #   Remote row copy for the Repository Status popover: states and absolute check times (HS2-QFCZFM)
     src/gallery-annotation-workflow.ts # Pure gallery annotation session and save transitions (HS2-8SD6XQ)
     src/permission-decision-workflow.ts # Injectable permission inbox, optimistic decision, and reconciliation workflow (HS2-GGJ57M); reconciles unattributed requests once per machine and routes their answer through the carrier tab (HS2-VA5MGY)
     src/app/runtime.tsx      #   Application runtime composition: state, project/cache/ticket orchestration, feature-controller and surface-factory wiring
@@ -496,7 +497,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/features/             # Typed state/controller factories plus reactive surface projections; no main imports or import-time effects
       commands.tsx            # Project command drafts, selection, autosave, kept (possibly empty) command groups, icons, and dialog composition
       repository.tsx          # Repository form/visibility/observer adapter, review, and evidence projection
-      repository-workflow.ts  # API-consumer setup, status, and paging transitions without DOM dependencies
+      repository-workflow.ts  # API-consumer setup, status, and paging transitions without DOM dependencies; the explicit Refresh also checks the remote tip (HS2-QFCZFM)
       permissions.tsx         # Browser permission storage/countdown, Settings rules UI, and popup adapter
       halted-sessions.tsx     # Halt/question prompt acknowledgment, direct Claude question answers and terminal fallback, cross-window persistence, and Open/Dismiss wiring (HS2-E6KAWY/HS2-SWY32A)
       gallery.tsx             # Gallery gestures/playback/measurement, annotation API/browser adapter, and surfaces
@@ -1010,6 +1011,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/checkouts/link_relink_tests.rs # HS2-FVWKJC transitions for the `linkSources` rule: a changed `.hotsheet2/store` link replaces only the link-derived source on every open and `setup --refresh`
       src/checkouts/relocation.rs # HS2-86ES0B `follow_relocation`: a vanished root an explicit relocate moved (the `relocatedRoots` registry map or the id its first root produced) resolves to the checkout's current root; used by `POST /projects/open`, `POST /projects/follow-relocation`, and `checkout resolve`
       src/repository_status.rs # git porcelain-v2 repository snapshot parser/runner (HS2-RPVFA4)
+      src/remote_freshness.rs # read-only upstream `git ls-remote` freshness: upstream lookup, probe, observation folding, client view (HS2-QFCZFM)
       src/repository_setup.rs # Repository Status setup shared by server and CLI (HS2-BHF2K5): checkout-root `git init` (no stage/commit), validate_remote, idempotent same-URL origin, OriginAlreadyConfigured refusal
       src/repository_size.rs # repository size report (HS2-QF44T7): `git count-objects -v` + bounded attachment walk per checkout repo/store, WARNING_BYTES/CRITICAL_BYTES GitHub-limit levels; `git_object_size`/`limit_messages`/`crossing_message` behind `doctor` and `sync` warnings (HS2-P1GYWH); server `/checkouts/{id}/repository/size` and CLI `checkout repo-size`
       src/repository_compaction.rs # dedicated Git ticket-store attachment plan (including bounded historical orphan inventory), opt-in disposable-clone history rewrite with mirror backup, tombstone notes/orphan manifest, exact confirmation, remote-head lease, argv-bounded paths file, and durable recovery marker guarding stale writes/sync (HS2-T2Q7KM, HS2-M0VTRA, HS2-JRT1ZP, HS2-RFJ1GN)
@@ -1139,6 +1141,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/commands.rs        #   configured program plus runtime-resolved shell/AI execution, cursor output, cancellation, bounded history
       src/custom_views.rs    #   /views routes' types: re-exports hotsheet_ticketing::saved_views (HS2-G8NXNC)
       src/repository_browser.rs # rich repository status/commit discovery plus freshly validated host-native file open/reveal actions (HS2-323XHG)
+      src/repository_freshness.rs # per-checkout remote-tip observations: coalesced event-driven checks, first-open check, change-only repository_changed (HS2-QFCZFM)
       src/host_launch_guard.rs # Test-run server refusal of every host launcher (open, reveal, diff tool), set once by main.rs from HOTSHEET_TEST_SERVER_OWNER_PID or HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS, checked by the repository_browser and code_review spawners (HS2-69PZNK)
       src/notifications.rs   #   targeted/deduplicated/acknowledged notification routing, timestamps, and live arrival events (HS2-ZP869N)
       src/notification_router.rs # notifier delivery (HS2-R5HTZN): change-bus subscriber seeded from the index; ticket status/feedback/blocked transitions, permission_asked, and hub notifications → hotsheet-notify dispatch on blocking workers; AppState::with_notifiers test override

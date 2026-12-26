@@ -3757,8 +3757,8 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   snapshot. Activating it opens a repository popover with branch/upstream identity and the
   complete ahead, behind, staged, unstaged, untracked, and conflicted counts. Repository
   failures remain local to this surface instead of hiding the project, and its explicit
-  Refresh action performs one request. The server monitors each open checkout off the
-  project-open request path, driven by the platform's native recursive filesystem watcher
+  Refresh action asks the server for one remote check, then reads the status once. The
+  server monitors each open checkout off the project-open request path, driven by the platform's native recursive filesystem watcher
   on every platform, including FSEvents on macOS (HS2-4S9ENS). Events coalesce until they
   pause (175 ms), or for at most one second during a continuous stream. The monitor then
   re-reads Git's porcelain-v2 status fingerprint, at most once every 750 ms, and announces
@@ -3777,6 +3777,40 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   snapshot; activating a project also loads its status once. Ticket collection refreshes,
   including live ticket invalidations and batch operations, preserve the current repository
   snapshot without requesting Git status. The status surface never introduces simple polling.
+
+  **Remote freshness (HS2-QFCZFM).** The local status compares HEAD with the last-fetched
+  remote-tracking ref, so a push from another machine stays invisible until a fetch. The
+  popover's synchronization table therefore has a **Remote** row. Its value is the result of a
+  read-only `git ls-remote` of the branch's configured upstream (`branch.<name>.remote` and
+  `.merge`, never an assumed `origin/main`):
+
+  - **Matches last fetch**: the remote tip equals the tracking ref.
+  - **Changed since last fetch**: it differs. This is never labelled "behind", because the
+    ancestry is unknown without the objects.
+  - **Unknown**: the check failed. The row keeps the last successful check time and the
+    redacted one-line reason, and the previous tip is retained.
+  - **Not checked yet**.
+  - Unavailable states: no branch to compare (detached HEAD), no upstream branch, upstream is a
+    local branch, and remote branch not found.
+
+  The time shown is an absolute local check time, so no clock ticks. The check never fetches,
+  downloads objects or moves a ref; an explicit `git fetch` stays the way to learn exact
+  divergence. A fetch that moves the tracking ref turns _changed_ into _matches_ on the next
+  status read without another remote check.
+
+  The check is event-driven only (the maintainer's choice on HS2-QFCZFM; no fixed-interval
+  polling):
+
+  - The server checks once when a client first reads a checkout's status for an upstream in
+    its lifetime (the project opening), in the background.
+  - The popover's Refresh runs `POST /checkouts/{reference}/repository/freshness`.
+  - HS2-1XZ36Z adds remote-change hints as a further trigger.
+
+  Checks for one checkout are serialized, and a request that queued behind a running check
+  reuses its answer. A check publishes `repository_changed` only when the observed tip, branch
+  presence or success/failure changes, so a repeated check of an unchanged tip is silent. There
+  is no automatic retry, so an offline or auth failure waits for the next open, hint or
+  Refresh. HTTP transfers give up after 30 stalled seconds, and prompts are disabled.
 
   The real inspector's attachment surface materializes ordinary-sized browsed and
   dropped files before upload, so a macOS promised screenshot cannot disappear while

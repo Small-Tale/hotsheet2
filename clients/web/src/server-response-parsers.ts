@@ -107,6 +107,7 @@ import type {
   ProviderOutboxOperation,
   ProviderQueueObservation,
   QueuedProviderResult,
+  RemoteFreshness,
   RemovedOrchestrationProject,
   RepositoryFile,
   RepositoryPage,
@@ -1370,6 +1371,21 @@ const commit = shape<CodeReviewCommit>(
 );
 
 /** `repository/status|init|remote`: an uninitialized repository omits the counts, so every field is optional. */
+const freshnessStates = new Set(['current', 'changed', 'unknown', 'unchecked', 'unavailable']);
+const freshnessReasons = new Set(['detached', 'no_upstream', 'local_upstream', 'remote_branch_missing']);
+/** HS2-QFCZFM: the read-only remote-tip check's result. */
+export const parseRemoteFreshness = shape<RemoteFreshness>('repository remote freshness', {
+  state: (field) => typeof field === 'string' && freshnessStates.has(field),
+  reason: (field) => field === null || (typeof field === 'string' && freshnessReasons.has(field)),
+  remote: isNullableString,
+  remote_ref: isNullableString,
+  remote_tip: isNullableString,
+  tracking_tip: isNullableString,
+  checked_at_ms: isNullableNumber,
+  last_success_ms: isNullableNumber,
+  error: isNullableString,
+});
+
 export const parseRepositoryStatus = shape<RepositoryStatus>(
   'repository status',
   {},
@@ -1385,6 +1401,7 @@ export const parseRepositoryStatus = shape<RepositoryStatus>(
     files: listOf(repositoryFile.check),
     commits: listOf(commit.check),
     ranges: listOf(isObject),
+    remote_freshness: parseRemoteFreshness.check,
   },
 );
 

@@ -40,7 +40,8 @@ export interface RepositoryInteractionsDependencies {
   readonly expandedCodeReviewCommits: Signal<string[]>;
   readonly selectRepositoryMilestone: (id: string) => void;
   readonly loadRepositoryDetail: (view: RepositoryStatusView, reset?: boolean) => Promise<void>;
-  readonly refreshRepositoryStatus: () => Promise<void>;
+  /** `remote`: the explicit Refresh also checks the upstream's remote tip (HS2-QFCZFM). */
+  readonly refreshRepositoryStatus: (options?: { remote?: boolean }) => Promise<void>;
   readonly initializeRepository: () => Promise<void>;
   readonly connectRepositoryRemote: (form: HTMLFormElement) => Promise<void>;
   readonly skipRepositoryRemote: () => void;
@@ -147,7 +148,7 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
   );
   lifetime.add(
     delegate(document.body, 'click', REPOSITORY_ACTIONS.refreshRepositoryStatus.selector, () => {
-      void refreshRepositoryStatus();
+      void refreshRepositoryStatus({ remote: true });
     }),
   );
   lifetime.add(

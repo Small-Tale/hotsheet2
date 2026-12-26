@@ -237,6 +237,7 @@ pub mod commands;
 pub mod connection_removal;
 mod file_lock;
 pub mod github_origin;
+pub mod remote_freshness;
 pub mod repository_compaction;
 pub mod repository_setup;
 pub mod repository_size;

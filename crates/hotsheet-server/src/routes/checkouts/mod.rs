@@ -864,16 +864,80 @@ pub(crate) async fn checkout_repository_status(
     // every other client hears of a change a lagging stream has not reported yet.
     state.catch_up_checkout_repository(&checkout.id);
     let root: std::path::PathBuf = checkout.root.into();
-    tokio::task::spawn_blocking(move || repository_browser::discover(&root))
+    let observation = state.repository_freshness.observation(&checkout.id);
+    let read_root = root.clone();
+    let (overview, lookup) = tokio::task::spawn_blocking(move || {
+        let mut overview = repository_browser::discover(&read_root)?;
+        if !overview.initialized {
+            return Ok((overview, None));
+        }
+        // HS2-QFCZFM: local refs only; the remote is read by a check, never by this route.
+        let (lookup, tracking_tip) = hotsheet_ticketing::remote_freshness::local_upstream(
+            &read_root,
+            overview.status.branch.as_deref(),
+        );
+        overview.remote_freshness = Some(hotsheet_ticketing::remote_freshness::view(
+            &lookup,
+            tracking_tip.as_deref(),
+            observation.as_ref(),
+        ));
+        Ok((overview, Some(lookup)))
+    })
+    .await
+    .map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("repository discovery task failed: {error}"),
+        )
+    })?
+    .map_err(repository_browser_api_error)?;
+    // HS2-QFCZFM: the first status read of an upstream (the project opening) checks the
+    // remote once in the background; its result reaches clients as `repository_changed`.
+    if let Some(lookup) = lookup
+        && state
+            .repository_freshness
+            .claim_first_check(&checkout.id, &lookup)
+    {
+        let (state, checkout_id) = (state.clone(), checkout.id.clone());
+        tokio::spawn(async move {
+            match state.repository_freshness.check(&checkout_id, root).await {
+                Ok(outcome) if outcome.changed => announce_repository(&state, &checkout_id),
+                Ok(_) => {}
+                Err(error) => tracing::debug!(%error, "first remote freshness check failed"),
+            }
+        });
+    }
+    Ok(Json(overview))
+}
+
+/// HS2-QFCZFM: check the checkout's upstream remote tip now with a read-only
+/// `git ls-remote`, coalesced with any check already running for the checkout. Clients
+/// hear of a changed result through `repository_changed`; an unchanged one is silent.
+pub(crate) async fn check_checkout_repository_freshness(
+    State(state): State<AppState>,
+    Path(reference): Path<String>,
+) -> Result<Json<hotsheet_ticketing::remote_freshness::RemoteFreshness>, ApiError> {
+    let checkout = state
+        .checkout_registry
+        .resolve(&reference)
+        .map_err(|e| ApiError::new(StatusCode::NOT_FOUND, e.to_string()))?;
+    let outcome = state
+        .repository_freshness
+        .check(&checkout.id, checkout.root.into())
         .await
-        .map_err(|error| {
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("repository discovery task failed: {error}"),
-            )
-        })?
-        .map(Json)
-        .map_err(repository_browser_api_error)
+        .map_err(|error| ApiError::new(StatusCode::CONFLICT, error))?;
+    if outcome.changed {
+        announce_repository(&state, &checkout.id);
+    }
+    Ok(Json(outcome.freshness))
+}
+
+fn announce_repository(state: &AppState, checkout_id: &str) {
+    crate::events::emit_change(
+        &state.event_log,
+        &state.events,
+        repository_change_event(checkout_id),
+    );
 }
 
 /// Git object and attachment sizes for the checkout's code repository and each linked

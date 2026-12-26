@@ -3,8 +3,9 @@
 Status: partial. The contract, connections, bindings, router, hub and headless workflow ship
 with HS2-8X2S08, the Ably adapter with HS2-BWJWWX, and the server lifecycle and health
 with HS2-6269XG, waking Git ticket-store sync with HS2-HY8ZPG, and the server configuration
-routes and Project Settings › Remote changes with HS2-9DHKTF. Code checkout freshness is
-HS2-1XZ36Z.
+routes and Project Settings › Remote changes with HS2-9DHKTF. The read-only code checkout
+freshness check, its state and its Refresh trigger ship with HS2-QFCZFM
+([06](06-clients.md)); waking it from a hint is HS2-1XZ36Z.
 
 A Hot Sheet server learns that a Git remote advanced by running its own sync. An external event
 service (a GitHub webhook fanned through a realtime channel, for example) can say so sooner. This
@@ -138,7 +139,8 @@ channel, so two stores in one project bound to one channel each sync only on the
   (HS2-V6JEBR), is skipped: a hint never starts ticket-store Git work there.
 - The lookup reads store metadata and asks Git whether a clone publishes, off the hub's threads.
   Nothing runs on a timer.
-- `checkout:` sources are code freshness (HS2-1XZ36Z) and wake nothing yet.
+- `checkout:` sources are code freshness. The check exists (HS2-QFCZFM), but a hint does not
+  start it yet (HS2-1XZ36Z).
 
 ## 37.6 Headless workflow
 

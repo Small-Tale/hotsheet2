@@ -34,6 +34,7 @@ function owner() {
   const active = signal<Project | undefined>(project('a'));
   const api = {
     repositoryStatus: vi.fn().mockResolvedValue(status(false)),
+    checkRepositoryFreshness: vi.fn().mockResolvedValue({}),
     initializeRepository: vi.fn().mockResolvedValue(status(true)),
     configureRepositoryRemote: vi.fn().mockResolvedValue(status(true)),
     repositoryFiles: vi.fn().mockResolvedValue({ items: [], next_cursor: null }),
@@ -73,6 +74,33 @@ describe('repository API-consumer workflow (HS2-J4WR11)', () => {
     expect(workflow.repositorySetupStep.value).toBeUndefined();
     workflow.skipRepositoryRemote();
     expect(workflow.repositorySetupError.value).toBe('');
+  });
+
+  it('checks the remote only on an explicit refresh, and still reads status when the check fails (HS2-QFCZFM)', async () => {
+    const { api, workflow } = owner();
+    api.repositoryStatus.mockResolvedValue(status(true));
+    expect(await workflow.refreshRepositoryStatus()).toBe(true);
+    expect(api.checkRepositoryFreshness).not.toHaveBeenCalled();
+
+    const check = deferred<unknown>();
+    api.checkRepositoryFreshness.mockReturnValueOnce(check.promise);
+    const explicit = workflow.refreshRepositoryStatus({ remote: true });
+    expect(workflow.repositoryRefreshing.value).toBe(true);
+    expect(api.checkRepositoryFreshness).toHaveBeenCalledWith('a');
+    // A second click while the check runs is the same refresh.
+    expect(await workflow.refreshRepositoryStatus({ remote: true })).toBe(false);
+    expect(api.checkRepositoryFreshness).toHaveBeenCalledTimes(1);
+    check.resolve({});
+    expect(await explicit).toBe(true);
+    expect(api.repositoryStatus).toHaveBeenCalledTimes(2);
+    const [checked] = api.checkRepositoryFreshness.mock.invocationCallOrder;
+    const [, read] = api.repositoryStatus.mock.invocationCallOrder;
+    expect(checked).toBeLessThan(read ?? 0);
+
+    api.checkRepositoryFreshness.mockRejectedValueOnce(new Error('offline'));
+    expect(await workflow.refreshRepositoryStatus({ remote: true })).toBe(true);
+    expect(workflow.repositoryError.value).toBe('');
+    expect(workflow.repositoryRefreshing.value).toBe(false);
   });
 
   it('lets a new project refresh while an old response is pending and ignores the old response', async () => {

@@ -3141,6 +3141,20 @@ re-register: **Detached at <sha>**. With VoiceOver, the control reads its label 
 the branch) and returned 1440 widths in light and dark. Check from a paired remote
 browser that the card and dialog show the same relative paths and no absolute path.
 
+### Code repository remote freshness over a hosted remote (HS2-QFCZFM)
+
+Automated coverage uses local bare remotes. With a disposable repository on a hosted Git
+service, open the project on two machines whose checkouts track the same branch:
+
+1. Push a commit from machine B, then press Refresh in machine A's Repository Status popover.
+   Expect **Changed since last fetch**, with the ahead/behind counts unchanged and nothing
+   fetched.
+2. Run `git fetch` on A and Refresh. Expect **Matches last fetch**.
+3. Disconnect the network or revoke credentials and Refresh. Expect **Unknown**, the last
+   reached time, and a reason without credentials.
+4. Confirm that no Git credential prompt appears and that an idle open project makes no
+   further `ls-remote` calls.
+
 ## Public beta package acceptance (HS2-Y17V12)
 
 Use the same immutable candidate and final installer/archive bytes for HS2-7MGYJQ,

@@ -82,8 +82,11 @@ export function createRepositoryController(dependencies: RepositoryDependencies)
     void loadRepositoryDetail('commits', true);
   }
 
-  async function refreshRepositoryStatus() {
-    if ((await workflow.refreshRepositoryStatus()) && document.querySelector('#repository-status-popover:popover-open'))
+  async function refreshRepositoryStatus(options?: { remote?: boolean }) {
+    if (
+      (await workflow.refreshRepositoryStatus(options)) &&
+      document.querySelector('#repository-status-popover:popover-open')
+    )
       void loadRepositoryDetail(repositoryView.value, true);
   }
 

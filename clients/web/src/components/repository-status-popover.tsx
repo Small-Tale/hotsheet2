@@ -49,6 +49,7 @@ import type {
 import { type TriggeredMenuState } from '../context-menu-position';
 import { hostActionsAvailableHere } from '../host-only-actions';
 import { REPOSITORY_ACTIONS, REPOSITORY_TARGETS } from '../interaction-attrs/repository';
+import { remoteFreshnessCopy } from '../repository-freshness';
 import type { RepositoryStatusView } from '../repository-state';
 import { RepositoryFileContextMenu } from './repository-file-context-menu';
 import { RepositoryFileRows } from './repository-file-rows';
@@ -158,6 +159,30 @@ function milestoneCommitRows(report: MilestoneCommitPage | undefined, loading: b
         </ValueTable>
       )}
     </List>
+  );
+}
+
+/**
+ * HS2-QFCZFM: the upstream's remote tip against the last fetch, from the server's last read-only
+ * check. The explicit Refresh runs a new check; the time is absolute, so no clock ticks here.
+ */
+function remoteRow(current: RepositoryStatus) {
+  const copy = remoteFreshnessCopy(current.remote_freshness);
+  return (
+    <ValueTableRow
+      label="Remote"
+      rootAttributes={{ 'data-remote-freshness': current.remote_freshness?.state ?? 'none' }}
+      value={
+        <List gap="none">
+          <Text flush>{copy.summary}</Text>
+          {copy.detail ? (
+            <Text size="compact" tone="quiet" wrap="anywhere" flush>
+              {copy.detail}
+            </Text>
+          ) : undefined}
+        </List>
+      }
+    />
   );
 }
 
@@ -289,30 +314,37 @@ export function RepositoryStatusPopover({
   );
   const sidebar = (current: RepositoryStatus) => (
     <>
-      <ValueTable label="Repository identity">
-        <ValueTableRow label="Branch" value={branch} />
-        <ValueTableRow label="Upstream" value={upstream} />
-      </ValueTable>
-      <ValueTable label="Repository synchronization">
-        <ValueTableRow
-          label="Ahead"
-          value={
-            <>
-              <LucideIcon icon={ArrowUp} name="arrow-up" size={14.4} color={uiColor('text-quiet')} />
-              {current.ahead}
-            </>
-          }
-        />
-        <ValueTableRow
-          label="Behind"
-          value={
-            <>
-              <LucideIcon icon={ArrowDown} name="arrow-down" size={14.4} color={uiColor('text-quiet')} />
-              {current.behind}
-            </>
-          }
-        />
-      </ValueTable>
+      {/* Each table keeps its content height when the compact drill-down runs out of room; the
+          pane scrolls instead (HS2-QFCZFM; upstream KF-J95ADH, removal HS2-EJ97YH). */}
+      <List flex="none">
+        <ValueTable label="Repository identity">
+          <ValueTableRow label="Branch" value={branch} />
+          <ValueTableRow label="Upstream" value={upstream} />
+        </ValueTable>
+      </List>
+      <List flex="none">
+        <ValueTable label="Repository synchronization">
+          <ValueTableRow
+            label="Ahead"
+            value={
+              <>
+                <LucideIcon icon={ArrowUp} name="arrow-up" size={14.4} color={uiColor('text-quiet')} />
+                {current.ahead}
+              </>
+            }
+          />
+          <ValueTableRow
+            label="Behind"
+            value={
+              <>
+                <LucideIcon icon={ArrowDown} name="arrow-down" size={14.4} color={uiColor('text-quiet')} />
+                {current.behind}
+              </>
+            }
+          />
+          {remoteRow(current)}
+        </ValueTable>
+      </List>
       <nav aria-label="Repository Views">
         <ListHeader label="Views" />
         {viewDefinitions.map((item) => (
