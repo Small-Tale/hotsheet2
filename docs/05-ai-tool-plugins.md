@@ -1846,7 +1846,12 @@ models them as implementations of one `Drive` trait so a fifth is additive:
   `<channel>` event into the running session ("run the worklist"). Permissions and
   busy flow back over the same channel.
 - **Spawn-per-run** (Codex `exec`, Antigravity `agy --print`): each trigger spawns
-  a one-shot process; done = process exit.
+  a one-shot process; done = process exit. The manifest's `content` says where the
+  prompt goes: `arg` appends it as the last positional word, `stdin` pipes it, and
+  `flag` attaches it to the last declared `args` word as one `<flag>=<prompt>` word
+  written after the resume, model and effort flags. Antigravity uses `flag` because
+  agy 1.5.10's `--print` takes the next word as its prompt, so `--print` followed by
+  `--model` read the flag as the prompt and exited 2 (HS2-EX0RKJ).
 - **App-server / daemon** (Codex app-server): a long-lived backing service driven
   over JSON-RPC.
 - **ACP** (OpenCode, Goose, Kiro): the Agent Client Protocol —

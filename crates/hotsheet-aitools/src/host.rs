@@ -30,6 +30,7 @@ pub fn drive_for_spec(spec: &DriveSpec) -> Option<Box<dyn Drive>> {
             args: spec.args.clone(),
             content: match spec.content.as_str() {
                 "stdin" => ContentMode::Stdin,
+                "flag" => ContentMode::Flag,
                 _ => ContentMode::Arg,
             },
             interrupt: spec.interrupt,

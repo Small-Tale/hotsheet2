@@ -1536,6 +1536,9 @@ fn antigravity_is_a_spawn_resume_plugin() {
     let drive = p.manifest.drive.as_ref().expect("agy declares a drive");
     assert_eq!(drive.transport, "spawn");
     assert_eq!(drive.program, "agy");
+    // HS2-EX0RKJ: the prompt is attached to `--print`, which takes the next word as its value.
+    assert_eq!(drive.args, ["--print"]);
+    assert_eq!(drive.content, "flag");
     assert_eq!(drive.resume_flag.as_deref(), Some("--conversation"));
     // HS2-86MK1Y: agy's typed failure line on stderr.
     assert_eq!(drive.error_line.as_deref(), Some("AGY_ERROR: "));

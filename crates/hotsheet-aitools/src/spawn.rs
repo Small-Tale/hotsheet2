@@ -16,7 +16,8 @@ use crate::ports::{SpawnSpec, SpawnedProcess};
 #[derive(Debug, Clone)]
 pub struct SpawnConfig {
     pub program: String,
-    /// Fixed args before the content (e.g. `["--print"]` for `agy --print`).
+    /// Fixed args before the content (e.g. `["exec"]` for `codex exec`). Under
+    /// [`ContentMode::Flag`] the last one is the flag that takes the prompt (agy `--print`).
     pub args: Vec<String>,
     /// How the prompt content reaches the tool.
     pub content: ContentMode,
@@ -42,6 +43,12 @@ pub enum ContentMode {
     Arg,
     /// Piped to the child's stdin.
     Stdin,
+    /// The value of the last fixed argument, written last as one `<flag>=<prompt>` word
+    /// (HS2-EX0RKJ). agy 1.5.10's `--print` takes the next word as its prompt, so
+    /// `agy --print --model m <prompt>` read `--model` as the prompt and exited 2. Attached,
+    /// the prompt can never swallow a resume, model or effort flag, and a prompt that
+    /// begins with `-` stays a value.
+    Flag,
 }
 
 /// A spawn-per-run drive.
@@ -70,13 +77,13 @@ impl SpawnDrive {
         })
     }
 
-    /// An `agy --print <prompt>` drive with `--conversation <id>` resume — the best a
-    /// no-daemon tool can do (`docs/13` §13.0).
+    /// An `agy … --print=<prompt>` drive with `--conversation <id>` resume — the best a
+    /// no-daemon tool can do (`docs/13` §13.0). Mirrors `plugins/antigravity/manifest.toml`.
     pub fn agy() -> Self {
         Self::new(SpawnConfig {
             program: "agy".into(),
             args: vec!["--print".into()],
-            content: ContentMode::Arg,
+            content: ContentMode::Flag,
             interrupt: true,
             resume_flag: Some("--conversation".into()),
             model_flag: Some("--model".into()),
@@ -109,6 +116,11 @@ impl SpawnDrive {
         effort: Option<&str>,
     ) -> SpawnSpec {
         let mut args = self.cfg.args.clone();
+        // HS2-EX0RKJ: the flag that takes the prompt goes last, after every per-turn flag.
+        let content_flag = match self.cfg.content {
+            ContentMode::Flag => args.pop(),
+            ContentMode::Arg | ContentMode::Stdin => None,
+        };
         // Resume an existing conversation when both a flag and a session id are present.
         if let (Some(flag), Some(id)) = (&self.cfg.resume_flag, resume) {
             args.push(flag.clone());
@@ -129,6 +141,14 @@ impl SpawnDrive {
                 None
             }
             ContentMode::Stdin => Some(content.to_string()),
+            ContentMode::Flag => {
+                // A declaration with no fixed args has no flag: the prompt stays positional.
+                args.push(match content_flag {
+                    Some(flag) => format!("{flag}={content}"),
+                    None => content.to_string(),
+                });
+                None
+            }
         };
         SpawnSpec {
             program: self.cfg.program.clone(),

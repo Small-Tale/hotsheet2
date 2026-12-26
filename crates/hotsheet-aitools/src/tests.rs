@@ -105,20 +105,95 @@ fn spawn_drive_reports_the_exact_command_and_completes() {
 fn spawn_drive_applies_runtime_model_and_effort_before_the_prompt() {
     let spawner = FakeSpawner::new(0);
     let mut selected = ctx(&spawner, "/work");
-    selected.model = Some("gemini-3.1-pro-high".into());
+    selected.model = Some("gemini-helium-high".into());
     selected.effort = Some("high".into());
     let _turn = SpawnDrive::agy()
         .run(&Target::default(), "work", &selected)
         .unwrap();
+    // HS2-EX0RKJ: agy's `--print` takes the prompt attached and last, so it never reads
+    // `--model` as its prompt (agy 1.5.10 exited 2 on `--print --model …`).
     assert_eq!(
         spawner.last().args,
         [
-            "--print",
             "--model",
-            "gemini-3.1-pro-high",
+            "gemini-helium-high",
             "--effort",
             "high",
-            "work"
+            "--print=work"
+        ]
+    );
+}
+
+/// HS2-EX0RKJ: a declared `content = "flag"` keeps the other fixed args first, attaches a
+/// prompt that itself starts with `-`, and falls back to a positional prompt when a
+/// declaration has no flag to attach it to.
+#[test]
+fn hs2_ex0rkj_flag_content_is_attached_after_every_per_turn_flag() {
+    let config = |args: Vec<String>| SpawnConfig {
+        program: "tool".into(),
+        args,
+        content: ContentMode::Flag,
+        interrupt: false,
+        resume_flag: Some("--conversation".into()),
+        model_flag: Some("--model".into()),
+        effort_flag: None,
+        model_catalog: None,
+        error_line: None,
+    };
+    let drive = SpawnDrive::new(config(vec!["--quiet".into(), "-p".into()]));
+    let spawner = FakeSpawner::new(0);
+    let mut selected = ctx(&spawner, "/w");
+    selected.model = Some("m".into());
+    let _turn = drive
+        .run(
+            &Target(Some("c-1".into())),
+            "--model is a word here",
+            &selected,
+        )
+        .unwrap();
+    assert_eq!(
+        spawner.last().args,
+        [
+            "--quiet",
+            "--conversation",
+            "c-1",
+            "--model",
+            "m",
+            "-p=--model is a word here"
+        ]
+    );
+    assert_eq!(spawner.last().stdin, None);
+    let bare = SpawnDrive::new(config(Vec::new()));
+    assert_eq!(
+        bare.spec("hi", std::path::Path::new("/w"), None).args,
+        ["hi"]
+    );
+}
+
+/// HS2-EX0RKJ: the bundled Antigravity manifest builds the same command as
+/// [`SpawnDrive::agy`] through the production manifest-to-drive mapping.
+#[test]
+fn hs2_ex0rkj_bundled_antigravity_manifest_attaches_the_prompt_to_print() {
+    let plugin = hotsheet_plugins::builtin_plugins()
+        .into_iter()
+        .find(|plugin| plugin.id() == "antigravity")
+        .unwrap();
+    assert_eq!(plugin.manifest.drive.as_ref().unwrap().content, "flag");
+    let drive = crate::host::drive_for(&plugin).unwrap();
+    let spawner = FakeSpawner::new(0);
+    let mut selected = ctx(&spawner, "/w");
+    selected.model = Some("gemini-helium-low".into());
+    let _turn = drive
+        .run(&Target(Some("conv-7".into())), "go on", &selected)
+        .unwrap();
+    assert_eq!(
+        spawner.last().args,
+        [
+            "--conversation",
+            "conv-7",
+            "--model",
+            "gemini-helium-low",
+            "--print=go on"
         ]
     );
 }
@@ -188,12 +263,13 @@ fn agy_drive_resumes_a_conversation() {
     // Fresh conversation → no --conversation.
     let fresh = drive.spec("do it", std::path::Path::new("/w"), None);
     assert_eq!(fresh.program, "agy");
-    assert_eq!(fresh.args, vec!["--print", "do it"]);
-    // Resume → inject `--conversation <id>` before the prompt (continuous thread).
+    assert_eq!(fresh.args, vec!["--print=do it"]);
+    // Resume → inject `--conversation <id>` before the prompt (continuous thread). The
+    // prompt stays attached to `--print`, last (HS2-EX0RKJ).
     let resumed = drive.spec("keep going", std::path::Path::new("/w"), Some("conv-7"));
     assert_eq!(
         resumed.args,
-        vec!["--print", "--conversation", "conv-7", "keep going"]
+        vec!["--conversation", "conv-7", "--print=keep going"]
     );
 }
 
@@ -411,6 +487,87 @@ fn run_trigger_reports_a_nonzero_exit_as_failed() {
             error_type: None,
             provider_limit: None,
         }
+    );
+}
+
+/// HS2-EX0RKJ: a plugin shaped like the bundled Antigravity `[drive]`, whose program is
+/// `hs-fake-agent --agy`, a stand-in that parses its command line like agy 1.5.10.
+fn write_agy_parser_plugin(dir: &std::path::Path, content: &str) -> hotsheet_plugins::Plugin {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(
+        dir.join("manifest.toml"),
+        format!(
+            r#"id = "agylike"
+display_name = "Agy Like"
+product_name = "Agy Like"
+tier = "cli-agent"
+[detection]
+binaries = ["hs-fake-agent"]
+[instructions]
+target = "AGENTS.md"
+section = "instructions.md"
+[mcp]
+target = ".mcp.json"
+format = "claude-json"
+server_name = "hotsheet"
+command = "hotsheet-mcp"
+args = ["--path", "{{store}}"]
+[drive]
+transport = "spawn"
+program = '{}'
+args = ["--agy", "--print"]
+content = "{content}"
+interrupt = true
+resume_flag = "--conversation"
+model_flag = "--model"
+effort_flag = "--effort"
+"#,
+            fixture_program::path()
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("instructions.md"), "## Hot Sheet\n").unwrap();
+    hotsheet_plugins::Plugin::from_fs_dir(dir).unwrap()
+}
+
+/// HS2-EX0RKJ: a resumed, model- and effort-selected turn reaches an agy 1.5.10 parser
+/// intact through the real spawner, while the earlier positional order fails as it did.
+#[test]
+fn hs2_ex0rkj_selected_and_resumed_turns_parse_under_the_agy_print_flag() {
+    let tmp = tempfile::tempdir().unwrap();
+    let seen = tmp.path().join("agy-args.jsonl");
+    let mut turn = live("-n is not a flag here", tmp.path());
+    turn.model = Some("model-a".into());
+    turn.effort = Some("low".into());
+    turn.resume = Some("conv-1".into());
+    turn.env = vec![("HS_FAKE_AGY_ARGS".into(), seen.display().to_string())];
+    let mut reg = ConnectionRegistry::new(5_000);
+
+    let attached = write_agy_parser_plugin(&tmp.path().join("attached"), "flag");
+    let reason = run_trigger(&attached, &turn, &mut reg, &mut |_| {})
+        .unwrap()
+        .reason;
+    assert_eq!(reason, DoneReason::Completed);
+    let recorded: serde_json::Value =
+        serde_json::from_str(std::fs::read_to_string(&seen).unwrap().trim()).unwrap();
+    assert_eq!(
+        recorded,
+        serde_json::json!({
+            "--conversation": "conv-1",
+            "--model": "model-a",
+            "--effort": "low",
+            "--print": "-n is not a flag here",
+        })
+    );
+
+    // The order before the fix: `--print` first, the prompt last.
+    let positional = write_agy_parser_plugin(&tmp.path().join("positional"), "arg");
+    let reason = run_trigger(&positional, &turn, &mut reg, &mut |_| {})
+        .unwrap()
+        .reason;
+    assert!(
+        matches!(reason, DoneReason::Failed { exit_code: 2, .. }),
+        "{reason:?}"
     );
 }
 

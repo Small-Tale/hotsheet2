@@ -29,11 +29,13 @@ args = ["--project", "{project}"]
 
 [drive]
 # agy has no daemon (docs/13 §13.0): spawn per turn, but resume the conversation so a
-# trigger continues the same thread — agy --conversation <id> --print "<prompt>".
+# trigger continues the same thread — agy --conversation <id> --print="<prompt>".
 transport = "spawn"
 program = "agy"
 args = ["--print"]
-content = "arg"
+# HS2-EX0RKJ: agy 1.5.10's `--print` takes the next word as its prompt, so the prompt is
+# attached to it (`--print=<prompt>`) and written after --conversation/--model/--effort.
+content = "flag"
 interrupt = true
 resume_flag = "--conversation"
 # HS2-86MK1Y: since agy 1.5.10 a failed headless turn writes one typed JSON line on stderr,

@@ -53,6 +53,10 @@
 //!   --                    # end of the script; later arguments are positional ({arg:1}, …)
 //! ```
 //!
+//! HS2-EX0RKJ: a first argument `--agy` makes the rest of the command line agy 1.5.10's
+//! print mode instead of a script (see [`agy_print`]), so a spawn drive's real command line
+//! meets that CLI's parser.
+//!
 //! HS2-8Q4K4S: when `HS_FAKE_AGENT_SCRIPT` is set, its whitespace-separated flags are the
 //! whole script and the command line is ignored. A host that launches a tool with a fixed
 //! argument list (the Claude stream-json channel) can then script this program as that
@@ -130,7 +134,88 @@ fn wait_for_file(path: &Path, owner: Option<u32>) -> Result<(), String> {
     Ok(())
 }
 
+/// HS2-EX0RKJ: agy 1.5.10's `--print` mode, as far as Hot Sheet's spawn drive depends on
+/// it. Every flag but the listed booleans takes a value: the next word, or one attached
+/// with `=`. When `--print` (`-p`, `--prompt`) takes a flag as its prompt it exits 2 with
+/// agy's own message, as agy 1.5.10 did for `agy --print --model m <prompt>`. A word that
+/// is not a flag or a flag's value is ignored, as agy ignores it. A turn prints
+/// `HS_FAKE_AGY_REPLY` (default `ok`). With `HS_FAKE_AGY_ARGS` set, every run appends its
+/// parsed flags to that file as one JSON line.
+fn agy_print(args: &[String]) -> i32 {
+    const BOOLEANS: &[&str] = &[
+        "-c",
+        "--continue",
+        "--dangerously-skip-permissions",
+        "--disable-slash-commands",
+        "--new-project",
+        "--remote-agent",
+        "--remote-control",
+        "--sandbox",
+    ];
+    let mut flags = serde_json::Map::new();
+    let mut i = 0;
+    while i < args.len() {
+        let word = args[i].as_str();
+        i += 1;
+        if !word.starts_with('-') || word == "-" {
+            continue;
+        }
+        let (name, attached) = match word.split_once('=') {
+            Some((name, value)) => (name, Some(value.to_string())),
+            None => (word, None),
+        };
+        if BOOLEANS.contains(&name) {
+            flags.insert(name.into(), true.into());
+            continue;
+        }
+        let value = match attached {
+            Some(value) => value,
+            None => {
+                let Some(next) = args.get(i) else {
+                    eprintln!("flag needs an argument: {name}");
+                    return 2;
+                };
+                i += 1;
+                if matches!(name, "--print" | "-p" | "--prompt") && next.starts_with('-') {
+                    eprintln!(
+                        "Error: {name} took \"{next}\" as its prompt, so the intended prompt was left as an argument and ignored."
+                    );
+                    return 2;
+                }
+                next.clone()
+            }
+        };
+        let name = if matches!(name, "-p" | "--prompt") {
+            "--print"
+        } else {
+            name
+        };
+        flags.insert(name.into(), value.into());
+    }
+    if !flags.contains_key("--print") {
+        eprintln!("Error: no prompt");
+        return 2;
+    }
+    if let Some(path) = std::env::var_os("HS_FAKE_AGY_ARGS") {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .expect("HS_FAKE_AGY_ARGS file");
+        writeln!(file, "{}", serde_json::Value::Object(flags)).expect("record agy args");
+    }
+    println!(
+        "{}",
+        std::env::var("HS_FAKE_AGY_REPLY").unwrap_or_else(|_| "ok".into())
+    );
+    0
+}
+
 fn main() {
+    let command_line: Vec<String> = std::env::args().skip(1).collect();
+    if command_line.first().map(String::as_str) == Some("--agy") {
+        std::process::exit(agy_print(&command_line[1..]));
+    }
     let all = match std::env::var(SCRIPT_VARIABLE) {
         Ok(script) => expand_runs(vec!["--run".to_string(), script]),
         Err(_) => expand_runs(std::env::args().skip(1).collect()),

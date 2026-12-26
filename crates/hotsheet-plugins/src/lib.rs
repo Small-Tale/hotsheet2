@@ -362,7 +362,9 @@ pub struct DriveSpec {
     pub program: String,
     #[serde(default)]
     pub args: Vec<String>,
-    /// `arg` (append the prompt) | `stdin` (pipe it).
+    /// `arg` (append the prompt) | `stdin` (pipe it) | `flag` (spawn only, HS2-EX0RKJ: the
+    /// last of `args` is a flag that takes the prompt as its value, written last as
+    /// `<flag>=<prompt>` after the resume, model and effort flags; agy `--print`).
     #[serde(default = "default_content_mode")]
     pub content: String,
     #[serde(default)]

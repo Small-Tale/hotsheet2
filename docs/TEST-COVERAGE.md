@@ -7678,6 +7678,12 @@ replays the planner through CLI and MCP using automatic provider selection.
   completed driven turn to `recovered` only for a tool reporting limits but no usage;
   `dist_work_loop.rs # hs2_86mk1y` shows the host's limit sink clearing an Antigravity
   limit on its next completed turn. The client-drive runner uses the same mapping.
+- HS2-EX0RKJ: `tests.rs # hs2_ex0rkj` pins the `content = "flag"` spawn shape (other
+  fixed args first, the prompt attached to the last one after resume/model/effort, a
+  prompt starting with `-`, no flag to attach to), the bundled Antigravity manifest
+  through `drive_for`, and a real `run_trigger` of `hs-fake-agent --agy`, an agy 1.5.10
+  print-mode parser: a resumed model/effort turn completes with every flag intact, and
+  the old positional order exits 2 as agy did.
 - HS2-86MK1Y: `structured_failure.rs # hs2_86mk1y` reads the observed print-timeout
   line as no limit, maps limit statuses and codes by retryability, never counts text, and
   is strict about the prefix and JSON shape (last valid line wins); `tests.rs #
