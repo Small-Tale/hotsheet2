@@ -56,6 +56,11 @@ real watcher inside an ordinary unit test can push it past its timeout under loa
 user- or kernel-dropped, so under a backlog a change on a live stream can be lost, not only
 late (HS2-G64AHV). A Node smoke test therefore re-sends its change at the module's re-read
 interval until the stream reports it, rather than assuming one write is delivered.
+A test whose subject is not file watching does not wait on `fs.watch` at all: it re-reads the
+state it waits for, bounded by the test's abort signal. The browser-slot handoff case waited on
+a directory watcher for the contender's published claim waiter; a publish that landed before the
+stream registered never fired, so the case hung at its timeout, most visibly in the gate's
+`-t` reruns (HS2-3H33AY).
 
 ## Wall-clock budgets
 
