@@ -105,6 +105,7 @@ export const ROOT_TOOLING_TESTS = [
   'release-licenses',
   'release-assemble',
   'release-workflow',
+  'ai-cli-matrix',
 ];
 /** HS2-WC74CR: the tooling stage records what its tests read and fails on an undeclared fixture. */
 export const ROOT_TEST_READS_PRELOAD = './scripts/root-test-reads-preload.mjs';

@@ -318,3 +318,269 @@ while read -r message; do :; done
         serde_json::json!({"status":"probes_disabled","tools":[]})
     );
 }
+
+/// HS2-4PJNHM: the deterministic half of the AI CLI compatibility matrix. Each bundled
+/// tool gets an accepted fixture whose help documents every declared launch, model, drive,
+/// resume, catalog, usage, sign-in and session-push word, and an incompatible fixture
+/// that drifts the way real releases do: a removed flag, a deprecated flag, a renamed
+/// subcommand, and help that fails. The report must name each affected capability and
+/// word, and keep the fixtures' own output private.
+#[cfg(unix)]
+#[test]
+fn hs2_4pjnhm_flag_matrix_accepts_documented_clis_and_names_incompatible_words() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::process::Command;
+
+    use serde_json::Value;
+
+    type Row = (String, String, Vec<String>);
+
+    // `help` answers `--help`; `help_on_stderr` mirrors agy 1.5, which prints help on
+    // stderr; `help_exit` makes the help command fail.
+    struct Fixture {
+        program: &'static str,
+        version: &'static str,
+        help: &'static str,
+        help_on_stderr: bool,
+        help_exit: u8,
+    }
+
+    fn fixture(program: &'static str, version: &'static str, help: &'static str) -> Fixture {
+        Fixture {
+            program,
+            version,
+            help,
+            help_on_stderr: program == "agy",
+            help_exit: 0,
+        }
+    }
+
+    fn install(bin: &Path, fixture: &Fixture) {
+        // PATH holds only the fixtures, so the script uses shell builtins alone.
+        let help_file = bin.join(format!("{}.help", fixture.program));
+        fs::write(
+            &help_file,
+            format!("synthetic-help-marker\n{}\n", fixture.help),
+        )
+        .unwrap();
+        let stream = if fixture.help_on_stderr { " >&2" } else { "" };
+        let script = format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = --version ]; then echo '{version} synthetic-version-marker'; exit 0; fi\n\
+             if [ \"$1\" = --help ]; then\n\
+             while IFS= read -r line; do printf '%s\\n' \"$line\"{stream}; done < '{help}'\n\
+             exit {code}\nfi\n\
+             exit 64\n",
+            version = fixture.version,
+            help = help_file.display(),
+            code = fixture.help_exit,
+        );
+        let path = bin.join(fixture.program);
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    const CLAUDE_HELP: &str = "Usage: claude [options]\n  -p, --print   Print\n  --input-format <f>\n  --output-format <f>\n  --model <m>\n  --effort <e>\nCommands:\n  auth   Manage authentication";
+    const CODEX_HELP: &str = "Commands:\n  app-server  Run the app server\n  login       Sign in\nOptions:\n  -c, --config <key=value>\n          Override a configuration key.\n  -m, --model <MODEL>\n      --no-daemon\n          Run without the shared server";
+    const CODEX_DRIFTED: &str = "Commands:\n  app-server  Run the app server\n  login       Sign in\nOptions:\n  -c, --config <key=value>\n          Deprecated. Override a legacy configuration key.\n  -m, --model <MODEL>";
+    const OPENCODE_HELP: &str = "Commands:\n  opencode acp      Start the ACP server\n  opencode models   List models\nOptions:\n  -m, --model  Model\n      --port   Port";
+    const OPENCODE_DRIFTED: &str = "Commands:\n  opencode agent    Start the agent server\n  opencode models   List models\nOptions:\n  -m, --model  Model\n      --port   Port";
+    const AGY_HELP: &str = "  --conversation   Resume\n  --effort   Effort\n  -i   Interactive prompt\n  --model   Model\n  --output-format   Format\n  -p   Alias\n  --print   Print\n  models   List models";
+    const AGY_DRIFTED: &str = "  --resume   Resume\n  --effort   Effort\n  -i   Interactive prompt\n  --model   Model\n  --output-format   Format\n  -p   Alias\n  --print   Print\n  models   List models";
+
+    let accepted = [
+        fixture("claude", "2.1.352 (Claude Code)", CLAUDE_HELP),
+        fixture("codex", "codex-cli 0.179.0", CODEX_HELP),
+        fixture("opencode", "2.4.1", OPENCODE_HELP),
+        fixture("agy", "1.5.10", AGY_HELP),
+    ];
+    let incompatible = [
+        Fixture {
+            help_exit: 2,
+            ..fixture("claude", "2.1.352 (Claude Code)", CLAUDE_HELP)
+        },
+        fixture("codex", "codex-cli 0.179.0", CODEX_DRIFTED),
+        fixture("opencode", "2.4.1", OPENCODE_DRIFTED),
+        fixture("agy", "1.5.10", AGY_DRIFTED),
+    ];
+
+    let report = |fixtures: &[Fixture]| -> Vec<Value> {
+        let temp = tempfile::tempdir().unwrap();
+        let bin = temp.path().join("bin");
+        let home = temp.path().join("home");
+        fs::create_dir(&bin).unwrap();
+        fs::create_dir(&home).unwrap();
+        for fixture in fixtures {
+            install(&bin, fixture);
+        }
+        let output = Command::new(workspace_bin::path("hotsheet-cli"))
+            .env_clear()
+            .env(
+                coverage_profile::ENV,
+                coverage_profile::child_path(temp.path().join("ai-flags-%p-%m.profraw")),
+            )
+            .env("PATH", &bin)
+            .env("HOME", &home)
+            .env("HOTSHEET_HOME", home.join(".hotsheet2"))
+            .env("HOTSHEET_NATIVE_SECRETS", "deny")
+            .current_dir(temp.path())
+            .args(["ai-tools", "--compatibility", "--json"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let printed = String::from_utf8(output.stdout).unwrap();
+        for forbidden in ["synthetic-help-marker", "synthetic-version-marker"] {
+            assert!(
+                !printed.contains(forbidden),
+                "the report leaked {forbidden}"
+            );
+        }
+        serde_json::from_str(&printed).unwrap()
+    };
+    let tool = |report: &[Value], id: &str| -> Value {
+        report.iter().find(|row| row["tool"] == id).unwrap().clone()
+    };
+    let rows = |report: &[Value], id: &str| -> Vec<Row> {
+        tool(report, id)["declared_flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                let flagged = row["flagged"]
+                    .as_array()
+                    .map(|words| {
+                        words
+                            .iter()
+                            .map(|word| word.as_str().unwrap().to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                (
+                    row["capability"].as_str().unwrap().to_string(),
+                    row["status"].as_str().unwrap().to_string(),
+                    flagged,
+                )
+            })
+            .collect()
+    };
+    let next_action = |report: &[Value], id: &str| -> String {
+        tool(report, id)["next_action"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let row = |rows: &[Row], capability: &str| -> Row {
+        rows.iter()
+            .find(|row| row.0 == capability)
+            .cloned()
+            .unwrap_or_else(|| panic!("no {capability} row in {rows:?}"))
+    };
+    let flagged = |capability: &str, status: &str, words: &[&str]| -> Row {
+        (
+            capability.to_string(),
+            status.to_string(),
+            words.iter().map(|word| word.to_string()).collect(),
+        )
+    };
+
+    let good = report(&accepted);
+    for (id, capabilities) in [
+        (
+            "claude",
+            &["launch_model", "launch_effort", "drive", "auth_status"][..],
+        ),
+        (
+            "codex",
+            &[
+                "launch",
+                "launch_model",
+                "launch_effort",
+                "drive",
+                "auth_status",
+            ],
+        ),
+        (
+            "opencode",
+            &["launch_model", "drive", "model_catalog", "session_push"],
+        ),
+        (
+            "antigravity",
+            &[
+                "launch_prompt",
+                "drive",
+                "drive_model",
+                "drive_resume",
+                "model_catalog",
+                "usage_query",
+            ],
+        ),
+    ] {
+        let observed = rows(&good, id);
+        assert_eq!(
+            observed
+                .iter()
+                .map(|row| row.0.as_str())
+                .collect::<Vec<_>>(),
+            capabilities,
+            "{id}: {observed:?}"
+        );
+        for (capability, status, words) in &observed {
+            assert_eq!(
+                (status.as_str(), words.len()),
+                ("documented", 0),
+                "{id} {capability} {words:?}"
+            );
+        }
+        assert!(
+            !next_action(&good, id).contains("Update the plugin manifest"),
+            "{id}: {}",
+            next_action(&good, id)
+        );
+    }
+
+    let bad = report(&incompatible);
+    for (capability, status, words) in rows(&bad, "claude") {
+        assert_eq!(
+            (status.as_str(), words.len()),
+            ("help_unavailable", 0),
+            "{capability}"
+        );
+    }
+    assert!(next_action(&bad, "claude").contains("gave no help to check drive"));
+    let codex = rows(&bad, "codex");
+    assert_eq!(
+        row(&codex, "launch"),
+        flagged("launch", "undocumented", &["--no-daemon"])
+    );
+    assert_eq!(
+        row(&codex, "launch_effort"),
+        flagged("launch_effort", "deprecated", &["--config"])
+    );
+    assert_eq!(row(&codex, "drive").1, "documented");
+    assert!(
+        next_action(&bad, "codex").starts_with(
+            "Installed codex 0.179.0 does not document --no-daemon used by launch; marks --config used by launch_effort as deprecated."
+        ),
+        "{}",
+        next_action(&bad, "codex")
+    );
+    let opencode = rows(&bad, "opencode");
+    assert_eq!(
+        row(&opencode, "drive"),
+        flagged("drive", "undocumented", &["acp"])
+    );
+    assert_eq!(row(&opencode, "session_push").1, "documented");
+    let agy = rows(&bad, "antigravity");
+    assert_eq!(
+        row(&agy, "drive_resume"),
+        flagged("drive_resume", "undocumented", &["--conversation"])
+    );
+    assert_eq!(row(&agy, "drive_model").1, "documented");
+    assert!(next_action(&bad, "antigravity").contains("--conversation used by drive_resume"));
+}

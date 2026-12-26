@@ -312,6 +312,19 @@ OpenCode's owned-loopback MCP connection. Antigravity workspace discovery is
 reported as unverified until HS2-S34DSE. The [manual procedure](manual-test-plan.md#installed-ai-tool-mcp-setup-hs2-4pjnhm)
 describes the supported invocation and exit statuses.
 
+HS2-4PJNHM also runs the deterministic half of the AI CLI compatibility matrix
+in ordinary CI. `crates/hotsheet-cli/tests/ai_tool_compatibility.rs` puts
+accepted and incompatible fixture CLIs for Claude Code, Codex, OpenCode and
+Antigravity on an isolated `PATH`. The incompatible fixtures remove a flag,
+deprecate a flag, rename the drive subcommand, and make help fail.
+`ai-tools --compatibility --json` must name every affected capability and
+word, and keep the fixtures' output out of the report. Unit tests in
+`ai_tool_declared_flags.rs` pin word splitting, help matching, and the
+bundled manifests' declared words. The credential-dependent leg is the
+ignored `hotsheet-ai-drive` test `ai_cli_live_matrix`, run only through
+`scripts/ai-cli-matrix.mjs --live`. `scripts/ai-cli-matrix.test.mjs` covers
+the runner's merge, redaction, and rendering.
+
 HS2-W4JJJE: `hotsheet-server/src/main.rs` pins explicit HTTP/HTTPS/mTLS
 selection and the legacy off-box mTLS default; `tests/remote_listener_modes.rs`
 checks accepted-peer bearer rejection on ordinary, owner, store and stream

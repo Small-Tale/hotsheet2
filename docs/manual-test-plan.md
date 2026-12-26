@@ -352,6 +352,27 @@ MCP discovery still awaits HS2-S34DSE. The probe restricts access to temporary
 files and synthetic metadata. Live launch, provider turns and session push use the
 separate, dedicated-test-account checks in HS2-4PJNHM.
 
+### AI CLI compatibility matrix (HS2-4PJNHM)
+
+After installing or upgrading Claude Code, Codex, OpenCode or Antigravity, build the CLI
+(`cargo build -p hotsheet-cli`) and run from the checkout:
+
+```sh
+node scripts/ai-cli-matrix.mjs --python "$(command -v python3.13)"          # offline rows
+node scripts/ai-cli-matrix.mjs --live --python "$(command -v python3.13)"   # plus model turns
+```
+
+Add `--tool <id>` (repeatable) to limit the tools, `--format json --out <file>` for the
+machine-readable report, and `--hotsheet-cli <path>` to check another build. Without a
+3.11+ Python on macOS the setup row is skipped. `--live` spends one short turn per drive
+row with the CLI's current sign-in; use a dedicated test account where possible.
+`HOTSHEET_AI_CLI_MATRIX_<TOOL>_MODEL` overrides the explicit model (an empty value skips
+`model_selection`), and `HOTSHEET_AI_CLI_MATRIX_TURN_SECS` the per-turn deadline (240 s).
+The table names each tool, version and capability with `passed`, `warning`, `failed`,
+`skipped`, `not_routed`, `not_installed` or `not_automated`, and exits 1 when a row
+failed. Review it for machine paths before attaching it to the ticket. Terminal launch and
+session push still follow the manual checks above (HS2-M1Y5GV).
+
 ### Repository setup and paging (HS2-J4WR11)
 
 - In a project folder without Git, open Repository Status at wide and narrow widths. Initialize, enter an unavailable remote, retry with a valid remote, and confirm existing files remain untracked.

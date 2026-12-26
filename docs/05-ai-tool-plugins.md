@@ -5073,6 +5073,30 @@ HS2-W42KWS to refresh OpenCode evidence, and record the exact version, date, cap
 ticket that demonstrate the observation. Treat another CLI or release as verified only after
 exercising the declared capability in a synthetic project and dedicated test account.
 
+The report also checks each declared capability's command-line words against the installed
+CLI's own help (HS2-4PJNHM). `declared_flags` lists one row per capability that depends on a
+flag or subcommand: `launch`, `launch_model`, `launch_effort`, `launch_prompt`, `drive`,
+`drive_model`, `drive_resume`, `model_catalog`, `usage_query`, `auth_status`, and
+`session_push`. Each row is `documented`, `deprecated` (the help line or its description calls
+the word deprecated), `undocumented` (the flag or subcommand is absent, so a release removed
+or renamed it), or `help_unavailable`. A subcommand must appear in the top-level help, and
+flags after it must appear in that subcommand's help. Help is read from stdout and stderr in
+the same isolated probe as the version check, and only the manifest's own words reach the
+report. `next_action` names each failing capability and word. The check reports drift and
+never blocks a launch. CI runs accepted and incompatible fixture CLIs for all four bundled
+tools through this report.
+
+`scripts/ai-cli-matrix.mjs` is the opt-in real-version matrix. It combines the inventory,
+the catalog diagnostics, the offline installed-setup verifier, and, only with `--live`,
+headless turns. The live turns use the ignored `hotsheet-ai-drive` test `ai_cli_live_matrix`
+and spend one short turn per row with each CLI's existing sign-in in a synthetic Git
+checkout with its own Hot Sheet home. They cover the default model, an explicit model and
+effort, a resumed session, and the same turn through the approved packaged `hs-ai-drive`
+plugin. A transport the plugin does not serve reports `not_routed`. Terminal launch and
+session push are reported as not automated (HS2-M1Y5GV). See the
+[manual procedure](manual-test-plan.md#ai-cli-compatibility-matrix-hs2-4pjnhm) and the
+recorded runs in HS2-4PJNHM.
+
 HS2-4PJNHM records native MCP setup evidence from synthetic projects. Claude Code 2.1.332
 selected the absolute local override with a minimal launch `PATH`. Codex 0.172.0 listed
 the portable entry and its synthetic tool from a project-scoped ephemeral thread. OpenCode

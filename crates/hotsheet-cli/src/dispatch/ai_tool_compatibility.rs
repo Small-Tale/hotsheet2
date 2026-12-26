@@ -9,6 +9,12 @@ use hotsheet_plugins::Plugin;
 use semver::Version;
 use serde::Serialize;
 
+#[path = "ai_tool_declared_flags.rs"]
+mod declared_flags;
+use declared_flags::{
+    CapabilityObservation, DeclaredCapability, classify, declared_capabilities, flag_next_action,
+};
+
 #[derive(Serialize)]
 struct LaunchEvidence {
     tool: &'static str,
@@ -38,7 +44,9 @@ struct ToolReport<'a> {
     executables: Vec<ExecutableObservation<'a>>,
     launch_evidence: Option<&'static LaunchEvidence>,
     launch_status: LaunchStatus,
-    next_action: Option<&'static str>,
+    /// Each declared capability's flags against the installed help (HS2-4PJNHM).
+    declared_flags: Vec<CapabilityObservation>,
+    next_action: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -135,7 +143,9 @@ fn inspect(plugin: &Plugin) -> ToolReport<'_> {
         Some(_) => compare(&executables[0].version, launch_evidence),
         None => LaunchStatus::NotDeclared,
     };
-    let next_action = match launch_status {
+    let declared_flags =
+        check_declared_flags(&declared_capabilities(&plugin.manifest), &executables);
+    let version_action = match launch_status {
         LaunchStatus::NewerThanVerified
         | LaunchStatus::OlderThanVerified
         | LaunchStatus::NoEvidence => Some(
@@ -145,6 +155,18 @@ fn inspect(plugin: &Plugin) -> ToolReport<'_> {
             Some("Check the installed CLI on Hot Sheet PATH and retry.")
         }
         LaunchStatus::NotDeclared | LaunchStatus::PreviouslyVerified => None,
+    };
+    let observed_version = executables.first().and_then(|row| match &row.version {
+        VersionObservation::Observed { version } => Some(version.as_str()),
+        _ => None,
+    });
+    // A missing executable has no help to check; its version action already says so.
+    let flag_action = observed_version
+        .and_then(|version| flag_next_action(plugin.id(), Some(version), &declared_flags));
+    let next_action = match (flag_action, version_action) {
+        (Some(flags), Some(version)) => Some(format!("{flags} {version}")),
+        (Some(flags), None) => Some(flags),
+        (None, version) => version.map(str::to_string),
     };
     ToolReport {
         tool: plugin.id(),
@@ -179,8 +201,76 @@ fn inspect(plugin: &Plugin) -> ToolReport<'_> {
         executables,
         launch_evidence,
         launch_status,
+        declared_flags,
         next_action,
     }
+}
+
+/// Classify every declared capability against the help of its resolved executable. Help
+/// is requested once per program and subcommand, and only for an executable whose
+/// version probe succeeded; the raw text never leaves this function.
+fn check_declared_flags(
+    capabilities: &[DeclaredCapability],
+    executables: &[ExecutableObservation<'_>],
+) -> Vec<CapabilityObservation> {
+    type HelpKey = (String, Option<String>);
+    let mut cache: std::collections::HashMap<HelpKey, Option<String>> =
+        std::collections::HashMap::new();
+    let mut help = |program: &str, subcommand: Option<&str>| -> Option<String> {
+        cache
+            .entry((program.to_string(), subcommand.map(str::to_string)))
+            .or_insert_with(|| {
+                let observed = executables.iter().find(|row| row.program == program)?;
+                if !matches!(observed.version, VersionObservation::Observed { .. }) {
+                    return None;
+                }
+                read_help(observed.path.as_deref()?, subcommand)
+            })
+            .clone()
+    };
+    capabilities
+        .iter()
+        .filter(|row| {
+            executables.iter().any(|exe| {
+                exe.program == row.program
+                    && matches!(exe.version, VersionObservation::Observed { .. })
+            })
+        })
+        .map(|row| {
+            let top = help(&row.program, None);
+            let sub = match (&row.subcommand, row.flags.is_empty()) {
+                (Some(subcommand), false) => help(&row.program, Some(subcommand)),
+                _ => None,
+            };
+            classify(row, top.as_deref(), sub.as_deref())
+        })
+        .collect()
+}
+
+/// `program [subcommand] --help` in the same isolated probe as the version check. Some
+/// CLIs print help on stderr (agy 1.5), so both streams count, each bounded to 256 KiB.
+fn read_help(path: &Path, subcommand: Option<&str>) -> Option<String> {
+    const LIMIT: usize = 256 * 1024;
+    let executable = std::path::absolute(path).ok()?;
+    let workspace = probe::probe_workspace().ok()?;
+    let home = workspace.path().join("home");
+    std::fs::create_dir(&home).ok()?;
+    let mut command = hotsheet_ticketing::git::launch_resolved(executable, None, None);
+    isolate_command(&mut command, workspace.path(), &home);
+    if let Some(subcommand) = subcommand {
+        command.arg(subcommand);
+    }
+    let output = probe::run_probe(command.arg("--help")).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let bounded =
+        |bytes: &[u8]| String::from_utf8_lossy(&bytes[..bytes.len().min(LIMIT)]).into_owned();
+    Some(format!(
+        "{}\n{}",
+        bounded(&output.stdout),
+        bounded(&output.stderr)
+    ))
 }
 
 fn observe(program: &str) -> ExecutableObservation<'_> {

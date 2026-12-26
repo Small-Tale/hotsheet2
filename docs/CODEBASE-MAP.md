@@ -257,7 +257,8 @@ The numbered requirements docs (source of truth for behavior; status in
     `routes/code_plugins.rs` serves local status, trust, verify and circuit reset.
     `hotsheet-plugin-host/src/host.rs` reports lifecycle changes through the
     server’s existing change cursor (HS2-2RZVFF).
-  - `hotsheet-cli ai-tools --compatibility --json` inventories bundled capabilities and local CLI release evidence in `crates/hotsheet-cli/src/dispatch/ai_tool_compatibility.rs` (HS2-PMWY37).
+  - `hotsheet-cli ai-tools --compatibility --json` inventories bundled capabilities and local CLI release evidence in `crates/hotsheet-cli/src/dispatch/ai_tool_compatibility.rs` (HS2-PMWY37), with declared-flag checks against installed help in `ai_tool_declared_flags.rs` (HS2-4PJNHM).
+  - `scripts/ai-cli-matrix.mjs` is the opt-in real-version AI CLI matrix; its `--live` leg runs the ignored `crates/hotsheet-ai-drive/tests/ai_cli_live_matrix.rs` (HS2-4PJNHM).
 - [06-clients.md](06-clients.md) — Clients
 - [07-migration.md](07-migration.md) — Migration — PGLite → Git Repos
 - [08-distributed-and-remote.md](08-distributed-and-remote.md) — Distributed Execution & Remote Access
