@@ -10145,15 +10145,23 @@ async fn source_free_checkout_settings_round_trip_under_the_project_root() {
             .collect::<Vec<_>>()
     );
     assert!(listed.iter().all(|rule| rule["enabled"] == false));
-    assert_eq!(listed[1]["when"], "NOT has:milestone");
+    // Look rules up by id: HS2-7B9CN6 inserted Choose a priority mid-list.
+    let rule = |id: &str| {
+        listed
+            .iter()
+            .find(|rule| rule["id"] == id)
+            .unwrap_or_else(|| panic!("{id} is listed"))
+    };
+    let milestone = rule(hotsheet_ticketing::automation_built_ins::CHOOSE_MILESTONE);
+    assert_eq!(milestone["when"], "NOT has:milestone");
     assert!(
-        listed[1]["instructions"]
+        milestone["instructions"]
             .as_str()
             .unwrap()
             .contains("FEEDBACK NEEDED")
     );
     assert!(
-        listed[4]["caution"]
+        rule(hotsheet_ticketing::automation_built_ins::INVESTIGATE)["caution"]
             .as_str()
             .unwrap()
             .contains("costs more")
