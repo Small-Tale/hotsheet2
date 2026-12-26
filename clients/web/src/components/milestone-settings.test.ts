@@ -128,8 +128,15 @@ describe('MilestoneSettings', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     const docs = html.slice(html.indexOf('Actions for Documentation Refresh'), html.indexOf('Actions for Public Beta'));
     expect(docs).toContain('>Pin<');
+    // Two open cards and the collapsed closed one: its menu stays for the toolbar "…" (HS2-S0AC2V).
     for (const action of ['edit-milestone', 'delete-milestone'])
-      expect(html.match(new RegExp(`data-action="${action}"`, 'gu'))?.length).toBe(2);
+      expect(html.match(new RegExp(`data-action="${action}"`, 'gu'))?.length).toBe(3);
+  });
+
+  it('HS2-S0AC2V keeps a collapsed closed milestone menu without drawing its card', () => {
+    const html = render({ projectKey: 'demo', listing, summaries });
+    expect(html).toContain('data-milestone-order-menu="old"');
+    expect(html).not.toContain('data-settings-card-id="old"');
   });
 });
 

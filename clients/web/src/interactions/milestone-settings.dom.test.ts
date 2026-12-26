@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MilestoneSummary } from '../api';
 import { MilestoneSettings } from '../components/milestone-settings';
 import { workFocusView } from '../features/milestone-work-focus';
-import { wireMilestoneSettings } from './milestone-settings';
+import { SELECTABLE_SETTINGS_PAGES, settingsPageSelection } from '../settings-selection-state';
+import { MILESTONE_SETTINGS_PAGE, openMilestoneCardMenu, wireMilestoneSettings } from './milestone-settings';
 
 /** The real popup-menu opener, observed so a test can count how often a card menu opens (HS2-XT3BA1). */
 const opened = vi.hoisted(() => [] as { x: number; y: number }[]);
@@ -145,6 +146,36 @@ describe('Settings › Milestones cards', () => {
     card('beta').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     expect(bindings.select).not.toHaveBeenCalled();
     expect(bindings.edit).not.toHaveBeenCalled();
+    dispose();
+  });
+});
+
+describe('Settings › Milestones toolbar "…"', () => {
+  it('HS2-S0AC2V names the page by its one selected milestone, counted from the store that owns it', () => {
+    expect(SELECTABLE_SETTINGS_PAGES[MILESTONE_SETTINGS_PAGE]).toBe('Milestone');
+    expect(settingsPageSelection('demo', MILESTONE_SETTINGS_PAGE)).toEqual({ noun: 'Milestone', count: 0 });
+    expect(settingsPageSelection('demo', MILESTONE_SETTINGS_PAGE, ['docs'])).toEqual({ noun: 'Milestone', count: 1 });
+    expect(settingsPageSelection('demo', 'general', ['docs'])).toBeUndefined();
+  });
+
+  it('HS2-S0AC2V opens the selected card menu at the toolbar button, only in the panel of its project', () => {
+    const { root, bindings, dispose } = mount();
+    const button = document.createElement('button');
+    document.body.append(button);
+    const at = { x: 120, y: 48, trigger: { element: button, placement: 'bottom-end' as const } };
+    opened.length = 0;
+    expect(openMilestoneCardMenu(root, 'other', 'docs', at)).toBe(false);
+    expect(openMilestoneCardMenu(root, 'demo', 'missing', at)).toBe(false);
+    expect(opened).toEqual([]);
+    expect(openMilestoneCardMenu(root, 'demo', 'docs', at)).toBe(true);
+    expect(opened).toEqual([{ x: 120, y: 48 }]);
+    // The opened menu is the card's own, so its entries act on that milestone.
+    root
+      .querySelector<HTMLElement>(
+        '[data-milestone-order-menu="docs"] [data-action="move-milestone-order"][data-milestone-order-placement="before"]',
+      )
+      ?.click();
+    expect(bindings.move).toHaveBeenCalledWith({ milestone_id: 'docs', target_id: 'beta', placement: 'before' });
     dispose();
   });
 });

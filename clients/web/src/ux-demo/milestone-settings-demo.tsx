@@ -1,12 +1,18 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { reorderListItems } from '@kerfjs/ui/wire-list-reorder';
 import { signal } from 'kerfjs';
+import { createScope } from 'kerfjs/scope';
 
 import type { MilestoneSettingsListing, MilestoneSummary, SettingProvenance } from '../api';
 import { MilestoneSettings, type MilestoneSettingsProps } from '../components/milestone-settings';
+import { wireSettingsSelection } from '../components/settings-selection-interactions';
 import { createMilestoneSettings, milestoneSettingsKey } from '../features/milestone-settings';
 import { createMilestoneWorkFocus, WORK_FOCUS_KEY } from '../features/milestone-work-focus';
-import { wireMilestoneSettings } from '../interactions/milestone-settings';
+import {
+  MILESTONE_SETTINGS_PAGE,
+  openMilestoneCardMenu,
+  wireMilestoneSettings,
+} from '../interactions/milestone-settings';
 import type { DemoModule } from './demo-module';
 
 const project = { id: 'milestone-settings-demo', apiPath: '' };
@@ -148,37 +154,57 @@ export const demoModule: DemoModule = {
   wire: (root) => {
     void state.refresh(project);
     void workFocus.refresh(project);
-    return wireMilestoneSettings(root, {
-      projectKey: () => milestoneSettingsKey(project),
-      pin: (id, pinned) => {
-        state.pin(project, id, pinned);
-      },
-      move: (change) => {
-        state.move(project, change);
-      },
-      retry: () => {
-        state.retry(project);
-      },
-      workFocus: {
-        edit: (ids) => {
-          workFocus.edit(project, ids);
+    const scope = createScope();
+    // HS2-S0AC2V: the production toolbar route, where a host's workspace toolbar "…" opens the selected
+    // card's own menu below itself.
+    scope.add(
+      wireSettingsSelection(root, {
+        items: () => [],
+        selection: () => ({ ids: selectedId.value === undefined ? [] : [selectedId.value] }),
+        select: () => undefined,
+        openMenu: (_page, at) => {
+          if (selectedId.value !== undefined)
+            openMilestoneCardMenu(root, milestoneSettingsKey(project), selectedId.value, at);
         },
-        apply: () => {
-          void workFocus.apply(project, summaries);
+        currentPage: () => MILESTONE_SETTINGS_PAGE,
+      }),
+    );
+    scope.add(
+      wireMilestoneSettings(root, {
+        projectKey: () => milestoneSettingsKey(project),
+        pin: (id, pinned) => {
+          state.pin(project, id, pinned);
         },
-        discard: () => {
-          workFocus.discard(project);
-        },
-        repair: () => {
-          workFocus.repair(project, summaries);
+        move: (change) => {
+          state.move(project, change);
         },
         retry: () => {
-          void workFocus.refresh(project);
+          state.retry(project);
         },
-      },
-      select: (id) => {
-        selectedId.value = id;
-      },
-    });
+        workFocus: {
+          edit: (ids) => {
+            workFocus.edit(project, ids);
+          },
+          apply: () => {
+            void workFocus.apply(project, summaries);
+          },
+          discard: () => {
+            workFocus.discard(project);
+          },
+          repair: () => {
+            workFocus.repair(project, summaries);
+          },
+          retry: () => {
+            void workFocus.refresh(project);
+          },
+        },
+        select: (id) => {
+          selectedId.value = id;
+        },
+      }),
+    );
+    return () => {
+      scope.dispose();
+    };
   },
 };

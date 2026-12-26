@@ -5,6 +5,7 @@ import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import type { MilestoneOrderMove } from '../api';
+import { openContextPopupMenu, type TriggeredMenuState } from '../context-menu-position';
 import { milestoneOrderMoves } from '../features/milestone-settings';
 import { WORK_FOCUS_FIELD } from '../features/milestone-work-focus';
 import { MILESTONE_SETTINGS_ACTIONS } from '../interaction-attrs/milestone-settings';
@@ -29,6 +30,36 @@ interface Bindings {
 }
 
 const CARD = '[data-settings-card-id]';
+
+/** The settings page Milestones' cards are on, as the workspace toolbar's "…" names it (HS2-S0AC2V). */
+export const MILESTONE_SETTINGS_PAGE = 'milestones';
+
+/** A rendered card's context menu in the Milestones settings panel of `projectKey`. */
+function cardMenuOf(root: ParentNode, projectKey: string | undefined, id: string): PopupMenuElement | undefined {
+  const panel = [...root.querySelectorAll<HTMLElement>('[data-milestone-settings-project]')].find(
+    (item) => item.dataset.milestoneSettingsProject === projectKey,
+  );
+  return [...(panel?.querySelectorAll<PopupMenuElement>('[data-milestone-order-menu]') ?? [])].find(
+    (item) => item.dataset.milestoneOrderMenu === id,
+  );
+}
+
+/**
+ * HS2-S0AC2V: open milestone `id`'s card menu where another control asked for it, such as below the
+ * workspace toolbar's "…" (`at` from `menuTriggerAnchor`). The menu is the card's own, so its entries
+ * and actions are the same as from a right-click. Returns whether a menu opened.
+ */
+export function openMilestoneCardMenu(
+  root: ParentNode,
+  projectKey: string | undefined,
+  id: string,
+  at: TriggeredMenuState,
+): boolean {
+  const menu = cardMenuOf(root, projectKey, id);
+  if (!menu) return false;
+  openContextPopupMenu(menu, at);
+  return true;
+}
 
 /** Scope every action to the project that rendered its card or menu. */
 export function wireMilestoneSettings(root: HTMLElement, bindings: Bindings): () => void {

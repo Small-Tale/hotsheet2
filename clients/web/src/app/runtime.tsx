@@ -347,7 +347,11 @@ import { effectiveSearch, type InlineSearchToken, orderedSearchText } from '../i
 import { beginInteractionTiming } from '../interaction-performance';
 import { wireJobs } from '../interactions/jobs';
 import { wireMilestoneFocus } from '../interactions/milestone-focus';
-import { wireMilestoneSettings } from '../interactions/milestone-settings';
+import {
+  MILESTONE_SETTINGS_PAGE,
+  openMilestoneCardMenu,
+  wireMilestoneSettings,
+} from '../interactions/milestone-settings';
 import { wireMilestones } from '../interactions/milestones';
 import type { DetailsFinishTask, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
 import { jobHasStarted } from '../job-presentation';
@@ -3290,6 +3294,11 @@ export async function startHotSheetWebClient(
       if (settings?.id === target.id && settings.apiPath === target.apiPath) await milestoneSettings.refresh(settings);
     },
   });
+  /** HS2-S0AC2V: Settings › Milestones' selection, the one card the inspector shows, as ids. */
+  const milestoneSettingsSelectedIds = (projectId: string): readonly string[] => {
+    const id = milestoneWorkspace.selectedMilestone(projectId)?.id;
+    return id === undefined ? [] : [id];
+  };
   const isMilestoneWorkspaceOpen = (target: Project) =>
     selectedProjectId.peek() === target.id && viewMode.peek() === 'settings' && settingsCategory() === 'milestones';
   // Settings › Milestones inspects a selected milestone (HS2-0QGM8S).
@@ -9023,6 +9032,9 @@ export async function startHotSheetWebClient(
     minimizedTickets: () => minimizedDialogs.items(),
     minimizedTicketGroups: () =>
       minimizedDialogs.groups().map((group) => ({ label: group.label, tickets: group.items })),
+    // HS2-S0AC2V: Milestones' one selected card, which the inspector shows, is the toolbar "…"'s selection.
+    ownedSettingsSelection: (projectId, page) =>
+      page === MILESTONE_SETTINGS_PAGE ? milestoneSettingsSelectedIds(projectId) : undefined,
     settingsInspector: (current) =>
       settingsCategory() === 'milestones'
         ? milestoneInspector(current.id)
@@ -9729,6 +9741,8 @@ export async function startHotSheetWebClient(
     },
     selection: (page) => {
       const current = project();
+      // HS2-S0AC2V: Milestones keeps its one selected card in the milestone workspace.
+      if (current && page === MILESTONE_SETTINGS_PAGE) return { ids: milestoneSettingsSelectedIds(current.id) };
       return current ? settingsSelectionOf(current.id, page) : { ids: [] };
     },
     select: (page, next) => {
@@ -9737,7 +9751,12 @@ export async function startHotSheetWebClient(
     },
     openMenu: (page, at) => {
       const current = project();
-      if (current) settingsSelectionMenu.value = { ...at, projectId: current.id, page };
+      // HS2-S0AC2V: the toolbar "…" opens the selected milestone card's own menu below itself.
+      const milestone = current && page === MILESTONE_SETTINGS_PAGE ? milestoneSettingsSelectedIds(current.id) : [];
+      if (current && milestone[0] !== undefined)
+        openMilestoneCardMenu(appRoot, milestoneSettingsKey(current), milestone[0], at);
+      else if (current && page !== MILESTONE_SETTINGS_PAGE)
+        settingsSelectionMenu.value = { ...at, projectId: current.id, page };
     },
     currentPage: shownSettingsPage,
     open: (page, id) => {

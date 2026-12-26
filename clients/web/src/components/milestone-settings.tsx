@@ -347,7 +347,9 @@ export function MilestoneSettings({
         </span>
       </List>
       {menus(open)}
-      {closedExpanded && menus(closed)}
+      {/* A collapsed Closed section keeps its menus, so the toolbar's "…" still reaches a selected closed
+          milestone the inspector shows (HS2-S0AC2V). */}
+      {menus(closed)}
     </section>
   );
 }

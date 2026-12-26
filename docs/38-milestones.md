@@ -641,7 +641,10 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   (HS2-C3F826; Kerf's bar sits 1px further in until KF-SKK87D offers its exact column). Double-clicking a
   card opens the Edit Milestone dialog (HS2-FVA59D). A secondary click, Shift+F10 or the context-menu
   key opens the card's menu: **Pin**/**Unpin**, **Edit…**, **Move Up**, **Move Down**, **Delete…**
-  (the shipped delete confirmation; HS2-G39B4Y). A move applies relative to the neighboring card in the
+  (the shipped delete confirmation; HS2-G39B4Y). The workspace toolbar's "…" (**More Actions for
+  Selected Milestone**; **Show Selected Milestone Actions…** in its narrow overflow menu) opens the
+  selected card's same menu below itself, and is disabled while no card is selected. A selected closed
+  milestone keeps that route while the Closed section is collapsed (HS2-S0AC2V, HS2-JK2XD0). A move applies relative to the neighboring card in the
   latest saved order. Cards also reorder by drag, or by Alt+Shift+ArrowUp/ArrowDown on the focused
   card, within their Open or Closed list (Kerf `wireListReorder`, HS2-V89JFR). Dragging selected cards
   moves them together in their current order. Each drop becomes relative moves in the shared order. The Settings page restores its values after reload, keeps projects separate, follows shared
