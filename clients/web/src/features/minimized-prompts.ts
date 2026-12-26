@@ -42,6 +42,7 @@ export function questionItem(episode: HaltedSessionEpisode, minimizedAt: number)
           : MINIMIZED_PROMPT_BADGE,
     minimizedAt,
     keepOnCloseAll: true,
+    projectId: episode.projectId,
   };
 }
 
@@ -57,6 +58,8 @@ export function permissionItem(item: PermissionItem): MinimizedDialogItem {
     draft: MINIMIZED_PROMPT_BADGE,
     minimizedAt: item.minimizedAt ?? 0,
     keepOnCloseAll: true,
+    // A machine-scope request names no project; its carrier tab only routes the answer (HS2-VA5MGY).
+    ...(item.machineScope ? {} : { projectId: item.projectId }),
   };
 }
 
@@ -68,6 +71,7 @@ export function permissionItem(item: PermissionItem): MinimizedDialogItem {
 export function createMinimizedPromptsKind(sources: MinimizedPromptSources): MinimizedDialogKind {
   return {
     kind: MINIMIZED_PROMPT_KIND,
+    scope: 'app',
     items: () => [
       ...sources.questions().map(({ episode, minimizedAt }) => questionItem(episode, minimizedAt)),
       ...sources.permissions().map(permissionItem),

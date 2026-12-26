@@ -135,6 +135,41 @@ describe('MinimizedTicketsControl (HS2-Q8WF64)', () => {
   });
 });
 
+describe('MinimizedTicketsControl across projects (HS2-G5AD9Z)', () => {
+  const alpha = { label: 'Alpha', tickets: [defined(tickets[0]), composer] },
+    beta = { label: 'Beta', tickets: [defined(tickets[2])] };
+
+  it('renders nothing while no project has a minimized item', () => {
+    expect(MinimizedTicketsControl({ groups: [] })).toBeNull();
+    expect(MinimizedTicketsControl({ groups: [{ label: 'Alpha', tickets: [] }] })).toBeNull();
+  });
+
+  it("restores a single item with the same button, naming the item's project", () => {
+    const markup = String(MinimizedTicketsControl({ groups: [{ label: 'Beta', tickets: [defined(tickets[0])] }] }));
+    expect(markup).toContain('data-minimized-tickets-control="single"');
+    expect(markup).toContain('data-action="restore-minimized-ticket"');
+    expect(markup).toContain('aria-label="Restore HS2-DEMO01 Keep reader drafts in Beta (Unsent note)"');
+    expect(markup).toContain('title="Restore HS2-DEMO01 in Beta"');
+  });
+
+  it('lists every project under its own heading, counting all items, without Restore All or Close All', () => {
+    const markup = String(MinimizedTicketsControl({ groups: [alpha, beta] }));
+    expect(markup).toContain('data-minimized-tickets-control="menu"');
+    expect(markup).toContain('3 Minimized');
+    expect(markup).toContain('data-placement="corner" aria-hidden="true">3</span>');
+    const at = (text: string) => markup.indexOf(text);
+    // Each heading precedes its own rows: Alpha's two, then Beta's one.
+    expect(at('>Alpha<')).toBeGreaterThan(-1);
+    expect(at('>Alpha<')).toBeLessThan(at('data-minimized-item-id="frame-1"'));
+    expect(at('data-minimized-item-id="new-ticket:project-a"')).toBeLessThan(at('>Beta<'));
+    expect(at('>Beta<')).toBeLessThan(at('data-minimized-item-id="frame-3"'));
+    expect(markup.match(/data-action="restore-minimized-ticket"/g)).toHaveLength(3);
+    expect(markup).toContain('>Unsent note</span>');
+    expect(markup).not.toContain('restore-all-minimized-tickets');
+    expect(markup).not.toContain('close-all-minimized-tickets');
+  });
+});
+
 describe('AppShell minimized tickets placement (HS2-Q8WF64)', () => {
   const control = MinimizedTicketsControl({ tickets: [defined(tickets[0])] }) ?? undefined;
   const shell = (props: Partial<Parameters<typeof AppShell>[0]>) =>
@@ -193,6 +228,17 @@ describe('AppShell minimized tickets placement (HS2-Q8WF64)', () => {
     expect(String(MinimizedTicketsControl({ tickets: [prompt] }))).toContain(
       'aria-label="Restore Question · Claude (Needs answer)"',
     );
+  });
+
+  it('floats alone on a cross-project page, which has no terminal drawer (HS2-G5AD9Z)', () => {
+    const grouped = MinimizedTicketsControl({ groups: [{ label: 'Alpha', tickets }] }) ?? undefined;
+    for (const mode of ['terminals', 'stats', 'systems'] as const) {
+      const markup = shell({ mode, terminalDrawer: undefined, minimizedTickets: grouped });
+      expect(markup).toContain(
+        'data-position="bottom-end" data-placement="floating" role="toolbar" aria-label="Minimized"',
+      );
+      expect(markup).not.toContain('Terminal Drawer Controls');
+    }
   });
 
   it('adds nothing when no ticket is minimized', () => {

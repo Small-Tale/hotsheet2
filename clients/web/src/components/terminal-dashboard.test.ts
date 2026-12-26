@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 
+import { Plus } from 'lucide';
 import { describe, expect, it } from 'vitest';
 
 import { defined } from '../test-defined';
 import { FixedAspectTerminalCard } from './fixed-aspect-terminal-card';
+import { MinimizedTicketsControl } from './minimized-tickets-control';
 import { TerminalDashboard, type TerminalDashboardGroup } from './terminal-dashboard';
 import { TerminalDashboardControls } from './terminal-dashboard-controls';
 import { TerminalPreview } from './terminal-preview';
@@ -142,6 +144,42 @@ describe('TerminalDashboard', () => {
     expect(drawer).not.toContain('data-action="toggle-terminal-grid-fullscreen"');
     for (const action of ['magnify-terminal', 'dedicate-terminal'])
       expect(markup).not.toContain(`data-action="${action}"`);
+  });
+  it('holds the Minimized control first in its floating controls, so the two never overlap (HS2-G5AD9Z)', () => {
+    const control = MinimizedTicketsControl({
+      groups: [
+        {
+          label: 'Project One',
+          tickets: [
+            {
+              id: 'frame-1',
+              kind: 'ticket-reader',
+              label: 'HS2-DEMO01',
+              shortLabel: 'HS2-DEMO01',
+              icon: { icon: Plus, name: 'plus' },
+            },
+          ],
+        },
+      ],
+    });
+    const markup = String(
+      TerminalDashboard({
+        groups,
+        width: 1200,
+        height: 700,
+        fitAcross: 4,
+        fitHigh: 2,
+        minimizedControl: control ?? undefined,
+      }),
+    );
+    const toolbar = markup.indexOf('aria-label="Workspace Grid Controls"'),
+      minimized = markup.indexOf('data-minimized-tickets-control="single"');
+    expect(toolbar).toBeGreaterThan(-1);
+    expect(minimized).toBeGreaterThan(toolbar);
+    expect(minimized).toBeLessThan(markup.indexOf('data-action="toggle-terminal-grid-fullscreen"'));
+    expect(String(TerminalDashboard({ groups, width: 1200, height: 700, fitAcross: 4, fitHigh: 2 }))).not.toContain(
+      'data-minimized-tickets-control',
+    );
   });
   it('renders AI chats beside terminals with the same fixed-natural-size scaling contract', () => {
     const markup = String(TerminalDashboard({ groups, width: 1200, height: 700, fitAcross: 4, fitHigh: 2 }));

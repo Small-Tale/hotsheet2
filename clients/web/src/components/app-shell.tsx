@@ -74,7 +74,8 @@ export interface AppShellProps {
    * scope toolbar (HS2-4J6764). The workspace's ticket scrollers reserve end space while it is present. */
   workspaceFloating?: SafeHtml;
   /** The minimized ticket readers' control group (HS2-Q8WF64). It joins the terminal drawer's restore
-   * corner while that corner shows, and otherwise floats alone at the work area's bottom-end corner. */
+   * corner while that corner shows, and otherwise floats alone at the work area's bottom-end corner.
+   * The Workspace Grid passes it to its own floating controls instead (HS2-G5AD9Z). */
   minimizedTickets?: SafeHtml;
   composer?: SafeHtml;
   /** The right rail's panel parts; the Workbench composes its toolbar, header, and collapse toggle and

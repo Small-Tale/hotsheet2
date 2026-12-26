@@ -1,6 +1,6 @@
 import { signal } from 'kerfjs';
 import { Plus } from 'lucide';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ConfirmationOptions } from '../confirmation';
 import type { MinimizedDialogItem, MinimizedDialogKind } from '../minimized-dialogs';
@@ -198,5 +198,107 @@ describe('the minimized dialogs controller (HS2-3JR0ZH)', () => {
     const h = harness();
     h.controller.disposeProjects(['a']);
     expect(h.log).toEqual(['dispose ticket-reader a', 'dispose new-ticket a']);
+  });
+});
+
+describe('the minimized dialogs controller on cross-project pages (HS2-G5AD9Z)', () => {
+  function crossHarness(options: { openable?: boolean } = {}) {
+    const log: string[] = [];
+    const readers = fakeKind('ticket-reader', log, [
+        { id: 'a:r1', minimizedAt: 1 },
+        { id: 'b:r2', minimizedAt: 2, draft: 'Unsent note' },
+      ]),
+      prompts: FakeKind = {
+        ...fakeKind('ai-prompt', log, [{ id: 'question:q', minimizedAt: 0, projectId: 'b', keepOnCloseAll: true }]),
+        scope: 'app',
+      };
+    // App-scope items ignore the tab.
+    prompts.items = () => prompts.list;
+    const selectedProjectId = signal('a'),
+      crossProject = signal(true),
+      opened: string[] = [];
+    const controller = createMinimizedDialogs({
+      kinds: [readers, prompts],
+      selectedProjectId,
+      confirm: () => Promise.resolve(true),
+      crossProject: () => crossProject.value,
+      projects: () => [
+        { id: 'a', label: 'Alpha' },
+        { id: 'b', label: 'Beta' },
+      ],
+      openProject: (projectId) => {
+        opened.push(projectId);
+        if (options.openable === false) return Promise.resolve(false);
+        selectedProjectId.value = projectId;
+        crossProject.value = false;
+        return Promise.resolve(true);
+      },
+    });
+    return { controller, readers, prompts, log, opened, crossProject, selectedProjectId };
+  }
+
+  it('groups every open project, its prompts under it', () => {
+    const h = crossHarness();
+    expect(h.controller.groups().map((group) => [group.label, group.items.map((entry) => entry.id)])).toEqual([
+      ['Alpha', ['a:r1']],
+      ['Beta', ['question:q', 'b:r2']],
+    ]);
+  });
+
+  it('opens the owning project before restoring a tab item, then the project page lists the rest', async () => {
+    const h = crossHarness();
+    expect(await h.controller.restore('b:r2')).toBe(true);
+    expect(h.opened).toEqual(['b']);
+    expect(h.log).toEqual(['restore ticket-reader b:r2']);
+    expect(h.controller.items().map((entry) => entry.id)).toEqual(['question:q']);
+  });
+
+  it('restores an AI prompt in place, without leaving the cross-project page', async () => {
+    const h = crossHarness();
+    expect(await h.controller.restore('question:q')).toBe(true);
+    expect(h.opened).toEqual([]);
+    expect(h.log).toEqual(['restore ai-prompt question:q']);
+    expect(h.crossProject.value).toBe(true);
+  });
+
+  it('restores nothing when the owning project cannot open, or the id is unknown', async () => {
+    const h = crossHarness({ openable: false });
+    expect(await h.controller.restore('a:r1')).toBe(false);
+    expect(await h.controller.restore('missing')).toBe(false);
+    expect(h.opened).toEqual(['a']);
+    expect(h.log).toEqual([]);
+  });
+
+  it('offers no Restore All or Close All across projects, and keeps them on project pages', async () => {
+    const h = crossHarness();
+    expect(await h.controller.restoreAll()).toBe(false);
+    expect(await h.controller.closeAll()).toBe(false);
+    expect(h.log).toEqual([]);
+    h.crossProject.value = false;
+    expect(await h.controller.closeAll()).toBe(true);
+    expect(h.log).toEqual(['discard ticket-reader a:r1']);
+  });
+
+  it('restores the only item across projects from the keyboard', async () => {
+    const h = crossHarness();
+    h.readers.list = [];
+    h.prompts.list = [];
+    h.controller.restoreOrList();
+    expect(h.log).toEqual([]);
+    h.readers.list = [
+      {
+        id: 'b:r9',
+        kind: 'ticket-reader',
+        label: 'r9',
+        shortLabel: 'r9',
+        icon: { icon: Plus, name: 'plus' },
+        minimizedAt: 1,
+      },
+    ];
+    h.controller.restoreOrList();
+    await vi.waitFor(() => {
+      expect(h.log).toEqual(['restore ticket-reader b:r9']);
+    });
+    expect(h.opened).toEqual(['b']);
   });
 });

@@ -1878,7 +1878,7 @@
       "id": "minimized-tickets-control",
       "name": "MinimizedTicketsControl",
       "kind": "component",
-      "purpose": "Floating control for the current project tab's minimized ticket readers: one restores on click; several open a list that shows each reader's title on a second line (HS2-E7AR4S), with draft indicators, Restore All, and Close All.",
+      "purpose": "Floating control for the current project tab's minimized ticket readers: one restores on click; several open a list that shows each reader's title on a second line (HS2-E7AR4S), with draft indicators, Restore All, and Close All. On cross-project pages it lists every open project's items under one heading per project, without Restore All or Close All (HS2-G5AD9Z).",
       "useWhen": [
         "The current project tab has minimized ticket readers to restore or close (HS2-Q8WF64)."
       ],

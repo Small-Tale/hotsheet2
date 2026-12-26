@@ -6,7 +6,10 @@ import {
   closeAllConfirmation,
   type MinimizedDialogItem,
   type MinimizedDialogKind,
+  minimizedItemsAcrossProjects,
   minimizedItemsForTab,
+  type MinimizedProjectGroup,
+  type MinimizedProjectHeading,
   restoreAllPlan,
 } from '../minimized-dialogs';
 import { MINIMIZED_TICKETS_CONTROL_SELECTOR } from '../reader-minimize-motion';
@@ -39,11 +42,21 @@ export interface MinimizedDialogsDependencies {
   confirm: Confirm;
   /** Open the several-item menu for a keyboard restore; absent where no menu renders. */
   openMinimizedMenu?: () => void;
+  /**
+   * A cross-project page (Workspace Grid, Stats, Systems) is showing, so the control lists every open
+   * project's items and Restore opens the owning project first (HS2-G5AD9Z). Absent: never.
+   */
+  crossProject?: () => boolean;
+  /** The open projects in tab order, each with its group heading, read reactively. */
+  projects?: () => readonly MinimizedProjectHeading[];
+  /** Show this open project's page, resolving `false` when it cannot (it closed meanwhile). */
+  openProject?: (projectId: string) => Promise<boolean>;
 }
 
 /**
- * The Minimized control's commands across every minimized dialog kind (HS2-3JR0ZH): it
- * lists the current tab's items oldest first, restores one or all, and closes all after asking when
+ * The Minimized control's commands across every minimized dialog kind (HS2-3JR0ZH): on a project
+ * page it lists the current tab's items oldest first (on a cross-project page, every open project's,
+ * HS2-G5AD9Z), restores one or all, and closes all after asking when
  * a draft would be lost. Each kind keeps minimizing itself; this only routes by item id and kind.
  */
 export function createMinimizedDialogs({
@@ -51,6 +64,9 @@ export function createMinimizedDialogs({
   selectedProjectId,
   confirm,
   openMinimizedMenu,
+  crossProject = () => false,
+  projects = () => [],
+  openProject = () => Promise.resolve(false),
 }: MinimizedDialogsDependencies) {
   const kindById = new Map(kinds.map((kind) => [kind.kind, kind]));
 
@@ -58,14 +74,36 @@ export function createMinimizedDialogs({
     return minimizedItemsForTab(kinds, selectedProjectId.value);
   }
 
-  function restore(id: string): Promise<boolean> {
-    const item = items().find((candidate) => candidate.id === id),
-      kind = item ? kindById.get(item.kind) : undefined;
-    return kind ? kind.restore([id]) : Promise.resolve(false);
+  /** Every open project's items, grouped by project, for the cross-project pages (HS2-G5AD9Z). */
+  function groups(): MinimizedProjectGroup[] {
+    return minimizedItemsAcrossProjects(kinds, projects());
   }
 
-  /** Restore every item of the tab; the most recently minimized ends on top. */
+  /** The items the control lists on the page that is showing. */
+  function listed(): MinimizedDialogItem[] {
+    return crossProject() ? groups().flatMap((group) => group.items) : items();
+  }
+
+  /**
+   * Restore one listed item. On a cross-project page a tab-scope item opens its project's page first
+   * and restores there, as if minimized on that tab; an app-scope item (an AI prompt) restores in place.
+   */
+  async function restore(id: string): Promise<boolean> {
+    const item = listed().find((candidate) => candidate.id === id),
+      kind = item ? kindById.get(item.kind) : undefined;
+    if (!item || !kind) return false;
+    if (crossProject() && kind.scope !== 'app') {
+      if (!item.projectId || !(await openProject(item.projectId))) return false;
+      // The project page now lists its own items; the item may have gone while the page opened.
+      if (!items().some((candidate) => candidate.id === id)) return false;
+    }
+    return kind.restore([id]);
+  }
+
+  /** Restore every item of the tab; the most recently minimized ends on top. Project pages only:
+   * one page cannot show several projects' dialogs, so cross-project pages offer no Restore All. */
   async function restoreAll(): Promise<boolean> {
+    if (crossProject()) return false;
     let restored = false;
     for (const { kind, ids } of restoreAllPlan(items())) {
       const owner = kindById.get(kind);
@@ -76,6 +114,8 @@ export function createMinimizedDialogs({
 
   /** Close every item of the tab, asking first only when a draft would be lost. */
   async function closeAll(): Promise<boolean> {
+    // Project pages only, like Restore All (HS2-G5AD9Z).
+    if (crossProject()) return false;
     const listed = closableItems(items());
     if (listed.length === 0) return false;
     const question = closeAllConfirmation(listed);
@@ -90,10 +130,10 @@ export function createMinimizedDialogs({
 
   /** The keyboard command with no dialog to minimize: restore the only item, or list several. */
   function restoreOrList() {
-    const listed = items();
-    const only = listed.at(0);
-    if (listed.length === 1 && only) void restore(only.id);
-    else if (listed.length > 1) openMinimizedMenu?.();
+    const shown = listed();
+    const only = shown.at(0);
+    if (shown.length === 1 && only) void restore(only.id);
+    else if (shown.length > 1) openMinimizedMenu?.();
   }
 
   /** Closing project tabs drops every kind's items of those tabs. */
@@ -101,7 +141,7 @@ export function createMinimizedDialogs({
     for (const kind of kinds) kind.dispose(ids);
   }
 
-  return { items, restore, restoreAll, closeAll, restoreOrList, disposeProjects };
+  return { items, groups, restore, restoreAll, closeAll, restoreOrList, disposeProjects };
 }
 
 export type MinimizedDialogsController = ReturnType<typeof createMinimizedDialogs>;

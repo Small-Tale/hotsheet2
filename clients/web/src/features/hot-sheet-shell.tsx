@@ -37,7 +37,11 @@ import { Hs1MigrationBanner } from '../components/hs1-migration-banner';
 import { Hs1RegistrationRepairBanner } from '../components/hs1-registration-repair-banner';
 import { MainShell } from '../components/main-shell';
 import { McpLaunchNoticeBanner } from '../components/mcp-launch-notice-banner';
-import { MinimizedTicketsControl, type MinimizedTicketSummary } from '../components/minimized-tickets-control';
+import {
+  type MinimizedTicketGroup,
+  MinimizedTicketsControl,
+  type MinimizedTicketSummary,
+} from '../components/minimized-tickets-control';
 import { type NotificationView, notificationViewTitle } from '../components/notification-navigation';
 import { NotificationsPausedBanner } from '../components/notifications-paused-banner';
 import { ProjectOpeningState } from '../components/project-opening-state';
@@ -243,6 +247,8 @@ export interface HotSheetShellDependencies {
   sortDirection: { value: WorkspaceSortDirection };
   /** The current project tab's minimized ticket readers (HS2-Q8WF64). */
   minimizedTickets: () => readonly MinimizedTicketSummary[];
+  /** Every open project's minimized items, grouped by project, for the cross-project pages (HS2-G5AD9Z). */
+  minimizedTicketGroups?: () => readonly MinimizedTicketGroup[];
   terminalDrawerMax: Signal<number>;
   terminalDrawerMin: Signal<number>;
   terminalDrawerMounted: Signal<boolean>;
@@ -372,6 +378,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     sort,
     sortDirection,
     minimizedTickets,
+    minimizedTicketGroups = () => [],
     terminalDrawerMax,
     terminalDrawerMin,
     terminalDrawerMounted,
@@ -576,6 +583,11 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
       // HS2-DR0ZSQ: Systems keeps both rails, the Machines list on the left and the machine's
       // sessions on the right, like the other dashboards.
       const systemsView = shellMode.value === 'systems' ? systems?.view() : undefined;
+      // The same Minimized control floats here as on project pages, listing every open project's
+      // minimized items under each project's heading (HS2-G5AD9Z).
+      const minimizedGroups = minimizedTicketGroups(),
+        minimizedControl =
+          minimizedGroups.length > 0 ? <MinimizedTicketsControl groups={minimizedGroups} /> : undefined;
       return (
         <MainShell
           dashboardsFolded={projectDashboardsFolded.value}
@@ -620,10 +632,19 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             systemsView ? (
               <GlobalWorkspaceSurface kind="systems" systems={systemsView.workspace} />
             ) : (
-              <GlobalWorkspaceSurface {...globalWorkspaceSurfaceProps()} />
+              (() => {
+                const surface = globalWorkspaceSurfaceProps();
+                // The grid's own floating controls hold the Minimized control at that corner.
+                return surface.kind === 'terminals' ? (
+                  <GlobalWorkspaceSurface kind="terminals" dashboard={{ ...surface.dashboard, minimizedControl }} />
+                ) : (
+                  <GlobalWorkspaceSurface {...surface} />
+                );
+              })()
             )
           }
           workspacePresentation="edge-to-edge"
+          minimizedTickets={shellMode.value === 'terminals' ? undefined : minimizedControl}
           inspector={
             shellMode.value === 'terminals'
               ? (() => {

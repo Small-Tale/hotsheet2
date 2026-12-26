@@ -250,7 +250,7 @@ import { createMilestoneSettings, milestoneSettingsKey } from '../features/miles
 import { createMilestoneWorkFocus } from '../features/milestone-work-focus';
 import { createMilestoneWorkspace } from '../features/milestone-workspace';
 import { createMinimizedComposer } from '../features/minimized-composer';
-import { createMinimizedDialogs } from '../features/minimized-dialogs';
+import { createMinimizedDialogs, nextFrames } from '../features/minimized-dialogs';
 import { createMinimizedPromptsKind } from '../features/minimized-prompts';
 import { createMinimizedReaders } from '../features/minimized-readers';
 import { createNotificationSettings } from '../features/notification-settings';
@@ -369,6 +369,7 @@ import {
   withMilestoneFocus,
 } from '../milestone-focus';
 import { loadMinimizedComposers, type MinimizedComposer } from '../minimized-composer';
+import { minimizedProjectHeadings } from '../minimized-dialogs';
 import { loadMinimizedReaders, type MinimizedReader } from '../minimized-readers';
 import { isMobileViewport, isSidePanelPortal, MOBILE_BREAKPOINT } from '../mobile-layout';
 import { loadMobileTerminalColumns } from '../mobile-terminal-columns';
@@ -7069,6 +7070,22 @@ export async function startHotSheetWebClient(
       const menu = document.querySelector<HTMLElement>('[data-minimized-tickets-control="menu"]');
       if (menu) openPopupMenu(menu);
     },
+    // Workspace Grid, Stats and Systems list every open project's minimized items (HS2-G5AD9Z).
+    crossProject: () => shellMode.value !== 'project',
+    projects: () => minimizedProjectHeadings(projects.value),
+    openProject: async (projectId) => {
+      if (!projects.value.some((item) => item.id === projectId)) return false;
+      // Leave the dashboard first: from a project's Stats, selecting another tab would keep Stats.
+      setShellMode('project');
+      if (minimizedProjectIds.value.includes(projectId)) restoreMinimizedProject(projectId);
+      else selectProjectTab(projectId);
+      if (shellMode.value !== 'project' || selectedProjectId.value !== projectId) return false;
+      // The project page renders before its dialog presents over it.
+      await new Promise<void>((resolve) => {
+        nextFrames(resolve);
+      });
+      return true;
+    },
   });
   /** The Minimized control's commands and the minimize shortcut across every kind. */
   const minimizedControls = {
@@ -8901,6 +8918,8 @@ export async function startHotSheetWebClient(
     systems,
     sourceNameFor: ticketSourceName,
     minimizedTickets: () => minimizedDialogs.items(),
+    minimizedTicketGroups: () =>
+      minimizedDialogs.groups().map((group) => ({ label: group.label, tickets: group.items })),
     settingsInspector: (current) =>
       settingsCategory() === 'milestones'
         ? milestoneInspector(current.id)

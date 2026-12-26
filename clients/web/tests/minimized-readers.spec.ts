@@ -1,10 +1,14 @@
+import { mkdir } from 'node:fs/promises';
+
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { defined } from '../src/test-defined';
 import { appRequests } from './app-requests';
+import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { phoneBack, phoneTopReader } from './phone-stack';
 import { mockProjectChannels } from './project-channels-fixture';
+import { waitForSettledMotion } from './settled-motion';
 import { ticketsJson } from './ticket-page-fixture';
 
 /**
@@ -753,4 +757,154 @@ test('HS2-3JR0ZH Close All asks before discarding a minimized composer draft', a
   await expect(minimizedControl(page)).toHaveCount(0);
   const reopened = await openComposer(page);
   await expect(reopened.getByRole('textbox', { name: 'Ticket Title' })).toHaveValue('');
+});
+
+/** A Global Dashboards button in the project strip: Workspace Grid, Systems, or Cross-Project Stats. */
+const dashboard = (page: Page, name: 'Workspace Grid' | 'Systems' | 'Cross-Project Stats') =>
+  page.getByRole('button', { name, exact: true });
+
+test('HS2-G5AD9Z lists every project’s minimized items on cross-project pages and restores each in its project', async ({
+  page,
+  browserName,
+}) => {
+  await mockProjects(page);
+  // Cross-Project Stats is an optional feature area (HS2-3GJZGG).
+  await routeAllFeaturesOn(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openProjects(page);
+  // None minimized: no cross-project page shows the control.
+  for (const name of ['Workspace Grid', 'Systems', 'Cross-Project Stats'] as const) {
+    await dashboard(page, name).click();
+    await expect(dashboard(page, name)).toHaveAttribute('aria-pressed', 'true');
+    await expect(minimizedControl(page)).toHaveCount(0);
+  }
+
+  await projectTab(page, 'Alpha Work').click();
+  const reader = await openReader(page, 'HS2-DEMO01');
+  await reader.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
+  const composer = await openComposer(page);
+  await composer.getByRole('textbox', { name: 'Ticket Title' }).fill('Cross-project draft');
+  await composer.getByRole('button', { name: 'Minimize New Ticket' }).click();
+  await page.getByRole('button', { name: 'Add Project' }).click();
+  await page.getByRole('button', { name: 'Local Project' }).click();
+  await expect(projectTab(page, 'Beta Work')).toHaveAttribute('aria-selected', 'true');
+  const other = await openReader(page, 'HS2-OTHER1');
+  await other.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
+  // The project page lists only its own tab's item.
+  await expect(minimizedControl(page)).toHaveAttribute('data-minimized-tickets-control', 'single');
+
+  // Every cross-project page lists all three, grouped under each project's heading.
+  for (const name of ['Workspace Grid', 'Cross-Project Stats', 'Systems'] as const) {
+    await dashboard(page, name).click();
+    // The grid's own floating controls hold it, as the drawer's restore corner does on project pages;
+    // elsewhere it floats alone in the same corner.
+    const toolbar = page.getByRole('toolbar', {
+      name: name === 'Workspace Grid' ? 'Workspace Grid Controls' : 'Minimized',
+      exact: true,
+    });
+    await expect(toolbar.getByRole('button', { name: '3 Minimized' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '3 Minimized' })).toHaveCount(1);
+  }
+  await page.getByRole('button', { name: '3 Minimized' }).click();
+  const menu = page.getByRole('menu', { name: '3 Minimized' });
+  await expect(menu).toBeVisible();
+  const alpha = menu.getByRole('group', { name: 'Alpha Work' }),
+    beta = menu.getByRole('group', { name: 'Beta Work' });
+  await expect(alpha.getByRole('menuitem')).toHaveCount(2);
+  await expect(alpha.getByRole('menuitem', { name: 'HS2-DEMO01', exact: true })).toBeVisible();
+  await expect(alpha.getByRole('menuitem', { name: /^New ticket: Cross-project draft/ })).toBeVisible();
+  await expect(beta.getByRole('menuitem')).toHaveCount(1);
+  await expect(beta.getByRole('menuitem', { name: 'HS2-OTHER1', exact: true })).toBeVisible();
+  // One page cannot show several projects' dialogs: no Restore All or Close All here.
+  await expect(menu.getByRole('menuitem', { name: 'Restore All' })).toHaveCount(0);
+  await expect(menu.getByRole('menuitem', { name: /^Close All/ })).toHaveCount(0);
+
+  // The control stays in the work area's bottom-end corner at every width, and through the
+  // wide-to-narrow-to-wide transition, with its grouped menu inside the viewport.
+  await page.keyboard.press('Escape');
+  await dashboard(page, 'Workspace Grid').click();
+  const captureDir = process.env.HS2_G5AD9Z_CAPTURE_DIR;
+  for (const [name, width] of [
+    ['wide', 1440],
+    ['medium', 1100],
+    ['narrow', 390],
+    ['returned-wide', 1440],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const trigger = page.getByRole('button', { name: '3 Minimized' });
+    await expect(trigger).toBeInViewport({ ratio: 1 });
+    await trigger.click();
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    for (const scheme of captureDir ? (['light', 'dark'] as const) : []) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await waitForSettledMotion(page);
+      await mkdir(defined(captureDir), { recursive: true });
+      await page.screenshot({ path: `${captureDir}/hs2-g5ad9z-${name}-${scheme}-${browserName}.png` });
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.keyboard.press('Escape');
+  }
+  await page.getByRole('button', { name: '3 Minimized' }).click();
+
+  // Restoring the composer opens Alpha Work's page and its draft there.
+  await alpha.getByRole('menuitem', { name: /^New ticket: Cross-project draft/ }).click();
+  await expect(projectTab(page, 'Alpha Work')).toHaveAttribute('aria-selected', 'true');
+  await expect(dashboard(page, 'Systems')).toHaveAttribute('aria-pressed', 'false');
+  const restoredComposer = page.getByRole('dialog', { name: 'Create ticket' });
+  await expect(restoredComposer.getByRole('textbox', { name: 'Ticket Title' })).toHaveValue('Cross-project draft');
+  await restoredComposer.getByRole('button', { name: 'Minimize New Ticket' }).click();
+
+  // From Stats, Beta Work's reader restores on Beta Work's page.
+  await dashboard(page, 'Cross-Project Stats').click();
+  await page.getByRole('button', { name: '3 Minimized' }).click();
+  await page
+    .getByRole('menu', { name: '3 Minimized' })
+    .getByRole('menuitem', { name: 'HS2-OTHER1', exact: true })
+    .click();
+  await expect(projectTab(page, 'Beta Work')).toHaveAttribute('aria-selected', 'true');
+  const restored = page.getByRole('dialog', { name: /^Read and edit HS2-OTHER1 in / });
+  await expect(restored).toBeVisible();
+  await restored.locator('[data-action="close-ticket-reader"]').click();
+  await expect(restored).toHaveCount(0);
+
+  // Only Alpha Work's two remain; closing that project removes them from every page.
+  await dashboard(page, 'Systems').click();
+  await page.getByRole('button', { name: '2 Minimized' }).click();
+  const remaining = page.getByRole('menu', { name: '2 Minimized' });
+  await expect(remaining.getByRole('group', { name: 'Alpha Work' }).getByRole('menuitem')).toHaveCount(2);
+  await expect(remaining.getByRole('group', { name: 'Beta Work' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await projectTab(page, 'Alpha Work').hover();
+  await page.getByRole('button', { name: 'Close Alpha Work', exact: true }).click();
+  await page
+    .locator('[data-dialog-component="project-close-dialog"]')
+    .getByRole('button', { name: 'Close Project', exact: true })
+    .click();
+  await expect(projectTab(page, 'Alpha Work')).toHaveCount(0);
+  await dashboard(page, 'Systems').click();
+  await expect(minimizedControl(page)).toHaveCount(0);
+});
+
+test('HS2-G5AD9Z restores a lone minimized reader from the Workspace Grid on its project page', async ({ page }) => {
+  await mockProjects(page);
+  // Cross-Project Stats is an optional feature area (HS2-3GJZGG).
+  await routeAllFeaturesOn(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openProjects(page);
+  const reader = await openReader(page, 'HS2-DEMO01');
+  await writeNote(reader, 'Kept across pages');
+  await reader.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
+
+  await dashboard(page, 'Workspace Grid').click();
+  const restore = page.getByRole('button', {
+    name: 'Restore HS2-DEMO01 Keep reader drafts when switching projects in Alpha Work (Unsent note)',
+  });
+  await expect(restore).toBeVisible();
+  await expect(restore).toHaveAttribute('title', 'Restore HS2-DEMO01 in Alpha Work');
+  await restore.click();
+  await expect(dashboard(page, 'Workspace Grid')).toHaveAttribute('aria-pressed', 'false');
+  await expect(projectTab(page, 'Alpha Work')).toHaveAttribute('aria-selected', 'true');
+  const restored = page.getByRole('dialog', { name: /^Read and edit HS2-DEMO01 in / });
+  await expect(restored.getByRole('textbox', { name: 'New note' })).toHaveValue('Kept across pages');
+  await expect(minimizedControl(page)).toHaveCount(0);
 });

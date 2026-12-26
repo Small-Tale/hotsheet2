@@ -3399,6 +3399,24 @@ checkout name>`, where the host is the machine name the peer last reported on th
   6. Cover it with unit tests, an E2E through the real app (minimize, restore, reload, Close All),
      and a `minimized-tickets-control` UX demo state.
 
+  **Minimized items on cross-project pages (HS2-G5AD9Z).** While any open project has a minimized
+  item, the Workspace Grid, Cross-Project Stats (and a project's Stats) and Systems show the same
+  Minimized control in the same floating bottom-end toolbar as project pages; on the Workspace Grid
+  it joins the grid's own floating controls (first, before full screen and zoom), as it joins the
+  terminal drawer's restore corner on project pages, so the two never overlap. It lists every open
+  project's items, minimized project tabs included (HS2-4Q9DVS): one item is the single restore
+  button, named "Restore <item> in <project>"; several open the same menu with one heading per
+  project in tab order (the project's name, with its host or path when another open project shares
+  it), each project's items oldest first. AI prompts, which every project page lists, appear once
+  under their own project; a prompt that names no open project, such as a machine-scope permission
+  request (HS2-VA5MGY), appears under **Other**. Choosing a reader or the composer opens its project's
+  page (restoring a minimized project tab) and restores it there as if chosen on that page; a prompt
+  restores in place. The menu has no Restore All or Close All, since one page cannot show several
+  projects' dialogs. A kind declares `scope: 'app'` when every tab lists the same items;
+  `minimizedItemsAcrossProjects` in `minimized-dialogs.ts` builds the groups and
+  `createMinimizedDialogs({ crossProject, projects, openProject })` routes Restore. Closing a project
+  drops its items from every page.
+
   The MessageSquare action is available before Drive and opens the production
   `AIConversation` resizable bottom sheet after preparing the default tool without sending a workflow turn.
   Project Chat and Drive use different stable connection ids: Chat is a general project

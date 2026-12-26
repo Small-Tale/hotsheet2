@@ -11,6 +11,7 @@ import { Text } from '@kerfjs/ui/text';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { computed, type ReadonlySignal } from 'kerfjs';
+import type { SafeHtml } from 'kerfjs/jsx-runtime';
 import {
   CircleCheck,
   ExternalLink,
@@ -150,6 +151,11 @@ export interface TerminalDashboardProps {
    * terminal visibility is scoped to the workspace dashboard and the drawer never applies it.
    */
   contextMenuActions?: readonly TerminalContextMenuAction[];
+  /**
+   * The Minimized control (HS2-G5AD9Z). On the Workspace Grid it joins the grid's floating controls,
+   * first, as it joins the terminal drawer's restore corner on project pages, so the two never overlap.
+   */
+  minimizedControl?: SafeHtml;
 }
 export type TerminalContextMenuAction = 'open' | 'hide' | 'clear-halt' | 'feedback-primary';
 const ALL_CONTEXT_MENU_ACTIONS: readonly TerminalContextMenuAction[] = [
@@ -383,6 +389,7 @@ export function TerminalDashboard({
   message = '',
   contextMenu,
   contextMenuActions = ALL_CONTEXT_MENU_ACTIONS,
+  minimizedControl,
 }: TerminalDashboardProps) {
   const hidden = new Set(hiddenKeys);
   const visibleGroups = groups
@@ -464,6 +471,7 @@ export function TerminalDashboard({
           label={layoutMode === 'drawer' ? 'Workspace Tile Zoom' : 'Workspace Grid Controls'}
           position="bottom-end"
         >
+          {minimizedControl}
           {layoutMode !== 'drawer' && (
             <ToolbarControlGroup single>
               <button

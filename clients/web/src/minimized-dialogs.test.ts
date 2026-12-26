@@ -8,7 +8,9 @@ import {
   type MinimizedDialogKind,
   minimizedItemAccessibleDescription,
   minimizedItemName,
+  minimizedItemsAcrossProjects,
   minimizedItemsForTab,
+  minimizedProjectHeadings,
   restoreAllPlan,
   saveMinimizedRecords,
 } from './minimized-dialogs';
@@ -144,5 +146,80 @@ describe('minimized record persistence (HS2-3JR0ZH)', () => {
     }).not.toThrow();
     expect(loadMinimizedRecords(undefined, 'k', parse)).toEqual([]);
     expect(loadMinimizedRecords({ getItem: () => '{' }, 'k', parse)).toEqual([]);
+  });
+});
+
+describe('minimized items across projects (HS2-G5AD9Z)', () => {
+  const projects = [
+    { id: 'a', label: 'Alpha' },
+    { id: 'b', label: 'Beta' },
+    { id: 'c', label: 'Gamma' },
+  ];
+  const appKind = (list: MinimizedDialogItem[]): MinimizedDialogKind => ({
+    ...fakeKind('ai-prompt', {}),
+    scope: 'app',
+    // Every tab lists the same app-scope items.
+    items: () => list,
+  });
+  const prompt = (id: string, minimizedAt: number, projectId?: string): MinimizedDialogItem => ({
+    ...item(id, 'ai-prompt', minimizedAt),
+    ...(projectId ? { projectId } : {}),
+  });
+
+  it('lists nothing while no project has a minimized item', () => {
+    expect(minimizedItemsAcrossProjects([fakeKind('ticket-reader', {}), appKind([])], projects)).toEqual([]);
+    expect(minimizedItemsAcrossProjects([], [])).toEqual([]);
+  });
+
+  it("groups each open project's items in tab order, oldest first, leaving empty projects out", () => {
+    const readers = fakeKind('ticket-reader', {
+        a: [item('a:r1', 'ticket-reader', 1), item('a:r2', 'ticket-reader', 5)],
+        c: [item('c:r1', 'ticket-reader', 2)],
+      }),
+      composer = fakeKind('new-ticket', { a: [item('a:new', 'new-ticket', 3, 'Unsaved ticket')] });
+    const groups = minimizedItemsAcrossProjects([readers, composer], projects);
+    expect(groups.map((group) => [group.projectId, group.label, group.items.map((entry) => entry.id)])).toEqual([
+      ['a', 'Alpha', ['a:r1', 'a:new', 'a:r2']],
+      ['c', 'Gamma', ['c:r1']],
+    ]);
+    // Tab-scope items carry the project of the tab that holds them, for Restore.
+    expect(groups.flatMap((group) => group.items.map((entry) => entry.projectId))).toEqual(['a', 'a', 'a', 'c']);
+  });
+
+  it('lists app-scope prompts once, under their own project, and under Other when it is not open', () => {
+    const readers = fakeKind('ticket-reader', { b: [item('b:r1', 'ticket-reader', 4)] });
+    const prompts = appKind([prompt('q1', 2, 'b'), prompt('p1', 1, 'a'), prompt('machine', 3), prompt('gone', 0, 'z')]);
+    const groups = minimizedItemsAcrossProjects([readers, prompts], projects);
+    expect(groups.map((group) => [group.label, group.items.map((entry) => entry.id)])).toEqual([
+      ['Alpha', ['p1']],
+      ['Beta', ['q1', 'b:r1']],
+      ['Other', ['gone', 'machine']],
+    ]);
+    expect(groups.at(-1)?.projectId).toBeUndefined();
+  });
+
+  it('drops a closed project: only open projects head a group', () => {
+    const readers = fakeKind('ticket-reader', {
+      a: [item('a:r1', 'ticket-reader', 1)],
+      b: [item('b:r1', 'ticket-reader', 2)],
+    });
+    expect(minimizedItemsAcrossProjects([readers], projects).map((group) => group.label)).toEqual(['Alpha', 'Beta']);
+    expect(minimizedItemsAcrossProjects([readers], [{ id: 'b', label: 'Beta' }]).map((group) => group.label)).toEqual([
+      'Beta',
+    ]);
+  });
+
+  it('heads each project by name, adding its host or path when another open project shares the name', () => {
+    expect(
+      minimizedProjectHeadings([
+        { id: 'a', name: 'Site', root: '/work/site' },
+        { id: 'b', name: 'Site', root: '/work/other/site', remoteHost: 'build-host' },
+        { id: 'c', name: 'Docs', root: '/work/docs' },
+      ]),
+    ).toEqual([
+      { id: 'a', label: 'Site (/work/site)' },
+      { id: 'b', label: 'Site (build-host)' },
+      { id: 'c', label: 'Docs' },
+    ]);
   });
 });

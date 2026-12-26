@@ -1,6 +1,7 @@
 import type { IconNode } from 'lucide';
 
 import type { ConfirmationOptions } from './confirmation';
+import { minimizedProjectDescription, type MinimizedProjectIdentity } from './project-minimization';
 
 /**
  * Minimized dialogs (HS2-3JR0ZH). Several dialog kinds can be minimized into the one Minimized
@@ -39,6 +40,12 @@ export interface MinimizedDialogItem {
   minimizedAt: number;
   /** Close All leaves it listed: an AI prompt can only be answered, never closed here (HS2-Y1MACR). */
   keepOnCloseAll?: boolean;
+  /**
+   * The project the item belongs to. An app-scope kind (AI prompts) sets it from its own record; the
+   * cross-project list stamps it on tab-scope items from the tab that holds them (HS2-G5AD9Z).
+   * Absent for a request that names no open project, such as a machine-scope permission (HS2-VA5MGY).
+   */
+  projectId?: string;
 }
 
 /**
@@ -48,6 +55,12 @@ export interface MinimizedDialogItem {
 export interface MinimizedDialogKind {
   /** A stable id, such as `ticket-reader` or `new-ticket`. */
   readonly kind: string;
+  /**
+   * `tab` (the default): items belong to one project tab and restore on that tab's page. `app`: items
+   * belong to the whole app, every tab lists the same ones, and they restore on any page (AI prompts,
+   * HS2-Y1MACR); the cross-project list shows them once, under their own project (HS2-G5AD9Z).
+   */
+  readonly scope?: 'tab' | 'app';
   /** The project tab's minimized items of this kind, each with its draft indicator. */
   items(tabProjectId: string): readonly MinimizedDialogItem[];
   /** Reopen these items, oldest first, so the last one is on top; `false` when none reopened. */
@@ -78,11 +91,74 @@ export function minimizedItemsForTab(
   kinds: readonly MinimizedDialogKind[],
   tabProjectId: string,
 ): MinimizedDialogItem[] {
-  return kinds
-    .flatMap((kind) => kind.items(tabProjectId))
+  return oldestFirst(kinds.flatMap((kind) => kind.items(tabProjectId)));
+}
+
+/** Items oldest first; equal timestamps keep their input order. */
+function oldestFirst(items: readonly MinimizedDialogItem[]): MinimizedDialogItem[] {
+  return items
     .map((item, index) => ({ item, index }))
     .sort((a, b) => a.item.minimizedAt - b.item.minimizedAt || a.index - b.index)
     .map(({ item }) => item);
+}
+
+/** An open project as the cross-project Minimized menu heads its group (HS2-G5AD9Z). */
+export interface MinimizedProjectHeading {
+  id: string;
+  /** The group heading: the project's name, disambiguated when another open project shares it. */
+  label: string;
+}
+
+/**
+ * The open projects' group headings in tab order: each project's name, with its host or path when
+ * another open project shares the name, as the Restore Project menu tells them apart (HS2-2609BW).
+ */
+export function minimizedProjectHeadings(projects: readonly MinimizedProjectIdentity[]): MinimizedProjectHeading[] {
+  return projects.map((project) => {
+    const description = minimizedProjectDescription(project, projects);
+    return { id: project.id, label: description ? `${project.name} (${description})` : project.name };
+  });
+}
+
+/** One project's minimized items in the cross-project Minimized menu, oldest first. */
+export interface MinimizedProjectGroup {
+  /** The owning project, or absent for the group of items that name no open project. */
+  projectId?: string;
+  label: string;
+  items: MinimizedDialogItem[];
+}
+
+/** The heading of the cross-project group for items that name no open project (HS2-G5AD9Z). */
+export const MINIMIZED_OTHER_GROUP_LABEL = 'Other';
+
+/**
+ * Every open project's minimized items for the cross-project pages (HS2-G5AD9Z): one group per
+ * project in tab order, each oldest first, empty projects left out. Tab-scope items take the
+ * project of the tab that holds them; app-scope items (AI prompts), which every tab lists, appear
+ * once under their own project, or under Other when that project is not open.
+ */
+export function minimizedItemsAcrossProjects(
+  kinds: readonly MinimizedDialogKind[],
+  projects: readonly MinimizedProjectHeading[],
+): MinimizedProjectGroup[] {
+  const tabKinds = kinds.filter((kind) => kind.scope !== 'app'),
+    // App-scope kinds ignore the tab id: every tab lists the same items.
+    appItems = minimizedItemsForTab(
+      kinds.filter((kind) => kind.scope === 'app'),
+      projects[0]?.id ?? '',
+    ),
+    open = new Set(projects.map((project) => project.id));
+  const groups: MinimizedProjectGroup[] = projects.map((project) => ({
+    projectId: project.id,
+    label: project.label,
+    items: oldestFirst([
+      ...tabKinds.flatMap((kind) => kind.items(project.id).map((item) => ({ ...item, projectId: project.id }))),
+      ...appItems.filter((item) => item.projectId === project.id),
+    ]),
+  }));
+  const other = appItems.filter((item) => item.projectId === undefined || !open.has(item.projectId));
+  if (other.length > 0) groups.push({ label: MINIMIZED_OTHER_GROUP_LABEL, items: other });
+  return groups.filter((group) => group.items.length > 0);
 }
 
 /**
