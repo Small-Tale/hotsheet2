@@ -60,15 +60,21 @@ export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>
   commands: 'Commands',
   ai: 'Backup Providers',
   sources: 'Sources',
+  // HS2-S0AC2V: Milestones selects one card, which also fills the inspector.
+  milestones: 'Milestone',
 };
 
-/** The toolbar's view of the shown settings page's selection, or undefined for a page without one. */
+/**
+ * The toolbar's view of the shown settings page's selection, or undefined for a page without one.
+ * `selectedIds` names a selection another store owns, as Milestones' inspected card (HS2-S0AC2V).
+ */
 export function settingsPageSelection(
   projectId: string,
   page: string,
+  selectedIds: readonly string[] = settingsSelectionOf(projectId, page).ids,
 ): { readonly noun: string; readonly count: number } | undefined {
   const noun = SELECTABLE_SETTINGS_PAGES[page];
-  return noun ? { noun, count: settingsSelectionOf(projectId, page).ids.length } : undefined;
+  return noun ? { noun, count: selectedIds.length } : undefined;
 }
 
 /** Clear every selection and the open menu. */

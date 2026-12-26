@@ -234,6 +234,8 @@ export interface HotSheetShellDependencies {
   settingsCategory: () => SettingsCategory;
   /** Settings → Orchestration's selected project detail, shown in the inspector (HS2-W27N1D). */
   settingsInspector?: (current: Project) => SidebarPanelParts | undefined;
+  /** A settings page's selection that another store owns, such as Milestones' inspected card (HS2-S0AC2V). */
+  ownedSettingsSelection?: (projectId: string, page: string) => readonly string[] | undefined;
   /** Whether a project's command settings have loaded (HS2-A6K8D5). */
   commandSettingsReady: (projectId: string) => boolean;
   /** Why App Settings › Devices' "+ Device…" pill is disabled, or undefined when it may enroll (HS2-6348BN). */
@@ -374,6 +376,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     selectedView,
     settingsCategory,
     settingsInspector,
+    ownedSettingsSelection,
     commandSettingsReady,
     deviceEnrollmentDisabledReason,
     notificationSettingsAdd,
@@ -1031,7 +1034,13 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             selectedTicketsUpNextDisabledReason={ticketUpNextDisabledReason(selection, capabilitiesFor, sourceNameFor)}
             selectedTicketsMutable={canBulkUpdate(selection, capabilitiesFor)}
             pageSelection={
-              viewMode.value === 'settings' ? settingsPageSelection(current.id, settingsCategory()) : undefined
+              viewMode.value === 'settings'
+                ? settingsPageSelection(
+                    current.id,
+                    settingsCategory(),
+                    ownedSettingsSelection?.(current.id, settingsCategory()),
+                  )
+                : undefined
             }
           />
         }
