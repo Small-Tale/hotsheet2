@@ -8,6 +8,7 @@ import { TAURI_TARGETS } from '../../../scripts/platform-matrix.mjs';
 import {
   aiDrivePackage,
   copyPackageFiles,
+  notifierPackage,
   ticketSourcePackage,
   verifyPackageSources,
 } from '../../../scripts/ticket-source-package.mjs';
@@ -105,9 +106,58 @@ it.each([
 
 it('HS2-FDNC72 desktop prepare builds and stages the ai_drive executable', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-ai-drive --bins/);
+  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-ai-drive .*--bins/);
   const prepare = readFileSync(new URL('./prepare-desktop.mjs', import.meta.url), 'utf8');
   expect(prepare).toContain("aiDrivePackage(root, resolve(root, 'target/release'), resolve(resources, 'ai-drives')");
+});
+
+const notifierManifest = new URL('../../../crates/hotsheet-notify/bundled/notifiers/manifest.toml', import.meta.url);
+
+it.each([
+  ['darwin', 'arm64', ''],
+  ['linux', 'x64', ''],
+  ['win32', 'arm64', '.exe'],
+  ['win32', 'x64', '.exe'],
+])('HS2-4JVJEV stages the packaged notifier plugin for %s/%s', (platform, arch, extension) => {
+  const root = mkdtempSync(resolve(tmpdir(), 'hotsheet-desktop-resources-'));
+  try {
+    const release = resolve(root, 'target/release');
+    const resources = resolve(root, 'resources');
+    mkdirSync(release, { recursive: true });
+    mkdirSync(resolve(root, 'crates/hotsheet-notify/bundled/notifiers'), { recursive: true });
+    cpSync(notifierManifest, resolve(root, 'crates/hotsheet-notify/bundled/notifiers/manifest.toml'));
+    const files = notifierPackage(
+      root,
+      release,
+      resolve(resources, 'notifiers'),
+      desktopTarget(platform, arch).extension,
+    );
+    expect(() => verifyPackageSources(files)).toThrow(/hs-notifier/);
+    writeFileSync(resolve(release, `hs-notifier${extension}`), 'notifier');
+
+    verifyPackageSources(files);
+    copyPackageFiles(files);
+
+    const dir = resolve(resources, 'notifiers/notifiers');
+    const manifest = readFileSync(resolve(dir, 'manifest.toml'), 'utf8');
+    const binary = resolve(dir, 'bin', `hs-notifier${extension}`);
+    expect(manifest).toBe(readFileSync(notifierManifest, 'utf8'));
+    expect(manifest).toContain('id = "notifiers"');
+    expect(manifest).toContain('capabilities = ["notifier"]');
+    // Each platform's manifest names the executable this target stages.
+    expect(manifest).toContain(extension ? `"bin/hs-notifier${extension}"` : 'program = "bin/hs-notifier"');
+    expect(readFileSync(binary, 'utf8')).toBe('notifier');
+    if (process.platform !== 'win32') expect(statSync(binary).mode & 0o111).toBe(0o111);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('HS2-4JVJEV desktop prepare builds and stages the notifier executable', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-notify --bins/);
+  const prepare = readFileSync(new URL('./prepare-desktop.mjs', import.meta.url), 'utf8');
+  expect(prepare).toContain("notifierPackage(root, resolve(root, 'target/release'), resolve(resources, 'notifiers')");
 });
 
 it.each([

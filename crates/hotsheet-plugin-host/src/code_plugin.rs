@@ -19,6 +19,7 @@ use hotsheet_plugin_protocol::ticket_source::CAPABILITY as TICKET_SOURCE_CAPABIL
 use hotsheet_plugin_protocol::{Transport, code, v1};
 
 mod ai_drive;
+mod notifier;
 mod ticket_source;
 
 /// A capability's account-free conformance check, run on each negotiated transport.
@@ -322,6 +323,9 @@ pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Ve
         Some(("ticket-source", ticket_source::check))
     } else if has(hotsheet_plugin_protocol::ai_drive::CAPABILITY) {
         Some(("ai_drive", ai_drive::check))
+    } else if has(hotsheet_plugin_protocol::notifier::CAPABILITY) {
+        // HS2-4JVJEV: Describe, plus a Deliver refusal that sends nothing.
+        Some(("notifier", notifier::check))
     } else {
         None
     };

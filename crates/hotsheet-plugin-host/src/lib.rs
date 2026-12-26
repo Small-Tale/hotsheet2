@@ -18,8 +18,8 @@ mod tree;
 pub mod trust;
 
 pub use host::{
-    ALLOWED_ENV, CallStream, HostConfig, PLUGIN_DATA_DIR, PluginHost, PluginStatus,
-    installed_ticket_source_key,
+    ALLOWED_ENV, CallStream, HostConfig, NOTIFIER_SESSION_ENV, PLUGIN_DATA_DIR, PluginHost,
+    PluginStatus, installed_ticket_source_key, plugin_inherits,
 };
 pub use manifest::CodePluginManifest;
 pub use ticket_source_provider::RuntimeTicketProvider;

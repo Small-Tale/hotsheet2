@@ -51,6 +51,31 @@ pub const ALLOWED_ENV: &[&str] = &[
     "SSL_CERT_DIR",
 ];
 
+/// HS2-4JVJEV: what a `notifier` plugin also inherits, so speech and desktop notifiers
+/// reach the user's session (X11, Wayland, D-Bus, the XDG runtime) and Windows resolves
+/// and runs the programs they start, exactly as the in-process notifiers did
+/// (`hotsheet_notify::notifier::ALLOWED_ENV`, docs/32 §32.6). Other plugins never get them.
+pub const NOTIFIER_SESSION_ENV: &[&str] = &[
+    "COMSPEC",
+    "PATHEXT",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+];
+
+/// Whether a plugin declaring `capabilities` inherits the variable `name` (docs/38 §38.6):
+/// the allowlist, the locale family (`LC_*`) and, for a `notifier` plugin, the session
+/// variables of [`NOTIFIER_SESSION_ENV`].
+pub fn plugin_inherits(name: &str, capabilities: &[String]) -> bool {
+    ALLOWED_ENV.contains(&name)
+        || name.starts_with("LC_")
+        || (NOTIFIER_SESSION_ENV.contains(&name)
+            && capabilities
+                .iter()
+                .any(|c| c == hotsheet_plugin_protocol::notifier::CAPABILITY))
+}
+
 /// Plugin data directories, relative to the machine's Hot Sheet home.
 pub const PLUGIN_DATA_DIR: &str = "plugin-data";
 
@@ -863,8 +888,7 @@ impl PluginHost {
         let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
             .filter(|(name, _)| {
                 name.to_str().is_some_and(|name| {
-                    ALLOWED_ENV.contains(&name)
-                        || name.starts_with("LC_")
+                    plugin_inherits(name, &slot.manifest.capabilities)
                         // HS2-FT4M8G: coverage children must write to the collection
                         // directory instead of leaving a profile in their data directory.
                         || (cfg!(coverage) && name == "LLVM_PROFILE_FILE")

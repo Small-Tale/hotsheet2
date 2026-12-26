@@ -10,7 +10,8 @@ use clap::Parser;
 use hotsheet_index::Index;
 use hotsheet_model::Timestamp;
 use hotsheet_server::bundled_ticket_sources::{
-    DESKTOP_AI_DRIVES_ENV, DESKTOP_TICKET_SOURCES_ENV, installed_ai_drive_root, installed_root,
+    DESKTOP_AI_DRIVES_ENV, DESKTOP_NOTIFIERS_ENV, DESKTOP_TICKET_SOURCES_ENV,
+    installed_ai_drive_root, installed_notifier_root, installed_root,
 };
 use hotsheet_server::{AppState, app};
 use hotsheet_ticketing::FsStore;
@@ -422,6 +423,18 @@ async fn main() -> Result<()> {
         match state.register_bundled_ai_drive(&root) {
             Ok(()) => tracing::info!("registered the packaged ai_drive manifest"),
             Err(error) => tracing::warn!(%error, "packaged ai_drive discovery unavailable"),
+        }
+    }
+    // HS2-4JVJEV: the packaged notifiers, discovered and approved the same way. Without an
+    // approved package every built-in notifier keeps delivering in process.
+    let notifier_root = std::env::current_exe()
+        .ok()
+        .and_then(|executable| installed_notifier_root(&executable))
+        .or_else(|| std::env::var_os(DESKTOP_NOTIFIERS_ENV).map(PathBuf::from));
+    if let Some(root) = notifier_root {
+        match state.register_bundled_notifiers(&root) {
+            Ok(()) => tracing::info!("registered the packaged notifiers manifest"),
+            Err(error) => tracing::warn!(%error, "packaged notifiers discovery unavailable"),
         }
     }
     if let Some(auth) = state.remote_auth() {

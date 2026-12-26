@@ -6,15 +6,17 @@
 //! that the dispatcher uses like any other, so rendering, settings resolution, retries,
 //! quiet hours and the delivery log stay in the host and behave the same.
 //!
-//! Nothing routes through this path yet; the built-ins and legacy external notifiers keep
-//! their in-process and one-shot delivery until the packaged route lands (HS2-MSZSQ8
-//! follow-ups in docs/32 §32.6.1).
+//! [`NotifierRoute`] sends the built-ins through the packaged `notifiers` plugin once it is
+//! approved (HS2-4JVJEV); without an approved package they deliver in process. Legacy
+//! external notifiers keep their one-shot delivery (docs/32 §32.6).
 //!
 //! [`Notifier`]: crate::Notifier
 
 mod client;
+mod route;
 mod serve;
 mod wire;
 
 pub use client::{DELIVER_DEADLINE, PluginNotifier, describe};
+pub use route::{NotifierRoute, RoutedNotifier};
 pub use serve::NotifierHandler;

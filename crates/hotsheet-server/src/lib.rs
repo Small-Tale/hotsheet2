@@ -1225,6 +1225,19 @@ impl AppState {
         self.code_plugins.ai_drive_route()
     }
 
+    /// HS2-4JVJEV: register the packaged `notifiers` plugin in `root` (a desktop or
+    /// standalone `notifiers` tree) on the shared supervisor. Built-in notifiers deliver
+    /// through it only while it matches a machine approval.
+    pub fn register_bundled_notifiers(&self, root: &std::path::Path) -> Result<(), String> {
+        self.code_plugins.register_notifier_bundle(root)
+    }
+
+    /// The packaged `notifiers` route for this server's deliveries, if one is registered
+    /// (HS2-4JVJEV).
+    pub fn notifier_route(&self) -> Option<hotsheet_notify::notifier_plugin::NotifierRoute> {
+        self.code_plugins.notifier_route()
+    }
+
     /// Stop supervised code-bearing processes and refuse any new launches.
     pub fn stop_code_plugins(&self) {
         self.code_plugins.host().shutdown_all();

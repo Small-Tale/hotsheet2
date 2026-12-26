@@ -1,0 +1,12 @@
+id = "notifiers"
+display_name = "Built-in notifiers"
+version = "0.0.0"
+protocol = { min = 1, max = 1 }
+capabilities = ["notifier"]
+
+[executable]
+program = "bin/hs-notifier"
+
+[executable.targets]
+windows-aarch64 = "bin/hs-notifier.exe"
+windows-x86_64 = "bin/hs-notifier.exe"

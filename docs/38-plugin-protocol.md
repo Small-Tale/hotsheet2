@@ -212,6 +212,9 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
     `HOTSHEET_PLUGIN_DATA_DIR` variable, plus the host-owned
     `HOTSHEET_PROVIDER_RATE_LIMIT_HOME` path used only by first-party GitHub cooldowns
     (HS2-4EHXXD);
+  - a plugin that declares `notifier` also keeps the session variables speech and
+    desktop notifiers need: `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`,
+    `XDG_RUNTIME_DIR`, `COMSPEC` and `PATHEXT` (`NOTIFIER_SESSION_ENV`, HS2-4JVJEV);
   - a coverage-instrumented host also preserves `LLVM_PROFILE_FILE` when set, so
     instrumented child profiles reach the test collector (HS2-FT4M8G);
   - on Windows the process is placed in a Job Object, and on Unix in its own
@@ -653,8 +656,21 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
   [32](32-notifier-plugins.md) §32.6.1.
 - **Built (stage 1).** Conformance over both transports compares the plugin path with
   in-process delivery in `crates/hotsheet-notify/tests/notifier_plugin.rs`.
-- **Remaining.** Routing the built-ins through the approved package with native fallback
-  is HS2-4JVJEV. Third-party packages and the legacy deprecation are HS2-V9TA0W.
+- **Route activation (HS2-4JVJEV).** `hs-notifier` ships as the first-party package
+  `notifiers`:
+  - `share/hotsheet2/notifiers/notifiers/` in a headless prefix;
+  - `notifiers/notifiers/` among the desktop resources.
+
+  Discovery grants no consent. The built-ins deliver through the package only while its
+  bytes match a machine approval and it describes the notifier. A package that is
+  missing, changed or not answering keeps the in-process notifier.
+  [32](32-notifier-plugins.md) §32.6.1 has the details. `plugin verify` runs an
+  account-free `notifier` check:
+  - `Describe` lists at least one notifier, each with an id, a name and a format;
+  - a `Deliver` to an unserved notifier is refused (`not_found`, or a non-retryable
+    failure), so nothing is sent.
+
+- **Remaining.** Third-party packages and the legacy deprecation are HS2-V9TA0W.
 
 ## 38.11 Conformance and SDK
 
@@ -719,14 +735,16 @@ To assemble the standalone artifact from a matching release build, run these fro
 the checkout root. The staging directory must be new and its parent must exist.
 
 ```sh
-cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-ai-drive --bins
+cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-ai-drive -p hotsheet-notify --bins
 node scripts/stage-headless.mjs target/release /path/to/new-install-prefix
 ```
 
 The relocatable prefix contains `bin/hotsheet-cli`, `bin/hotsheet-server`, and
 `share/hotsheet2/ticket-sources/<id>/` with each plugin's manifest and executable.
 It also contains `share/hotsheet2/ai-drives/ai-drive/`, the packaged `ai_drive`
-plugin (§38.9, HS2-FDNC72), which needs `-p hotsheet-ai-drive` in the build above.
+plugin (§38.9, HS2-FDNC72), which needs `-p hotsheet-ai-drive` in the build above, and
+`share/hotsheet2/notifiers/notifiers/`, the packaged `notifier` plugin (§38.10,
+HS2-4JVJEV), which needs `-p hotsheet-notify`.
 The server finds that resource tree from the real path to its executable. To verify
 a staged provider explicitly, run `hotsheet-cli plugin install <provider-directory>`
 and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installation

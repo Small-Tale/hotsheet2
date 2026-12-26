@@ -8,6 +8,7 @@ use crate::builtin::{email, ntfy, slack, speak, teams, twilio, webhook};
 use crate::capability::NotifierDescriptor;
 use crate::external;
 use crate::notifier::{CommandRunner, LiveRunner, Notifier};
+use crate::notifier_plugin::{NotifierRoute, RoutedNotifier};
 
 pub const NOTIFIERS_DIR: &str = "notifiers";
 
@@ -30,11 +31,31 @@ fn live_builtins() -> Vec<Arc<dyn Notifier>> {
     ]
 }
 
+/// The live built-ins, each delivering through `route` while it admits them (HS2-4JVJEV).
+fn routed_builtins(route: Option<&NotifierRoute>) -> Vec<Arc<dyn Notifier>> {
+    let builtins = live_builtins();
+    match route {
+        None => builtins,
+        Some(route) => builtins
+            .into_iter()
+            .map(|native| Arc::new(RoutedNotifier::new(native, route.clone())) as Arc<dyn Notifier>)
+            .collect(),
+    }
+}
+
 impl Registry {
-    /// Live built-ins plus external plugins under `home/notifiers`.
+    /// Live built-ins plus external plugins under `home/notifiers`. The built-ins deliver
+    /// through the approved `notifiers` package staged beside this executable, on this
+    /// registry's own supervisor, and in process otherwise (HS2-4JVJEV).
     pub fn live(home: &Path) -> Registry {
+        Registry::live_routed(home, NotifierRoute::beside_executable(home).as_ref())
+    }
+
+    /// [`Registry::live`] with the packaged route a caller supplies, such as the server's
+    /// lifetime supervisor; `None` delivers every built-in in process (HS2-4JVJEV).
+    pub fn live_routed(home: &Path, route: Option<&NotifierRoute>) -> Registry {
         Registry::with_builtins(
-            live_builtins(),
+            routed_builtins(route),
             Some(&Registry::plugins_dir(home)),
             Arc::new(LiveRunner),
         )

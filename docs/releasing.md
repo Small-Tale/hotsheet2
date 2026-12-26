@@ -67,7 +67,8 @@ Names contain the exact version and target. Each target also gets a license
 inventory. The headless archive contains `runtime/bin` with Node, server, CLI,
 MCP and migrator executables; provider packages live under
 `runtime/share/hotsheet2/ticket-sources`, and the packaged `ai_drive` plugin under
-`runtime/share/hotsheet2/ai-drives` (HS2-FDNC72). Keep the sibling `migrator` and `plugins`
+`runtime/share/hotsheet2/ai-drives` (HS2-FDNC72), and the packaged `notifier` plugin
+under `runtime/share/hotsheet2/notifiers` (HS2-4JVJEV). Keep the sibling `migrator` and `plugins`
 directories. Add `runtime/bin` to PATH so the migrator uses the bundled Node.
 
 Use an official standalone Node runtime. `HOTSHEET_DESKTOP_NODE` can select it;

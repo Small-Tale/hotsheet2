@@ -27,6 +27,8 @@ it('HS2-SM36RV signs only staged provider executables before the app bundle', as
   const executables = [
     ...providers.map((provider) => `ticket-sources/${provider}/bin/hs-ticket-source-${provider}`),
     'ai-drives/ai-drive/bin/hs-ai-drive',
+    // HS2-4JVJEV: and the packaged notifier executable.
+    'notifiers/notifiers/bin/hs-notifier',
   ];
   expect(sign).toHaveBeenCalledTimes(executables.length);
   for (const [index, executable] of executables.entries()) {

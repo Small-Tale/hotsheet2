@@ -30,27 +30,55 @@ pub const PACKAGED_AI_DRIVE_ID: &str = "ai-drive";
 /// links out of the package), and the manifest must declare only `ai_drive`. Discovery
 /// grants nothing: a launch still needs a machine approval of these bytes.
 pub fn packaged_ai_drive_dir(root: &Path) -> Result<PathBuf, String> {
+    packaged_plugin_dir(
+        root,
+        PACKAGED_AI_DRIVE_ID,
+        hotsheet_plugin_protocol::ai_drive::CAPABILITY,
+    )
+}
+
+/// HS2-4JVJEV: the first-party `notifier` package tree beside the actual CLI or server
+/// `bin`, as `share/hotsheet2/notifiers` (docs/38 §38.9, docs/32 §32.6.1).
+pub fn installed_notifier_root(executable: &Path) -> Option<PathBuf> {
+    installed_package_root(executable, "notifiers")
+}
+
+/// The packaged id of the first-party `notifier` plugin, `hs-notifier` (HS2-4JVJEV).
+pub const PACKAGED_NOTIFIER_ID: &str = "notifiers";
+
+/// HS2-4JVJEV: the packaged `notifier` plugin directory under `root`, or why it cannot
+/// run, with the same location and manifest rules as [`packaged_ai_drive_dir`]: the
+/// manifest declares only `notifier`, and discovery grants nothing.
+pub fn packaged_notifier_dir(root: &Path) -> Result<PathBuf, String> {
+    packaged_plugin_dir(
+        root,
+        PACKAGED_NOTIFIER_ID,
+        hotsheet_plugin_protocol::notifier::CAPABILITY,
+    )
+}
+
+/// The packaged first-party plugin `id` under `root`, declaring only `capability`.
+fn packaged_plugin_dir(root: &Path, id: &str, capability: &str) -> Result<PathBuf, String> {
     let canonical = |path: &Path| hotsheet_sync::paths::canonicalize(path).ok();
-    let root = canonical(root).ok_or("the packaged ai_drive directory is unavailable")?;
-    let dir = root.join(PACKAGED_AI_DRIVE_ID);
+    let root = canonical(root)
+        .ok_or_else(|| format!("the packaged {capability} directory is unavailable"))?;
+    let dir = root.join(id);
     if !dir.is_dir()
         || canonical(&dir).as_ref() != Some(&dir)
         || canonical(&dir.join(MANIFEST_FILE)).as_ref() != Some(&dir.join(MANIFEST_FILE))
     {
-        return Err("invalid packaged ai_drive manifest location".to_owned());
+        return Err(format!("invalid packaged {capability} manifest location"));
     }
     let manifest = CodePluginManifest::load(&dir)
-        .map_err(|_| "invalid packaged ai_drive manifest".to_owned())?;
-    if manifest.id != PACKAGED_AI_DRIVE_ID
-        || manifest.capabilities != [hotsheet_plugin_protocol::ai_drive::CAPABILITY]
-    {
-        return Err("unexpected packaged ai_drive manifest".to_owned());
+        .map_err(|_| format!("invalid packaged {capability} manifest"))?;
+    if manifest.id != id || manifest.capabilities != [capability] {
+        return Err(format!("unexpected packaged {capability} manifest"));
     }
     let program = manifest
         .resolve_program(&dir)
-        .map_err(|_| "the packaged ai_drive executable is unavailable".to_owned())?;
+        .map_err(|_| format!("the packaged {capability} executable is unavailable"))?;
     if canonical(&program).as_ref() != Some(&program) {
-        return Err("invalid packaged ai_drive executable location".to_owned());
+        return Err(format!("invalid packaged {capability} executable location"));
     }
     Ok(dir)
 }

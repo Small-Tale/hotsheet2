@@ -316,12 +316,68 @@ It compares the plugin path with the in-process built-ins:
 - a package changed after approval, which is refused;
 - the dispatcher's retry flow.
 
-Nothing routes through the plugin yet.
+**Built (stage 2, HS2-4JVJEV): route activation and packaging.**
+
+- **Package.** `hs-notifier` ships as the first-party package `notifiers`. It is a
+  manifest (`crates/hotsheet-notify/bundled/notifiers/manifest.toml`, capability
+  `notifier`, `.exe` targets for both Windows architectures) beside its executable. The
+  package is staged in three places:
+  - `share/hotsheet2/notifiers/notifiers/` in a headless prefix
+    (`scripts/stage-headless.mjs`);
+  - the same path under `runtime/` in the release headless archive;
+  - `Resources/notifiers/notifiers/` in the desktop app, signed with the other packaged
+    executables on macOS.
+
+  The macOS bridge passes `HOTSHEET_DESKTOP_NOTIFIERS` the way it passes the ticket
+  sources.
+
+- **Consent.** Discovery grants nothing. The built-ins use the package only while its
+  directory matches a machine approval. That is the same digest approval as the
+  packaged ticket sources and `ai-drive` (docs/38 §38.7). Approve it headlessly with
+  `hotsheet-cli plugin install <prefix>/share/hotsheet2/notifiers/notifiers`, or with
+  the server's `POST /plugins/notifiers/trust`. `GET /plugins` lists the package as
+  packaged first-party.
+- **Routing.** Each built-in in `Registry::live` is a `RoutedNotifier` around the native
+  notifier. Its descriptor and digest are the native ones. Listings, channel validation
+  and approvals therefore see `source: built_in` and do not change. Before each delivery,
+  `NotifierRoute::admit` checks four things:
+  - the package's manifest and executable are in place;
+  - its bytes match the approval at that moment;
+  - it answers `Describe`;
+  - `Describe` lists that notifier.
+
+  If all hold, `Deliver` runs in `hs-notifier`. Otherwise the native in-process notifier
+  delivers, and a debug diagnostic says why. Nothing is sent before admission, so a
+  fallback can never deliver twice. Once admitted, the reply is the outcome. A protocol
+  failure is retryable, and the next attempt admits again.
+
+- **Supervisors.**
+  - CLI commands (`notify send`, `notify channel test`, the serverless watchers and the
+    starvation notices) run a supervisor of their own registry, stopped when the
+    registry drops.
+  - The server uses its lifetime supervisor, shared with the ticket sources and
+    `ai-drive`. The notification router, channel tests and held summaries all go through
+    it. `stop_code_plugins` stops it on shutdown.
+- **Session environment.** A plugin that declares `notifier` also inherits the session
+  variables speech and desktop notifiers need, through
+  `hotsheet_plugin_host::NOTIFIER_SESSION_ENV`:
+  - `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and `XDG_RUNTIME_DIR`;
+  - Windows' `COMSPEC` and `PATHEXT`.
+
+  `hs-notifier` then applies the notifier allowlist above to the programs it starts. Every
+  other plugin keeps the docs/38 §38.6 list.
+
+- **`plugin verify`.** An account-free notifier conformance check runs over both
+  transports:
+  - `Describe` must list at least one notifier, each with an id, a name and a format;
+  - a `Deliver` to a notifier the plugin does not serve must be refused, with
+    `not_found` or a non-retryable failure, so nothing is sent.
+- **No user-visible change.** Delivery text, provider requests, provider ids, retries,
+  quiet hours, rate limits and the delivery log are the same on either path. Secrets
+  reach the plugin only in `Deliver`, under `call_with_secrets` redaction.
 
 **Remaining stages.**
 
-- HS2-4JVJEV delivers built-in channels through the approved package, with a native
-  fallback. Like the `ai-drive` package, discovery grants no consent.
 - HS2-V9TA0W loads third-party notifier packages, adds the legacy deprecation warning,
   and publishes the author upgrade path.
 - HS2-PT5ZYX moves the built-in clients out of `hotsheet-notify` and adds the

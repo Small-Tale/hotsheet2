@@ -20,6 +20,15 @@ export function packagedAiDrives(
   return packagedResourceTree(moduleUrl, nodeExecutable, 'ai-drives', platform);
 }
 
+/** HS2-4JVJEV: the packaged `notifier` plugin tree beside the bundled ticket sources. */
+export function packagedNotifiers(
+  moduleUrl: string,
+  nodeExecutable: string,
+  platform = process.platform,
+): string | undefined {
+  return packagedResourceTree(moduleUrl, nodeExecutable, 'notifiers', platform);
+}
+
 function packagedResourceTree(
   moduleUrl: string,
   nodeExecutable: string,

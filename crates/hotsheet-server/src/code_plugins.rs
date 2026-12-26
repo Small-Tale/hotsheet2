@@ -16,6 +16,7 @@ pub(crate) const STATUS_EVENT: &str = "code_plugins_changed";
 /// The capabilities a packaged first-party manifest declares alone (docs/38 §38.7, §38.9).
 const TICKET_SOURCE: &str = "ticket_source";
 const AI_DRIVE: &str = "ai_drive";
+const NOTIFIER: &str = "notifier";
 
 pub(crate) struct ServerPluginHost {
     host: Arc<PluginHost>,
@@ -23,6 +24,8 @@ pub(crate) struct ServerPluginHost {
     packaged: Mutex<BTreeMap<String, Arc<Packaged>>>,
     /// The packaged `ai-drive` route, once registered (HS2-FDNC72).
     ai_drive: Mutex<Option<hotsheet_aitools::ai_drive_plugin::AiDriveRoute>>,
+    /// The packaged `notifiers` route, once registered (HS2-4JVJEV).
+    notifiers: Mutex<Option<hotsheet_notify::notifier_plugin::NotifierRoute>>,
     notify: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -81,6 +84,7 @@ impl ServerPluginHost {
             local_root: home.join("plugins"),
             packaged: Mutex::default(),
             ai_drive: Mutex::default(),
+            notifiers: Mutex::default(),
             notify,
         }
     }
@@ -129,6 +133,32 @@ impl ServerPluginHost {
     /// found one (HS2-FDNC72).
     pub(crate) fn ai_drive_route(&self) -> Option<hotsheet_aitools::ai_drive_plugin::AiDriveRoute> {
         self.ai_drive.lock_or_recover().clone()
+    }
+
+    /// HS2-4JVJEV: register the packaged `notifiers` plugin in `root` on the server's
+    /// lifetime supervisor, and list it with the packaged first-party plugins. Registering
+    /// grants nothing: a built-in notifier delivers through it only while it matches an
+    /// approval.
+    pub(crate) fn register_notifier_bundle(&self, root: &Path) -> Result<(), String> {
+        let route =
+            hotsheet_notify::notifier_plugin::NotifierRoute::shared(Arc::clone(&self.host), root)?;
+        let dir = hotsheet_plugin_host::manifest::packaged_notifier_dir(root)?;
+        self.packaged.lock_or_recover().insert(
+            route.plugin_id().to_owned(),
+            Arc::new(Packaged {
+                dir,
+                capability: NOTIFIER,
+                admission: Mutex::new(()),
+            }),
+        );
+        *self.notifiers.lock_or_recover() = Some(route);
+        Ok(())
+    }
+
+    /// The packaged `notifiers` route for notification delivery, once
+    /// [`Self::register_notifier_bundle`] found one (HS2-4JVJEV).
+    pub(crate) fn notifier_route(&self) -> Option<hotsheet_notify::notifier_plugin::NotifierRoute> {
+        self.notifiers.lock_or_recover().clone()
     }
 
     pub(crate) fn packaged(&self, id: &str) -> Option<Arc<Packaged>> {

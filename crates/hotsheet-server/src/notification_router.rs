@@ -112,7 +112,9 @@ impl AppState {
                 Some(&Registry::plugins_dir(self.machine_home())),
                 Arc::new(hotsheet_notify::notifier::LiveRunner),
             ),
-            None => Registry::live(self.machine_home()),
+            // HS2-4JVJEV: the built-ins deliver through the lifetime supervisor's approved
+            // `notifiers` package, else in process.
+            None => Registry::live_routed(self.machine_home(), self.notifier_route().as_ref()),
         }
     }
 

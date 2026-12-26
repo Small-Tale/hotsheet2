@@ -136,9 +136,29 @@ Gatekeeper with [the desktop guide](tauri-desktop.md).
 
 For HS2-SM36RV, check the three executables under `Contents/Resources/ticket-sources`
 and, for HS2-FDNC72, `Contents/Resources/ai-drives/ai-drive/bin/hs-ai-drive`
+and, for HS2-4JVJEV, `Contents/Resources/notifiers/notifiers/bin/hs-notifier`
 in a fresh signed bundle. Each must use the app's Developer ID team and hardened runtime.
 In an isolated synthetic project, verify that every package requires explicit digest
 approval before its JSON and Protobuf conformance checks succeed.
+
+### Speech through the approved notifiers package (HS2-4JVJEV, HS2-TKPXFP)
+
+Automated tests never speak aloud. On each desktop platform, start from a synthetic
+home with a `speak` channel:
+
+1. Run `notify channel test <channel>` before approval, and listen to it speak once.
+2. Approve the packaged plugin in the Mac app by trusting `Resources/notifiers/notifiers`,
+   or headlessly:
+
+   ```sh
+   hotsheet-cli plugin install <prefix>/share/hotsheet2/notifiers/notifiers --yes
+   ```
+
+3. Test the channel again.
+
+The approved package must speak exactly once, with the same voice and delivery record,
+and `plugin-data/notifiers` must appear. Use macOS `say`, a Linux X11 or Wayland
+session with speech-dispatcher or espeak, and Windows SAPI.
 
 ### Desktop close and quit with a pending composer draft (HS2-E0H7S0, HS2-Y4KA47)
 

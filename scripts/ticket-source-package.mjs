@@ -42,6 +42,26 @@ export function aiDrivePackage(root, binaries, resources, extension) {
   ];
 }
 
+/**
+ * HS2-4JVJEV: the first-party `notifier` plugin (`hs-notifier`) as one package directory,
+ * `notifiers/`, under `resources`. Discovery grants nothing; it runs only once approved.
+ */
+export function notifierPackage(root, binaries, resources, extension) {
+  const program = `hs-notifier${extension}`;
+  const destination = resolve(resources, 'notifiers');
+  return [
+    {
+      source: resolve(root, 'crates/hotsheet-notify/bundled/notifiers/manifest.toml'),
+      destination: resolve(destination, 'manifest.toml'),
+    },
+    {
+      source: resolve(binaries, program),
+      destination: resolve(destination, 'bin', program),
+      executable: true,
+    },
+  ];
+}
+
 export function verifyPackageSources(files) {
   for (const { source } of files) {
     if (!statSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing package resource: ${source}`);

@@ -9,6 +9,7 @@ import { build } from 'esbuild';
 import {
   aiDrivePackage,
   copyPackageFiles,
+  notifierPackage,
   ticketSourcePackage,
   verifyPackageSources,
 } from '../../../scripts/ticket-source-package.mjs';
@@ -45,6 +46,8 @@ const ticketSources = [
   ),
   // HS2-FDNC72: the packaged ai_drive plugin, discovered beside the ticket sources.
   ...aiDrivePackage(root, resolve(root, 'target/release'), resolve(resources, 'ai-drives'), desktopTarget().extension),
+  // HS2-4JVJEV: the packaged notifier plugin, discovered beside the ticket sources.
+  ...notifierPackage(root, resolve(root, 'target/release'), resolve(resources, 'notifiers'), desktopTarget().extension),
 ];
 verifyPackageSources(ticketSources);
 assertStandaloneNode(nodeRuntime);

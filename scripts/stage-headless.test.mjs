@@ -24,8 +24,9 @@ for (const extension of ['', '.exe']) {
       'hotsheet-server',
       ...providers.map((provider) => `hs-ticket-source-${provider}`),
       'hs-ai-drive',
+      'hs-notifier',
     ];
-    for (const name of names.slice(0, -2)) writeFileSync(join(build, `${name}${extension}`), name);
+    for (const name of names.slice(0, -3)) writeFileSync(join(build, `${name}${extension}`), name);
     assert.throws(() => stageHeadless(repo, build, target, extension), /hs-ticket-source-jira/);
     assert.equal(existsSync(target), false);
     writeFileSync(join(build, `hs-ticket-source-jira${extension}`), 'hs-ticket-source-jira');
@@ -33,6 +34,10 @@ for (const extension of ['', '.exe']) {
     assert.throws(() => stageHeadless(repo, build, target, extension), /hs-ai-drive/);
     assert.equal(existsSync(target), false);
     writeFileSync(join(build, `hs-ai-drive${extension}`), 'hs-ai-drive');
+    // HS2-4JVJEV: and so is the packaged notifier plugin.
+    assert.throws(() => stageHeadless(repo, build, target, extension), /hs-notifier/);
+    assert.equal(existsSync(target), false);
+    writeFileSync(join(build, `hs-notifier${extension}`), 'hs-notifier');
 
     stageHeadless(repo, build, target, extension);
     renameSync(target, relocated);
@@ -56,5 +61,13 @@ for (const extension of ['', '.exe']) {
     );
     assert.equal(readFileSync(driveExecutable, 'utf8'), 'hs-ai-drive');
     if (process.platform !== 'win32') assert.equal(statSync(driveExecutable).mode & 0o111, 0o111);
+    const notifiers = join(relocated, 'share/hotsheet2/notifiers/notifiers');
+    const notifierExecutable = join(notifiers, 'bin', `hs-notifier${extension}`);
+    assert.equal(
+      readFileSync(join(notifiers, 'manifest.toml'), 'utf8'),
+      readFileSync(join(repo, 'crates/hotsheet-notify/bundled/notifiers/manifest.toml'), 'utf8'),
+    );
+    assert.equal(readFileSync(notifierExecutable, 'utf8'), 'hs-notifier');
+    if (process.platform !== 'win32') assert.equal(statSync(notifierExecutable).mode & 0o111, 0o111);
   });
 }
