@@ -897,7 +897,14 @@ records (`claim_gate::ClaimStandings`):
 - `{"kind": "lost", "worker", "holder", "detected_at"}` while a conflict for the ticket is pending:
   the local worker that lost it and the readable holder. A loss wins over a provisional record. It
   stops showing once the losing session has been told and the conflict is acknowledged; the holder's
-  claim then reads as theirs. With `holder_confirmed: false`, the holder is empty
+  claim then reads as theirs. Acknowledging touches no ticket file, so the server announces each
+  acknowledged loss as the ticket's `changed` event on the tickets channel, and an open list or
+  reader drops its Claim lost badge without a refresh (HS2-1C77H7). The server announces a loss it
+  acknowledges itself (a session push, a `PreToolUse` hook read, a turn-end read, or a CLI or MCP
+  read through `POST [/checkouts/{reference}]/claim-conflicts`) at once. A loss another process
+  acknowledged (a serverless `hotsheet-cli` or MCP read) is announced by the next sync pass, which
+  compares the store's pending records with the previous pass's; `hotsheet-cli` asks the running
+  host for that pass (`POST /sync/kick`) when it read a loss. With `holder_confirmed: false`, the holder is empty
   and the live local attempt has no confirmed projection; older records omit the flag.
 
 A store with no records (no Git directory, no bound backend, nothing recorded) carries no member.

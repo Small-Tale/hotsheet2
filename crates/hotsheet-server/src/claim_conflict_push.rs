@@ -14,7 +14,8 @@
 //! instead, and a transport receipt is a delivery only when the session was idle. The decisions
 //! live in [`crate::claim_notice_ledger`].
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use hotsheet_ai_drive::session_push::PushMessage;
@@ -27,6 +28,7 @@ use hotsheet_ticketing::claim_gate::{
 
 use crate::AppState;
 use crate::claim_notice_ledger::{ClaimNoticeLedger, Outcome, Plan};
+use crate::events::ChangeEvent;
 use crate::routes::{feedback_session, session_messages, terminals};
 
 /// How conflicts reach sessions. The server's reach is [`ServerReach`]; tests supply a fake.
@@ -51,6 +53,62 @@ pub trait SessionReach {
 pub struct ClaimNotices {
     ledger: Mutex<ClaimNoticeLedger>,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
+    /// HS2-1C77H7: each store's pending conflicts as the last sync pass saw them, so a pass
+    /// announces the ones another process (a serverless CLI or MCP read) acknowledged since.
+    seen: Mutex<HashMap<PathBuf, Vec<ClaimConflict>>>,
+}
+
+/// The key a store's seen conflicts are kept under: its canonical root.
+fn store_key(store: &FsStore) -> PathBuf {
+    hotsheet_sync::paths::canonicalize(store.root()).unwrap_or_else(|_| store.root().to_path_buf())
+}
+
+/// HS2-1C77H7: a ticket's claim standing is read from the machine-local conflict records,
+/// which no ticket write touches. Announce each acknowledged loss as the existing ticket
+/// `changed` event, so an open list or reader re-reads the standing and its Claim lost badge
+/// clears without a refresh. Each ticket is announced once.
+pub fn announce_acknowledged(state: &AppState, store: &FsStore, acknowledged: &[ClaimConflict]) {
+    if acknowledged.is_empty() {
+        return;
+    }
+    if let Some(seen) = state
+        .claim_notices
+        .seen
+        .lock_or_recover()
+        .get_mut(&store_key(store))
+    {
+        seen.retain(|conflict| !acknowledged.contains(conflict));
+    }
+    let store_id = crate::multistore::store_url_id(store);
+    let mut announced = Vec::new();
+    for conflict in acknowledged {
+        if announced.contains(&conflict.ticket) {
+            continue;
+        }
+        announced.push(conflict.ticket);
+        state.emit(ChangeEvent {
+            cursor: None,
+            store: store_id.clone(),
+            kind: "changed".into(),
+            id: conflict.ticket.to_string(),
+            slug: conflict.slug.clone(),
+            message: None,
+            activity: None,
+            assignment: None,
+            turn: None,
+            live: None,
+            milestone: None,
+        });
+    }
+}
+
+/// [`announce_acknowledged`] for notices a CLI, MCP or hook read returned.
+pub fn announce_notices(state: &AppState, store: &FsStore, notices: &[LostClaimNotice]) {
+    let conflicts: Vec<ClaimConflict> = notices
+        .iter()
+        .map(|notice| notice.conflict.clone())
+        .collect();
+    announce_acknowledged(state, store, &conflicts);
 }
 
 /// The words a losing session is told; the same text a CLI or MCP worker reads
@@ -69,13 +127,23 @@ pub fn deliver(
     ledger: &Mutex<ClaimNoticeLedger>,
     project: &Path,
 ) -> usize {
-    let pending = pending_conflicts(store);
+    deliver_conflicts(store, &pending_conflicts(store), reach, ledger, project).len()
+}
+
+/// [`deliver`] over `pending`, returning the conflicts it acknowledged.
+fn deliver_conflicts(
+    store: &FsStore,
+    pending: &[ClaimConflict],
+    reach: &dyn SessionReach,
+    ledger: &Mutex<ClaimNoticeLedger>,
+    project: &Path,
+) -> Vec<ClaimConflict> {
     if pending.is_empty() {
-        return 0;
+        return Vec::new();
     }
     let sessions = reach.sessions();
     let mut told = Vec::new();
-    for conflict in &pending {
+    for conflict in pending {
         let Some((terminal, _)) = sessions
             .iter()
             .find(|(_, worker)| *worker == conflict.worker)
@@ -117,7 +185,7 @@ pub fn deliver(
         }
     }
     acknowledge_conflict_records(store, &told);
-    told.len()
+    told
 }
 
 /// The server's reach: live terminals that report a push-capable AI session.
@@ -176,7 +244,20 @@ pub async fn after_pass(state: &AppState, project: &Path, store_root: &Path) -> 
     let Ok(store) = FsStore::open(store_root) else {
         return 0;
     };
-    if pending_conflicts(&store).is_empty() {
+    let pending = pending_conflicts(&store);
+    // HS2-1C77H7: a loss another process acknowledged since the last pass left no event.
+    let before = state
+        .claim_notices
+        .seen
+        .lock_or_recover()
+        .insert(store_key(&store), pending.clone())
+        .unwrap_or_default();
+    let gone: Vec<ClaimConflict> = before
+        .into_iter()
+        .filter(|conflict| !pending.contains(conflict))
+        .collect();
+    announce_acknowledged(state, &store, &gone);
+    if pending.is_empty() {
         return 0;
     }
     let Some(workers) = terminals::terminal_workers(state).await else {
@@ -187,7 +268,15 @@ pub async fn after_pass(state: &AppState, project: &Path, store_root: &Path) -> 
         project,
         workers,
     };
-    deliver(&store, &reach, &state.claim_notices.ledger, project)
+    let told = deliver_conflicts(
+        &store,
+        &pending,
+        &reach,
+        &state.claim_notices.ledger,
+        project,
+    );
+    announce_acknowledged(state, &store, &told);
+    told.len()
 }
 
 /// HS2-23G0Z8: the losses of terminal `terminal`'s worker, for its session's `PreToolUse` hook
@@ -224,10 +313,15 @@ pub async fn take_terminal_notices(
     else {
         return Vec::new();
     };
+    let announcer = state.clone();
     tokio::task::spawn_blocking(move || {
         stores
             .iter()
-            .flat_map(|store| take_worker_notices(store, &[worker.as_str()]))
+            .flat_map(|store| {
+                let notices = take_worker_notices(store, &[worker.as_str()]);
+                announce_notices(&announcer, store, &notices);
+                notices
+            })
             .collect()
     })
     .await
@@ -246,6 +340,7 @@ pub fn turn_ended(state: &AppState, terminal: &str) {
     for (root, conflict) in &end.acknowledge {
         if let Ok(store) = FsStore::open(root) {
             acknowledge_conflict_records(&store, std::slice::from_ref(conflict));
+            announce_acknowledged(state, &store, std::slice::from_ref(conflict));
         }
     }
     if end.rerun.is_empty() {
@@ -309,6 +404,12 @@ mod tests {
     fn store_with(conflicts: &[ClaimConflict]) -> (tempfile::TempDir, FsStore) {
         let dir = tempfile::tempdir().unwrap();
         let store = FsStore::init_git(dir.path().join("s.hs2"), &StoreMetadata::new("HS")).unwrap();
+        write_conflicts(&store, conflicts);
+        (dir, store)
+    }
+
+    /// Record `conflicts` in `store` the way `reconcile` records them, replacing any there.
+    fn write_conflicts(store: &FsStore, conflicts: &[ClaimConflict]) {
         let output = hotsheet_ticketing::git::command_in(store.root())
             .args(["rev-parse", "--git-path", "hotsheet-claim-conflicts.json"])
             .output()
@@ -320,7 +421,6 @@ mod tests {
             store.root().join(path)
         };
         std::fs::write(&path, serde_json::to_string(conflicts).unwrap()).unwrap();
-        (dir, store)
     }
 
     fn conflict(slug: &str, worker: &str, holder: &str) -> ClaimConflict {
@@ -874,5 +974,115 @@ mod tests {
             running.task.abort();
             assert!((&mut running.task).await.unwrap_err().is_cancelled());
         }
+    }
+
+    /// HS2-1C77H7: the ticket ids of the `changed` events waiting on `events`.
+    fn announced(
+        events: &mut tokio::sync::broadcast::Receiver<ChangeEvent>,
+        store: &FsStore,
+    ) -> Vec<(String, String)> {
+        let mut got = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if event.kind == "changed" {
+                assert_eq!(event.store, crate::multistore::store_url_id(store));
+                got.push((event.id, event.slug));
+            }
+        }
+        got
+    }
+
+    /// HS2-1C77H7: a loss a serverless CLI or MCP read acknowledged between passes is announced
+    /// as its ticket's change on the next pass, once; a pass that finds nothing gone is quiet,
+    /// and an emptied store that refills starts over.
+    #[tokio::test]
+    async fn hs2_1c77h7_a_pass_announces_a_loss_another_process_acknowledged() {
+        let fixture = ServerFixture::new(false);
+        let mut events = fixture.app.events.subscribe();
+        let pass = || after_pass(&fixture.app, &fixture.project, fixture.store.root());
+        // The first pass only learns what is pending; nobody is reachable, so nothing is told.
+        assert_eq!(pass().await, 0);
+        assert!(announced(&mut events, &fixture.store).is_empty());
+        // Another process reads the loss (as `hotsheet-cli` does before a command).
+        let taken =
+            hotsheet_ticketing::claim_gate::take_worker_conflicts(&fixture.store, &["claude-a"]);
+        assert_eq!(taken, vec![fixture.lost.clone()]);
+        assert_eq!(pass().await, 0);
+        assert_eq!(
+            announced(&mut events, &fixture.store),
+            vec![(fixture.lost.ticket.to_string(), fixture.lost.slug.clone())]
+        );
+        // Once.
+        assert_eq!(pass().await, 0);
+        assert!(announced(&mut events, &fixture.store).is_empty());
+        // Empty, then refill: a new loss is learned, then announced when read elsewhere.
+        let again = conflict("HS-2", "claude-a", "Build agent");
+        write_conflicts(&fixture.store, std::slice::from_ref(&again));
+        assert_eq!(pass().await, 0);
+        assert!(announced(&mut events, &fixture.store).is_empty());
+        hotsheet_ticketing::claim_gate::take_worker_conflicts(&fixture.store, &["claude-a"]);
+        assert_eq!(pass().await, 0);
+        assert_eq!(
+            announced(&mut events, &fixture.store),
+            vec![(again.ticket.to_string(), again.slug.clone())]
+        );
+    }
+
+    /// HS2-1C77H7: a loss a pass delivers to its session, and one a CLI or MCP worker reads
+    /// through `POST /claim-conflicts`, each announce their ticket's change at once, and the
+    /// next pass does not announce them again.
+    #[tokio::test]
+    async fn hs2_1c77h7_server_acknowledgements_announce_the_ticket_change() {
+        use axum::Json;
+        use axum::extract::State;
+
+        let lost = conflict("HS-1", "claude-a", "Build agent");
+        let other = conflict("HS-2", "claude-b", "Build agent");
+        let (dir, store) = store_with(&[lost.clone(), other.clone()]);
+        let app = AppState::new(FsStore::open(store.root()).unwrap(), "secret".into())
+            .unwrap()
+            .with_machine_home(dir.path().join("home"));
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let mut events = app.events.subscribe();
+        assert_eq!(after_pass(&app, &project, store.root()).await, 0);
+        assert!(announced(&mut events, &store).is_empty());
+
+        let read = || async {
+            let request =
+                serde_json::from_value(serde_json::json!({ "workers": ["claude-a"] })).unwrap();
+            crate::routes::claims::take_claim_conflicts(State(app.clone()), Json(request))
+                .await
+                .0
+                .claim_conflicts
+                .len()
+        };
+        assert_eq!(read().await, 1);
+        assert_eq!(
+            announced(&mut events, &store),
+            vec![(lost.ticket.to_string(), lost.slug.clone())]
+        );
+        // A read that returns nothing announces nothing.
+        assert_eq!(read().await, 0);
+        assert!(announced(&mut events, &store).is_empty());
+        // The pass sees only `other` still pending: the route's acknowledgement is not repeated.
+        assert_eq!(after_pass(&app, &project, store.root()).await, 0);
+        assert!(announced(&mut events, &store).is_empty());
+
+        // A delivery from the pass itself.
+        let ledger = Mutex::default();
+        let fake = Fake {
+            sessions: vec![("t-b".into(), "claude-b".into())],
+            pushed: RefCell::default(),
+            fail: false,
+        };
+        let told = deliver_conflicts(&store, &pending_conflicts(&store), &fake, &ledger, &project);
+        assert_eq!(told, vec![other.clone()]);
+        announce_acknowledged(&app, &store, &told);
+        assert_eq!(
+            announced(&mut events, &store),
+            vec![(other.ticket.to_string(), other.slug.clone())]
+        );
+        assert_eq!(after_pass(&app, &project, store.root()).await, 0);
+        assert!(announced(&mut events, &store).is_empty());
     }
 }

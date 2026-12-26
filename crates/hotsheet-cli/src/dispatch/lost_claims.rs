@@ -80,8 +80,15 @@ pub(crate) fn warn(cmd: &Cmd, path: &Path, actor: Option<&MutationActor>) {
         return;
     }
     let workers = named_workers(cmd, actor, std::env::var("HOTSHEET_WORKER_ID").ok());
-    for message in take_messages(path, &workers) {
+    let messages = take_messages(path, &workers);
+    for message in &messages {
         eprintln!("warning: {message}");
+    }
+    // HS2-1C77H7: reading a loss cleared its Claim lost standing. Ask the running host for a
+    // prompt pass, which announces the cleared standing to open clients; without a host, or
+    // when it refuses, its next regular pass does. The warning above already told the worker.
+    if !messages.is_empty() {
+        hotsheet_cli::sync_kick::request_host_sync(&hotsheet_plugins::hotsheet_home(), path);
     }
 }
 

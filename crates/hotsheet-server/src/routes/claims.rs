@@ -452,7 +452,7 @@ pub(crate) struct ClaimConflictsReq {
 /// HS2-0M383C: the named workers' lost claims, each told once.
 #[derive(Debug, Serialize)]
 pub(crate) struct ClaimConflictsAnswer {
-    claim_conflicts: Vec<claim_gate::LostClaimNotice>,
+    pub(crate) claim_conflicts: Vec<claim_gate::LostClaimNotice>,
     /// HS2-JZ7RG9: lost provider process claims, kept apart because they name a
     /// `(connection_id, native_id)` rather than a ticket of a local store.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -473,7 +473,12 @@ fn take_notices(
     Json(ClaimConflictsAnswer {
         claim_conflicts: stores
             .iter()
-            .flat_map(|store| claim_gate::take_worker_notices(store, &workers))
+            .flat_map(|store| {
+                let notices = claim_gate::take_worker_notices(store, &workers);
+                // HS2-1C77H7: the read cleared a Claim lost standing; open clients re-read it.
+                crate::claim_conflict_push::announce_notices(state, store, &notices);
+                notices
+            })
             .collect(),
         process_claim_conflicts: crate::provider_process_claims::take_notices(state, &workers),
     })

@@ -110,6 +110,34 @@ test('shows provisional and lost claims distinctly from an exclusive claim (HS2-
     // Released, the provisional claim's marker goes away with the claim.
     await app.server.request(`/tickets/${provisional.id}/release`, 'POST', { worker: 'synthetic-worker-a' });
     await expect(standing(provisional.slug)).toHaveCount(0);
+
+    // HS2-1C77H7: another client reads the loss (an MCP worker through the server), which acknowledges
+    // it. Only the machine-local record changes; the server announces the ticket's change, so the open
+    // list and reader drop Claim lost without a reload.
+    await row(lost.slug).click();
+    await expect(notice).toHaveAttribute('data-claim-standing', 'lost');
+    await page.evaluate(() => {
+      (window as unknown as { hs21c77h7?: boolean }).hs21c77h7 = true;
+    });
+    const told = await app.server.request<{ claim_conflicts: { slug: string }[] }>('/claim-conflicts', 'POST', {
+      workers: ['synthetic-worker-a'],
+    });
+    expect(told.claim_conflicts.map((notice) => notice.slug)).toEqual([lost.slug]);
+    await expect(standing(lost.slug)).toHaveCount(0);
+    await expect(notice).not.toHaveAttribute('data-claim-standing');
+    await expect(notice).toContainText('is working on this.');
+    expect(await page.evaluate(() => (window as unknown as { hs21c77h7?: boolean }).hs21c77h7)).toBe(true);
+    for (const [label, width] of [
+      ['1440', 1440],
+      ['1100', 1100],
+      ['390', 390],
+      ['1440-after-390', 1440],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(row(lost.slug)).toBeVisible();
+      await settle();
+      await page.screenshot({ path: `target/visual-captures/hs2-1c77h7-acknowledged-${label}.png` });
+    }
   } finally {
     await app.stop();
   }
