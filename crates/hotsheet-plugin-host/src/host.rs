@@ -728,6 +728,33 @@ impl PluginHost {
         )
     }
 
+    /// HS2-DRMG92: [`Self::stream`] whose request carries `secrets`, redacted from the
+    /// receiving process's log before the request is sent, as [`Self::call_with_secrets`].
+    pub fn stream_with_secrets<Req, Item, Resp>(
+        self: &Arc<Self>,
+        id: &str,
+        method: &str,
+        request: &Req,
+        secrets: &[&str],
+        deadline: Option<Duration>,
+    ) -> Result<CallStream<Item, Resp>, PluginError>
+    where
+        Req: prost::Message + Serialize,
+        Item: prost::Message + Default + DeserializeOwned,
+        Resp: prost::Message + Default + DeserializeOwned,
+    {
+        let (conn, call_id, rx) =
+            self.send(id, method, request, secrets, deadline.unwrap_or_default())?;
+        Ok(new_stream(
+            conn,
+            call_id,
+            rx,
+            deadline,
+            Payload::decode,
+            Payload::decode,
+        ))
+    }
+
     fn stream_with_decoders<Req, Item, Resp>(
         self: &Arc<Self>,
         id: &str,
@@ -1181,6 +1208,28 @@ pub(crate) fn new_stream<Item, Resp>(
 
 type Decoder<T> = fn(&Payload) -> Result<T, PluginError>;
 
+/// Cancels one streaming call from any thread (HS2-DRMG92). Cancelling a call that already
+/// ended does nothing.
+#[derive(Clone)]
+pub struct CallCanceller {
+    conn: Arc<Connection>,
+    id: u64,
+}
+
+impl CallCanceller {
+    pub fn cancel(&self) {
+        self.conn.cancel(self.id);
+    }
+}
+
+impl std::fmt::Debug for CallCanceller {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CallCanceller")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The items of a streaming call, then its final response through
 /// [`CallStream::finish`]. Dropping it early cancels the call.
 pub struct CallStream<Item, Resp> {
@@ -1198,6 +1247,16 @@ where
     Item: prost::Message + Default + DeserializeOwned,
     Resp: prost::Message + Default + DeserializeOwned,
 {
+    /// HS2-DRMG92: a handle that cancels this call from another thread, as dropping the
+    /// stream does: the plugin is sent `$/cancel` and a parked [`Iterator::next`] returns
+    /// `unavailable` at once. A claim wait's `WaitCancel` uses it.
+    pub fn canceller(&self) -> CallCanceller {
+        CallCanceller {
+            conn: Arc::clone(&self.conn),
+            id: self.id,
+        }
+    }
+
     /// Drains any remaining items and returns the final response.
     pub fn finish(mut self) -> Result<Resp, PluginError> {
         while self.next().is_some() {}

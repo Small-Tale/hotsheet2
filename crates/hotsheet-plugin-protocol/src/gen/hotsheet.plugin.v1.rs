@@ -2430,3 +2430,259 @@ pub mod notifier_methods {
         super::NotifierDeliverReply,
     > = UnaryMethod::new("notifier.Deliver");
 }
+/// Which configuration a request is for. Sent with every request; the plugin must not
+/// persist `settings`, and the host redacts their secret values from the plugin's log.
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct ClaimBackendContext {
+    /// The backend plugin's id.
+    #[prost(string, tag = "1")]
+    pub backend: ::prost::alloc::string::String,
+    /// The backend configuration's id.
+    #[prost(string, tag = "2")]
+    pub configuration_id: ::prost::alloc::string::String,
+    /// The configuration's settings with defaults applied and secrets resolved.
+    #[prost(map = "string, string", tag = "3")]
+    pub settings: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+    /// Set only for the first-party bridge (`hs-claim-backend`), which serves a v1 one-shot
+    /// claim-backend directory (docs/36 §36.16): the approved command it runs per operation.
+    /// Every other plugin ignores it.
+    #[prost(message, optional, tag = "4")]
+    pub legacy: ::core::option::Option<ClaimBackendLegacyCommand>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendLegacyCommand {
+    /// The resolved program: an absolute path inside the approved directory, or a name the
+    /// v1 manifest leaves to `PATH`.
+    #[prost(string, tag = "1")]
+    pub program: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "2")]
+    pub args: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The v1 manifest's per-operation timeout; a `Wait` adds its own `timeout_ms`.
+    #[prost(uint64, tag = "3")]
+    pub timeout_ms: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendAcquireRequest {
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<ClaimBackendContext>,
+    /// `<namespace>/<resource>`.
+    #[prost(string, tag = "2")]
+    pub target: ::prost::alloc::string::String,
+    /// Minted by the host; the grant must carry exactly this id.
+    #[prost(string, tag = "3")]
+    pub claim_id: ::prost::alloc::string::String,
+    /// Lowercase hex SHA-256 of the renewal token.
+    #[prost(string, tag = "4")]
+    pub token_digest: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "5")]
+    pub duration_ms: u64,
+    /// Codec-prefixed values (`plain:`, `hmac-sha256:`, `enc:v1:`), stored opaquely.
+    #[prost(map = "string, string", tag = "6")]
+    pub metadata: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendRenewRequest {
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<ClaimBackendContext>,
+    #[prost(string, tag = "2")]
+    pub target: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub claim_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub token_digest: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "5")]
+    pub duration_ms: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendReleaseRequest {
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<ClaimBackendContext>,
+    #[prost(string, tag = "2")]
+    pub target: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub claim_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub token_digest: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendGetRequest {
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<ClaimBackendContext>,
+    #[prost(string, tag = "2")]
+    pub target: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendListRequest {
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<ClaimBackendContext>,
+    #[prost(string, tag = "2")]
+    pub namespace: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendNamespacesRequest {
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<ClaimBackendContext>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendWaitRequest {
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<ClaimBackendContext>,
+    #[prost(string, tag = "2")]
+    pub target: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "3")]
+    pub timeout_ms: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendVerifyFencingRequest {
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<ClaimBackendContext>,
+    #[prost(string, tag = "2")]
+    pub target: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "3")]
+    pub fencing_token: u64,
+}
+/// A claim as the backend's clock reports it. Never carries a token or its digest.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendClaim {
+    #[prost(string, tag = "1")]
+    pub claim_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub fencing_token: u64,
+    #[prost(uint64, tag = "3")]
+    pub acquired_at_ms: u64,
+    #[prost(uint64, tag = "4")]
+    pub expires_at_ms: u64,
+    #[prost(map = "string, string", tag = "5")]
+    pub metadata: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+}
+/// An answered refusal. `code` is one of `held_by` (with `holder`), `expired`,
+/// `not_holder`, `token_invalid`, `backend_unreachable`, `unsupported`, `invalid` or
+/// `capacity`; any other code is a storage error.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendFailure {
+    #[prost(string, tag = "1")]
+    pub code: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub message: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub holder: ::core::option::Option<ClaimBackendClaim>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendClaimReply {
+    /// The granted, renewed or ended claim; for `Get`, the live claim, absent when free.
+    #[prost(message, optional, tag = "1")]
+    pub claim: ::core::option::Option<ClaimBackendClaim>,
+    #[prost(message, optional, tag = "2")]
+    pub failure: ::core::option::Option<ClaimBackendFailure>,
+    /// The plugin answered with a claim the bridge could not read. The host refuses it, and
+    /// an acquire's grant is withdrawn (with `reported_claim_id` too, when it differs).
+    #[prost(bool, tag = "3")]
+    pub malformed: bool,
+    #[prost(string, optional, tag = "4")]
+    pub reported_claim_id: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendListed {
+    #[prost(string, tag = "1")]
+    pub resource: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub claim: ::core::option::Option<ClaimBackendClaim>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendListReply {
+    #[prost(message, repeated, tag = "1")]
+    pub claims: ::prost::alloc::vec::Vec<ClaimBackendListed>,
+    #[prost(message, optional, tag = "2")]
+    pub failure: ::core::option::Option<ClaimBackendFailure>,
+    #[prost(bool, tag = "3")]
+    pub malformed: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendNamespacesReply {
+    #[prost(string, repeated, tag = "1")]
+    pub namespaces: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "2")]
+    pub failure: ::core::option::Option<ClaimBackendFailure>,
+    #[prost(bool, tag = "3")]
+    pub malformed: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendWaitItem {
+    #[prost(oneof = "claim_backend_wait_item::Event", tags = "1, 2")]
+    pub event: ::core::option::Option<claim_backend_wait_item::Event>,
+}
+/// Nested message and enum types in `ClaimBackendWaitItem`.
+pub mod claim_backend_wait_item {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Event {
+        /// The plugin's push signal is registered; nothing is lost from here on.
+        #[prost(message, tag = "1")]
+        Parked(super::Empty),
+        #[prost(message, tag = "2")]
+        Outcome(super::ClaimBackendWaitOutcome),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendWaitOutcome {
+    /// The resource is free.
+    #[prost(bool, tag = "1")]
+    pub free: bool,
+    /// Still held when the wait ended.
+    #[prost(message, optional, tag = "2")]
+    pub holder: ::core::option::Option<ClaimBackendClaim>,
+    #[prost(message, optional, tag = "3")]
+    pub failure: ::core::option::Option<ClaimBackendFailure>,
+    #[prost(bool, tag = "4")]
+    pub malformed: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendVerifyFencingReply {
+    #[prost(message, optional, tag = "1")]
+    pub failure: ::core::option::Option<ClaimBackendFailure>,
+}
+pub mod claim_backend_methods {
+    use crate::ticket_source::StreamMethod;
+    use crate::ticket_source::UnaryMethod;
+    pub const ACQUIRE: UnaryMethod<
+        super::ClaimBackendAcquireRequest,
+        super::ClaimBackendClaimReply,
+    > = UnaryMethod::new("claim_backend.Acquire");
+    pub const RENEW: UnaryMethod<
+        super::ClaimBackendRenewRequest,
+        super::ClaimBackendClaimReply,
+    > = UnaryMethod::new("claim_backend.Renew");
+    pub const RELEASE: UnaryMethod<
+        super::ClaimBackendReleaseRequest,
+        super::ClaimBackendClaimReply,
+    > = UnaryMethod::new("claim_backend.Release");
+    pub const GET: UnaryMethod<
+        super::ClaimBackendGetRequest,
+        super::ClaimBackendClaimReply,
+    > = UnaryMethod::new("claim_backend.Get");
+    pub const LIST: UnaryMethod<
+        super::ClaimBackendListRequest,
+        super::ClaimBackendListReply,
+    > = UnaryMethod::new("claim_backend.List");
+    pub const NAMESPACES: UnaryMethod<
+        super::ClaimBackendNamespacesRequest,
+        super::ClaimBackendNamespacesReply,
+    > = UnaryMethod::new("claim_backend.Namespaces");
+    pub const WAIT: StreamMethod<
+        super::ClaimBackendWaitRequest,
+        super::ClaimBackendWaitItem,
+    > = StreamMethod::new("claim_backend.Wait");
+    pub const VERIFY_FENCING: UnaryMethod<
+        super::ClaimBackendVerifyFencingRequest,
+        super::ClaimBackendVerifyFencingReply,
+    > = UnaryMethod::new("claim_backend.VerifyFencing");
+}

@@ -1086,6 +1086,14 @@ before the failure is reported (HS2-Q9HWQC, §36.5).
   `verify_fencing` stay fail closed. Provider connections (HS2-3SJ8JX, §36.18) and Git ticket
   stores (HS2-VPZGJK, §36.19) claim tickets through an external backend.
 
+**Through the shared plugin protocol (HS2-DRMG92).** The same operations can travel as
+`claim_backend` calls ([38](38-plugin-protocol.md) §38.10.1) to the first-party bridge
+`hs-claim-backend` under the shared plugin supervisor. The bridge runs this directory's
+approved command once per operation, with the same envelope. Every Hot Sheet rule above
+stays in the host: approval, tokens, validation, withdrawal and the provisional fallback.
+A bridge that stops mid-operation is an operation with no answer. Nothing selects this
+path yet. The packaged route and the v1 deprecation are HS2-EPAEFN.
+
 `hotsheet-cli resource backend add <id> --kind external --setting plugin=<id> [--setting
 key=value]` configures one; `resource plugin list` shows each plugin's capabilities, settings
 and approval state; `resource plugin trust <id>` approves the current content; `resource

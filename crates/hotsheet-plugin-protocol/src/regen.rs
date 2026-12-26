@@ -15,6 +15,7 @@ pub const PROTO_FILES: &[&str] = &[
     "proto/hotsheet/plugin/v1/host.proto",
     "proto/hotsheet/plugin/v1/ai_drive.proto",
     "proto/hotsheet/plugin/v1/notifier.proto",
+    "proto/hotsheet/plugin/v1/claim_backend.proto",
 ];
 
 /// The generated files `generate` writes into `out_dir`.
@@ -46,6 +47,8 @@ pub fn generate(crate_dir: &Path, out_dir: &Path) -> io::Result<()> {
             // carries ticket titles and bodies.
             ".hotsheet.plugin.v1.NotifierDeliverRequest",
             ".hotsheet.plugin.v1.NotifierMessage",
+            // HS2-DRMG92: every claim-backend request carries resolved credentials.
+            ".hotsheet.plugin.v1.ClaimBackendContext",
         ])
         .out_dir(out_dir)
         .service_generator(Box::new(StdioMethods))
@@ -157,6 +160,7 @@ impl prost_build::ServiceGenerator for StdioMethods {
             "Host" => ("host_methods", "host"),
             "AiDrive" => ("ai_drive_methods", "ai_drive"),
             "Notifier" => ("notifier_methods", "notifier"),
+            "ClaimBackend" => ("claim_backend_methods", "claim_backend"),
             _ => return,
         };
         writeln!(buf, "pub mod {module} {{").expect("writing to a String cannot fail");

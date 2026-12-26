@@ -95,6 +95,7 @@ required = true
   - `ticket_source.proto`;
   - `ai_drive.proto`;
   - `notifier.proto`;
+  - `claim_backend.proto`: the `claim_backend` capability (§38.10.1);
   - `host.proto`: calls a plugin makes into the host.
 - **Methods.** Each capability is a protobuf `service`, and each RPC is a method named
   `<capability>.<Method>`, for example `ticket_source.Get`. Streaming responses are
@@ -679,6 +680,69 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
   until a remote-change capability exists (§38.2, HS2-XRF6N7).
 - **Remaining.** Third-party packages and the legacy deprecation are HS2-V9TA0W.
 
+## 38.10.1 Capability: `claim_backend`
+
+A claim backend plugin is a resource-claim backend ([36](36-resource-claims.md) §36.16).
+The plugin owns atomic acquire, the fencing counter and the backend clock. The host keeps
+everything a plugin must never see, and every rule:
+
+- it mints the renewal token and sends only its SHA-256 digest;
+- it holds the metadata key;
+- it validates every claim it is sent;
+- it withdraws an unanswered or refused grant (HS2-Q9HWQC);
+- it runs the provisional offline fallback (HS2-NYXQ3Y);
+- it re-checks the plugin's approval before each call.
+
+- **Methods (HS2-DRMG92).** `claim_backend.proto` defines eight:
+  - `Acquire`, `Renew` and `Release` reply with a claim;
+  - `Get` replies with the live claim, or none;
+  - `List` covers one namespace;
+  - `Namespaces` lists every namespace the backend keeps state for;
+  - `VerifyFencing`;
+  - `Wait`, a server-streaming call. It may stream `parked` once the plugin's push signal
+    is registered, and it ends with exactly one `outcome` (`free`, or the `holder`). The
+    host ends an abandoned wait with `$/cancel`, and the plugin stops waiting.
+
+  Every request carries a `ClaimBackendContext`:
+  - the backend id and the configuration id;
+  - the resolved settings, secrets included. The host sends them with
+    `call_with_secrets` or `stream_with_secrets`, so the secret values are redacted from
+    the plugin's log, and the context's debug output names only setting keys.
+
+- **Refusals are replies.** A refused operation is a reply with `failure{code, message,
+holder?}`, using the §36.16 codes. A protocol error is never a refusal, because it means
+  no answer was read: a crash, a deadline or a broken stream. The host then treats the
+  operation as possibly applied, as it does for a one-shot run with no result line.
+- **Built (stage 1).** The first-party `hs-claim-backend` executable (`hotsheet-resource-claims`)
+  serves v1 `claim-backends/<id>/` directories over this capability. It is a bridge: each
+  request's `legacy` field names the approved v1 command, and the bridge runs it once with
+  the same one-shot exchange code the host runs in process. The v1 plugin therefore reads
+  the identical envelope.
+  - **Host side.** `external::supervised_backend_with` builds the same `ExternalBackend`
+    over a `PluginHost` exchange instead of the in-process runner. Only the transport
+    differs; every host rule above is shared.
+  - **Conformance.** `crates/hotsheet-resource-claims/tests/external_plugin/plugin_route.rs`
+    runs the bridge under the real supervisor over JSON-RPC and protobuf. It checks:
+    - the §36.16 conformance suite;
+    - byte-equal v1 envelopes and equal answers against the in-process path;
+    - one blocking `wait` invocation woken by a release;
+    - a cancelled wait stopping the v1 process through `$/cancel`;
+    - refused and unanswered grants withdrawn;
+    - a v1 timeout reported by the bridge;
+    - a killed bridge failing closed, then respawning, with earlier claims still renewing;
+    - an edited v1 directory refused without running;
+    - secrets only on the v1 plugin's stdin;
+    - provisional promotion.
+  - **Nothing routes through it yet**, so users see no change. A v1 plugin under the bridge
+    sees the §38.6 environment allowlist rather than the host's whole environment. That
+    is settled before routing.
+- **Remaining.**
+  - Packaged route with native fallback, `plugin verify`, the v1 deprecation warning, and
+    ending v1 run trees when the bridge dies on Unix: HS2-EPAEFN.
+  - Third-party `claim_backend` packages that are the backend themselves (`Describe`):
+    HS2-SC7B2V.
+  - Deleting the in-host runner and adding a boundary policy: HS2-4B8S1X.
+
 ## 38.11 Conformance and SDK
 
 - **Conformance suite.**
@@ -837,5 +901,6 @@ carry no tool- or provider-specific code.
 - Follow-ups filed by HS2-XE0ZVB:
   - code signing for third-party plugins (HS2-A14SKY);
   - OS sandboxing of plugin processes (HS2-SA5KGZ);
-  - moving claim backends onto this protocol (HS2-DRMG92);
+  - moving claim backends onto this protocol (HS2-DRMG92; staged as HS2-EPAEFN route,
+    HS2-SC7B2V third-party packages and HS2-4B8S1X host boundary, §38.10.1);
   - project-scoped plugin directories, `.hotsheet2/plugins/` (HS2-4V38T2).

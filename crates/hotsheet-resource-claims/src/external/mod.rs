@@ -4,22 +4,35 @@
 //! backend: it owns atomic acquire, the fencing counter and the backend clock. Hot Sheet
 //! owns everything a plugin must never see: renewal tokens (only a digest crosses),
 //! metadata keys, and the approval of the plugin's code.
+//!
+//! HS2-DRMG92: the same operations can also travel through the shared plugin protocol
+//! (`docs/38` §38.10.1): [`supervised_backend_with`] sends them as `claim_backend` calls to
+//! the first-party bridge `hs-claim-backend` ([`LegacyBridge`]), which runs the directory's
+//! command for the host. Nothing selects that path yet.
 
 pub mod approval;
 mod backend;
+mod bridge;
+mod exchange;
 pub mod manifest;
 pub mod runner;
+mod supervised;
+#[cfg(test)]
+mod transport_tests;
 
 pub use approval::{
     Approval, ApprovalState, PLUGIN_ROOT_DIR, approve, approve_if_new, plugin_root, require,
     state as approval_state,
 };
 pub use backend::{
-    ExternalBackend, PROTOCOL_VERSION, SharedSecrets, backend_for, backend_with, check_settings,
-    load_plugin, resolve_settings, secret_account,
+    ExternalBackend, SharedSecrets, backend_for, backend_with, check_settings, load_plugin,
+    resolve_settings, secret_account, supervised_backend_with,
 };
+pub use bridge::LegacyBridge;
+pub use exchange::PROTOCOL_VERSION;
 pub use manifest::{
     MANIFEST_FILE, ManifestError, ManifestWait, PluginManifest, RESERVED_IDS, SettingSpec,
     SettingType, load_all, valid_plugin_id,
 };
 pub use runner::{CommandRunner, LiveRunner, ProcessOutput, RunError};
+pub use supervised::BRIDGE_GRACE;

@@ -17,6 +17,7 @@ pub mod v1 {
 }
 
 pub mod ai_drive;
+pub mod claim_backend;
 pub mod diagnostics;
 mod error;
 pub mod handshake;

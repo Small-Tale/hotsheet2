@@ -95,7 +95,14 @@ fn installed_package_root(executable: &Path, tree: &str) -> Option<PathBuf> {
 }
 
 /// Capabilities a code-bearing plugin may declare.
-pub const KNOWN_CAPABILITIES: &[&str] = &["ticket_source", "ai_drive", "notifier", "diagnostics"];
+pub const KNOWN_CAPABILITIES: &[&str] = &[
+    "ticket_source",
+    "ai_drive",
+    "notifier",
+    // HS2-DRMG92: the first-party claim-backend bridge (docs/38 §38.10.1).
+    "claim_backend",
+    "diagnostics",
+];
 
 /// A parsed, validated code-bearing manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]

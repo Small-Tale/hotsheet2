@@ -1,19 +1,21 @@
 //! The backend an external plugin serves.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use hotsheet_ticketing::claim_backends::BackendConfiguration;
 use hotsheet_ticketing::secrets::SecretStore;
 
 use super::approval::{self, plugin_root};
+use super::exchange::{
+    Context, Exchange, NoAnswer, OneShot, Operation, WireClaim, WireError, WireListed, clean,
+};
 use super::manifest::{ManifestWait, PluginManifest, SettingType, valid_plugin_id};
-use super::runner::{CommandRunner, LiveRunner, RunError, tail};
+use super::runner::{CommandRunner, LiveRunner};
+use super::supervised::Supervised;
 use crate::backend::ClaimBackend;
 use crate::cancel::WaitCancel;
 use crate::codec::{KeyProvider, MetadataCodecs};
@@ -27,45 +29,7 @@ use crate::model::{
 };
 use crate::token::{self, parse_renewal_token, sha256_hex};
 
-/// The envelope protocol version Hot Sheet writes.
-pub const PROTOCOL_VERSION: u32 = 1;
-const MAX_ERROR_MESSAGE: usize = 500;
 const MAX_CLAIM_ID_LEN: usize = 64;
-
-#[derive(Debug, Deserialize)]
-struct Reply {
-    ok: bool,
-    #[serde(default)]
-    result: Value,
-    #[serde(default)]
-    error: Option<WireError>,
-}
-
-#[derive(Debug, Deserialize)]
-struct WireError {
-    code: String,
-    #[serde(default)]
-    message: String,
-    #[serde(default)]
-    holder: Option<WireClaim>,
-}
-
-#[derive(Debug, Deserialize)]
-struct WireClaim {
-    claim_id: String,
-    fencing_token: u64,
-    acquired_at_ms: u64,
-    expires_at_ms: u64,
-    #[serde(default)]
-    metadata: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct WireListed {
-    resource: String,
-    #[serde(flatten)]
-    claim: WireClaim,
-}
 
 /// The OS credential-store account of one secret setting of one configuration.
 pub fn secret_account(configuration: &str, key: &str) -> String {
@@ -231,6 +195,49 @@ pub fn backend_with(
     configuration: &BackendConfiguration,
     secrets: SharedSecrets,
 ) -> Result<Arc<dyn ClaimBackend>, ClaimError> {
+    build(home, configuration, secrets, |manifest, _| {
+        Arc::new(OneShot {
+            runner: Arc::new(LiveRunner),
+            program: manifest.program.clone(),
+            args: manifest.args.clone(),
+        })
+    })
+}
+
+/// HS2-DRMG92: [`backend_with`] whose operations travel through the plugin protocol to
+/// `package`, a `claim_backend` plugin registered on `host` (the first-party bridge
+/// `hs-claim-backend`), which runs the configuration's approved v1 command. Hot Sheet's
+/// own rules apply exactly as on the in-process path; only the transport differs.
+pub fn supervised_backend_with(
+    home: &Path,
+    configuration: &BackendConfiguration,
+    secrets: SharedSecrets,
+    host: Arc<hotsheet_plugin_host::PluginHost>,
+    package: &str,
+) -> Result<Arc<dyn ClaimBackend>, ClaimError> {
+    build(home, configuration, secrets, |manifest, settings| {
+        let secret_values = manifest
+            .settings
+            .iter()
+            .filter(|spec| spec.kind == SettingType::Secret)
+            .filter_map(|spec| settings.get(&spec.key).and_then(Value::as_str))
+            .map(str::to_owned)
+            .collect();
+        Arc::new(Supervised {
+            host,
+            package: package.to_owned(),
+            legacy: Some((manifest.program.clone(), manifest.args.clone())),
+            secrets: secret_values,
+        })
+    })
+}
+
+fn build(
+    home: &Path,
+    configuration: &BackendConfiguration,
+    secrets: SharedSecrets,
+    exchange: impl FnOnce(&PluginManifest, &Value) -> Arc<dyn Exchange>,
+) -> Result<Arc<dyn ClaimBackend>, ClaimError> {
     let manifest = load_plugin(home, configuration)?;
     approval::require(home, &manifest.id, &manifest.dir)?;
     let settings = resolve_settings(&manifest, configuration, &secrets)?;
@@ -241,16 +248,10 @@ pub fn backend_with(
         )?)),
         None => None,
     };
+    let exchange = exchange(&manifest, &settings);
     Ok(Arc::new(
-        ExternalBackend::new(
-            home,
-            manifest,
-            &configuration.id,
-            settings,
-            keys,
-            Arc::new(LiveRunner),
-        )
-        .with_offline(configuration.offline),
+        ExternalBackend::with_exchange(home, manifest, &configuration.id, settings, keys, exchange)
+            .with_offline(configuration.offline),
     ))
 }
 
@@ -261,7 +262,9 @@ pub struct ExternalBackend {
     /// Resolved settings, secrets included. Written to the plugin's stdin and nowhere else.
     settings: Value,
     keys: Option<Arc<dyn KeyProvider>>,
-    runner: Arc<dyn CommandRunner>,
+    /// HS2-DRMG92: how an operation reaches the plugin: the v1 one-shot run in this
+    /// process, or the plugin protocol through the shared supervisor.
+    exchange: Arc<dyn Exchange>,
     /// HS2-NYXQ3Y: the advisory fallback of a `provisional` configuration; `None` fails
     /// closed (the default).
     fallback: Option<LocalBackend>,
@@ -277,11 +280,6 @@ impl std::fmt::Debug for ExternalBackend {
     }
 }
 
-fn clean(message: &str) -> String {
-    let text: String = message.chars().filter(|c| !c.is_control()).collect();
-    text.chars().take(MAX_ERROR_MESSAGE).collect()
-}
-
 impl ExternalBackend {
     pub fn new(
         home: &Path,
@@ -291,13 +289,32 @@ impl ExternalBackend {
         keys: Option<Arc<dyn KeyProvider>>,
         runner: Arc<dyn CommandRunner>,
     ) -> Self {
+        let exchange = Arc::new(OneShot {
+            runner,
+            program: manifest.program.clone(),
+            args: manifest.args.clone(),
+        });
+        Self::with_exchange(home, manifest, configuration, settings, keys, exchange)
+    }
+
+    /// HS2-DRMG92: a backend whose operations travel by `exchange`. Everything else (the
+    /// approval re-check, tokens, validation, withdrawal, the provisional fallback) is the
+    /// same for every exchange.
+    fn with_exchange(
+        home: &Path,
+        manifest: PluginManifest,
+        configuration: &str,
+        settings: Value,
+        keys: Option<Arc<dyn KeyProvider>>,
+        exchange: Arc<dyn Exchange>,
+    ) -> Self {
         Self {
             home: home.to_path_buf(),
             manifest,
             configuration: configuration.to_owned(),
             settings,
             keys,
-            runner,
+            exchange,
             fallback: None,
         }
     }
@@ -361,57 +378,24 @@ impl ExternalBackend {
         if let Err(error) = approval::require(&self.home, &self.manifest.id, &self.manifest.dir) {
             return Ok(Err(error));
         }
-        let input = json!({
-            "protocol": PROTOCOL_VERSION,
-            "backend": self.manifest.id,
-            "configuration": { "id": self.configuration },
-            "op": op,
-            "settings": self.settings,
-            "request": request,
-        })
-        .to_string();
-        let (program, args) = (&self.manifest.program, &self.manifest.args);
-        let output = match cancel {
-            None => self.runner.run(program, args, input.as_bytes(), timeout),
-            Some(cancel) => {
-                self.runner
-                    .run_cancellable(program, args, input.as_bytes(), timeout, cancel)
-            }
-        }
-        .map_err(|e| match e {
-            RunError::Cancelled { .. } => ClaimError::Interrupted,
-            e => ClaimError::BackendUnreachable(format!("plugin '{}': {e}", self.manifest.id)),
-        })?;
-        if output.left_running {
-            // HS2-BR14FM: the plugin's answer is still used; its leftovers were ended.
-            // Identifiers only: no settings, request or output.
-            tracing::warn!(
-                plugin = %self.manifest.id,
-                configuration = %self.configuration,
-                op,
-                "claim plugin exited but left a process running that held its output; \
-                 that process was stopped"
-            );
-        }
-        let reply: Option<Reply> = String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .rev()
-            .find_map(|line| serde_json::from_str(line.trim()).ok());
-        let Some(reply) = reply else {
-            return Err(ClaimError::BackendUnreachable(format!(
-                "plugin '{}' exited with {} without a result: {}",
-                self.manifest.id,
-                output.code.map_or("a signal".into(), |c| c.to_string()),
-                clean(&tail(&output.stderr, 300))
-            )));
+        let context = Context {
+            backend: &self.manifest.id,
+            configuration: &self.configuration,
+            settings: &self.settings,
         };
-        if reply.ok && !output.success {
-            return Err(ClaimError::BackendUnreachable(format!(
-                "plugin '{}' reported success but exited with {}",
-                self.manifest.id,
-                output.code.map_or("a signal".into(), |c| c.to_string())
-            )));
-        }
+        let operation = Operation {
+            op,
+            request,
+            timeout,
+            cancel,
+        };
+        let reply =
+            self.exchange
+                .exchange(&context, operation)
+                .map_err(|missing| match missing {
+                    NoAnswer::Interrupted => ClaimError::Interrupted,
+                    NoAnswer::Unreachable(message) => ClaimError::BackendUnreachable(message),
+                })?;
         if reply.ok {
             return Ok(Ok(reply.result));
         }

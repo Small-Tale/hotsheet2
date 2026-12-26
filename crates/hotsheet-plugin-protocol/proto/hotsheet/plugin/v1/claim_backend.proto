@@ -1,0 +1,181 @@
+// The `claim_backend` capability (docs/38 §38.10.1, docs/36 §36.16, HS2-DRMG92): a plugin
+// that is a resource-claim backend. The plugin owns atomic acquire (compare-and-swap), the
+// fencing counter and the backend clock. The host owns what a plugin must never see: the
+// renewal token (only its SHA-256 digest crosses), the metadata key, token minting, the
+// validation of every claim it is sent, and the approval of the plugin's code.
+//
+// A refused operation is a reply with `failure`, never a protocol error. A protocol error
+// (a crash, a deadline, a broken stream) means no answer was read, so the host treats the
+// operation as possibly applied: an acquire is withdrawn with a release of its own claim id
+// and token digest (docs/36 §36.5, HS2-Q9HWQC).
+syntax = "proto3";
+
+package hotsheet.plugin.v1;
+
+import "hotsheet/plugin/v1/envelope.proto";
+
+service ClaimBackend {
+  // Takes `target` now for `claim_id`, storing `token_digest` with the grant.
+  rpc Acquire(ClaimBackendAcquireRequest) returns (ClaimBackendClaimReply);
+  // Extends the claim `claim_id` holds when `token_digest` matches.
+  rpc Renew(ClaimBackendRenewRequest) returns (ClaimBackendClaimReply);
+  // Ends the claim `claim_id` holds when `token_digest` matches; replies with it.
+  rpc Release(ClaimBackendReleaseRequest) returns (ClaimBackendClaimReply);
+  // The live claim on `target`, or none.
+  rpc Get(ClaimBackendGetRequest) returns (ClaimBackendClaimReply);
+  // Every live claim in one namespace.
+  rpc List(ClaimBackendListRequest) returns (ClaimBackendListReply);
+  // Every namespace the backend keeps state for.
+  rpc Namespaces(ClaimBackendNamespacesRequest) returns (ClaimBackendNamespacesReply);
+  // Parks on the backend's own push signal until `target` is free or `timeout_ms` passes.
+  // The plugin may stream `parked` once its signal is registered; the stream ends with
+  // exactly one `outcome` item. The host ends an abandoned wait with `$/cancel`, and the
+  // plugin must stop waiting then. A wait only reads.
+  rpc Wait(ClaimBackendWaitRequest) returns (stream ClaimBackendWaitItem);
+  // `Ok` (no failure) only while `fencing_token` is the live claim's.
+  rpc VerifyFencing(ClaimBackendVerifyFencingRequest) returns (ClaimBackendVerifyFencingReply);
+}
+
+// Which configuration a request is for. Sent with every request; the plugin must not
+// persist `settings`, and the host redacts their secret values from the plugin's log.
+message ClaimBackendContext {
+  // The backend plugin's id.
+  string backend = 1;
+  // The backend configuration's id.
+  string configuration_id = 2;
+  // The configuration's settings with defaults applied and secrets resolved.
+  map<string, string> settings = 3;
+  // Set only for the first-party bridge (`hs-claim-backend`), which serves a v1 one-shot
+  // claim-backend directory (docs/36 §36.16): the approved command it runs per operation.
+  // Every other plugin ignores it.
+  optional ClaimBackendLegacyCommand legacy = 4;
+}
+
+message ClaimBackendLegacyCommand {
+  // The resolved program: an absolute path inside the approved directory, or a name the
+  // v1 manifest leaves to `PATH`.
+  string program = 1;
+  repeated string args = 2;
+  // The v1 manifest's per-operation timeout; a `Wait` adds its own `timeout_ms`.
+  uint64 timeout_ms = 3;
+}
+
+message ClaimBackendAcquireRequest {
+  ClaimBackendContext context = 1;
+  // `<namespace>/<resource>`.
+  string target = 2;
+  // Minted by the host; the grant must carry exactly this id.
+  string claim_id = 3;
+  // Lowercase hex SHA-256 of the renewal token.
+  string token_digest = 4;
+  uint64 duration_ms = 5;
+  // Codec-prefixed values (`plain:`, `hmac-sha256:`, `enc:v1:`), stored opaquely.
+  map<string, string> metadata = 6;
+}
+
+message ClaimBackendRenewRequest {
+  ClaimBackendContext context = 1;
+  string target = 2;
+  string claim_id = 3;
+  string token_digest = 4;
+  uint64 duration_ms = 5;
+}
+
+message ClaimBackendReleaseRequest {
+  ClaimBackendContext context = 1;
+  string target = 2;
+  string claim_id = 3;
+  string token_digest = 4;
+}
+
+message ClaimBackendGetRequest {
+  ClaimBackendContext context = 1;
+  string target = 2;
+}
+
+message ClaimBackendListRequest {
+  ClaimBackendContext context = 1;
+  string namespace = 2;
+}
+
+message ClaimBackendNamespacesRequest {
+  ClaimBackendContext context = 1;
+}
+
+message ClaimBackendWaitRequest {
+  ClaimBackendContext context = 1;
+  string target = 2;
+  uint64 timeout_ms = 3;
+}
+
+message ClaimBackendVerifyFencingRequest {
+  ClaimBackendContext context = 1;
+  string target = 2;
+  uint64 fencing_token = 3;
+}
+
+// A claim as the backend's clock reports it. Never carries a token or its digest.
+message ClaimBackendClaim {
+  string claim_id = 1;
+  uint64 fencing_token = 2;
+  uint64 acquired_at_ms = 3;
+  uint64 expires_at_ms = 4;
+  map<string, string> metadata = 5;
+}
+
+// An answered refusal. `code` is one of `held_by` (with `holder`), `expired`,
+// `not_holder`, `token_invalid`, `backend_unreachable`, `unsupported`, `invalid` or
+// `capacity`; any other code is a storage error.
+message ClaimBackendFailure {
+  string code = 1;
+  string message = 2;
+  optional ClaimBackendClaim holder = 3;
+}
+
+message ClaimBackendClaimReply {
+  // The granted, renewed or ended claim; for `Get`, the live claim, absent when free.
+  optional ClaimBackendClaim claim = 1;
+  optional ClaimBackendFailure failure = 2;
+  // The plugin answered with a claim the bridge could not read. The host refuses it, and
+  // an acquire's grant is withdrawn (with `reported_claim_id` too, when it differs).
+  bool malformed = 3;
+  optional string reported_claim_id = 4;
+}
+
+message ClaimBackendListed {
+  string resource = 1;
+  ClaimBackendClaim claim = 2;
+}
+
+message ClaimBackendListReply {
+  repeated ClaimBackendListed claims = 1;
+  optional ClaimBackendFailure failure = 2;
+  bool malformed = 3;
+}
+
+message ClaimBackendNamespacesReply {
+  repeated string namespaces = 1;
+  optional ClaimBackendFailure failure = 2;
+  bool malformed = 3;
+}
+
+message ClaimBackendWaitItem {
+  oneof event {
+    // The plugin's push signal is registered; nothing is lost from here on.
+    Empty parked = 1;
+    ClaimBackendWaitOutcome outcome = 2;
+  }
+}
+
+message ClaimBackendWaitOutcome {
+  // The resource is free.
+  bool free = 1;
+  // Still held when the wait ended.
+  optional ClaimBackendClaim holder = 2;
+  optional ClaimBackendFailure failure = 3;
+  bool malformed = 4;
+}
+
+message ClaimBackendVerifyFencingReply {
+  optional ClaimBackendFailure failure = 1;
+}

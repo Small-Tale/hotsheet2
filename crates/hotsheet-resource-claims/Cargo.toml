@@ -8,7 +8,16 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[[bin]]
+# HS2-DRMG92: the first-party claim_backend plugin executable (docs/38 §38.10.1).
+name = "hs-claim-backend"
+path = "src/bin/hs-claim-backend.rs"
+
 [dependencies]
+# HS2-DRMG92: the claim_backend plugin capability, host and plugin sides.
+hotsheet-plugin-protocol.workspace = true
+hotsheet-plugin-host.workspace = true
+prost.workspace = true
 # One canonical path spelling, never Windows verbatim (HS2-ECJ188).
 hotsheet-sync.workspace = true
 serde = { workspace = true }

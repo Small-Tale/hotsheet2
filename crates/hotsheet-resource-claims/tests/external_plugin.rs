@@ -1659,3 +1659,7 @@ fn hs2_nyxq3y_a_ticket_claim_through_an_offline_plugin_is_provisional_until_rene
         Guarantee::ExclusiveWithFencing
     );
 }
+
+// HS2-DRMG92: the same plugin through the shared plugin protocol.
+#[path = "external_plugin/plugin_route.rs"]
+mod plugin_route;
