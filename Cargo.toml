@@ -154,7 +154,10 @@ opt-level = 3
 # applied to `vendor/include/compat/msvc/stdatomic.h`. MSVC 14.52 rejects `__has_include_next`
 # in an #if even after a false `defined(__clang__) &&` (C7780), so every local and CI x64 Windows
 # build of the vendored dav1d needs that fallback. No libdav1d-sys release vendors dav1d 1.5.5,
-# the first tag with the fix (0.8.0 vendors 1.5.4). Everything else is byte-identical to the
-# crates.io tarball. Drop this patch once libavif-sys depends on a release that carries it.
+# the first tag with the fix (0.8.0 vendors 1.5.4). HS2-PN8D9F also patches `build.rs` to pass
+# meson `-Db_vscrt=md` (`mt` with crt-static) on MSVC, so the debug dav1d build links the release
+# C runtime Rust uses instead of requesting MSVCRTD (LNK4098; upstream njaard/libavif-rs#130).
+# Everything else is byte-identical to the crates.io tarball. Drop this patch once libavif-sys
+# depends on a release that carries both.
 [patch.crates-io]
 libdav1d-sys = { path = "third_party/libdav1d-sys" }

@@ -471,6 +471,23 @@ test('HS2-C9PNCK every build gets the patched libdav1d-sys, so Windows CI forces
   );
 });
 
+test('HS2-PN8D9F the patched libdav1d-sys builds dav1d with the C runtime Rust links on MSVC', ROOT_TEST_OPTIONS, () => {
+  // Meson's default b_vscrt=from_buildtype gives a --buildtype debug dav1d /MDd (MSVCRTD), which
+  // conflicts with Rust's release CRT in every link (LNK4098). The owner is the crate's meson call.
+  const build = readFileSync(new URL('../third_party/libdav1d-sys/build.rs', import.meta.url), 'utf8');
+  const selection = build.indexOf('if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {');
+  assert.ok(selection > 0, 'the CRT selection is MSVC-only');
+  const meson = build.indexOf('let s = meson');
+  assert.ok(selection < meson, 'the option reaches the meson setup invocation');
+  const block = build.slice(selection, meson);
+  assert.match(block, /env::var\("CARGO_CFG_TARGET_FEATURE"\)/);
+  assert.match(block, /\.any\(\|f\| f == "crt-static"\)/);
+  assert.match(block, /if crt_static \{ "-Db_vscrt=mt" \} else \{ "-Db_vscrt=md" \}/);
+  assert.doesNotMatch(build, /b_vscrt=mtd|b_vscrt=mdd|from_buildtype"|NODEFAULTLIB/);
+  // No CI-only CRT override hides the owner (HS2-C9PNCK keeps CFLAGS out of the Windows steps).
+  assert.doesNotMatch(workflow, /b_vscrt|NODEFAULTLIB|\/MD\b/);
+});
+
 test('HS2-XW91TJ selects a verified ARM64 assembler for aws-lc-sys', ROOT_TEST_OPTIONS, () => {
   for (const job of [
     workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:')),

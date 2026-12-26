@@ -32,6 +32,17 @@ fn main() {
             .arg("wasm32-unknown-emscripten.meson");
     }
 
+    // HS2-PN8D9F (Hot Sheet patch, upstream njaard/libavif-rs#130): Rust always links the
+    // release MSVC C runtime (`msvcrt`, or `libcmt` with `crt-static`), but meson's default
+    // `b_vscrt=from_buildtype` compiles a `--buildtype debug` dav1d with `/MDd`, whose objects
+    // request `MSVCRTD` and make every link emit LNK4098. Select the runtime Rust uses instead;
+    // the debug codegen itself is unchanged.
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        let crt_static = env::var("CARGO_CFG_TARGET_FEATURE")
+            .map_or(false, |features| features.split(',').any(|f| f == "crt-static"));
+        meson.arg(if crt_static { "-Db_vscrt=mt" } else { "-Db_vscrt=md" });
+    }
+
     let s = meson
         .arg("--default-library=static")
         .arg("--buildtype")

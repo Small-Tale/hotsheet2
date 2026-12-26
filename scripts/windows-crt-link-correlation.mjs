@@ -4,6 +4,8 @@
 // /VERBOSE:LIB library search plus the archive members it selects), reads that output from rustc's
 // linker_messages diagnostics, and reports which candidate members this link actually loaded beside
 // its LNK4098 emissions. Diagnostic only: no CRT, linker, suppression or warning-budget change.
+// HS2-PN8D9F: with --require-no-lnk4098 the step also fails, after writing its report, when that
+// fresh link still emits any LNK4098, which pins the warning-free native build.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
@@ -299,6 +301,7 @@ export function run({ argv, env, cargo }) {
   const target = resolve(repo, option('--target', 'target'));
   const directivesPath = resolve(repo, option('--directives', join('target', 'crt-directives', 'report.json')));
   const output = resolve(repo, option('--output', join('target', 'crt-directives', 'link-correlation.json')));
+  const requireNoLnk4098 = argv.includes('--require-no-lnk4098');
   const link = {
     packageName: option('--package', 'hotsheet-ticketing'),
     testName: option('--test', 'file_lock_process'),
@@ -427,8 +430,15 @@ export function run({ argv, env, cargo }) {
     note: 'Cargo-wide candidateMatches are advisory; currentLinkMatches require fresh same-target, same-diagnostic evidence and exact member identity or one basename in the qualified archive. Not a CRT fix or warning-free result (HS2-PN8D9F).',
   });
   report.status = result.status === 0 ? 'completed' : 'completed_link_failed';
+  const emitted = Object.values(parsed.lnk4098).reduce((total, count) => total + count, 0);
+  if (requireNoLnk4098) report.lnk4098Gate = { required: 'none', emitted, passed: emitted === 0 };
   persist();
-  return { status: 0, report, output: identity(output, roots) };
+  return {
+    status: requireNoLnk4098 && emitted > 0 ? 5 : 0,
+    report,
+    output: identity(output, roots),
+    message: `the relinked target still emits ${emitted} LNK4098 (HS2-PN8D9F requires none)`,
+  };
 }
 
 export function main({ argv = process.argv.slice(2), env = process.env, log = console.log, cargo } = {}) {
@@ -437,7 +447,7 @@ export function main({ argv = process.argv.slice(2), env = process.env, log = co
     ((args) => spawnSync('cargo', args, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, windowsHide: true, env }));
   const result = run({ argv, env, cargo: invoke });
   const { report } = result;
-  if (result.status !== 0) {
+  if (result.status !== 0 && !report.lnk4098Gate) {
     log(`HS2-9E879K link correlation failed: ${result.message}`);
     return result.status;
   }
@@ -460,6 +470,10 @@ export function main({ argv = process.argv.slice(2), env = process.env, log = co
   );
   if (report.provenance.unavailable.length) log(`Unavailable provenance: ${report.provenance.unavailable.join(', ')}`);
   log(`Report: ${result.output}`);
+  if (result.status !== 0) {
+    log(`HS2-PN8D9F mixed C runtime gate failed: ${result.message}`);
+    return result.status;
+  }
   return 0;
 }
 

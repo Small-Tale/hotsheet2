@@ -119,6 +119,7 @@ function fixture(
     previous,
     env = {},
     metadata,
+    args = [],
   } = {},
 ) {
   const repo = mkdtempSync(join(tmpdir(), 'hs2-9e879k-'));
@@ -134,7 +135,7 @@ function fixture(
   const calls = [];
   const logs = [];
   const code = main({
-    argv: ['--repo', repo],
+    argv: ['--repo', repo, ...args],
     env: { GITHUB_SHA: SHA, GITHUB_RUN_ID: '9', GITHUB_RUN_ATTEMPT: '2', VCPKG_INSTALLATION_ROOT: VCPKG, ...env },
     log: (line) => logs.push(line),
     cargo: (args) => {
@@ -638,4 +639,43 @@ test('HS2-9E879K correlates after the directive report in the native job, unmask
   assert.match(steps, /name: windows-crt-link-correlation-\$\{\{ matrix\.target \}\}/);
   assert.match(steps, /if-no-files-found: error/);
   assert.doesNotMatch(job, /NODEFAULTLIB|crt-static|\/MDd?\b/i);
+});
+
+test('HS2-PN8D9F --require-no-lnk4098 fails after writing its report while the link warns, passes once quiet', ROOT_TEST_OPTIONS, (t) => {
+  const warned = fixture(t, { args: ['--require-no-lnk4098'] });
+  assert.equal(warned.code, 5);
+  assert.equal(warned.report.status, 'completed', 'the full correlation report is still written and uploaded');
+  assert.equal(warned.report.currentLinkConfirmed, true);
+  assert.deepEqual(warned.report.lnk4098Gate, { required: 'none', emitted: 1, passed: false });
+  assert.ok(warned.logs.some((line) => line.includes('currentLinkConfirmed=true')), 'evidence logs precede the failure');
+  assert.match(warned.logs.at(-1), /HS2-PN8D9F mixed C runtime gate failed: .*still emits 1 LNK4098/);
+
+  const quietStdout = cargoStream(
+    VERBOSE.split('\r\n')
+      .filter((line) => !line.includes('LNK4098'))
+      .join('\n'),
+  );
+  const quiet = fixture(t, { args: ['--require-no-lnk4098'], stdout: quietStdout });
+  assert.equal(quiet.code, 0);
+  assert.deepEqual(quiet.report.lnk4098, {});
+  assert.deepEqual(quiet.report.lnk4098Gate, { required: 'none', emitted: 0, passed: true });
+
+  // Without the flag the step stays diagnostic: a warning is reported, never a failure.
+  const diagnostic = fixture(t);
+  assert.equal(diagnostic.code, 0);
+  assert.equal(diagnostic.report.lnk4098Gate, undefined);
+
+  // A missing verbose link is still an explicit input failure, not a passed gate.
+  const silent = fixture(t, { args: ['--require-no-lnk4098'], stdout: cargoStream('') });
+  assert.equal(silent.code, 4);
+  assert.equal(silent.report.failure, 'no_verbose_linker_output');
+});
+
+test('HS2-PN8D9F the native Windows job requires a link free of LNK4098', ROOT_TEST_OPTIONS, () => {
+  const workflow = readFileSync(new URL('../.github/workflows/platforms.yml', import.meta.url), 'utf8');
+  const job = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
+  assert.match(
+    job,
+    /\n {8}run: node scripts\/windows-crt-link-correlation\.mjs --target target --directives target\/crt-directives\/report\.json --output target\/crt-directives\/link-correlation\.json --require-no-lnk4098\n/,
+  );
 });

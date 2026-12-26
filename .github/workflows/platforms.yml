@@ -311,11 +311,13 @@ jobs:
 
       # HS2-9E879K: relink one affected test with the linker's /VERBOSE output and correlate the archive
       # members it selects with the HS2-1R2RGQ candidates for HS2-6W1S76. No CRT or link flag changes.
+      # HS2-PN8D9F: the patched libdav1d-sys selects Rust's release C runtime, so that link must emit
+      # no LNK4098; the step fails (after writing its report) if one returns.
       - name: Correlate CRT candidates with one current affected link
         if: ${{ !cancelled() && matrix.os == 'windows' }}
         env:
           CC: cl
-        run: node scripts/windows-crt-link-correlation.mjs --target target --directives target/crt-directives/report.json --output target/crt-directives/link-correlation.json
+        run: node scripts/windows-crt-link-correlation.mjs --target target --directives target/crt-directives/report.json --output target/crt-directives/link-correlation.json --require-no-lnk4098
 
       - name: Upload the CRT link correlation report
         if: ${{ !cancelled() && matrix.os == 'windows' }}

@@ -78,6 +78,7 @@
     "scripts/fixtures/ci-failure-attribution/attempt-2.log": ["ci-failure-attribution", "ci-failure-parse"],
     "scripts/fixtures/ci-failure-attribution/e2e.log": ["ci-failure-attribution"],
     "third_party/libdav1d-sys/Cargo.toml": ["platform-matrix"],
+    "third_party/libdav1d-sys/build.rs": ["platform-matrix"],
     "third_party/libdav1d-sys/vendor/include/compat/msvc/stdatomic.h": ["platform-matrix"]
   }
 }
