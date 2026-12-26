@@ -49389,7 +49389,9 @@ test('HS2-WV6QCR account changes, back, provider switch, fresh sign-in and edit 
   expect((await created).postDataJSON().settings.api_base).toBe('https://ghe.test:8443/B/API');
   await expect(setup).not.toHaveAttribute('open');
   await page.getByLabel('Settings View').click();
-  await page.getByRole('button', { name: 'Edit WV Saved Endpoint', exact: true }).click();
+  // Ticket sources rows open their editor on double-click; there is no per-row Edit button (HS2-PWVG2Q,
+  // HS2-S8KV7H).
+  await page.getByRole('button', { name: 'WV Saved Endpoint', exact: true }).dblclick();
   await form.getByLabel('Display Name').fill('WV Saved Endpoint Edited');
   const updated = page.waitForRequest(
     (request) => request.method() === 'PATCH' && new URL(request.url()).pathname.includes('/provider-connections/'),
