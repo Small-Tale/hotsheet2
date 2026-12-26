@@ -48,6 +48,7 @@
 //! observed local format, not a public contract: an unrecognized or unverified record fails
 //! closed (no signal).
 
+use crate::ai_drive_plugin::UsageReaders;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs::File;
@@ -228,17 +229,37 @@ struct TokenCounts {
     cached_input_tokens: u64,
 }
 
+/// What a rollout reader learned from the records it already read (HS2-K6GW4E). The host
+/// keeps it with the reader's cursor and sends both with each read, so a read served by
+/// the `ai_drive` plugin keeps no state there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RolloutState {
+    /// The rollout named this session first.
+    pub verified: bool,
+    /// The verified rollout's Codex release parses native question replies.
+    pub structured_question_replies: bool,
+    /// Each turn's model, by turn id.
+    pub models: HashMap<String, String>,
+}
+
+/// What one read of a rollout found (HS2-K6GW4E).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RolloutRead {
+    /// The signals of the complete records read, in file order.
+    pub signals: Vec<RolloutSignal>,
+    /// The next cursor: the end of the last complete record read.
+    pub offset: u64,
+    pub state: RolloutState,
+}
+
 /// An incremental reader of one session's rollout. Records timestamped before `live_after`
 /// (the moment the session reported, so earlier turns of a resumed session) only teach it
 /// the turns' models; they never halt, resume, or count usage.
 pub struct RolloutReader {
     session: String,
     live_after: OffsetDateTime,
-    verified: bool,
-    structured_question_replies: bool,
-    models: HashMap<String, String>,
+    state: RolloutState,
     offset: u64,
-    partial: Vec<u8>,
 }
 
 impl RolloutReader {
@@ -246,132 +267,173 @@ impl RolloutReader {
         Self {
             session: session.to_owned(),
             live_after,
-            verified: false,
-            structured_question_replies: false,
-            models: HashMap::new(),
+            state: RolloutState::default(),
             offset: 0,
-            partial: Vec::new(),
         }
     }
 
     /// Classify one complete JSONL record.
     pub fn feed_line(&mut self, line: &str) -> Option<RolloutSignal> {
-        let line: Line = serde_json::from_str(line).ok()?;
-        let payload = line.payload?;
-        if line.kind == "session_meta" {
-            // A rollout names its own session first; anything else is not this session's file.
-            self.verified =
-                payload.get("id").and_then(serde_json::Value::as_str) == Some(&self.session);
-            self.structured_question_replies = self.verified
-                && payload
-                    .get("cli_version")
-                    .and_then(serde_json::Value::as_str)
-                    .is_some_and(crate::session_push::supports_codex_question_reply);
-            return None;
-        }
-        if !self.verified {
-            return None;
-        }
-        if line.kind == "turn_context" {
-            let context: TurnContext = serde_json::from_value(payload).ok()?;
-            if valid_token(&context.model) && context.turn_id.len() <= 128 {
-                self.models.insert(context.turn_id, context.model);
-            }
-            return None;
-        }
-        let at = line
-            .timestamp
-            .as_deref()
-            .and_then(|value| OffsetDateTime::parse(value, &Rfc3339).ok())
-            .filter(|at| *at >= self.live_after)?;
-        match line.kind.as_str() {
-            "event_msg" => {
-                let event: EventPayload = serde_json::from_value(payload.clone()).ok()?;
-                match event.kind.as_str() {
-                    "task_started" => Some(RolloutSignal::Resumed),
-                    // A turn that ended without an error closes its narration (HS2-WH40WD).
-                    "task_complete" => Some(event.error.map_or_else(
-                        || RolloutSignal::Activity(serde_json::json!({ "type": "turn_end" })),
-                        halted,
-                    )),
-                    "item_completed" => {
-                        let completed: CompletedItem = serde_json::from_value(payload).ok()?;
-                        item_signal(completed.item, self.structured_question_replies, at)
-                    }
-                    "token_count" => {
-                        let info = serde_json::from_value::<TokenCountEvent>(payload)
-                            .ok()?
-                            .info?;
-                        let used_tokens = info.last_token_usage?.total_tokens;
-                        let observed_at_ms =
-                            u64::try_from(at.unix_timestamp_nanos() / 1_000_000).ok()?;
-                        (used_tokens > 0 && observed_at_ms > 0).then(|| {
-                            RolloutSignal::Context(ContextReading {
-                                observed_at_ms,
-                                used_tokens,
-                                context_window_tokens: info
-                                    .model_context_window
-                                    .filter(|window| *window > 0),
-                            })
-                        })
-                    }
-                    _ => None,
-                }
-            }
-            "token_usage_record" => {
-                let record: TokenRecord = serde_json::from_value(payload).ok()?;
-                if !valid_token(&record.response_id)
-                    || (record.usage.input_tokens == 0 && record.usage.output_tokens == 0)
-                {
-                    return None;
-                }
-                let model = [record.turn_id.as_ref(), record.root_turn_id.as_ref()]
-                    .into_iter()
-                    .flatten()
-                    .find_map(|turn| self.models.get(turn).cloned());
-                Some(RolloutSignal::Usage(ResponseUsage {
-                    response_id: record.response_id,
-                    model,
-                    tokens_in: record.usage.input_tokens,
-                    tokens_out: record.usage.output_tokens,
-                    cache_read_in: record.usage.cached_input_tokens,
-                }))
-            }
-            _ => None,
-        }
+        classify_rollout_line(&mut self.state, &self.session, self.live_after, line)
     }
 
     /// Read what was appended to `path` since the last call. A trailing record without its
     /// newline waits for the next call; a file that shrank (replaced) is read again from the
     /// start.
     pub fn read_appended(&mut self, path: &Path) -> io::Result<Vec<RolloutSignal>> {
-        let mut file = File::open(path)?;
-        let len = file.metadata()?.len();
-        if len < self.offset {
-            self.offset = 0;
-            self.partial.clear();
-            self.verified = false;
-            self.structured_question_replies = false;
+        self.read_appended_with(&UsageReaders::native(), path)
+    }
+
+    /// [`Self::read_appended`], with the records read by `readers`: in process, or by the
+    /// approved `ai_drive` plugin (HS2-K6GW4E). The reader keeps its cursor and state, so
+    /// either gives the same signals.
+    pub fn read_appended_with(
+        &mut self,
+        readers: &UsageReaders,
+        path: &Path,
+    ) -> io::Result<Vec<RolloutSignal>> {
+        let read = readers.read_codex_rollout(
+            path,
+            &self.session,
+            self.live_after,
+            self.offset,
+            &self.state,
+        )?;
+        self.offset = read.offset;
+        self.state = read.state;
+        Ok(read.signals)
+    }
+}
+
+/// Read the complete records of `path` after byte `offset` and classify them for `session`
+/// (HS2-K6GW4E): the tool-specific half of [`RolloutReader::read_appended`], served in
+/// process or by the `ai_drive` plugin. A file shorter than `offset` (replaced) is read
+/// from its start and must name its session again; the turn models it taught stay known.
+pub fn read_rollout_signals(
+    path: &Path,
+    session: &str,
+    live_after: OffsetDateTime,
+    offset: u64,
+    state: RolloutState,
+) -> io::Result<RolloutRead> {
+    let mut read = RolloutRead {
+        signals: Vec::new(),
+        offset,
+        state,
+    };
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    if len < read.offset {
+        read.offset = 0;
+        read.state.verified = false;
+        read.state.structured_question_replies = false;
+    }
+    file.seek(SeekFrom::Start(read.offset))?;
+    let mut bytes = Vec::new();
+    file.take(len - read.offset).read_to_end(&mut bytes)?;
+    let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') else {
+        return Ok(read);
+    };
+    for line in bytes[..=end].split(|byte| *byte == b'\n') {
+        if let Ok(line) = std::str::from_utf8(line)
+            && !line.trim().is_empty()
+            && let Some(signal) = classify_rollout_line(&mut read.state, session, live_after, line)
+        {
+            read.signals.push(signal);
         }
-        file.seek(SeekFrom::Start(self.offset))?;
-        let mut bytes = Vec::new();
-        file.take(len - self.offset).read_to_end(&mut bytes)?;
-        self.offset += bytes.len() as u64;
-        self.partial.extend_from_slice(&bytes);
-        let mut signals = Vec::new();
-        let complete = match self.partial.iter().rposition(|byte| *byte == b'\n') {
-            Some(end) => self.partial.drain(..=end).collect::<Vec<_>>(),
-            None => return Ok(signals),
-        };
-        for line in complete.split(|byte| *byte == b'\n') {
-            if let Ok(line) = std::str::from_utf8(line)
-                && !line.trim().is_empty()
-                && let Some(signal) = self.feed_line(line)
-            {
-                signals.push(signal);
+    }
+    read.offset += end as u64 + 1;
+    Ok(read)
+}
+
+/// Classify one complete JSONL record of `session`'s rollout.
+pub fn classify_rollout_line(
+    state: &mut RolloutState,
+    session: &str,
+    live_after: OffsetDateTime,
+    line: &str,
+) -> Option<RolloutSignal> {
+    let line: Line = serde_json::from_str(line).ok()?;
+    let payload = line.payload?;
+    if line.kind == "session_meta" {
+        // A rollout names its own session first; anything else is not this session's file.
+        state.verified = payload.get("id").and_then(serde_json::Value::as_str) == Some(session);
+        state.structured_question_replies = state.verified
+            && payload
+                .get("cli_version")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(crate::session_push::supports_codex_question_reply);
+        return None;
+    }
+    if !state.verified {
+        return None;
+    }
+    if line.kind == "turn_context" {
+        let context: TurnContext = serde_json::from_value(payload).ok()?;
+        if valid_token(&context.model) && context.turn_id.len() <= 128 {
+            state.models.insert(context.turn_id, context.model);
+        }
+        return None;
+    }
+    let at = line
+        .timestamp
+        .as_deref()
+        .and_then(|value| OffsetDateTime::parse(value, &Rfc3339).ok())
+        .filter(|at| *at >= live_after)?;
+    match line.kind.as_str() {
+        "event_msg" => {
+            let event: EventPayload = serde_json::from_value(payload.clone()).ok()?;
+            match event.kind.as_str() {
+                "task_started" => Some(RolloutSignal::Resumed),
+                // A turn that ended without an error closes its narration (HS2-WH40WD).
+                "task_complete" => Some(event.error.map_or_else(
+                    || RolloutSignal::Activity(serde_json::json!({ "type": "turn_end" })),
+                    halted,
+                )),
+                "item_completed" => {
+                    let completed: CompletedItem = serde_json::from_value(payload).ok()?;
+                    item_signal(completed.item, state.structured_question_replies, at)
+                }
+                "token_count" => {
+                    let info = serde_json::from_value::<TokenCountEvent>(payload)
+                        .ok()?
+                        .info?;
+                    let used_tokens = info.last_token_usage?.total_tokens;
+                    let observed_at_ms =
+                        u64::try_from(at.unix_timestamp_nanos() / 1_000_000).ok()?;
+                    (used_tokens > 0 && observed_at_ms > 0).then(|| {
+                        RolloutSignal::Context(ContextReading {
+                            observed_at_ms,
+                            used_tokens,
+                            context_window_tokens: info
+                                .model_context_window
+                                .filter(|window| *window > 0),
+                        })
+                    })
+                }
+                _ => None,
             }
         }
-        Ok(signals)
+        "token_usage_record" => {
+            let record: TokenRecord = serde_json::from_value(payload).ok()?;
+            if !valid_token(&record.response_id)
+                || (record.usage.input_tokens == 0 && record.usage.output_tokens == 0)
+            {
+                return None;
+            }
+            let model = [record.turn_id.as_ref(), record.root_turn_id.as_ref()]
+                .into_iter()
+                .flatten()
+                .find_map(|turn| state.models.get(turn).cloned());
+            Some(RolloutSignal::Usage(ResponseUsage {
+                response_id: record.response_id,
+                model,
+                tokens_in: record.usage.input_tokens,
+                tokens_out: record.usage.output_tokens,
+                cache_read_in: record.usage.cached_input_tokens,
+            }))
+        }
+        _ => None,
     }
 }
 
@@ -590,6 +652,25 @@ pub fn watch_rollout(
     codex_home: &Path,
     session: &str,
     live_after: OffsetDateTime,
+    on_signals: impl FnMut(Vec<RolloutSignal>) + Send + 'static,
+) -> io::Result<RolloutWatch> {
+    watch_rollout_with(
+        codex_home,
+        session,
+        live_after,
+        UsageReaders::native(),
+        on_signals,
+    )
+}
+
+/// [`watch_rollout`], with each wake's records read by `readers` (HS2-K6GW4E). The watcher
+/// itself (its notification stream, kqueue registration and settle reads) stays here in
+/// the host either way.
+pub fn watch_rollout_with(
+    codex_home: &Path,
+    session: &str,
+    live_after: OffsetDateTime,
+    readers: UsageReaders,
     mut on_signals: impl FnMut(Vec<RolloutSignal>) + Send + 'static,
 ) -> io::Result<RolloutWatch> {
     use hotsheet_jobs::watch::{BackgroundWatcher, Delivery, EventKind, RecursiveMode};
@@ -685,7 +766,7 @@ pub fn watch_rollout(
         if let Ok(Some(path)) =
             hotsheet_ticketing::metrics::codex_work::find_rollout(&existing.0, &existing.1)
         {
-            match reader.read_appended(&path) {
+            match reader.read_appended_with(&readers, &path) {
                 Ok(_) if thread_stopped.load(Ordering::SeqCst) => return,
                 Ok(signals) if !signals.is_empty() => on_signals(signals),
                 Ok(_) => {}
@@ -717,7 +798,7 @@ pub fn watch_rollout(
                 }
             }
             if let Some(Target::Rollout(path)) = &current {
-                match reader.read_appended(path) {
+                match reader.read_appended_with(&readers, path) {
                     Ok(_) if thread_stopped.load(Ordering::SeqCst) => return,
                     Ok(signals) if !signals.is_empty() => on_signals(signals),
                     Ok(_) => {}

@@ -39,6 +39,8 @@ pub fn generate(crate_dir: &Path, out_dir: &Path) -> io::Result<()> {
             // HS2-8Q4K4S: the launch environment can carry credentials.
             ".hotsheet.plugin.v1.AiDriveRunRequest",
             ".hotsheet.plugin.v1.AiDriveEnv",
+            // HS2-K6GW4E: the status-line input names the session's workspace and model.
+            ".hotsheet.plugin.v1.AiDriveStatusLine",
         ])
         .out_dir(out_dir)
         .service_generator(Box::new(StdioMethods))

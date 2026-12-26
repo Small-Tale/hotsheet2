@@ -7,7 +7,8 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::Result;
-use hotsheet_aitools::claude_status_line::{ClaudeStatusLineReport, parse_status_line};
+use hotsheet_aitools::ai_drive_plugin::{AiDriveRoute, UsageReaders};
+use hotsheet_aitools::claude_status_line::ClaudeStatusLineReport;
 use hotsheet_cli::launched_env;
 use hotsheet_terminals::native_profile::{
     PROFILE_DIRECTORY_ENV, PROFILE_TOKEN_ENV, PROFILE_TOKEN_HEADER,
@@ -29,9 +30,7 @@ pub(crate) fn run(command: &[OsString]) -> Result<()> {
         .by_ref()
         .take(MAX_OBSERVATION_INPUT_BYTES + 1)
         .read_to_end(&mut prefix)?;
-    let reading = (prefix.len() as u64 <= MAX_OBSERVATION_INPUT_BYTES)
-        .then(|| parse_status_line(&prefix, observed_at))
-        .flatten();
+    let bounded = prefix.len() as u64 <= MAX_OBSERVATION_INPUT_BYTES;
     let status = if let Some((program, arguments)) = command.split_first() {
         let mut child = hotsheet_ticketing::git::launch(program)
             .args(arguments)
@@ -49,8 +48,14 @@ pub(crate) fn run(command: &[OsString]) -> Result<()> {
     } else {
         None
     };
-    if let Some(reading) = reading {
-        report(&reading);
+    // HS2-K6GW4E: the input is reduced only when a Hot Sheet terminal can take the
+    // report, after the chained command, so the displayed line never waits on it. The
+    // approved `ai-drive` package reads it when there is one; otherwise it is read here.
+    if bounded
+        && let Some(endpoint) = report_endpoint()
+        && let Some(reading) = status_line_readers().parse_claude_status_line(&prefix, observed_at)
+    {
+        report(endpoint, &reading);
     }
     if let Some(status) = status
         && !status.success()
@@ -60,16 +65,31 @@ pub(crate) fn run(command: &[OsString]) -> Result<()> {
     Ok(())
 }
 
-fn report(reading: &ClaudeStatusLineReport) {
-    let Some((url, secret)) = launched_env::value("HOTSHEET_SERVER")
+/// The packaged `ai-drive` beside this executable on a supervisor of this command's own,
+/// when it is approved; in process otherwise (HS2-K6GW4E).
+fn status_line_readers() -> UsageReaders {
+    UsageReaders::admitted(
+        AiDriveRoute::beside_executable(
+            &hotsheet_plugins::hotsheet_home(),
+            "hotsheet-cli",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .as_ref(),
+    )
+}
+
+/// The terminal's loopback report URL and the server secret, when this status line runs
+/// in a Hot Sheet terminal.
+fn report_endpoint() -> Option<(String, String)> {
+    launched_env::value("HOTSHEET_SERVER")
         .zip(launched_env::value("HOTSHEET_SECRET"))
         .zip(launched_env::value("HOTSHEET_TERMINAL_ID"))
         .and_then(|((server, secret), terminal)| {
             local_endpoint(&server, &terminal).map(|url| (url, secret))
         })
-    else {
-        return;
-    };
+}
+
+fn report((url, secret): (String, String), reading: &ClaudeStatusLineReport) {
     let client = hotsheet_http::build(
         hotsheet_http::config()
             .max_redirects(0)

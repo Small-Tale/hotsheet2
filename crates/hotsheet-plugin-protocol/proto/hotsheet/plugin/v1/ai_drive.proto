@@ -23,6 +23,207 @@ service AiDrive {
   // (HS2-MP8ZRQ). The host decides with its shared permission bridge and vault; the plugin
   // hands the decision to the tool. A request the plugin already withdrew is not found.
   rpc AnswerPermission(AiDrivePermissionAnswer) returns (AiDrivePermissionAnswerReply);
+
+  // The tool's own session files, read for the host's usage follows (HS2-K6GW4E). The
+  // host keeps the file watchers, every cursor, pricing, metrics storage and attribution:
+  // each wake is one call that reads what was appended since the cursor the host sends and
+  // returns typed rows or signals with the next cursor. No call keeps state in the plugin.
+  //
+  // The Claude transcript's assistant usage rows and main-chain user rows.
+  rpc ReadClaudeTranscript(AiDriveTranscriptRead) returns (AiDriveTranscriptRows);
+  // The background subagent transcripts beside a Claude session's transcript.
+  rpc ListClaudeSubagents(AiDriveSubagentList) returns (AiDriveSubagents);
+  // The typed signals of a Codex session rollout.
+  rpc ReadCodexRollout(AiDriveRolloutRead) returns (AiDriveRolloutSignals);
+  // The documented Claude Code status-line JSON, reduced to its limit and context
+  // readings.
+  rpc ParseClaudeStatusLine(AiDriveStatusLine) returns (AiDriveStatusLineReading);
+}
+
+// A file the plugin could not read, as the host's own read would have failed: `io_kind`
+// is a Rust `std::io::ErrorKind` name.
+message AiDriveFileError {
+  string io_kind = 1;
+  string message = 2;
+}
+
+message AiDriveTranscriptRead {
+  string path = 1;
+  // The first byte not yet read: a complete-line boundary.
+  uint64 offset = 2;
+  // A background subagent transcript, whose rows are all sidechain rows.
+  bool sidechain = 3;
+}
+
+// The counters Claude wrote for one message, zero where absent, as the host prices them.
+message AiDriveClaudePricing {
+  uint64 input = 1;
+  uint64 cache_read = 2;
+  uint64 cache_write_5m = 3;
+  uint64 cache_write_1h = 4;
+  // The whole cache write, of which the 5-minute and 1-hour writes are parts.
+  uint64 cache_creation = 5;
+  uint64 output = 6;
+}
+
+// Cache categories retained for later repricing, only when every counter is explicit.
+message AiDriveClaudeCategories {
+  uint64 uncached_input = 1;
+  uint64 cache_read = 2;
+  uint64 cache_write_5m = 3;
+  uint64 cache_write_1h = 4;
+  uint64 cache_write_unclassified = 5;
+  uint64 output = 6;
+}
+
+// One assistant row's numeric usage. Content never crosses.
+message AiDriveClaudeMessage {
+  string message_id = 1;
+  string timestamp = 2;
+  optional string model = 3;
+  uint64 tokens_in = 4;
+  uint64 tokens_out = 5;
+  uint64 cache_read_in = 6;
+  AiDriveClaudePricing pricing = 7;
+  optional AiDriveClaudeCategories categories = 8;
+  // The row names a stop reason, so its counters are final.
+  bool complete = 9;
+}
+
+// A main-chain user row: a person's interrupt marker, or a prompt.
+message AiDriveClaudeUserRow {
+  bool interrupt = 1;
+}
+
+message AiDriveTranscriptRow {
+  // The byte offset of the row's line.
+  uint64 at = 1;
+  oneof row {
+    AiDriveClaudeMessage message = 2;
+    AiDriveClaudeUserRow user = 3;
+  }
+}
+
+message AiDriveTranscriptBatch {
+  // The file became shorter than the cursor and was read again from its start.
+  bool restarted = 1;
+  // The next cursor.
+  uint64 offset = 2;
+  repeated AiDriveTranscriptRow rows = 3;
+}
+
+message AiDriveTranscriptRows {
+  oneof result {
+    AiDriveTranscriptBatch batch = 1;
+    AiDriveFileError error = 2;
+  }
+}
+
+message AiDriveSubagentList {
+  // The session's main transcript.
+  string transcript = 1;
+}
+
+message AiDriveSubagent {
+  string agent_id = 1;
+  string path = 2;
+}
+
+message AiDriveSubagents {
+  // Sorted by agent id.
+  repeated AiDriveSubagent subagents = 1;
+}
+
+// What a rollout reader learned from records it already read; the host keeps it.
+message AiDriveRolloutState {
+  // The rollout named this session first.
+  bool verified = 1;
+  // The rollout's Codex release parses native question replies.
+  bool structured_question_replies = 2;
+  // Each turn's model, by turn id.
+  map<string, string> models = 3;
+}
+
+message AiDriveRolloutRead {
+  string path = 1;
+  string session = 2;
+  // Records before this moment (the session's report) only teach turn models.
+  int64 live_after_unix_nanos = 3;
+  // The first byte not yet read: a complete-line boundary.
+  uint64 offset = 4;
+  AiDriveRolloutState state = 5;
+}
+
+message AiDriveRolloutHalt {
+  string error_type = 1;
+  string message = 2;
+}
+
+message AiDriveRolloutUsage {
+  string response_id = 1;
+  optional string model = 2;
+  uint64 tokens_in = 3;
+  uint64 tokens_out = 4;
+  uint64 cache_read_in = 5;
+}
+
+message AiDriveRolloutContext {
+  uint64 observed_at_ms = 1;
+  uint64 used_tokens = 2;
+  optional uint64 context_window_tokens = 3;
+}
+
+message AiDriveRolloutPrompt {
+  string title = 1;
+  repeated string options = 2;
+}
+
+message AiDriveRolloutQuestion {
+  string id = 1;
+  // The record's own time and its UTC offset.
+  int64 at_unix_nanos = 2;
+  int32 at_offset_seconds = 3;
+  repeated AiDriveRolloutPrompt questions = 4;
+  bool structured_reply = 5;
+}
+
+message AiDriveRolloutSignal {
+  oneof signal {
+    AiDriveRolloutHalt halted = 1;
+    Empty resumed = 2;
+    AiDriveRolloutUsage usage = 3;
+    AiDriveRolloutContext context = 4;
+    AiDriveRolloutQuestion question = 5;
+    Empty user_input = 6;
+    // The activity item, as JSON text.
+    string activity_json = 7;
+  }
+}
+
+message AiDriveRolloutBatch {
+  // In file order.
+  repeated AiDriveRolloutSignal signals = 1;
+  uint64 offset = 2;
+  AiDriveRolloutState state = 3;
+}
+
+message AiDriveRolloutSignals {
+  oneof result {
+    AiDriveRolloutBatch batch = 1;
+    AiDriveFileError error = 2;
+  }
+}
+
+message AiDriveStatusLine {
+  // The status-line command's stdin, already bounded by the host.
+  bytes input = 1;
+  uint64 observed_at_ms = 2;
+}
+
+message AiDriveStatusLineReading {
+  // The host's typed `ClaudeStatusLineReport` as JSON text; absent when the input carries
+  // no session to bind it to.
+  optional string report_json = 1;
 }
 
 message AiDrivePermissionAnswer {

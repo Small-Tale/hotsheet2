@@ -203,3 +203,124 @@ fn hs2_fdnc72_installed_cli_routes_claude_turns_only_through_the_approved_packag
     );
     assert_eq!(install.launches(), 3);
 }
+
+/// One report the status-line command posts to a terminal's loopback endpoint.
+#[cfg(unix)]
+fn capture_report(
+    listener: std::net::TcpListener,
+) -> std::thread::JoinHandle<(String, serde_json::Value)> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("report connection");
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .expect("timeout");
+        let mut reader = BufReader::new(&mut stream);
+        let mut path = String::new();
+        reader.read_line(&mut path).expect("request line");
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).expect("header");
+            if line == "\r\n" || line.is_empty() {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length: ") {
+                length = value.trim().parse().expect("length");
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).expect("body");
+        stream
+            .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+            .expect("reply");
+        (path, serde_json::from_slice(&body).expect("report json"))
+    })
+}
+
+/// The report without the observation time, which is the moment the command ran.
+#[cfg(unix)]
+fn timeless(mut value: serde_json::Value) -> serde_json::Value {
+    match &mut value {
+        serde_json::Value::Object(map) => {
+            map.remove("observed_at_ms");
+            for child in map.values_mut() {
+                *child = timeless(child.take());
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items {
+                *child = timeless(child.take());
+            }
+        }
+        _ => {}
+    }
+    value
+}
+
+// The chained command is a POSIX shell script.
+#[cfg(unix)]
+#[test]
+fn hs2_k6gw4e_installed_cli_reads_the_status_line_through_the_approved_package() {
+    let install = Install::new();
+    let input = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../hotsheet-aitools/tests/fixtures/usage/status-line/limits.json"),
+    )
+    .expect("status-line fixture");
+    let status_line = || {
+        use std::io::Write as _;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let address = listener.local_addr().expect("address");
+        let reported = capture_report(listener);
+        let started = std::time::Instant::now();
+        let mut child = Command::new(&install.cli)
+            .args(["claude-status-line", "--", "/bin/sh", "-c", "cat; exit 3"])
+            .env("HOTSHEET_HOME", &install.home)
+            .env("HOTSHEET_SERVER", format!("http://{address}"))
+            .env("HOTSHEET_SECRET", "synthetic-k6-secret")
+            .env("HOTSHEET_TERMINAL_ID", "k6-terminal")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("status line");
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(&input)
+            .expect("input");
+        let out = child.wait_with_output().expect("status line output");
+        let elapsed = started.elapsed();
+        let (path, report) = reported.join().expect("report");
+        assert_eq!(out.status.code(), Some(3), "{}", stderr(&out));
+        assert_eq!(
+            out.stdout, input,
+            "the chained command's line is shown as is"
+        );
+        assert_eq!(
+            path,
+            "POST /terminals/k6-terminal/provider-usage HTTP/1.1\r\n"
+        );
+        (timeless(report), elapsed)
+    };
+
+    let (native, native_time) = status_line();
+    assert!(
+        !install.plugin_data().exists(),
+        "unapproved package is unused"
+    );
+    assert_eq!(native["five_hour"]["percent_remaining"], 57.5, "{native}");
+
+    let package = install.package.to_str().expect("utf8 package");
+    let out = install.run(&["plugin", "install", package, "--yes"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let (routed, routed_time) = status_line();
+    assert!(
+        install.plugin_data().is_dir(),
+        "the approved package read it"
+    );
+    assert_eq!(routed, native, "the server receives the same reading");
+    eprintln!("HS2-K6GW4E status-line command: native {native_time:?}, routed {routed_time:?}");
+}

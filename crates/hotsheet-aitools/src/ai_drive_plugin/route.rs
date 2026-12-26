@@ -110,6 +110,13 @@ impl AiDriveRoute {
         if !ROUTED_TRANSPORTS.contains(&transport) {
             return Err(format!("the {transport:?} transport is not routed"));
         }
+        self.admit_package()
+    }
+
+    /// Whether the package is runnable and matches a machine approval now, the admission
+    /// of every routed use: driven turns ([`Self::admit`]) and the usage readers
+    /// (HS2-K6GW4E).
+    pub fn admit_package(&self) -> Result<(), String> {
         let root = self
             .dir
             .parent()

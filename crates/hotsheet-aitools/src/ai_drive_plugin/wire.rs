@@ -382,13 +382,19 @@ const IO_KINDS: &[std::io::ErrorKind] = &[
     std::io::ErrorKind::Unsupported,
     std::io::ErrorKind::UnexpectedEof,
     std::io::ErrorKind::OutOfMemory,
+    // HS2-K6GW4E: the file errors a usage reader can meet.
+    std::io::ErrorKind::IsADirectory,
+    std::io::ErrorKind::NotADirectory,
+    std::io::ErrorKind::StaleNetworkFileHandle,
+    std::io::ErrorKind::ResourceBusy,
+    std::io::ErrorKind::InvalidFilename,
 ];
 
-fn io_kind_name(kind: std::io::ErrorKind) -> String {
+pub(crate) fn io_kind_name(kind: std::io::ErrorKind) -> String {
     format!("{kind:?}")
 }
 
-fn io_error(kind: &str, message: String) -> std::io::Error {
+pub(crate) fn io_error(kind: &str, message: String) -> std::io::Error {
     let kind = IO_KINDS
         .iter()
         .copied()

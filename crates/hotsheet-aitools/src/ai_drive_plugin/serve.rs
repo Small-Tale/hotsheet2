@@ -10,7 +10,7 @@ use hotsheet_plugin_protocol::serve::{CallContext, Handler};
 use hotsheet_plugin_protocol::{Payload, PluginError, v1};
 use hotsheet_sync::LockExt;
 
-use super::wire;
+use super::{reader_wire, wire};
 use crate::drive::TurnControl;
 use crate::host::drive_for_spec;
 use crate::live::{ActivityMapping, permission_timeout, run_declared};
@@ -185,6 +185,59 @@ impl AiDriveHandler {
     }
 }
 
+/// The usage and transcript readers (HS2-K6GW4E): stateless reads of the tool's own files
+/// with the in-process code, from the cursor and state the host sends. `None` for any other
+/// method.
+fn read_usage(
+    name: &str,
+    request: &Payload,
+    ctx: &CallContext,
+) -> Option<Result<Payload, PluginError>> {
+    use crate::claude_status_line::parse_status_line;
+    use crate::claude_transcript_usage::{read_transcript_rows, subagent_transcripts};
+    use crate::codex_rollout_watch::read_rollout_signals;
+    let reply = if name == method::READ_CLAUDE_TRANSCRIPT.name() {
+        ai_drive::decode::<v1::AiDriveTranscriptRead>(request).map(|read| {
+            ctx.reply(&reader_wire::transcript_rows(&read_transcript_rows(
+                std::path::Path::new(&read.path),
+                read.offset,
+                read.sidechain,
+            )))
+        })
+    } else if name == method::LIST_CLAUDE_SUBAGENTS.name() {
+        ai_drive::decode::<v1::AiDriveSubagentList>(request).map(|list| {
+            ctx.reply(&reader_wire::subagents(&subagent_transcripts(
+                std::path::Path::new(&list.transcript),
+            )))
+        })
+    } else if name == method::READ_CODEX_ROLLOUT.name() {
+        ai_drive::decode::<v1::AiDriveRolloutRead>(request).and_then(|read| {
+            let live_after = reader_wire::live_after(read.live_after_unix_nanos)
+                .map_err(PluginError::invalid_argument)?;
+            Ok(
+                ctx.reply(&reader_wire::rollout_signals(&read_rollout_signals(
+                    std::path::Path::new(&read.path),
+                    &read.session,
+                    live_after,
+                    read.offset,
+                    reader_wire::rollout_state_from(read.state),
+                ))),
+            )
+        })
+    } else if name == method::PARSE_CLAUDE_STATUS_LINE.name() {
+        ai_drive::decode::<v1::AiDriveStatusLine>(request).and_then(|line| {
+            let report_json = parse_status_line(&line.input, line.observed_at_ms)
+                .map(|report| serde_json::to_string(&report))
+                .transpose()
+                .map_err(|_| PluginError::internal("the status-line report did not encode"))?;
+            Ok(ctx.reply(&v1::AiDriveStatusLineReading { report_json }))
+        })
+    } else {
+        return None;
+    };
+    Some(reply)
+}
+
 impl Handler for AiDriveHandler {
     fn call(
         &self,
@@ -200,6 +253,8 @@ impl Handler for AiDriveHandler {
             self.interrupt(&request, ctx)
         } else if name == method::ANSWER_PERMISSION.name() {
             self.answer_permission(&request, ctx)
+        } else if let Some(reply) = read_usage(name, &request, ctx) {
+            reply
         } else {
             Err(PluginError::unsupported(name))
         }

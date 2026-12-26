@@ -1,0 +1,1 @@
+{"type":"assistant","timestamp":"2026-12-20T10:00:03.300Z","sessionId":"k6-session","uuid":"u-msg_bad_1-00","message":{"id":"msg_bad_1","type":"message","role":"assistant","model":"claude-k6-priced","content":[{"type":"text","text":"synthetic"}],"usage":{"input_tokens":999,"output_tokens":999},"stop_reason":"end_turn"},"isSidechain":true,"agentId":"bad"}

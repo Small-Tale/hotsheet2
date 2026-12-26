@@ -507,3 +507,274 @@ fn hs2_mp8zrq_server_driven_codex_approvals_are_answered_over_the_route_back() {
     );
     state.stop_code_plugins();
 }
+
+/// HS2-K6GW4E: the shared synthetic usage fixtures of `hotsheet-aitools`.
+fn usage_fixture(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../hotsheet-aitools/tests/fixtures/usage")
+        .join(path)
+}
+
+/// A server with the packaged `ai-drive` registered, trusted over the API when `approved`.
+/// Its transcript follows run on an in-process stream, so no case waits on file events.
+async fn usage_server(
+    dir: &Path,
+    approved: bool,
+) -> (
+    AppState,
+    axum::Router,
+    FsStore,
+    hotsheet_jobs::watch::InProcessStream,
+) {
+    let store = FsStore::init_git(dir.join("store.hs2"), &StoreMetadata::new("HS")).unwrap();
+    std::fs::create_dir_all(store.root().join("metrics")).unwrap();
+    std::fs::copy(
+        usage_fixture("prices.json"),
+        store.root().join("metrics/prices.json"),
+    )
+    .unwrap();
+    let stream = hotsheet_jobs::watch::InProcessStream::default();
+    let state = AppState::new(store.clone(), SECRET.into())
+        .unwrap()
+        .with_machine_home(dir.join("machine-home"))
+        .with_default_codex_home(dir.join("no-codex-home"))
+        .with_transcript_stream(stream.clone());
+    state
+        .register_bundled_ai_drive(&stage_package(dir))
+        .unwrap();
+    let router = app(state.clone());
+    let listed = ai_drive_listing(&router).await;
+    assert_eq!(listed["trust"], "unapproved", "{listed}");
+    if approved {
+        let digest = listed["digest"].as_str().unwrap().to_owned();
+        let trusted = router
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/plugins/ai-drive/trust",
+                Some(format!(r#"{{"digest":"{digest}"}}"#)),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(trusted.status(), StatusCode::NO_CONTENT);
+    }
+    (state, router, store, stream)
+}
+
+async fn send(router: &axum::Router, method: &str, uri: &str, body: Option<String>) -> StatusCode {
+    router
+        .clone()
+        .oneshot(authed(method, uri, body))
+        .await
+        .unwrap()
+        .status()
+}
+
+/// Every raw metrics row of `store`, as written.
+fn raw_rows(store: &FsStore) -> Vec<serde_json::Value> {
+    let dir = store.root().join("metrics/raw");
+    let mut days: Vec<_> = std::fs::read_dir(&dir)
+        .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+        .unwrap_or_default();
+    days.sort();
+    days.iter()
+        .flat_map(|day| {
+            std::fs::read_to_string(day)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect::<Vec<serde_json::Value>>()
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hs2_k6gw4e_claude_terminal_usage_is_the_same_through_the_trusted_package() {
+    let mut observed = Vec::new();
+    for approved in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let dir = hotsheet_sync::paths::canonicalize(root.path()).unwrap();
+        let (state, router, store, stream) = usage_server(&dir, approved).await;
+        let project = dir.join("claude/projects/k6-project");
+        std::fs::create_dir_all(&project).unwrap();
+        let transcript = project.join("k6-session.jsonl");
+        let turn = |event: &str| {
+            Some(
+                serde_json::json!({
+                    "event": event, "session_id": "k6-session",
+                    "transcript_path": transcript.to_string_lossy(),
+                })
+                .to_string(),
+            )
+        };
+        let terminal = Some(r#"{"command":"cat","id":"k6-claude"}"#.to_owned());
+        assert_eq!(
+            send(&router, "POST", "/terminals", terminal).await,
+            StatusCode::OK
+        );
+        let connect = Some(r#"{"agent":"claude","session_id":"k6-session"}"#.to_owned());
+        assert_eq!(
+            send(
+                &router,
+                "POST",
+                "/terminals/k6-claude/ai-connection",
+                connect
+            )
+            .await,
+            StatusCode::NO_CONTENT
+        );
+        let endpoint = "/terminals/k6-claude/claude-turn";
+        assert_eq!(
+            send(&router, "POST", endpoint, turn("start")).await,
+            StatusCode::NO_CONTENT
+        );
+        // The turn writes the fixture transcript and its subagents' transcripts.
+        let agents = project.join("k6-session/subagents");
+        std::fs::create_dir_all(&agents).unwrap();
+        for name in ["agent-a1.jsonl", "agent-a2.jsonl", "agent-not.an.id.jsonl"] {
+            std::fs::copy(
+                usage_fixture("claude/projects/k6-project/k6-session/subagents").join(name),
+                agents.join(name),
+            )
+            .unwrap();
+            stream.changed(&agents.join(name));
+        }
+        std::fs::copy(
+            usage_fixture("claude/projects/k6-project/k6-session.jsonl"),
+            &transcript,
+        )
+        .unwrap();
+        stream.changed(&transcript);
+        assert_eq!(
+            send(&router, "POST", endpoint, turn("stop")).await,
+            StatusCode::NO_CONTENT
+        );
+        let follow =
+            std::fs::read_to_string(state.machine_home().join("claude-usage/k6-claude.json"))
+                .unwrap();
+        let route = state.ai_drive_route().unwrap();
+        let status = route.host().status("ai-drive");
+        if approved {
+            assert!(
+                matches!(status, Some(PluginStatus::Running { .. })),
+                "the trusted package read the transcripts: {status:?}"
+            );
+        } else {
+            assert!(matches!(status, Some(PluginStatus::Stopped)), "{status:?}");
+        }
+        send(&router, "DELETE", "/terminals/k6-claude", None).await;
+        state.stop_code_plugins();
+        // A watcher wake and the Stop flush may record in either order; the rows and their
+        // identities are what must match.
+        let mut rows = raw_rows(&store);
+        rows.sort_by_key(|row| row["turn_id"].as_str().unwrap_or_default().to_owned());
+        let follow = follow.replace(dir.to_string_lossy().as_ref(), "<dir>");
+        observed.push((rows, follow));
+    }
+    assert_eq!(
+        observed[0], observed[1],
+        "the same metrics and follow record"
+    );
+    let rows = &observed[0].0;
+    assert_eq!(rows.len(), 5, "{rows:#?}");
+    let sum = |key: &str| {
+        rows.iter()
+            .map(|row| row[key].as_u64().unwrap())
+            .sum::<u64>()
+    };
+    assert_eq!(
+        (sum("tokens_in"), sum("tokens_out")),
+        (152 + 59, 53 + 13),
+        "the recorded fixture totals"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hs2_k6gw4e_codex_rollout_watch_is_the_same_through_the_trusted_package() {
+    const PARENT: &str = "00000000-0000-7000-8000-00000000a6f1";
+    let mut observed = Vec::new();
+    for approved in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let dir = hotsheet_sync::paths::canonicalize(root.path()).unwrap();
+        let (state, router, store, _stream) = usage_server(&dir, approved).await;
+        // The Codex home already holds the session's rollout, so the resumed watch's first
+        // read finds every record without waiting on a file event.
+        let home = dir.join("codex-home");
+        let day = home.join("sessions/2026/12/20");
+        std::fs::create_dir_all(&day).unwrap();
+        let name = format!("rollout-2026-12-20T10-00-00-{PARENT}.jsonl");
+        std::fs::copy(
+            usage_fixture("codex/sessions/2026/12/20").join(&name),
+            day.join(&name),
+        )
+        .unwrap();
+        let terminal = Some(r#"{"command":"cat","id":"k6-codex"}"#.to_owned());
+        assert_eq!(
+            send(&router, "POST", "/terminals", terminal).await,
+            StatusCode::OK
+        );
+        // The watch a server persisted when the session reported, before a restart.
+        let watches = state.machine_home().join("codex-usage");
+        std::fs::create_dir_all(&watches).unwrap();
+        std::fs::write(
+            watches.join("k6-codex.json"),
+            serde_json::json!({
+                "terminal": "k6-codex", "session_id": PARENT,
+                "codex_home": home, "reported_at": "2026-12-20T10:00:00Z",
+            })
+            .to_string(),
+        )
+        .unwrap();
+        hotsheet_server::resume_codex_session_watches(&state, &["k6-codex".to_owned()]);
+        // Signals apply in rollout order and the limit halt is the last one, so once it
+        // shows, every earlier response is recorded.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let shown = loop {
+            let response = router
+                .clone()
+                .oneshot(authed("GET", "/terminals/k6-codex", None))
+                .await
+                .unwrap();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let shown: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            if !shown["halt"].is_null() {
+                break shown;
+            }
+            assert!(std::time::Instant::now() < deadline, "no halt: {shown}");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        };
+        let route = state.ai_drive_route().unwrap();
+        let status = route.host().status("ai-drive");
+        assert_eq!(
+            matches!(status, Some(PluginStatus::Running { .. })),
+            approved,
+            "{status:?}"
+        );
+        send(&router, "DELETE", "/terminals/k6-codex", None).await;
+        state.stop_code_plugins();
+        let rows: Vec<_> = raw_rows(&store)
+            .into_iter()
+            .map(|mut row| {
+                // A response's record time is when the server saw it.
+                row.as_object_mut().unwrap().remove("ts");
+                row
+            })
+            .collect();
+        let mut halt = shown["halt"].clone();
+        if let Some(halt) = halt.as_object_mut() {
+            halt.retain(|key, _| key == "error_type" || key == "message" || key == "agent");
+        }
+        observed.push((rows, halt));
+    }
+    assert_eq!(observed[0], observed[1], "the same responses and halt");
+    let (rows, halt) = &observed[0];
+    assert_eq!(rows.len(), 3, "{rows:#?}");
+    let sum = |key: &str| {
+        rows.iter()
+            .map(|row| row[key].as_u64().unwrap())
+            .sum::<u64>()
+    };
+    assert_eq!((sum("tokens_in"), sum("tokens_out")), (180, 36));
+    assert_eq!(halt["error_type"], "usage_limit_exceeded", "{halt}");
+    assert_eq!(halt["message"], "Synthetic usage limit reached.");
+}

@@ -11,13 +11,20 @@
 //! `app-server` turns (HS2-MP8ZRQ) once the packaged `ai-drive` plugin is approved; every
 //! other turn keeps the native drive. A turn's approvals are decided by the host's shared
 //! permission bridge over `AnswerPermission`.
+//!
+//! [`UsageReaders`] (HS2-K6GW4E) reads a hosted terminal's Claude transcript, Codex rollout
+//! and Claude status line through the same approved package: the host keeps the file
+//! watchers, cursors, pricing, metrics storage and attribution.
 
 mod client;
+mod reader_wire;
+mod readers;
 mod route;
 mod serve;
 mod wire;
 
 pub use client::{Routed, launch_inherited_env, route_plugin_trigger, run_plugin_trigger};
+pub use readers::UsageReaders;
 pub use route::AiDriveRoute;
 pub use serve::AiDriveHandler;
 

@@ -1632,6 +1632,299 @@ pub mod host_methods {
         "host.Progress",
     );
 }
+/// A file the plugin could not read, as the host's own read would have failed: `io_kind`
+/// is a Rust `std::io::ErrorKind` name.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveFileError {
+    #[prost(string, tag = "1")]
+    pub io_kind: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub message: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveTranscriptRead {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The first byte not yet read: a complete-line boundary.
+    #[prost(uint64, tag = "2")]
+    pub offset: u64,
+    /// A background subagent transcript, whose rows are all sidechain rows.
+    #[prost(bool, tag = "3")]
+    pub sidechain: bool,
+}
+/// The counters Claude wrote for one message, zero where absent, as the host prices them.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AiDriveClaudePricing {
+    #[prost(uint64, tag = "1")]
+    pub input: u64,
+    #[prost(uint64, tag = "2")]
+    pub cache_read: u64,
+    #[prost(uint64, tag = "3")]
+    pub cache_write_5m: u64,
+    #[prost(uint64, tag = "4")]
+    pub cache_write_1h: u64,
+    /// The whole cache write, of which the 5-minute and 1-hour writes are parts.
+    #[prost(uint64, tag = "5")]
+    pub cache_creation: u64,
+    #[prost(uint64, tag = "6")]
+    pub output: u64,
+}
+/// Cache categories retained for later repricing, only when every counter is explicit.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AiDriveClaudeCategories {
+    #[prost(uint64, tag = "1")]
+    pub uncached_input: u64,
+    #[prost(uint64, tag = "2")]
+    pub cache_read: u64,
+    #[prost(uint64, tag = "3")]
+    pub cache_write_5m: u64,
+    #[prost(uint64, tag = "4")]
+    pub cache_write_1h: u64,
+    #[prost(uint64, tag = "5")]
+    pub cache_write_unclassified: u64,
+    #[prost(uint64, tag = "6")]
+    pub output: u64,
+}
+/// One assistant row's numeric usage. Content never crosses.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveClaudeMessage {
+    #[prost(string, tag = "1")]
+    pub message_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub timestamp: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "3")]
+    pub model: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, tag = "4")]
+    pub tokens_in: u64,
+    #[prost(uint64, tag = "5")]
+    pub tokens_out: u64,
+    #[prost(uint64, tag = "6")]
+    pub cache_read_in: u64,
+    #[prost(message, optional, tag = "7")]
+    pub pricing: ::core::option::Option<AiDriveClaudePricing>,
+    #[prost(message, optional, tag = "8")]
+    pub categories: ::core::option::Option<AiDriveClaudeCategories>,
+    /// The row names a stop reason, so its counters are final.
+    #[prost(bool, tag = "9")]
+    pub complete: bool,
+}
+/// A main-chain user row: a person's interrupt marker, or a prompt.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AiDriveClaudeUserRow {
+    #[prost(bool, tag = "1")]
+    pub interrupt: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveTranscriptRow {
+    /// The byte offset of the row's line.
+    #[prost(uint64, tag = "1")]
+    pub at: u64,
+    #[prost(oneof = "ai_drive_transcript_row::Row", tags = "2, 3")]
+    pub row: ::core::option::Option<ai_drive_transcript_row::Row>,
+}
+/// Nested message and enum types in `AiDriveTranscriptRow`.
+pub mod ai_drive_transcript_row {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Row {
+        #[prost(message, tag = "2")]
+        Message(super::AiDriveClaudeMessage),
+        #[prost(message, tag = "3")]
+        User(super::AiDriveClaudeUserRow),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveTranscriptBatch {
+    /// The file became shorter than the cursor and was read again from its start.
+    #[prost(bool, tag = "1")]
+    pub restarted: bool,
+    /// The next cursor.
+    #[prost(uint64, tag = "2")]
+    pub offset: u64,
+    #[prost(message, repeated, tag = "3")]
+    pub rows: ::prost::alloc::vec::Vec<AiDriveTranscriptRow>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveTranscriptRows {
+    #[prost(oneof = "ai_drive_transcript_rows::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<ai_drive_transcript_rows::Result>,
+}
+/// Nested message and enum types in `AiDriveTranscriptRows`.
+pub mod ai_drive_transcript_rows {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(message, tag = "1")]
+        Batch(super::AiDriveTranscriptBatch),
+        #[prost(message, tag = "2")]
+        Error(super::AiDriveFileError),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveSubagentList {
+    /// The session's main transcript.
+    #[prost(string, tag = "1")]
+    pub transcript: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveSubagent {
+    #[prost(string, tag = "1")]
+    pub agent_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveSubagents {
+    /// Sorted by agent id.
+    #[prost(message, repeated, tag = "1")]
+    pub subagents: ::prost::alloc::vec::Vec<AiDriveSubagent>,
+}
+/// What a rollout reader learned from records it already read; the host keeps it.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRolloutState {
+    /// The rollout named this session first.
+    #[prost(bool, tag = "1")]
+    pub verified: bool,
+    /// The rollout's Codex release parses native question replies.
+    #[prost(bool, tag = "2")]
+    pub structured_question_replies: bool,
+    /// Each turn's model, by turn id.
+    #[prost(map = "string, string", tag = "3")]
+    pub models: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRolloutRead {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub session: ::prost::alloc::string::String,
+    /// Records before this moment (the session's report) only teach turn models.
+    #[prost(int64, tag = "3")]
+    pub live_after_unix_nanos: i64,
+    /// The first byte not yet read: a complete-line boundary.
+    #[prost(uint64, tag = "4")]
+    pub offset: u64,
+    #[prost(message, optional, tag = "5")]
+    pub state: ::core::option::Option<AiDriveRolloutState>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRolloutHalt {
+    #[prost(string, tag = "1")]
+    pub error_type: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub message: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRolloutUsage {
+    #[prost(string, tag = "1")]
+    pub response_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "2")]
+    pub model: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, tag = "3")]
+    pub tokens_in: u64,
+    #[prost(uint64, tag = "4")]
+    pub tokens_out: u64,
+    #[prost(uint64, tag = "5")]
+    pub cache_read_in: u64,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AiDriveRolloutContext {
+    #[prost(uint64, tag = "1")]
+    pub observed_at_ms: u64,
+    #[prost(uint64, tag = "2")]
+    pub used_tokens: u64,
+    #[prost(uint64, optional, tag = "3")]
+    pub context_window_tokens: ::core::option::Option<u64>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRolloutPrompt {
+    #[prost(string, tag = "1")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "2")]
+    pub options: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRolloutQuestion {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    /// The record's own time and its UTC offset.
+    #[prost(int64, tag = "2")]
+    pub at_unix_nanos: i64,
+    #[prost(int32, tag = "3")]
+    pub at_offset_seconds: i32,
+    #[prost(message, repeated, tag = "4")]
+    pub questions: ::prost::alloc::vec::Vec<AiDriveRolloutPrompt>,
+    #[prost(bool, tag = "5")]
+    pub structured_reply: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRolloutSignal {
+    #[prost(oneof = "ai_drive_rollout_signal::Signal", tags = "1, 2, 3, 4, 5, 6, 7")]
+    pub signal: ::core::option::Option<ai_drive_rollout_signal::Signal>,
+}
+/// Nested message and enum types in `AiDriveRolloutSignal`.
+pub mod ai_drive_rollout_signal {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Signal {
+        #[prost(message, tag = "1")]
+        Halted(super::AiDriveRolloutHalt),
+        #[prost(message, tag = "2")]
+        Resumed(super::Empty),
+        #[prost(message, tag = "3")]
+        Usage(super::AiDriveRolloutUsage),
+        #[prost(message, tag = "4")]
+        Context(super::AiDriveRolloutContext),
+        #[prost(message, tag = "5")]
+        Question(super::AiDriveRolloutQuestion),
+        #[prost(message, tag = "6")]
+        UserInput(super::Empty),
+        /// The activity item, as JSON text.
+        #[prost(string, tag = "7")]
+        ActivityJson(::prost::alloc::string::String),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRolloutBatch {
+    /// In file order.
+    #[prost(message, repeated, tag = "1")]
+    pub signals: ::prost::alloc::vec::Vec<AiDriveRolloutSignal>,
+    #[prost(uint64, tag = "2")]
+    pub offset: u64,
+    #[prost(message, optional, tag = "3")]
+    pub state: ::core::option::Option<AiDriveRolloutState>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveRolloutSignals {
+    #[prost(oneof = "ai_drive_rollout_signals::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<ai_drive_rollout_signals::Result>,
+}
+/// Nested message and enum types in `AiDriveRolloutSignals`.
+pub mod ai_drive_rollout_signals {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(message, tag = "1")]
+        Batch(super::AiDriveRolloutBatch),
+        #[prost(message, tag = "2")]
+        Error(super::AiDriveFileError),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct AiDriveStatusLine {
+    /// The status-line command's stdin, already bounded by the host.
+    #[prost(bytes = "vec", tag = "1")]
+    pub input: ::prost::alloc::vec::Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    pub observed_at_ms: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveStatusLineReading {
+    /// The host's typed `ClaudeStatusLineReport` as JSON text; absent when the input carries
+    /// no session to bind it to.
+    #[prost(string, optional, tag = "1")]
+    pub report_json: ::core::option::Option<::prost::alloc::string::String>,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AiDrivePermissionAnswer {
     #[prost(string, tag = "1")]
@@ -1928,4 +2221,20 @@ pub mod ai_drive_methods {
         super::AiDrivePermissionAnswer,
         super::AiDrivePermissionAnswerReply,
     > = UnaryMethod::new("ai_drive.AnswerPermission");
+    pub const READ_CLAUDE_TRANSCRIPT: UnaryMethod<
+        super::AiDriveTranscriptRead,
+        super::AiDriveTranscriptRows,
+    > = UnaryMethod::new("ai_drive.ReadClaudeTranscript");
+    pub const LIST_CLAUDE_SUBAGENTS: UnaryMethod<
+        super::AiDriveSubagentList,
+        super::AiDriveSubagents,
+    > = UnaryMethod::new("ai_drive.ListClaudeSubagents");
+    pub const READ_CODEX_ROLLOUT: UnaryMethod<
+        super::AiDriveRolloutRead,
+        super::AiDriveRolloutSignals,
+    > = UnaryMethod::new("ai_drive.ReadCodexRollout");
+    pub const PARSE_CLAUDE_STATUS_LINE: UnaryMethod<
+        super::AiDriveStatusLine,
+        super::AiDriveStatusLineReading,
+    > = UnaryMethod::new("ai_drive.ParseClaudeStatusLine");
 }

@@ -1972,9 +1972,49 @@ the first-party `hs-ai-drive` executable:
 - **Native limits kept as they are.** While Codex waits on an approval, its reader thread
   is blocked, so a Stop takes effect after the approval is answered. This happens in
   process and through the plugin alike.
-- **Remaining stages:**
-  - HS2-K6GW4E: usage and transcript watchers;
-  - HS2-45SNE9: the physical code move and the HS2-WXBD02 policy.
+
+**Built (stage 4, HS2-K6GW4E): usage and transcript readers.**
+
+- **What moved.** The approved `ai-drive` package now reads the tool-specific files:
+  - the Claude transcript follower's rows, with message usage, pricing counters, cache
+    categories, stop reasons and interrupt or prompt rows;
+  - the subagent transcript listing;
+  - the Codex rollout's typed signals (halt, resume, response usage, context reading,
+    asked question, user input, activity);
+  - the Claude status-line reading.
+
+  Each read is one stateless `ai_drive` call (docs/38 §38.9).
+
+- **What stays in the host.**
+  - The file watchers: the transcript directory stream, the rollout stream with its
+    kqueue registration, and the injected test streams.
+  - Every cursor and pending message, and the rollout reader's state (verified session,
+    question-reply support, turn models), which the host sends with each read.
+  - Pricing with the store's price table, metrics storage, dedupe identities, the
+    turn's claim snapshot (attribution), and `find_rollout`.
+- **Routing.** `UsageReaders::admitted` uses the package only when it is runnable and
+  matches a machine approval (`AiDriveRoute::admit_package`). The choice is made once
+  per follow:
+  - the server's Claude follows and Codex watches use its lifetime supervisor;
+  - the CLI `claude-status-line` command uses a supervisor of its own.
+
+  Without an approved package every read stays in process.
+
+- **Fallback.** A call the plugin cannot answer (a stopped supervisor, a lost process, a
+  malformed reply) runs the same read in process with the same cursor, after one warning
+  per follow. A follow therefore never ends because the plugin did, and its result does
+  not change. File errors keep their I/O kind and text.
+- **Status line.** The CLI reduces the input only when a Hot Sheet terminal can take the
+  report, and only after the chained command has finished. With the package approved,
+  each status-line run admits the package and starts it once. A debug build measured
+  56 ms natively and 276 ms routed; HS2-GN3Q5M measures a release build.
+- **Fixtures.** Shared synthetic fixtures in
+  `crates/hotsheet-aitools/tests/fixtures/usage` cover a Claude session with subagents,
+  a Codex parent and child rollout with a limit halt, status-line inputs and a price
+  table. Their recorded totals pin the move, and HS2-R3Y8Z7 and HS2-V8K7FH reuse them.
+  A rate-limits-only token count and a status line without `rate_limits` give no
+  reading, so no limit signal is invented.
+- **Remaining stage:** HS2-45SNE9, the physical code move and the HS2-WXBD02 policy.
 
 ## 5.6 Connection registry & busy tracking (list connections; track busy-ness)
 

@@ -41,3 +41,13 @@ impl fmt::Debug for v1::AiDriveEnv {
             .finish_non_exhaustive()
     }
 }
+
+impl fmt::Debug for v1::AiDriveStatusLine {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("AiDriveStatusLine")
+            .field("input_len", &self.input.len())
+            .field("observed_at_ms", &self.observed_at_ms)
+            .finish()
+    }
+}

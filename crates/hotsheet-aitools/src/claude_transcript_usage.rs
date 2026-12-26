@@ -4,6 +4,7 @@
 //! JSONL row shape is not a hook contract, so unknown or malformed rows are ignored and no
 //! conversation content is retained. Repeated rows for one assistant message count once.
 
+use crate::ai_drive_plugin::UsageReaders;
 use crate::drive::Usage;
 use hotsheet_ticketing::metrics::ClaudeTokenCategories;
 use hotsheet_ticketing::pricing::Prices;
@@ -84,22 +85,87 @@ struct MessageRow {
     usage: Usage,
     cost: Option<f64>,
     categories: Option<ClaudeTokenCategories>,
-    /// The row names a stop reason: Claude wrote the message's final counters (HS2-JW6N67).
-    complete: bool,
 }
 
 /// `sidechain` selects a subagent transcript's rows (`isSidechain: true`, HS2-JW6N67);
 /// otherwise only main-chain rows count, so a subagent row in the main file is never
 /// mistaken for the session's own response.
 fn message_row(line: &[u8], prices: Option<&Prices>, sidechain: bool) -> Option<MessageRow> {
-    message_row_of(
-        &serde_json::from_slice::<Value>(line).ok()?,
-        prices,
-        sidechain,
-    )
+    let row = transcript_message(&serde_json::from_slice::<Value>(line).ok()?, sidechain)?;
+    Some(MessageRow {
+        cost: prices.and_then(|prices| row.pricing.cost(row.usage.model.as_deref(), prices)),
+        id: row.message_id,
+        timestamp: row.timestamp,
+        usage: row.usage,
+        categories: row.categories,
+    })
 }
 
-fn message_row_of(value: &Value, prices: Option<&Prices>, sidechain: bool) -> Option<MessageRow> {
+/// The counters Claude wrote for one message, zero where absent: what initial pricing
+/// reads (HS2-K6GW4E). Repricing evidence is stricter, see [`TranscriptMessage::categories`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PricingCounters {
+    pub input: u64,
+    pub cache_read: u64,
+    pub cache_write_5m: u64,
+    pub cache_write_1h: u64,
+    /// The whole cache write, of which the 5-minute and 1-hour writes are parts.
+    pub cache_creation: u64,
+    pub output: u64,
+}
+
+impl PricingCounters {
+    /// The message's cost under `model`'s price, when the table prices it.
+    pub fn cost(&self, model: Option<&str>, prices: &Prices) -> Option<f64> {
+        let price = prices.get(model?)?;
+        price.claude_cost(
+            self.input,
+            self.cache_read,
+            self.cache_write_5m,
+            self.cache_write_1h,
+            self.cache_creation
+                .saturating_sub(self.cache_write_5m.saturating_add(self.cache_write_1h)),
+            self.output,
+        )
+    }
+}
+
+/// One assistant row's numeric usage, before pricing (HS2-K6GW4E). `usage.cost_usd` is
+/// always `None`: the host prices [`Self::pricing`] with its own table.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TranscriptMessage {
+    pub message_id: String,
+    pub timestamp: String,
+    pub usage: Usage,
+    pub pricing: PricingCounters,
+    /// Cache categories for later repricing, only when every counter is explicit.
+    pub categories: Option<ClaudeTokenCategories>,
+    /// The row names a stop reason: Claude wrote the message's final counters (HS2-JW6N67).
+    pub complete: bool,
+}
+
+/// One classified transcript row (HS2-K6GW4E).
+#[derive(Debug, Clone, PartialEq)]
+pub enum TranscriptRow {
+    Message(Box<TranscriptMessage>),
+    /// A main-chain user row: a person's interrupt marker, or else a prompt (HS2-HZ294D).
+    User {
+        interrupt: bool,
+    },
+}
+
+/// What one read of a transcript found (HS2-K6GW4E).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TranscriptRead {
+    /// The transcript was shorter than the cursor (replaced) and was read from its start.
+    pub restarted: bool,
+    /// The next cursor: the end of the last complete line read.
+    pub offset: u64,
+    /// The classified rows, each with its line's byte offset, in file order.
+    pub rows: Vec<(u64, TranscriptRow)>,
+}
+
+fn transcript_message(value: &Value, sidechain: bool) -> Option<TranscriptMessage> {
     if value.get("type").and_then(Value::as_str) != Some("assistant")
         || (value.get("isSidechain").and_then(Value::as_bool) == Some(true)) != sidechain
         || value
@@ -111,32 +177,26 @@ fn message_row_of(value: &Value, prices: Option<&Prices>, sidechain: bool) -> Op
     let message = value.get("message")?;
     let id = message.get("id").and_then(Value::as_str)?;
     let usage = crate::claude::claude_result_usage(message)?;
-    let categories = message.get("usage").and_then(categories_from_usage);
-    let cost = prices.and_then(|prices| {
-        let model = usage.model.as_ref()?;
-        let price = prices.get(model)?;
-        // Keep initial pricing's established zero-default for sparse transcript rows.
-        // Repricing evidence is stricter: it is omitted unless counters are explicit.
-        let counters = message.get("usage")?;
-        let count = |key| counters.get(key).and_then(Value::as_u64).unwrap_or(0);
-        let cache_creation = counters.get("cache_creation");
-        let cache_count = |key| {
-            cache_creation
-                .and_then(|value| value.get(key))
-                .and_then(Value::as_u64)
-                .unwrap_or(0)
-        };
-        let write_5m = cache_count("ephemeral_5m_input_tokens");
-        let write_1h = cache_count("ephemeral_1h_input_tokens");
-        price.claude_cost(
-            count("input_tokens"),
-            count("cache_read_input_tokens"),
-            write_5m,
-            write_1h,
-            count("cache_creation_input_tokens").saturating_sub(write_5m.saturating_add(write_1h)),
-            count("output_tokens"),
-        )
-    });
+    let counters = message.get("usage")?;
+    let categories = categories_from_usage(counters);
+    // Keep initial pricing's established zero-default for sparse transcript rows.
+    // Repricing evidence is stricter: it is omitted unless counters are explicit.
+    let count = |key| counters.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let cache_creation = counters.get("cache_creation");
+    let cache_count = |key| {
+        cache_creation
+            .and_then(|value| value.get(key))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    };
+    let pricing = PricingCounters {
+        input: count("input_tokens"),
+        cache_read: count("cache_read_input_tokens"),
+        cache_write_5m: cache_count("ephemeral_5m_input_tokens"),
+        cache_write_1h: cache_count("ephemeral_1h_input_tokens"),
+        cache_creation: count("cache_creation_input_tokens"),
+        output: count("output_tokens"),
+    };
     if usage.tokens_in == 0 && usage.tokens_out == 0 {
         return None;
     }
@@ -144,16 +204,19 @@ fn message_row_of(value: &Value, prices: Option<&Prices>, sidechain: bool) -> Op
         .get("stop_reason")
         .and_then(Value::as_str)
         .is_some_and(|reason| !reason.is_empty());
-    Some(MessageRow {
+    Some(TranscriptMessage {
         complete,
-        id: id.to_owned(),
+        message_id: id.to_owned(),
         timestamp: value
             .get("timestamp")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned(),
-        usage,
-        cost,
+        usage: Usage {
+            cost_usd: None,
+            ..usage
+        },
+        pricing,
         categories,
     })
 }
@@ -307,6 +370,72 @@ fn user_row(value: &Value) -> Option<UserRow> {
 /// Bytes read per chunk while following; complete lines only are consumed.
 const FOLLOW_CHUNK: u64 = 8 * 1024 * 1024;
 
+/// Read and classify the complete lines of `path` after byte `offset` (HS2-K6GW4E): the
+/// tool-specific half of [`TranscriptFollower::read_appended`], served in process or by the
+/// `ai_drive` plugin. A trailing line without its newline waits for the next read; a line
+/// longer than a read chunk carries no usage worth the memory and is skipped. A transcript
+/// shorter than `offset` (replaced) is read from its start. A missing file reads nothing.
+/// `sidechain` reads a background subagent's own transcript, whose user rows say nothing
+/// about the session's turn.
+pub fn read_transcript_rows(
+    path: &Path,
+    offset: u64,
+    sidechain: bool,
+) -> io::Result<TranscriptRead> {
+    let mut read = TranscriptRead {
+        offset,
+        ..TranscriptRead::default()
+    };
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(read),
+        Err(error) => return Err(error),
+    };
+    let len = file.metadata()?.len();
+    if len < read.offset {
+        read.offset = 0;
+        read.restarted = true;
+    }
+    while read.offset < len {
+        file.seek(SeekFrom::Start(read.offset))?;
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take((len - read.offset).min(FOLLOW_CHUNK))
+            .read_to_end(&mut bytes)?;
+        let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') else {
+            if bytes.len() as u64 >= FOLLOW_CHUNK {
+                // One line longer than a chunk carries no usage worth the memory: skip it.
+                read.offset += bytes.len() as u64;
+                continue;
+            }
+            break;
+        };
+        let mut line_start = read.offset;
+        for line in bytes[..=end].split_inclusive(|byte| *byte == b'\n') {
+            let at = line_start;
+            line_start += line.len() as u64;
+            let Ok(value) = serde_json::from_slice::<Value>(line) else {
+                continue;
+            };
+            if !sidechain && let Some(user) = user_row(&value) {
+                read.rows.push((
+                    at,
+                    TranscriptRow::User {
+                        interrupt: user == UserRow::Interrupt,
+                    },
+                ));
+                continue;
+            }
+            if let Some(message) = transcript_message(&value, sidechain) {
+                read.rows
+                    .push((at, TranscriptRow::Message(Box::new(message))));
+            }
+        }
+        read.offset += end as u64 + 1;
+    }
+    Ok(read)
+}
+
 /// Follows one interactive Claude transcript and yields each assistant message's usage once
 /// it is final (HS2-SSMDQ1). A message is final when a row of a later message appears, when
 /// one of its rows names a stop reason (HS2-JW6N67), or when the caller says the turn
@@ -359,81 +488,63 @@ impl TranscriptFollower {
     /// waits for the next call; a transcript that shrank (replaced) is read again from the
     /// start, which callers keep idempotent by message id. A missing file reads nothing.
     pub fn read_appended(&mut self, path: &Path, prices: Option<&Prices>) -> io::Result<()> {
-        let mut file = match File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        let len = file.metadata()?.len();
-        if len < self.offset {
-            self.offset = 0;
+        self.read_appended_with(&UsageReaders::native(), path, prices)
+    }
+
+    /// [`Self::read_appended`], with the rows read by `readers`: in process, or by the
+    /// approved `ai_drive` plugin (HS2-K6GW4E). This follower keeps the cursor, the pending
+    /// messages and the pricing, so either reader gives the same result.
+    pub fn read_appended_with(
+        &mut self,
+        readers: &UsageReaders,
+        path: &Path,
+        prices: Option<&Prices>,
+    ) -> io::Result<()> {
+        let read = readers.read_claude_transcript(path, self.offset, self.sidechain)?;
+        if read.restarted {
             self.pending.clear();
             self.interrupted = false;
         }
-        while self.offset < len {
-            file.seek(SeekFrom::Start(self.offset))?;
-            let mut bytes = Vec::new();
-            (&mut file)
-                .take((len - self.offset).min(FOLLOW_CHUNK))
-                .read_to_end(&mut bytes)?;
-            let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') else {
-                if bytes.len() as u64 >= FOLLOW_CHUNK {
-                    // One line longer than a chunk carries no usage worth the memory: skip it.
-                    self.offset += bytes.len() as u64;
+        for (at, row) in read.rows {
+            let row = match row {
+                TranscriptRow::User { interrupt } => {
+                    self.interrupted = interrupt;
                     continue;
                 }
-                break;
+                TranscriptRow::Message(row) => *row,
             };
-            let mut line_start = self.offset;
-            for line in bytes[..=end].split_inclusive(|byte| *byte == b'\n') {
-                let at = line_start;
-                line_start += line.len() as u64;
-                let Ok(value) = serde_json::from_slice::<Value>(line) else {
-                    continue;
-                };
-                if !self.sidechain
-                    && let Some(user) = user_row(&value)
-                {
-                    self.interrupted = user == UserRow::Interrupt;
-                    continue;
-                }
-                let Some(row) = message_row_of(&value, prices, self.sidechain) else {
-                    continue;
-                };
-                match self
-                    .pending
-                    .iter_mut()
-                    .find(|pending| pending.message.message_id == row.id)
-                {
-                    Some(pending) => {
-                        pending.complete |= row.complete;
-                        // The latest snapshot is authoritative; a stale row cannot lower it.
-                        if row.timestamp >= pending.message.timestamp {
-                            pending.message.timestamp = row.timestamp;
-                            pending.message.usage = Usage {
-                                cost_usd: row.cost,
-                                ..row.usage
-                            };
-                            pending.message.categories = row.categories;
-                        }
+            let usage = Usage {
+                cost_usd: prices
+                    .and_then(|prices| row.pricing.cost(row.usage.model.as_deref(), prices)),
+                ..row.usage
+            };
+            match self
+                .pending
+                .iter_mut()
+                .find(|pending| pending.message.message_id == row.message_id)
+            {
+                Some(pending) => {
+                    pending.complete |= row.complete;
+                    // The latest snapshot is authoritative; a stale row cannot lower it.
+                    if row.timestamp >= pending.message.timestamp {
+                        pending.message.timestamp = row.timestamp;
+                        pending.message.usage = usage;
+                        pending.message.categories = row.categories;
                     }
-                    None => self.pending.push(PendingMessage {
-                        first_offset: at,
-                        complete: row.complete,
-                        message: MessageUsage {
-                            message_id: row.id,
-                            timestamp: row.timestamp,
-                            usage: Usage {
-                                cost_usd: row.cost,
-                                ..row.usage
-                            },
-                            categories: row.categories,
-                        },
-                    }),
                 }
+                None => self.pending.push(PendingMessage {
+                    first_offset: at,
+                    complete: row.complete,
+                    message: MessageUsage {
+                        message_id: row.message_id,
+                        timestamp: row.timestamp,
+                        usage,
+                        categories: row.categories,
+                    },
+                }),
             }
-            self.offset += end as u64 + 1;
         }
+        self.offset = read.offset;
         Ok(())
     }
 

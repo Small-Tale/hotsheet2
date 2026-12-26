@@ -28,7 +28,8 @@ use super::signals::{
 };
 use super::usage_store::{UsageTarget, terminal_usage_checkout, usage_target_for_checkout};
 use crate::{AppState, now};
-use hotsheet_aitools::codex_rollout_watch::{RolloutSignal, RolloutWatch, watch_rollout};
+use hotsheet_aitools::ai_drive_plugin::UsageReaders;
+use hotsheet_aitools::codex_rollout_watch::{RolloutSignal, RolloutWatch, watch_rollout_with};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::{FsStore, metrics};
 use serde::{Deserialize, Serialize};
@@ -159,10 +160,14 @@ fn start_watch(state: &AppState, mut record: WatchRecord) -> bool {
     // currency check drops that batch and the reader never offers it again.
     let (registered, registration) = std::sync::mpsc::channel::<()>();
     let mut registration = Some(registration);
-    let watch = watch_rollout(
+    // HS2-K6GW4E: the rollout's records are read by the approved `ai-drive` plugin when there
+    // is one; the watcher, attribution and metrics stay here.
+    let readers = UsageReaders::admitted(state.ai_drive_route().as_ref());
+    let watch = watch_rollout_with(
         &record.codex_home,
         &record.session_id,
         live_after,
+        readers,
         move |signals| {
             // Sent once registered, or disconnected when the watch was never registered.
             if let Some(registration) = registration.take() {

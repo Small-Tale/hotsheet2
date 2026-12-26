@@ -572,7 +572,8 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
 - **The host keeps:** PTYs and terminals, the permission bridge, metrics storage,
   sessions and jobs.
 - **The plugin owns** the tool-specific client: the Claude stream-json channel, the
-  Codex app-server protocol, and transcript or rollout watchers.
+  Codex app-server protocol, and the readers of the tool's transcript, rollout and status
+  line. The host keeps the file watchers that wake those readers (HS2-K6GW4E).
 - **ACP and the generic spawn drive** are standard protocol shapes and stay as host
   transports that manifest-only plugins select. The per-piece decision and its reasoning
   are in [05](05-ai-tool-plugins.md) §5.5 (HS2-8Q4K4S).
@@ -613,6 +614,25 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
     withdrew the request or the turn ended. Codex `app-server` turns route through the
     package from this stage, and ACP keeps the native drive. The details are in
     [05](05-ai-tool-plugins.md) §5.5.
+  - **Usage and transcript readers (HS2-K6GW4E).** Four unary methods read a tool's own
+    session files for the host's usage follows. Each call is stateless: the host sends
+    its cursor, and for a rollout its reader state, and gets typed results back.
+    - `ReadClaudeTranscript{path, offset, sidechain}` returns the assistant usage rows
+      and main-chain user rows after `offset`. Each assistant row carries its counters,
+      the zero-default pricing counters and the strict cache categories, with no
+      content. The reply also carries the next cursor and whether the file restarted.
+    - `ListClaudeSubagents{transcript}` returns the session's background subagent
+      transcripts.
+    - `ReadCodexRollout{path, session, live_after_unix_nanos, offset, state}` returns
+      the typed rollout signals and the next cursor and state. The signals are a halt
+      with its error type, a resume, response usage, a context reading, an asked
+      question, user input and activity.
+    - `ParseClaudeStatusLine{input, observed_at_ms}` returns the host's typed limit and
+      context report as JSON, or nothing.
+
+    A file error comes back as `{io_kind, message}`. `AiDriveStatusLine` never prints its
+    input in debug output. The host keeps the file watchers, pricing, metrics storage
+    and attribution. The details are in [05](05-ai-tool-plugins.md) §5.5.
 
 ## 38.10 Capability: `notifier`
 

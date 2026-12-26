@@ -1,3 +1,716 @@
+impl serde::Serialize for AiDriveClaudeCategories {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.uncached_input != 0 {
+            len += 1;
+        }
+        if self.cache_read != 0 {
+            len += 1;
+        }
+        if self.cache_write_5m != 0 {
+            len += 1;
+        }
+        if self.cache_write_1h != 0 {
+            len += 1;
+        }
+        if self.cache_write_unclassified != 0 {
+            len += 1;
+        }
+        if self.output != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveClaudeCategories", len)?;
+        if self.uncached_input != 0 {
+            struct_ser.serialize_field("uncachedInput", ToString::to_string(&self.uncached_input).as_str())?;
+        }
+        if self.cache_read != 0 {
+            struct_ser.serialize_field("cacheRead", ToString::to_string(&self.cache_read).as_str())?;
+        }
+        if self.cache_write_5m != 0 {
+            struct_ser.serialize_field("cacheWrite5m", ToString::to_string(&self.cache_write_5m).as_str())?;
+        }
+        if self.cache_write_1h != 0 {
+            struct_ser.serialize_field("cacheWrite1h", ToString::to_string(&self.cache_write_1h).as_str())?;
+        }
+        if self.cache_write_unclassified != 0 {
+            struct_ser.serialize_field("cacheWriteUnclassified", ToString::to_string(&self.cache_write_unclassified).as_str())?;
+        }
+        if self.output != 0 {
+            struct_ser.serialize_field("output", ToString::to_string(&self.output).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveClaudeCategories {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "uncached_input",
+            "uncachedInput",
+            "cache_read",
+            "cacheRead",
+            "cache_write_5m",
+            "cacheWrite5m",
+            "cache_write_1h",
+            "cacheWrite1h",
+            "cache_write_unclassified",
+            "cacheWriteUnclassified",
+            "output",
+        ];
+
+        enum GeneratedField {
+            UncachedInput,
+            CacheRead,
+            CacheWrite5m,
+            CacheWrite1h,
+            CacheWriteUnclassified,
+            Output,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "uncachedInput" | "uncached_input" => Ok(GeneratedField::UncachedInput),
+                            "cacheRead" | "cache_read" => Ok(GeneratedField::CacheRead),
+                            "cacheWrite5m" | "cache_write_5m" => Ok(GeneratedField::CacheWrite5m),
+                            "cacheWrite1h" | "cache_write_1h" => Ok(GeneratedField::CacheWrite1h),
+                            "cacheWriteUnclassified" | "cache_write_unclassified" => Ok(GeneratedField::CacheWriteUnclassified),
+                            "output" => Ok(GeneratedField::Output),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveClaudeCategories;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveClaudeCategories")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveClaudeCategories, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut uncached_input__ = None;
+                let mut cache_read__ = None;
+                let mut cache_write_5m__ = None;
+                let mut cache_write_1h__ = None;
+                let mut cache_write_unclassified__ = None;
+                let mut output__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::UncachedInput => {
+                            if uncached_input__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("uncachedInput"));
+                            }
+                            uncached_input__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CacheRead => {
+                            if cache_read__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cacheRead"));
+                            }
+                            cache_read__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CacheWrite5m => {
+                            if cache_write_5m__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cacheWrite5m"));
+                            }
+                            cache_write_5m__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CacheWrite1h => {
+                            if cache_write_1h__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cacheWrite1h"));
+                            }
+                            cache_write_1h__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CacheWriteUnclassified => {
+                            if cache_write_unclassified__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cacheWriteUnclassified"));
+                            }
+                            cache_write_unclassified__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Output => {
+                            if output__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("output"));
+                            }
+                            output__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveClaudeCategories {
+                    uncached_input: uncached_input__.unwrap_or_default(),
+                    cache_read: cache_read__.unwrap_or_default(),
+                    cache_write_5m: cache_write_5m__.unwrap_or_default(),
+                    cache_write_1h: cache_write_1h__.unwrap_or_default(),
+                    cache_write_unclassified: cache_write_unclassified__.unwrap_or_default(),
+                    output: output__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveClaudeCategories", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveClaudeMessage {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.message_id.is_empty() {
+            len += 1;
+        }
+        if !self.timestamp.is_empty() {
+            len += 1;
+        }
+        if self.model.is_some() {
+            len += 1;
+        }
+        if self.tokens_in != 0 {
+            len += 1;
+        }
+        if self.tokens_out != 0 {
+            len += 1;
+        }
+        if self.cache_read_in != 0 {
+            len += 1;
+        }
+        if self.pricing.is_some() {
+            len += 1;
+        }
+        if self.categories.is_some() {
+            len += 1;
+        }
+        if self.complete {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveClaudeMessage", len)?;
+        if !self.message_id.is_empty() {
+            struct_ser.serialize_field("messageId", &self.message_id)?;
+        }
+        if !self.timestamp.is_empty() {
+            struct_ser.serialize_field("timestamp", &self.timestamp)?;
+        }
+        if let Some(v) = self.model.as_ref() {
+            struct_ser.serialize_field("model", v)?;
+        }
+        if self.tokens_in != 0 {
+            struct_ser.serialize_field("tokensIn", ToString::to_string(&self.tokens_in).as_str())?;
+        }
+        if self.tokens_out != 0 {
+            struct_ser.serialize_field("tokensOut", ToString::to_string(&self.tokens_out).as_str())?;
+        }
+        if self.cache_read_in != 0 {
+            struct_ser.serialize_field("cacheReadIn", ToString::to_string(&self.cache_read_in).as_str())?;
+        }
+        if let Some(v) = self.pricing.as_ref() {
+            struct_ser.serialize_field("pricing", v)?;
+        }
+        if let Some(v) = self.categories.as_ref() {
+            struct_ser.serialize_field("categories", v)?;
+        }
+        if self.complete {
+            struct_ser.serialize_field("complete", &self.complete)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveClaudeMessage {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "message_id",
+            "messageId",
+            "timestamp",
+            "model",
+            "tokens_in",
+            "tokensIn",
+            "tokens_out",
+            "tokensOut",
+            "cache_read_in",
+            "cacheReadIn",
+            "pricing",
+            "categories",
+            "complete",
+        ];
+
+        enum GeneratedField {
+            MessageId,
+            Timestamp,
+            Model,
+            TokensIn,
+            TokensOut,
+            CacheReadIn,
+            Pricing,
+            Categories,
+            Complete,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "messageId" | "message_id" => Ok(GeneratedField::MessageId),
+                            "timestamp" => Ok(GeneratedField::Timestamp),
+                            "model" => Ok(GeneratedField::Model),
+                            "tokensIn" | "tokens_in" => Ok(GeneratedField::TokensIn),
+                            "tokensOut" | "tokens_out" => Ok(GeneratedField::TokensOut),
+                            "cacheReadIn" | "cache_read_in" => Ok(GeneratedField::CacheReadIn),
+                            "pricing" => Ok(GeneratedField::Pricing),
+                            "categories" => Ok(GeneratedField::Categories),
+                            "complete" => Ok(GeneratedField::Complete),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveClaudeMessage;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveClaudeMessage")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveClaudeMessage, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut message_id__ = None;
+                let mut timestamp__ = None;
+                let mut model__ = None;
+                let mut tokens_in__ = None;
+                let mut tokens_out__ = None;
+                let mut cache_read_in__ = None;
+                let mut pricing__ = None;
+                let mut categories__ = None;
+                let mut complete__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::MessageId => {
+                            if message_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("messageId"));
+                            }
+                            message_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Timestamp => {
+                            if timestamp__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("timestamp"));
+                            }
+                            timestamp__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Model => {
+                            if model__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("model"));
+                            }
+                            model__ = map_.next_value()?;
+                        }
+                        GeneratedField::TokensIn => {
+                            if tokens_in__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tokensIn"));
+                            }
+                            tokens_in__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::TokensOut => {
+                            if tokens_out__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tokensOut"));
+                            }
+                            tokens_out__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CacheReadIn => {
+                            if cache_read_in__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cacheReadIn"));
+                            }
+                            cache_read_in__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Pricing => {
+                            if pricing__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("pricing"));
+                            }
+                            pricing__ = map_.next_value()?;
+                        }
+                        GeneratedField::Categories => {
+                            if categories__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("categories"));
+                            }
+                            categories__ = map_.next_value()?;
+                        }
+                        GeneratedField::Complete => {
+                            if complete__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("complete"));
+                            }
+                            complete__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveClaudeMessage {
+                    message_id: message_id__.unwrap_or_default(),
+                    timestamp: timestamp__.unwrap_or_default(),
+                    model: model__,
+                    tokens_in: tokens_in__.unwrap_or_default(),
+                    tokens_out: tokens_out__.unwrap_or_default(),
+                    cache_read_in: cache_read_in__.unwrap_or_default(),
+                    pricing: pricing__,
+                    categories: categories__,
+                    complete: complete__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveClaudeMessage", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveClaudePricing {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.input != 0 {
+            len += 1;
+        }
+        if self.cache_read != 0 {
+            len += 1;
+        }
+        if self.cache_write_5m != 0 {
+            len += 1;
+        }
+        if self.cache_write_1h != 0 {
+            len += 1;
+        }
+        if self.cache_creation != 0 {
+            len += 1;
+        }
+        if self.output != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveClaudePricing", len)?;
+        if self.input != 0 {
+            struct_ser.serialize_field("input", ToString::to_string(&self.input).as_str())?;
+        }
+        if self.cache_read != 0 {
+            struct_ser.serialize_field("cacheRead", ToString::to_string(&self.cache_read).as_str())?;
+        }
+        if self.cache_write_5m != 0 {
+            struct_ser.serialize_field("cacheWrite5m", ToString::to_string(&self.cache_write_5m).as_str())?;
+        }
+        if self.cache_write_1h != 0 {
+            struct_ser.serialize_field("cacheWrite1h", ToString::to_string(&self.cache_write_1h).as_str())?;
+        }
+        if self.cache_creation != 0 {
+            struct_ser.serialize_field("cacheCreation", ToString::to_string(&self.cache_creation).as_str())?;
+        }
+        if self.output != 0 {
+            struct_ser.serialize_field("output", ToString::to_string(&self.output).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveClaudePricing {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "input",
+            "cache_read",
+            "cacheRead",
+            "cache_write_5m",
+            "cacheWrite5m",
+            "cache_write_1h",
+            "cacheWrite1h",
+            "cache_creation",
+            "cacheCreation",
+            "output",
+        ];
+
+        enum GeneratedField {
+            Input,
+            CacheRead,
+            CacheWrite5m,
+            CacheWrite1h,
+            CacheCreation,
+            Output,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "input" => Ok(GeneratedField::Input),
+                            "cacheRead" | "cache_read" => Ok(GeneratedField::CacheRead),
+                            "cacheWrite5m" | "cache_write_5m" => Ok(GeneratedField::CacheWrite5m),
+                            "cacheWrite1h" | "cache_write_1h" => Ok(GeneratedField::CacheWrite1h),
+                            "cacheCreation" | "cache_creation" => Ok(GeneratedField::CacheCreation),
+                            "output" => Ok(GeneratedField::Output),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveClaudePricing;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveClaudePricing")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveClaudePricing, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut input__ = None;
+                let mut cache_read__ = None;
+                let mut cache_write_5m__ = None;
+                let mut cache_write_1h__ = None;
+                let mut cache_creation__ = None;
+                let mut output__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Input => {
+                            if input__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("input"));
+                            }
+                            input__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CacheRead => {
+                            if cache_read__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cacheRead"));
+                            }
+                            cache_read__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CacheWrite5m => {
+                            if cache_write_5m__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cacheWrite5m"));
+                            }
+                            cache_write_5m__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CacheWrite1h => {
+                            if cache_write_1h__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cacheWrite1h"));
+                            }
+                            cache_write_1h__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CacheCreation => {
+                            if cache_creation__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cacheCreation"));
+                            }
+                            cache_creation__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Output => {
+                            if output__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("output"));
+                            }
+                            output__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveClaudePricing {
+                    input: input__.unwrap_or_default(),
+                    cache_read: cache_read__.unwrap_or_default(),
+                    cache_write_5m: cache_write_5m__.unwrap_or_default(),
+                    cache_write_1h: cache_write_1h__.unwrap_or_default(),
+                    cache_creation: cache_creation__.unwrap_or_default(),
+                    output: output__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveClaudePricing", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveClaudeUserRow {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.interrupt {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveClaudeUserRow", len)?;
+        if self.interrupt {
+            struct_ser.serialize_field("interrupt", &self.interrupt)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveClaudeUserRow {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "interrupt",
+        ];
+
+        enum GeneratedField {
+            Interrupt,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "interrupt" => Ok(GeneratedField::Interrupt),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveClaudeUserRow;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveClaudeUserRow")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveClaudeUserRow, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut interrupt__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Interrupt => {
+                            if interrupt__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("interrupt"));
+                            }
+                            interrupt__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveClaudeUserRow {
+                    interrupt: interrupt__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveClaudeUserRow", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for AiDriveConversationContext {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
@@ -776,6 +1489,115 @@ impl<'de> serde::Deserialize<'de> for AiDriveFailedTurn {
             }
         }
         deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveFailedTurn", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveFileError {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.io_kind.is_empty() {
+            len += 1;
+        }
+        if !self.message.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveFileError", len)?;
+        if !self.io_kind.is_empty() {
+            struct_ser.serialize_field("ioKind", &self.io_kind)?;
+        }
+        if !self.message.is_empty() {
+            struct_ser.serialize_field("message", &self.message)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveFileError {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "io_kind",
+            "ioKind",
+            "message",
+        ];
+
+        enum GeneratedField {
+            IoKind,
+            Message,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ioKind" | "io_kind" => Ok(GeneratedField::IoKind),
+                            "message" => Ok(GeneratedField::Message),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveFileError;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveFileError")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveFileError, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut io_kind__ = None;
+                let mut message__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::IoKind => {
+                            if io_kind__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ioKind"));
+                            }
+                            io_kind__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Message => {
+                            if message__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("message"));
+                            }
+                            message__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveFileError {
+                    io_kind: io_kind__.unwrap_or_default(),
+                    message: message__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveFileError", FIELDS, GeneratedVisitor)
     }
 }
 impl serde::Serialize for AiDriveInfo {
@@ -1837,6 +2659,1395 @@ impl<'de> serde::Deserialize<'de> for AiDrivePermissionWithdrawn {
         deserializer.deserialize_struct("hotsheet.plugin.v1.AiDrivePermissionWithdrawn", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for AiDriveRolloutBatch {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.signals.is_empty() {
+            len += 1;
+        }
+        if self.offset != 0 {
+            len += 1;
+        }
+        if self.state.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRolloutBatch", len)?;
+        if !self.signals.is_empty() {
+            struct_ser.serialize_field("signals", &self.signals)?;
+        }
+        if self.offset != 0 {
+            struct_ser.serialize_field("offset", ToString::to_string(&self.offset).as_str())?;
+        }
+        if let Some(v) = self.state.as_ref() {
+            struct_ser.serialize_field("state", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveRolloutBatch {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "signals",
+            "offset",
+            "state",
+        ];
+
+        enum GeneratedField {
+            Signals,
+            Offset,
+            State,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "signals" => Ok(GeneratedField::Signals),
+                            "offset" => Ok(GeneratedField::Offset),
+                            "state" => Ok(GeneratedField::State),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveRolloutBatch;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveRolloutBatch")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveRolloutBatch, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut signals__ = None;
+                let mut offset__ = None;
+                let mut state__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Signals => {
+                            if signals__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("signals"));
+                            }
+                            signals__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Offset => {
+                            if offset__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("offset"));
+                            }
+                            offset__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::State => {
+                            if state__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("state"));
+                            }
+                            state__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveRolloutBatch {
+                    signals: signals__.unwrap_or_default(),
+                    offset: offset__.unwrap_or_default(),
+                    state: state__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRolloutBatch", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveRolloutContext {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.observed_at_ms != 0 {
+            len += 1;
+        }
+        if self.used_tokens != 0 {
+            len += 1;
+        }
+        if self.context_window_tokens.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRolloutContext", len)?;
+        if self.observed_at_ms != 0 {
+            struct_ser.serialize_field("observedAtMs", ToString::to_string(&self.observed_at_ms).as_str())?;
+        }
+        if self.used_tokens != 0 {
+            struct_ser.serialize_field("usedTokens", ToString::to_string(&self.used_tokens).as_str())?;
+        }
+        if let Some(v) = self.context_window_tokens.as_ref() {
+            struct_ser.serialize_field("contextWindowTokens", ToString::to_string(&v).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveRolloutContext {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "observed_at_ms",
+            "observedAtMs",
+            "used_tokens",
+            "usedTokens",
+            "context_window_tokens",
+            "contextWindowTokens",
+        ];
+
+        enum GeneratedField {
+            ObservedAtMs,
+            UsedTokens,
+            ContextWindowTokens,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "observedAtMs" | "observed_at_ms" => Ok(GeneratedField::ObservedAtMs),
+                            "usedTokens" | "used_tokens" => Ok(GeneratedField::UsedTokens),
+                            "contextWindowTokens" | "context_window_tokens" => Ok(GeneratedField::ContextWindowTokens),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveRolloutContext;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveRolloutContext")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveRolloutContext, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut observed_at_ms__ = None;
+                let mut used_tokens__ = None;
+                let mut context_window_tokens__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ObservedAtMs => {
+                            if observed_at_ms__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("observedAtMs"));
+                            }
+                            observed_at_ms__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::UsedTokens => {
+                            if used_tokens__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("usedTokens"));
+                            }
+                            used_tokens__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::ContextWindowTokens => {
+                            if context_window_tokens__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("contextWindowTokens"));
+                            }
+                            context_window_tokens__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveRolloutContext {
+                    observed_at_ms: observed_at_ms__.unwrap_or_default(),
+                    used_tokens: used_tokens__.unwrap_or_default(),
+                    context_window_tokens: context_window_tokens__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRolloutContext", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveRolloutHalt {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.error_type.is_empty() {
+            len += 1;
+        }
+        if !self.message.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRolloutHalt", len)?;
+        if !self.error_type.is_empty() {
+            struct_ser.serialize_field("errorType", &self.error_type)?;
+        }
+        if !self.message.is_empty() {
+            struct_ser.serialize_field("message", &self.message)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveRolloutHalt {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "error_type",
+            "errorType",
+            "message",
+        ];
+
+        enum GeneratedField {
+            ErrorType,
+            Message,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "errorType" | "error_type" => Ok(GeneratedField::ErrorType),
+                            "message" => Ok(GeneratedField::Message),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveRolloutHalt;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveRolloutHalt")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveRolloutHalt, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut error_type__ = None;
+                let mut message__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ErrorType => {
+                            if error_type__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("errorType"));
+                            }
+                            error_type__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Message => {
+                            if message__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("message"));
+                            }
+                            message__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveRolloutHalt {
+                    error_type: error_type__.unwrap_or_default(),
+                    message: message__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRolloutHalt", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveRolloutPrompt {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.title.is_empty() {
+            len += 1;
+        }
+        if !self.options.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRolloutPrompt", len)?;
+        if !self.title.is_empty() {
+            struct_ser.serialize_field("title", &self.title)?;
+        }
+        if !self.options.is_empty() {
+            struct_ser.serialize_field("options", &self.options)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveRolloutPrompt {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "title",
+            "options",
+        ];
+
+        enum GeneratedField {
+            Title,
+            Options,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "title" => Ok(GeneratedField::Title),
+                            "options" => Ok(GeneratedField::Options),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveRolloutPrompt;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveRolloutPrompt")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveRolloutPrompt, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut title__ = None;
+                let mut options__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Title => {
+                            if title__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("title"));
+                            }
+                            title__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Options => {
+                            if options__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("options"));
+                            }
+                            options__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveRolloutPrompt {
+                    title: title__.unwrap_or_default(),
+                    options: options__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRolloutPrompt", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveRolloutQuestion {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.id.is_empty() {
+            len += 1;
+        }
+        if self.at_unix_nanos != 0 {
+            len += 1;
+        }
+        if self.at_offset_seconds != 0 {
+            len += 1;
+        }
+        if !self.questions.is_empty() {
+            len += 1;
+        }
+        if self.structured_reply {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRolloutQuestion", len)?;
+        if !self.id.is_empty() {
+            struct_ser.serialize_field("id", &self.id)?;
+        }
+        if self.at_unix_nanos != 0 {
+            struct_ser.serialize_field("atUnixNanos", ToString::to_string(&self.at_unix_nanos).as_str())?;
+        }
+        if self.at_offset_seconds != 0 {
+            struct_ser.serialize_field("atOffsetSeconds", &self.at_offset_seconds)?;
+        }
+        if !self.questions.is_empty() {
+            struct_ser.serialize_field("questions", &self.questions)?;
+        }
+        if self.structured_reply {
+            struct_ser.serialize_field("structuredReply", &self.structured_reply)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveRolloutQuestion {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "id",
+            "at_unix_nanos",
+            "atUnixNanos",
+            "at_offset_seconds",
+            "atOffsetSeconds",
+            "questions",
+            "structured_reply",
+            "structuredReply",
+        ];
+
+        enum GeneratedField {
+            Id,
+            AtUnixNanos,
+            AtOffsetSeconds,
+            Questions,
+            StructuredReply,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "id" => Ok(GeneratedField::Id),
+                            "atUnixNanos" | "at_unix_nanos" => Ok(GeneratedField::AtUnixNanos),
+                            "atOffsetSeconds" | "at_offset_seconds" => Ok(GeneratedField::AtOffsetSeconds),
+                            "questions" => Ok(GeneratedField::Questions),
+                            "structuredReply" | "structured_reply" => Ok(GeneratedField::StructuredReply),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveRolloutQuestion;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveRolloutQuestion")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveRolloutQuestion, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut id__ = None;
+                let mut at_unix_nanos__ = None;
+                let mut at_offset_seconds__ = None;
+                let mut questions__ = None;
+                let mut structured_reply__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Id => {
+                            if id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("id"));
+                            }
+                            id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::AtUnixNanos => {
+                            if at_unix_nanos__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("atUnixNanos"));
+                            }
+                            at_unix_nanos__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::AtOffsetSeconds => {
+                            if at_offset_seconds__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("atOffsetSeconds"));
+                            }
+                            at_offset_seconds__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Questions => {
+                            if questions__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("questions"));
+                            }
+                            questions__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::StructuredReply => {
+                            if structured_reply__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("structuredReply"));
+                            }
+                            structured_reply__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveRolloutQuestion {
+                    id: id__.unwrap_or_default(),
+                    at_unix_nanos: at_unix_nanos__.unwrap_or_default(),
+                    at_offset_seconds: at_offset_seconds__.unwrap_or_default(),
+                    questions: questions__.unwrap_or_default(),
+                    structured_reply: structured_reply__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRolloutQuestion", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveRolloutRead {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.path.is_empty() {
+            len += 1;
+        }
+        if !self.session.is_empty() {
+            len += 1;
+        }
+        if self.live_after_unix_nanos != 0 {
+            len += 1;
+        }
+        if self.offset != 0 {
+            len += 1;
+        }
+        if self.state.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRolloutRead", len)?;
+        if !self.path.is_empty() {
+            struct_ser.serialize_field("path", &self.path)?;
+        }
+        if !self.session.is_empty() {
+            struct_ser.serialize_field("session", &self.session)?;
+        }
+        if self.live_after_unix_nanos != 0 {
+            struct_ser.serialize_field("liveAfterUnixNanos", ToString::to_string(&self.live_after_unix_nanos).as_str())?;
+        }
+        if self.offset != 0 {
+            struct_ser.serialize_field("offset", ToString::to_string(&self.offset).as_str())?;
+        }
+        if let Some(v) = self.state.as_ref() {
+            struct_ser.serialize_field("state", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveRolloutRead {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "path",
+            "session",
+            "live_after_unix_nanos",
+            "liveAfterUnixNanos",
+            "offset",
+            "state",
+        ];
+
+        enum GeneratedField {
+            Path,
+            Session,
+            LiveAfterUnixNanos,
+            Offset,
+            State,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "path" => Ok(GeneratedField::Path),
+                            "session" => Ok(GeneratedField::Session),
+                            "liveAfterUnixNanos" | "live_after_unix_nanos" => Ok(GeneratedField::LiveAfterUnixNanos),
+                            "offset" => Ok(GeneratedField::Offset),
+                            "state" => Ok(GeneratedField::State),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveRolloutRead;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveRolloutRead")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveRolloutRead, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut path__ = None;
+                let mut session__ = None;
+                let mut live_after_unix_nanos__ = None;
+                let mut offset__ = None;
+                let mut state__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Path => {
+                            if path__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("path"));
+                            }
+                            path__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Session => {
+                            if session__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("session"));
+                            }
+                            session__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::LiveAfterUnixNanos => {
+                            if live_after_unix_nanos__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("liveAfterUnixNanos"));
+                            }
+                            live_after_unix_nanos__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Offset => {
+                            if offset__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("offset"));
+                            }
+                            offset__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::State => {
+                            if state__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("state"));
+                            }
+                            state__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveRolloutRead {
+                    path: path__.unwrap_or_default(),
+                    session: session__.unwrap_or_default(),
+                    live_after_unix_nanos: live_after_unix_nanos__.unwrap_or_default(),
+                    offset: offset__.unwrap_or_default(),
+                    state: state__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRolloutRead", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveRolloutSignal {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.signal.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRolloutSignal", len)?;
+        if let Some(v) = self.signal.as_ref() {
+            match v {
+                ai_drive_rollout_signal::Signal::Halted(v) => {
+                    struct_ser.serialize_field("halted", v)?;
+                }
+                ai_drive_rollout_signal::Signal::Resumed(v) => {
+                    struct_ser.serialize_field("resumed", v)?;
+                }
+                ai_drive_rollout_signal::Signal::Usage(v) => {
+                    struct_ser.serialize_field("usage", v)?;
+                }
+                ai_drive_rollout_signal::Signal::Context(v) => {
+                    struct_ser.serialize_field("context", v)?;
+                }
+                ai_drive_rollout_signal::Signal::Question(v) => {
+                    struct_ser.serialize_field("question", v)?;
+                }
+                ai_drive_rollout_signal::Signal::UserInput(v) => {
+                    struct_ser.serialize_field("userInput", v)?;
+                }
+                ai_drive_rollout_signal::Signal::ActivityJson(v) => {
+                    struct_ser.serialize_field("activityJson", v)?;
+                }
+            }
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveRolloutSignal {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "halted",
+            "resumed",
+            "usage",
+            "context",
+            "question",
+            "user_input",
+            "userInput",
+            "activity_json",
+            "activityJson",
+        ];
+
+        enum GeneratedField {
+            Halted,
+            Resumed,
+            Usage,
+            Context,
+            Question,
+            UserInput,
+            ActivityJson,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "halted" => Ok(GeneratedField::Halted),
+                            "resumed" => Ok(GeneratedField::Resumed),
+                            "usage" => Ok(GeneratedField::Usage),
+                            "context" => Ok(GeneratedField::Context),
+                            "question" => Ok(GeneratedField::Question),
+                            "userInput" | "user_input" => Ok(GeneratedField::UserInput),
+                            "activityJson" | "activity_json" => Ok(GeneratedField::ActivityJson),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveRolloutSignal;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveRolloutSignal")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveRolloutSignal, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut signal__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Halted => {
+                            if signal__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("halted"));
+                            }
+                            signal__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_rollout_signal::Signal::Halted)
+;
+                        }
+                        GeneratedField::Resumed => {
+                            if signal__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("resumed"));
+                            }
+                            signal__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_rollout_signal::Signal::Resumed)
+;
+                        }
+                        GeneratedField::Usage => {
+                            if signal__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("usage"));
+                            }
+                            signal__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_rollout_signal::Signal::Usage)
+;
+                        }
+                        GeneratedField::Context => {
+                            if signal__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("context"));
+                            }
+                            signal__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_rollout_signal::Signal::Context)
+;
+                        }
+                        GeneratedField::Question => {
+                            if signal__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("question"));
+                            }
+                            signal__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_rollout_signal::Signal::Question)
+;
+                        }
+                        GeneratedField::UserInput => {
+                            if signal__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("userInput"));
+                            }
+                            signal__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_rollout_signal::Signal::UserInput)
+;
+                        }
+                        GeneratedField::ActivityJson => {
+                            if signal__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("activityJson"));
+                            }
+                            signal__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_rollout_signal::Signal::ActivityJson);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveRolloutSignal {
+                    signal: signal__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRolloutSignal", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveRolloutSignals {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.result.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRolloutSignals", len)?;
+        if let Some(v) = self.result.as_ref() {
+            match v {
+                ai_drive_rollout_signals::Result::Batch(v) => {
+                    struct_ser.serialize_field("batch", v)?;
+                }
+                ai_drive_rollout_signals::Result::Error(v) => {
+                    struct_ser.serialize_field("error", v)?;
+                }
+            }
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveRolloutSignals {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "batch",
+            "error",
+        ];
+
+        enum GeneratedField {
+            Batch,
+            Error,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "batch" => Ok(GeneratedField::Batch),
+                            "error" => Ok(GeneratedField::Error),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveRolloutSignals;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveRolloutSignals")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveRolloutSignals, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut result__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Batch => {
+                            if result__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("batch"));
+                            }
+                            result__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_rollout_signals::Result::Batch)
+;
+                        }
+                        GeneratedField::Error => {
+                            if result__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("error"));
+                            }
+                            result__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_rollout_signals::Result::Error)
+;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveRolloutSignals {
+                    result: result__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRolloutSignals", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveRolloutState {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.verified {
+            len += 1;
+        }
+        if self.structured_question_replies {
+            len += 1;
+        }
+        if !self.models.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRolloutState", len)?;
+        if self.verified {
+            struct_ser.serialize_field("verified", &self.verified)?;
+        }
+        if self.structured_question_replies {
+            struct_ser.serialize_field("structuredQuestionReplies", &self.structured_question_replies)?;
+        }
+        if !self.models.is_empty() {
+            struct_ser.serialize_field("models", &self.models)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveRolloutState {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "verified",
+            "structured_question_replies",
+            "structuredQuestionReplies",
+            "models",
+        ];
+
+        enum GeneratedField {
+            Verified,
+            StructuredQuestionReplies,
+            Models,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "verified" => Ok(GeneratedField::Verified),
+                            "structuredQuestionReplies" | "structured_question_replies" => Ok(GeneratedField::StructuredQuestionReplies),
+                            "models" => Ok(GeneratedField::Models),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveRolloutState;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveRolloutState")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveRolloutState, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut verified__ = None;
+                let mut structured_question_replies__ = None;
+                let mut models__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Verified => {
+                            if verified__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("verified"));
+                            }
+                            verified__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::StructuredQuestionReplies => {
+                            if structured_question_replies__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("structuredQuestionReplies"));
+                            }
+                            structured_question_replies__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Models => {
+                            if models__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("models"));
+                            }
+                            models__ = Some(
+                                map_.next_value::<std::collections::HashMap<_, _>>()?
+                            );
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveRolloutState {
+                    verified: verified__.unwrap_or_default(),
+                    structured_question_replies: structured_question_replies__.unwrap_or_default(),
+                    models: models__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRolloutState", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveRolloutUsage {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.response_id.is_empty() {
+            len += 1;
+        }
+        if self.model.is_some() {
+            len += 1;
+        }
+        if self.tokens_in != 0 {
+            len += 1;
+        }
+        if self.tokens_out != 0 {
+            len += 1;
+        }
+        if self.cache_read_in != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveRolloutUsage", len)?;
+        if !self.response_id.is_empty() {
+            struct_ser.serialize_field("responseId", &self.response_id)?;
+        }
+        if let Some(v) = self.model.as_ref() {
+            struct_ser.serialize_field("model", v)?;
+        }
+        if self.tokens_in != 0 {
+            struct_ser.serialize_field("tokensIn", ToString::to_string(&self.tokens_in).as_str())?;
+        }
+        if self.tokens_out != 0 {
+            struct_ser.serialize_field("tokensOut", ToString::to_string(&self.tokens_out).as_str())?;
+        }
+        if self.cache_read_in != 0 {
+            struct_ser.serialize_field("cacheReadIn", ToString::to_string(&self.cache_read_in).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveRolloutUsage {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "response_id",
+            "responseId",
+            "model",
+            "tokens_in",
+            "tokensIn",
+            "tokens_out",
+            "tokensOut",
+            "cache_read_in",
+            "cacheReadIn",
+        ];
+
+        enum GeneratedField {
+            ResponseId,
+            Model,
+            TokensIn,
+            TokensOut,
+            CacheReadIn,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "responseId" | "response_id" => Ok(GeneratedField::ResponseId),
+                            "model" => Ok(GeneratedField::Model),
+                            "tokensIn" | "tokens_in" => Ok(GeneratedField::TokensIn),
+                            "tokensOut" | "tokens_out" => Ok(GeneratedField::TokensOut),
+                            "cacheReadIn" | "cache_read_in" => Ok(GeneratedField::CacheReadIn),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveRolloutUsage;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveRolloutUsage")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveRolloutUsage, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut response_id__ = None;
+                let mut model__ = None;
+                let mut tokens_in__ = None;
+                let mut tokens_out__ = None;
+                let mut cache_read_in__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ResponseId => {
+                            if response_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("responseId"));
+                            }
+                            response_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Model => {
+                            if model__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("model"));
+                            }
+                            model__ = map_.next_value()?;
+                        }
+                        GeneratedField::TokensIn => {
+                            if tokens_in__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tokensIn"));
+                            }
+                            tokens_in__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::TokensOut => {
+                            if tokens_out__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tokensOut"));
+                            }
+                            tokens_out__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CacheReadIn => {
+                            if cache_read_in__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cacheReadIn"));
+                            }
+                            cache_read_in__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveRolloutUsage {
+                    response_id: response_id__.unwrap_or_default(),
+                    model: model__,
+                    tokens_in: tokens_in__.unwrap_or_default(),
+                    tokens_out: tokens_out__.unwrap_or_default(),
+                    cache_read_in: cache_read_in__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRolloutUsage", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for AiDriveRunFailure {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
@@ -2630,6 +4841,993 @@ impl<'de> serde::Deserialize<'de> for AiDriveRunRequest {
             }
         }
         deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveRunRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveStatusLine {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.input.is_empty() {
+            len += 1;
+        }
+        if self.observed_at_ms != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveStatusLine", len)?;
+        if !self.input.is_empty() {
+            struct_ser.serialize_field("input", pbjson::private::base64::Engine::encode(&pbjson::private::base64::engine::general_purpose::STANDARD, &self.input).as_str())?;
+        }
+        if self.observed_at_ms != 0 {
+            struct_ser.serialize_field("observedAtMs", ToString::to_string(&self.observed_at_ms).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveStatusLine {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "input",
+            "observed_at_ms",
+            "observedAtMs",
+        ];
+
+        enum GeneratedField {
+            Input,
+            ObservedAtMs,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "input" => Ok(GeneratedField::Input),
+                            "observedAtMs" | "observed_at_ms" => Ok(GeneratedField::ObservedAtMs),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveStatusLine;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveStatusLine")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveStatusLine, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut input__ = None;
+                let mut observed_at_ms__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Input => {
+                            if input__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("input"));
+                            }
+                            input__ =
+                                Some(map_.next_value::<::pbjson::private::BytesDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::ObservedAtMs => {
+                            if observed_at_ms__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("observedAtMs"));
+                            }
+                            observed_at_ms__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveStatusLine {
+                    input: input__.unwrap_or_default(),
+                    observed_at_ms: observed_at_ms__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveStatusLine", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveStatusLineReading {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.report_json.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveStatusLineReading", len)?;
+        if let Some(v) = self.report_json.as_ref() {
+            struct_ser.serialize_field("reportJson", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveStatusLineReading {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "report_json",
+            "reportJson",
+        ];
+
+        enum GeneratedField {
+            ReportJson,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "reportJson" | "report_json" => Ok(GeneratedField::ReportJson),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveStatusLineReading;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveStatusLineReading")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveStatusLineReading, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut report_json__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ReportJson => {
+                            if report_json__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("reportJson"));
+                            }
+                            report_json__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveStatusLineReading {
+                    report_json: report_json__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveStatusLineReading", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveSubagent {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.agent_id.is_empty() {
+            len += 1;
+        }
+        if !self.path.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveSubagent", len)?;
+        if !self.agent_id.is_empty() {
+            struct_ser.serialize_field("agentId", &self.agent_id)?;
+        }
+        if !self.path.is_empty() {
+            struct_ser.serialize_field("path", &self.path)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveSubagent {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "agent_id",
+            "agentId",
+            "path",
+        ];
+
+        enum GeneratedField {
+            AgentId,
+            Path,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "agentId" | "agent_id" => Ok(GeneratedField::AgentId),
+                            "path" => Ok(GeneratedField::Path),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveSubagent;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveSubagent")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveSubagent, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut agent_id__ = None;
+                let mut path__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::AgentId => {
+                            if agent_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("agentId"));
+                            }
+                            agent_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Path => {
+                            if path__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("path"));
+                            }
+                            path__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveSubagent {
+                    agent_id: agent_id__.unwrap_or_default(),
+                    path: path__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveSubagent", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveSubagentList {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.transcript.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveSubagentList", len)?;
+        if !self.transcript.is_empty() {
+            struct_ser.serialize_field("transcript", &self.transcript)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveSubagentList {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "transcript",
+        ];
+
+        enum GeneratedField {
+            Transcript,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "transcript" => Ok(GeneratedField::Transcript),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveSubagentList;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveSubagentList")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveSubagentList, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut transcript__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Transcript => {
+                            if transcript__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("transcript"));
+                            }
+                            transcript__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveSubagentList {
+                    transcript: transcript__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveSubagentList", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveSubagents {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.subagents.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveSubagents", len)?;
+        if !self.subagents.is_empty() {
+            struct_ser.serialize_field("subagents", &self.subagents)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveSubagents {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "subagents",
+        ];
+
+        enum GeneratedField {
+            Subagents,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "subagents" => Ok(GeneratedField::Subagents),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveSubagents;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveSubagents")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveSubagents, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut subagents__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Subagents => {
+                            if subagents__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("subagents"));
+                            }
+                            subagents__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveSubagents {
+                    subagents: subagents__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveSubagents", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveTranscriptBatch {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.restarted {
+            len += 1;
+        }
+        if self.offset != 0 {
+            len += 1;
+        }
+        if !self.rows.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveTranscriptBatch", len)?;
+        if self.restarted {
+            struct_ser.serialize_field("restarted", &self.restarted)?;
+        }
+        if self.offset != 0 {
+            struct_ser.serialize_field("offset", ToString::to_string(&self.offset).as_str())?;
+        }
+        if !self.rows.is_empty() {
+            struct_ser.serialize_field("rows", &self.rows)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveTranscriptBatch {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "restarted",
+            "offset",
+            "rows",
+        ];
+
+        enum GeneratedField {
+            Restarted,
+            Offset,
+            Rows,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "restarted" => Ok(GeneratedField::Restarted),
+                            "offset" => Ok(GeneratedField::Offset),
+                            "rows" => Ok(GeneratedField::Rows),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveTranscriptBatch;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveTranscriptBatch")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveTranscriptBatch, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut restarted__ = None;
+                let mut offset__ = None;
+                let mut rows__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Restarted => {
+                            if restarted__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("restarted"));
+                            }
+                            restarted__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Offset => {
+                            if offset__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("offset"));
+                            }
+                            offset__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Rows => {
+                            if rows__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("rows"));
+                            }
+                            rows__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveTranscriptBatch {
+                    restarted: restarted__.unwrap_or_default(),
+                    offset: offset__.unwrap_or_default(),
+                    rows: rows__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveTranscriptBatch", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveTranscriptRead {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.path.is_empty() {
+            len += 1;
+        }
+        if self.offset != 0 {
+            len += 1;
+        }
+        if self.sidechain {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveTranscriptRead", len)?;
+        if !self.path.is_empty() {
+            struct_ser.serialize_field("path", &self.path)?;
+        }
+        if self.offset != 0 {
+            struct_ser.serialize_field("offset", ToString::to_string(&self.offset).as_str())?;
+        }
+        if self.sidechain {
+            struct_ser.serialize_field("sidechain", &self.sidechain)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveTranscriptRead {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "path",
+            "offset",
+            "sidechain",
+        ];
+
+        enum GeneratedField {
+            Path,
+            Offset,
+            Sidechain,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "path" => Ok(GeneratedField::Path),
+                            "offset" => Ok(GeneratedField::Offset),
+                            "sidechain" => Ok(GeneratedField::Sidechain),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveTranscriptRead;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveTranscriptRead")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveTranscriptRead, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut path__ = None;
+                let mut offset__ = None;
+                let mut sidechain__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Path => {
+                            if path__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("path"));
+                            }
+                            path__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Offset => {
+                            if offset__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("offset"));
+                            }
+                            offset__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Sidechain => {
+                            if sidechain__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("sidechain"));
+                            }
+                            sidechain__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveTranscriptRead {
+                    path: path__.unwrap_or_default(),
+                    offset: offset__.unwrap_or_default(),
+                    sidechain: sidechain__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveTranscriptRead", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveTranscriptRow {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.at != 0 {
+            len += 1;
+        }
+        if self.row.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveTranscriptRow", len)?;
+        if self.at != 0 {
+            struct_ser.serialize_field("at", ToString::to_string(&self.at).as_str())?;
+        }
+        if let Some(v) = self.row.as_ref() {
+            match v {
+                ai_drive_transcript_row::Row::Message(v) => {
+                    struct_ser.serialize_field("message", v)?;
+                }
+                ai_drive_transcript_row::Row::User(v) => {
+                    struct_ser.serialize_field("user", v)?;
+                }
+            }
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveTranscriptRow {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "at",
+            "message",
+            "user",
+        ];
+
+        enum GeneratedField {
+            At,
+            Message,
+            User,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "at" => Ok(GeneratedField::At),
+                            "message" => Ok(GeneratedField::Message),
+                            "user" => Ok(GeneratedField::User),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveTranscriptRow;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveTranscriptRow")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveTranscriptRow, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut at__ = None;
+                let mut row__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::At => {
+                            if at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("at"));
+                            }
+                            at__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Message => {
+                            if row__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("message"));
+                            }
+                            row__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_transcript_row::Row::Message)
+;
+                        }
+                        GeneratedField::User => {
+                            if row__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("user"));
+                            }
+                            row__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_transcript_row::Row::User)
+;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveTranscriptRow {
+                    at: at__.unwrap_or_default(),
+                    row: row__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveTranscriptRow", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AiDriveTranscriptRows {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.result.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.AiDriveTranscriptRows", len)?;
+        if let Some(v) = self.result.as_ref() {
+            match v {
+                ai_drive_transcript_rows::Result::Batch(v) => {
+                    struct_ser.serialize_field("batch", v)?;
+                }
+                ai_drive_transcript_rows::Result::Error(v) => {
+                    struct_ser.serialize_field("error", v)?;
+                }
+            }
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AiDriveTranscriptRows {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "batch",
+            "error",
+        ];
+
+        enum GeneratedField {
+            Batch,
+            Error,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "batch" => Ok(GeneratedField::Batch),
+                            "error" => Ok(GeneratedField::Error),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AiDriveTranscriptRows;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.AiDriveTranscriptRows")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AiDriveTranscriptRows, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut result__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Batch => {
+                            if result__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("batch"));
+                            }
+                            result__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_transcript_rows::Result::Batch)
+;
+                        }
+                        GeneratedField::Error => {
+                            if result__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("error"));
+                            }
+                            result__ = map_.next_value::<::std::option::Option<_>>()?.map(ai_drive_transcript_rows::Result::Error)
+;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AiDriveTranscriptRows {
+                    result: result__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.AiDriveTranscriptRows", FIELDS, GeneratedVisitor)
     }
 }
 impl serde::Serialize for AiDriveTurnFinished {

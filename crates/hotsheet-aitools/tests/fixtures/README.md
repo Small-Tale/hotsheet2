@@ -79,3 +79,27 @@ notification (with `willRetry`), and the `ThreadItem` vocabulary. Its `schema` s
 generated `CodexErrorInfo` unit variants, item types, and required fields, which the tests check
 the turns against. Text, paths, and ids are synthetic. Replace it with a sanitized live capture
 when a limit is observed.
+
+## Shared usage and limit fixtures (HS2-K6GW4E)
+
+`usage/` is **synthetic, not a live capture**. It is assembled from the record shapes that
+`claude_transcript_usage.rs`, `codex_rollout_watch.rs` and `claude_status_line.rs` already pin,
+and its ids, paths, prompts and numbers are invented. `tests/ai_drive_usage.rs` reads it in
+process and through the `ai-drive` plugin, and its recorded totals pin the move of these readers
+behind the plugin boundary.
+
+- `claude/projects/k6-project/k6-session.jsonl` is one main transcript. It holds streamed and
+  stale snapshots of one message, a tool result, a malformed line, a sidechain row and a
+  `parent_tool_use_id` row (neither counts), a sparse message, both interrupt marker forms, an
+  unpriced model, a zero-usage row and an unterminated last line.
+- `k6-session/subagents/` holds two background agents and one name that is not a plain id.
+  HS2-V8K7FH reuses them for claim attribution.
+- `codex/sessions/2026/12/20/` holds a parent rollout and a subagent child rollout whose
+  `session_meta.parent_thread_id` names the parent. HS2-R3Y8Z7 reuses them for child-rollout
+  counting.
+  - The parent has an earlier turn before the report, two live turns, a context reading and a
+    rate-limits-only `token_count` (no reading), and a command, a question and user input.
+  - It ends with a typed `usage_limit_exceeded` halt and an unterminated last record.
+- `status-line/` holds a status line with five-hour, seven-day and spend limits, one without
+  `rate_limits` (no limit reading is invented), and one without a session.
+- `prices.json` prices the fixture's priced model.
