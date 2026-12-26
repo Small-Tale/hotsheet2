@@ -392,7 +392,9 @@ The macOS readers use native IORegistry disk and GPU properties and the interfac
 reported by the routing subsystem. The Linux disk and network readers (HS2-257Y7D) use
 `/proc/diskstats` and `/sys/class/net/<name>/statistics`. Both run as the existing host user.
 The Linux GPU reader (HS2-B7AT4E) uses the DRM cards under `/sys/class/drm`, also without a
-subprocess. Windows reports `unsupported` until its reader ships (HS2-ZMY1FZ).
+subprocess. The Windows disk and network readers (HS2-ZMY1FZ) use `IOCTL_DISK_PERFORMANCE` on each
+physical drive and `GetIfTable2`, also without a subprocess. Windows GPU activity reports
+`unsupported` until its reader ships (HS2-TBKX6Y).
 
 On Linux:
 
@@ -423,6 +425,30 @@ On Linux:
   publish no comparable sysfs counters. Their cards are listed with no percent and `unsupported`
   VRAM, so a host with only such cards reports GPU activity as `unsupported`. NVIDIA through NVML
   is HS2-CPEKRN.
+
+On Windows:
+
+- The disks are the `PhysicalDriveN` devices `QueryDosDeviceW` lists, so volumes and partitions
+  never appear. Each is opened with no access rights and read with `IOCTL_DISK_PERFORMANCE`
+  (cumulative bytes, reads and writes) and `IOCTL_STORAGE_QUERY_PROPERTY` (its bus type). A disk
+  counts toward the total when its bus type is a known physical one. Storage Spaces virtual
+  disks, VHDs, other virtual-bus disks and an unknown bus type keep their own rows but stay out of
+  the total. A disk whose descriptor cannot be read keeps its row out of the total and leaves the
+  total unknown, and so does a disk whose counters cannot be read (it has no row). A removable
+  drive with no media is left out. The disks that make up a Storage Spaces pool are hidden from
+  the drive list, so their traffic shows only as the pool's virtual disk. Rows are named "Disk n",
+  as Task Manager does. The instance id carries a hash of the disk's vendor, product and serial
+  strings, so a disk replaced under the same number starts a new row and the serial is never
+  shown. The read and write counts are 32-bit; a wrap leaves that sample's operation rate empty.
+- Interfaces come from `GetIfTable2`'s 64-bit `InOctets` and `OutOctets`, read as one table.
+  Filter interfaces (the same adapter again under each lightweight filter) and software loopback
+  are left out. Only hardware interfaces (`HardwareInterface`) count toward the total. Software
+  interfaces keep their own rows while up and are left out while down, so the idle WAN miniports
+  and tunnel adapters Windows always lists do not crowd the rows. A row is named by the
+  interface alias ("Ethernet", "Wi-Fi"). Its instance id carries the interface LUID and index, so
+  a replaced adapter starts a new row.
+- The `kind` comes from the interface type: IEEE 802.11 is Wi-Fi, WWAN is cellular, PPP is a VPN,
+  another hardware interface is Ethernet, and another software interface is virtual.
 
 The rules below apply to every platform.
 
