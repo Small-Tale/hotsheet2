@@ -680,7 +680,7 @@ The server verifies the source belongs to the checkout and resolves the exact na
 record. Normal sidebar and context-free headless starts omit it. The existing ticket
 session-start and intake automation paths start AI sessions, so they keep their AI launch
 records. A linked program Job's content-free result is delivered by the shared result
-queue in §33.17; external-provider delivery is HS2-GM3FJJ. Unscoped program compatibility
+queue in §33.17, including external providers (HS2-GM3FJJ). Unscoped program compatibility
 routes use the primary store's path identity and accept no ticket link, without guessing
 which code checkout consumes a linked store.
 

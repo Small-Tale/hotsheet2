@@ -323,7 +323,8 @@ scrolling Job details (HS2-4VK4BN), plus one named Workers System column per mou
 Owned test-runner kinds, bounded nextest/Vitest/Playwright progress and explicit
 check.sh Job plan/ETA reporting are implemented (HS2-YD292M). Ticket result summaries
 are shipped for Markdown/Git sources through the CLI, monitor and server, with
-`job results` recovery (HS2-BDH12X, §33.17); external-provider delivery is HS2-GM3FJJ.
+`job results` recovery (HS2-BDH12X, §33.17), and for GitHub Issues, Jira, GitLab and
+installed sources as idempotent marked comments (HS2-GM3FJJ).
 Configured program commands are owned Jobs (HS2-YT619Z, §33.18), with bounded feed,
 shared cancellation, failure-only notifications (HS2-FCBYC8) and optional qualified
 spawning-ticket result delivery. Shell/AI launches and direct legacy command runs keep

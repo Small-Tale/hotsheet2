@@ -3,27 +3,61 @@
 //! `jobs_changed` event then delivers that checkout's new results, and a checkout whose
 //! results stay pending is retried with a bounded backoff only while they remain. The
 //! routing and the note are shared with the headless CLI through
-//! [`hotsheet_launch::job_results`].
+//! [`hotsheet_launch::job_results`]. External sources (HS2-GM3FJJ) open through this
+//! server's own provider resolution and its supervised ticket-source plugin runtime
+//! ([`ServerSources`]), never a plugin host of their own.
 
+use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use hotsheet_jobs::JobStore;
-use hotsheet_launch::job_results::ResultDeliverer;
+use hotsheet_jobs::{JobStore, ResultFailure};
+use hotsheet_launch::job_results::{ExternalSources, ProviderWrite, ResultDeliverer, failure_of};
+use hotsheet_ticketing::checkouts::TicketSource;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::AppState;
+
+/// External result-note sources served by the running server: first-party connections
+/// through its provider resolution (the approved plugin on its supervisor, or the native
+/// fallback), installed ticket sources through its shared supervisor (HS2-GGZB37).
+pub struct ServerSources(pub AppState);
+
+impl ExternalSources for ServerSources {
+    fn write(
+        &self,
+        checkout_id: &str,
+        source: &TicketSource,
+        write: &mut ProviderWrite<'_>,
+    ) -> Result<(), ResultFailure> {
+        if hotsheet_extsync::is_installed_source(&source.provider) {
+            return self
+                .0
+                .read_installed_source(checkout_id, &source.connection_id, |provider| {
+                    write(provider)
+                })
+                .map_err(|error| failure_of(&error));
+        }
+        let provider = crate::routes::providers::provider_for_result_note(&self.0, source)?;
+        write(provider.as_ref()).map_err(|error| failure_of(&error))
+    }
+}
 
 /// Start the subscriber. The worker thread blocks while nothing is pending.
 pub fn spawn_job_results(state: AppState) -> tokio::task::JoinHandle<()> {
     let mut events = state.subscribe();
     let (queued, pending) = mpsc::channel::<String>();
     let home = state.machine_home().to_path_buf();
+    let sources = Arc::new(ServerSources(state.clone()));
     std::thread::Builder::new()
         .name("hotsheet-job-results".into())
         .spawn(move || {
             let store = JobStore::at(&home);
-            work(ResultDeliverer::new(&home, store.clone()), &store, &pending);
+            work(
+                ResultDeliverer::with_sources(&home, store.clone(), sources),
+                &store,
+                &pending,
+            );
         })
         .expect("spawn the Job result worker");
     tokio::spawn(async move {

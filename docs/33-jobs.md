@@ -13,9 +13,10 @@ authenticated REST and change-stream invalidations (HS2-WPFWS8, §33.14), and
 MCP reporting and inspection (HS2-B2PAVJ, §33.15) ship alongside the web Job
 surfaces (HS2-JR20NM, HS2-4VK4BN, HS2-3Y8HQF, §33.5) and test-runner kinds
 (HS2-YD292M, §33.16). Ticket result summaries ship for Markdown/Git sources
-(HS2-BDH12X, §33.17). Configured programs ship as owned Jobs with failure-only
+(HS2-BDH12X) and for GitHub Issues, Jira, GitLab and installed ticket sources
+(HS2-GM3FJJ, §33.17). Configured programs ship as owned Jobs with failure-only
 notifications (HS2-YT619Z, HS2-FCBYC8, §33.18); shell/AI launches keep their small
-history. External-provider result delivery (HS2-GM3FJJ) remains a follow-up.
+history.
 See §33.6 for implementation boundaries.
 
 A **Job** is a transient, machine-local record of long-running work such as a test
@@ -1347,17 +1348,34 @@ writes nothing, so a crash between the write and the acknowledgement cannot dupl
 it. After a write the Job directory records the delivery before the queue record is
 removed. Outcomes use fixed codes:
 
-| Code             | Meaning                                | Result        |
-| ---------------- | -------------------------------------- | ------------- |
-| `unlinked`       | checkout or source link is gone        | stays pending |
-| `unavailable`    | source cannot be opened or written     | stays pending |
-| `disabled`       | source connection is disabled          | stays pending |
-| `unsupported`    | source type has no result delivery yet | stays pending |
-| `ticket_missing` | ticket no longer exists in its source  | dropped       |
-| `corrupt`        | damaged queue record                   | dropped       |
+| Code             | Meaning                               | Result        |
+| ---------------- | ------------------------------------- | ------------- |
+| `unlinked`       | checkout or source link is gone       | stays pending |
+| `unavailable`    | source cannot be opened or written    | stays pending |
+| `disabled`       | source connection is disabled         | stays pending |
+| `unsupported`    | source cannot take notes              | stays pending |
+| `ticket_missing` | ticket no longer exists in its source | dropped       |
+| `corrupt`        | damaged queue record                  | dropped       |
 
-Markdown/Git sources are delivered now. GitHub Issues, Jira, GitLab and installed ticket
-sources report `unsupported` and stay pending until HS2-GM3FJJ adds their delivery.
+**External providers (HS2-GM3FJJ).** GitHub Issues, Jira, GitLab and installed ticket
+sources receive the same note as an ordinary comment through the provider-neutral note
+operation of the connection the checkout links under that connection id. The Job id is
+the note's generated id, so the comment ends with the provider's
+`<!-- hotsheet-note-id:<job-id> -->` marker; a repeat scans the comments for that marker
+and posts nothing. The pending queue and acknowledgement are the outbox: no second
+write-behind queue is involved. The configured connection must still match the link's
+id, provider and locator (`unlinked` otherwise). A disabled connection is refused before
+any credential lookup or request. A source whose `notes` capability is off reports
+`unsupported` without a request. A provider 404, or an id the provider cannot represent,
+reads as `ticket_missing`. Authentication failures, rate limits, conflicts and transport
+errors are `unavailable`. Provider messages never enter the report or logs. A connection
+that fails is not tried again in the same pass, so an unreachable provider costs one
+attempt per pass rather than one per pending result. The headless
+CLI, monitor and serverless MCP open the connection from the machine provider catalog and
+key registry: the approved packaged ticket-source plugin when one is trusted, otherwise the
+native client. An installed source is opened through its checkout-scoped read with its
+package approval. A running server uses its own provider resolution and its supervised
+plugin runtime (HS2-5P32MR, HS2-GGZB37), never a plugin host of its own.
 
 **Who delivers.** Headless, `hotsheet-cli job finish`, `cancel`, `dismiss`, `run`, `list`
 and `show` deliver after the command, a serverless MCP report delivers after it is

@@ -1484,9 +1484,11 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "hotsheet-aitools",
+ "hotsheet-extsync",
  "hotsheet-http",
  "hotsheet-jobs",
  "hotsheet-model",
+ "hotsheet-plugin-host",
  "hotsheet-plugins",
  "hotsheet-process-journal",
  "hotsheet-remotes",

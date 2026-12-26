@@ -6,6 +6,7 @@ pub mod job_files;
 pub mod job_monitor;
 pub mod job_process;
 pub mod job_reporting;
+mod job_result_sources;
 pub mod job_results;
 pub mod owned_job;
 pub mod setup;

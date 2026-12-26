@@ -5,28 +5,90 @@
 //! linked Job. This module routes each one by its exact `(connection_id, native_id)`
 //! through the source that the Job's checkout links under that connection id, and writes
 //! one regular note whose id is the Job id. A repeat finds that note and writes nothing.
-//! A source that is not linked, disabled, unreachable or not yet supported keeps the result
+//! A source that is not linked, disabled, unreachable or cannot take notes keeps the result
 //! pending with a fixed code; a ticket that no longer exists drops it.
 //!
-//! Markdown/Git sources are written directly. External providers and installed ticket
-//! sources report `unsupported` and stay pending until HS2-GM3FJJ adds their delivery.
+//! Markdown/Git sources are written directly. GitHub Issues, Jira, GitLab and installed
+//! ticket sources (HS2-GM3FJJ) are written through the provider-neutral
+//! [`TicketProvider::add_note_with_metadata`] of the connection an [`ExternalSources`]
+//! opens for the exact checkout link. The Job id is the mutation's generated id, so each
+//! provider's `hotsheet-note-id` comment marker makes a repeat find the comment it wrote.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use hotsheet_jobs::{JobError, JobStore, ResultDelivery, ResultFailure, ResultSummary};
-use hotsheet_ticketing::ProviderIdentity;
-use hotsheet_ticketing::checkouts::{CheckoutError, CheckoutRegistry};
+use hotsheet_ticketing::checkouts::{CheckoutError, CheckoutRegistry, TicketSource};
 use hotsheet_ticketing::ops::{self, NoteMetadataInput};
 use hotsheet_ticketing::store::StoreError;
+use hotsheet_ticketing::{MutationContext, ProviderError, ProviderIdentity, TicketProvider};
+
+pub use crate::job_result_sources::HeadlessSources;
 
 /// The first retry after a pass that left results pending, doubled up to [`MAX_RETRY_MS`].
 pub const FIRST_RETRY_MS: u64 = 30_000;
 pub const MAX_RETRY_MS: u64 = 30 * 60_000;
 
-/// Write one summary as a note on its ticket. The note id is the Job id.
+/// One provider write through an external source.
+pub type ProviderWrite<'a> = dyn FnMut(&dyn TicketProvider) -> Result<(), ProviderError> + 'a;
+
+/// Opens the provider behind one exact checkout link for a result note (HS2-GM3FJJ). The
+/// headless CLI and the server supply their own: the server's uses its supervised
+/// ticket-source plugin runtime rather than a host of its own.
+pub trait ExternalSources: Send + Sync {
+    /// Run `write` once against the connection `source` names in checkout `checkout_id`.
+    /// An implementation refuses a disabled connection before contacting it and checks
+    /// that the configured connection is the one the checkout links.
+    fn write(
+        &self,
+        checkout_id: &str,
+        source: &TicketSource,
+        write: &mut ProviderWrite<'_>,
+    ) -> Result<(), ResultFailure>;
+}
+
+/// No external delivery: every external source reports `unsupported`.
+#[derive(Debug, Default)]
+pub struct NoExternalSources;
+
+impl ExternalSources for NoExternalSources {
+    fn write(
+        &self,
+        _: &str,
+        _: &TicketSource,
+        _: &mut ProviderWrite<'_>,
+    ) -> Result<(), ResultFailure> {
+        Err(ResultFailure::Unsupported)
+    }
+}
+
+/// The fixed code for a provider error. Provider messages never enter a delivery report.
+pub fn failure_of(error: &ProviderError) -> ResultFailure {
+    match error {
+        ProviderError::NotFound { .. } | ProviderError::InvalidNativeId { .. } => {
+            ResultFailure::TicketMissing
+        }
+        ProviderError::Disabled { .. } => ResultFailure::Disabled,
+        ProviderError::Unsupported { .. } => ResultFailure::Unsupported,
+        ProviderError::UnknownConnection(_) => ResultFailure::Unlinked,
+        _ => ResultFailure::Unavailable,
+    }
+}
+
+/// Write one summary as a note on its ticket. The note id is the Job id. External
+/// sources report `unsupported`; [`deliver_summary_with`] delivers them.
 pub fn deliver_summary(
     registry: &CheckoutRegistry,
+    summary: &ResultSummary,
+) -> Result<(), ResultFailure> {
+    deliver_summary_with(registry, &NoExternalSources, summary)
+}
+
+/// [`deliver_summary`] with external sources opened by `external`.
+pub fn deliver_summary_with(
+    registry: &CheckoutRegistry,
+    external: &dyn ExternalSources,
     summary: &ResultSummary,
 ) -> Result<(), ResultFailure> {
     let checkout = match registry.describe(&summary.checkout_id) {
@@ -38,7 +100,7 @@ pub fn deliver_summary(
         .source(&summary.ticket.connection_id)
         .ok_or(ResultFailure::Unlinked)?;
     if source.is_external_provider() {
-        return Err(ResultFailure::Unsupported);
+        return deliver_external(&checkout.id, source, external, summary);
     }
     let store = checkout
         .verified_git_source(&summary.ticket.connection_id)
@@ -73,14 +135,123 @@ pub fn deliver_summary(
     .map_err(|_| ResultFailure::Unavailable)
 }
 
-/// One delivery pass over a checkout's pending results.
+/// The opened provider is the linked connection and declares notes. Checked before any
+/// request, so a source that cannot take notes reports `unsupported` without one.
+fn accepts_result_note(
+    descriptor: &hotsheet_ticketing::ProviderDescriptor,
+    source: &TicketSource,
+) -> Result<(), ProviderError> {
+    if descriptor.connection_id != source.connection_id {
+        return Err(ProviderError::UnknownConnection(
+            source.connection_id.clone(),
+        ));
+    }
+    if !descriptor.capabilities.notes {
+        return Err(ProviderError::Unsupported {
+            connection_id: descriptor.connection_id.clone(),
+            capability: "notes",
+        });
+    }
+    Ok(())
+}
+
+/// The note through an external provider. The Job id is the generated id the provider
+/// marks its comment with, so a repeat finds that comment and posts nothing.
+fn deliver_external(
+    checkout_id: &str,
+    source: &TicketSource,
+    external: &dyn ExternalSources,
+    summary: &ResultSummary,
+) -> Result<(), ResultFailure> {
+    let note_id =
+        hotsheet_model::Ulid::from_string(&summary.job_id).map_err(|_| ResultFailure::Corrupt)?;
+    if summary.ticket.native_id.trim().is_empty() {
+        return Err(ResultFailure::TicketMissing);
+    }
+    external.write(checkout_id, source, &mut |provider| {
+        accepts_result_note(&provider.descriptor(), source)?;
+        provider
+            .add_note_with_metadata(
+                &summary.ticket.native_id,
+                MutationContext {
+                    now: hotsheet_model::Timestamp::from_datetime(time::OffsetDateTime::now_utc()),
+                    generated_id: note_id,
+                },
+                hotsheet_model::NoteKind::Regular,
+                NoteMetadataInput {
+                    summary: Some(summary.headline()),
+                    ..NoteMetadataInput::default()
+                },
+                summary.note(),
+            )
+            .map(|_| ())
+    })
+}
+
+/// One delivery pass over a checkout's pending results, opening external sources
+/// headlessly ([`HeadlessSources`]).
 pub fn deliver_checkout(
     home: &Path,
     store: &JobStore,
     checkout_id: &str,
 ) -> Result<ResultDelivery, JobError> {
+    deliver_checkout_with(home, store, checkout_id, &HeadlessSources::new(home))
+}
+
+/// [`deliver_checkout`] with external sources opened by `external`.
+pub fn deliver_checkout_with(
+    home: &Path,
+    store: &JobStore,
+    checkout_id: &str,
+    external: &dyn ExternalSources,
+) -> Result<ResultDelivery, JobError> {
     let registry = CheckoutRegistry::new(home.join("checkouts.json"));
-    store.deliver_results(checkout_id, |summary| deliver_summary(&registry, summary))
+    let external = PassSources {
+        inner: external,
+        failed: Mutex::default(),
+    };
+    store.deliver_results(checkout_id, |summary| {
+        deliver_summary_with(&registry, &external, summary)
+    })
+}
+
+/// One pass's external sources. A connection that could not be opened or written is not
+/// asked again in the same pass, so an unreachable provider costs one attempt per pass
+/// rather than one per pending result; its results stay pending for the next pass.
+struct PassSources<'a> {
+    inner: &'a dyn ExternalSources,
+    failed: Mutex<BTreeMap<String, ResultFailure>>,
+}
+
+impl ExternalSources for PassSources<'_> {
+    fn write(
+        &self,
+        checkout_id: &str,
+        source: &TicketSource,
+        write: &mut ProviderWrite<'_>,
+    ) -> Result<(), ResultFailure> {
+        let failed = |failed: &Mutex<BTreeMap<String, ResultFailure>>| {
+            failed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&source.connection_id)
+                .copied()
+        };
+        if let Some(code) = failed(&self.failed) {
+            return Err(code);
+        }
+        let result = self.inner.write(checkout_id, source, write);
+        // A missing ticket is that ticket's alone; every other failure is the source's.
+        if let Err(code) = result
+            && !code.is_permanent()
+        {
+            self.failed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(source.connection_id.clone(), code);
+        }
+        result
+    }
 }
 
 /// Recover interrupted captures, then deliver every checkout's pending results. For a
@@ -134,18 +305,36 @@ struct Backoff {
 /// Delivery for a long-running process (the server or the Job monitor): a pass runs when
 /// a checkout's pending set changed, or when its bounded backoff is due while results
 /// remain. Nothing is retried while nothing is pending, so an idle host does no work.
-#[derive(Debug)]
 pub struct ResultDeliverer {
     home: PathBuf,
     store: JobStore,
+    external: Arc<dyn ExternalSources>,
     backoff: BTreeMap<String, Backoff>,
 }
 
+impl std::fmt::Debug for ResultDeliverer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ResultDeliverer")
+            .field("home", &self.home)
+            .field("backoff", &self.backoff)
+            .finish_non_exhaustive()
+    }
+}
+
 impl ResultDeliverer {
+    /// A deliverer whose external sources open headlessly ([`HeadlessSources`]).
     pub fn new(home: &Path, store: JobStore) -> Self {
+        Self::with_sources(home, store, Arc::new(HeadlessSources::new(home)))
+    }
+
+    /// A deliverer whose external sources open through `external`, such as a server's
+    /// supervised plugin runtime.
+    pub fn with_sources(home: &Path, store: JobStore, external: Arc<dyn ExternalSources>) -> Self {
         Self {
             home: home.to_path_buf(),
             store,
+            external,
             backoff: BTreeMap::new(),
         }
     }
@@ -209,7 +398,8 @@ impl ResultDeliverer {
     }
 
     fn pass(&mut self, checkout_id: &str, now_ms: u64) -> Option<ResultDelivery> {
-        let report = deliver_checkout(&self.home, &self.store, checkout_id);
+        let report =
+            deliver_checkout_with(&self.home, &self.store, checkout_id, self.external.as_ref());
         // Another deliverer or a store error: everything still queued waits for a retry.
         let (failed, busy) = match &report {
             Ok(report) if !report.busy => (
@@ -250,3 +440,7 @@ impl ResultDeliverer {
 #[cfg(test)]
 #[path = "job_results_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "job_results_external_tests.rs"]
+mod external_tests;

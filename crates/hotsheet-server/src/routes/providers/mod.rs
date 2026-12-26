@@ -1209,9 +1209,43 @@ pub(crate) fn provider_for_attachment_markup(
     resolve_provider(state, connection_id, ProviderRoute::AttachmentMarkup)
 }
 
+/// HS2-GM3FJJ: the provider a Job result note is written through, for the checkout link
+/// `source`. A disabled connection is refused before anything is opened, and a configured
+/// connection must still be the one the link names. The approved packaged plugin on the
+/// server's supervisor serves it when it declares notes; otherwise the native client does.
+pub(crate) fn provider_for_result_note(
+    state: &AppState,
+    source: &hotsheet_ticketing::checkouts::TicketSource,
+) -> Result<Arc<dyn TicketProvider>, hotsheet_jobs::ResultFailure> {
+    use hotsheet_jobs::ResultFailure;
+    let connection_id = source.connection_id.as_str();
+    if connection_disabled(state, connection_id).map_err(|_| ResultFailure::Unavailable)? {
+        return Err(ResultFailure::Disabled);
+    }
+    let configured = state
+        .provider_config()
+        .load()
+        .map_err(|_| ResultFailure::Unavailable)?
+        .into_iter()
+        .find(|connection| connection.id == connection_id);
+    if configured.is_some_and(|connection| {
+        connection.provider != source.provider || connection.locator != source.locator
+    }) {
+        return Err(ResultFailure::Unlinked);
+    }
+    resolve_provider(state, connection_id, ProviderRoute::ResultNote).map_err(|error| {
+        if error.status == StatusCode::NOT_FOUND {
+            ResultFailure::Unlinked
+        } else {
+            ResultFailure::Unavailable
+        }
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProviderRoute {
     Native,
+    ResultNote,
     Detail,
     ResolveNativeId,
     Collection,
@@ -1321,6 +1355,7 @@ fn resolve_provider_from_read(
         read.check().map_err(connection_credential_error)?;
         let supported = match route {
             ProviderRoute::Native => false,
+            ProviderRoute::ResultNote => provider.descriptor().capabilities.notes,
             ProviderRoute::Detail => provider.supports_resolved_get(),
             ProviderRoute::ResolveNativeId => provider.supports_native_id_resolution(),
             ProviderRoute::Collection => provider.streams_query(),

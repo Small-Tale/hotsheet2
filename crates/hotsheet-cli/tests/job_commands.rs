@@ -1144,3 +1144,229 @@ fn hs2_r31a38_stop_watching_ends_a_watch_job_that_cannot_be_cancelled() {
     let refused = fx.cli(&["job", "stop-watching", reported["id"].as_str().unwrap()]);
     assert!(!refused.status.success());
 }
+
+/// HS2-GM3FJJ: a GitHub Issues fake on a local socket with GitHub's shapes: issue 42 and its
+/// comments (listed, created); any other issue is a 404. Every request line is recorded.
+#[derive(Default)]
+struct FakeGitHub {
+    comments: std::sync::Mutex<Vec<Value>>,
+    requests: std::sync::Mutex<Vec<String>>,
+}
+
+impl FakeGitHub {
+    fn answer(&self, method: &str, target: &str, body: Option<Value>) -> (u16, Value) {
+        self.requests
+            .lock()
+            .unwrap()
+            .push(format!("{method} {target}"));
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let rest = path.strip_prefix("/repos/acme/repo/issues/").unwrap_or("-");
+        let mut parts = rest.split('/');
+        if parts.next() != Some("42") {
+            return (404, json!({ "message": "Not Found" }));
+        }
+        match (method, parts.next()) {
+            ("GET", None) => (
+                200,
+                json!({
+                    "number": 42, "node_id": "I_fake42", "title": "Synthetic issue",
+                    "body": "Synthetic.", "state": "open", "state_reason": null,
+                    "html_url": "https://github.test/acme/repo/issues/42",
+                    "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-01T00:01:00Z",
+                    "closed_at": null, "labels": [], "assignees": [], "pull_request": null
+                }),
+            ),
+            ("GET", Some("comments")) => {
+                let first = !query.contains("page=") || query.ends_with("page=1");
+                let comments = self.comments.lock().unwrap().clone();
+                (200, if first { json!(comments) } else { json!([]) })
+            }
+            ("POST", Some("comments")) => {
+                let mut comments = self.comments.lock().unwrap();
+                let comment = json!({
+                    "id": 1000 + comments.len() as u64, "body": body.unwrap()["body"].clone(),
+                    "created_at": "2026-11-26T00:00:00Z", "updated_at": "2026-11-26T00:00:00Z",
+                    "user": { "login": "synthetic-bot" }
+                });
+                comments.push(comment.clone());
+                (201, comment)
+            }
+            ("GET", Some(_)) => (200, json!([])),
+            _ => (404, json!({ "message": "Not Found" })),
+        }
+    }
+
+    /// Serve on a background thread for the rest of the test; returns the base URL.
+    fn serve(self: &std::sync::Arc<Self>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let fake = self.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut request = Vec::new();
+                let mut buf = [0; 4096];
+                let (method, target, body) = loop {
+                    if let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&request[..end]).into_owned();
+                        let length = head
+                            .lines()
+                            .find_map(|line| {
+                                let (name, value) = line.split_once(':')?;
+                                name.eq_ignore_ascii_case("content-length")
+                                    .then(|| value.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            let mut first = head.lines().next().unwrap().split_whitespace();
+                            let body = (length > 0)
+                                .then(|| {
+                                    serde_json::from_slice(&request[end + 4..end + 4 + length]).ok()
+                                })
+                                .flatten();
+                            break (
+                                first.next().unwrap().to_owned(),
+                                first.next().unwrap().to_owned(),
+                                body,
+                            );
+                        }
+                    }
+                    let Ok(read) = stream.read(&mut buf) else {
+                        break Default::default();
+                    };
+                    if read == 0 {
+                        break Default::default();
+                    }
+                    request.extend_from_slice(&buf[..read]);
+                };
+                if method.is_empty() {
+                    continue;
+                }
+                let (status, reply) = fake.answer(&method, &target, body);
+                let reply = reply.to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+            }
+        });
+        base
+    }
+
+    fn bodies(&self) -> Vec<String> {
+        self.comments
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|comment| comment["body"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+/// HS2-GM3FJJ: the headless CLI delivers a Job result to a GitHub Issues ticket through the
+/// machine provider catalog and key registry: one comment carrying the Job id marker, none
+/// on a repeat, a disabled linked connection never contacted and its result kept pending.
+#[test]
+fn hs2_gm3fjj_headless_job_results_comment_once_on_a_github_issue() {
+    let fx = Fixture::new();
+    let github = std::sync::Arc::new(FakeGitHub::default());
+    let base = github.serve();
+    let registered =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(fx.home.path().join("checkouts.json"))
+            .register(fx.checkout.path(), Some("synthetic"), None, Vec::new())
+            .unwrap();
+    // Link the connections, as `provider connect` does, and configure them on this machine.
+    let registry = fx.home.path().join("checkouts.json");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&registry).unwrap()).unwrap();
+    for id in ["github-main", "github-off"] {
+        saved["checkouts"][0]["sources"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "connection_id": id, "provider": "github", "locator": "acme/repo" }));
+    }
+    std::fs::write(&registry, saved.to_string()).unwrap();
+    let connection = |id: &str, disabled: bool| {
+        json!({
+            "id": id, "provider": "github", "locator": "acme/repo", "disabled": disabled,
+            "settings": { "api_base": base, "credential": { "secret": "cli-github-fixture" } }
+        })
+    };
+    std::fs::write(
+        fx.home.path().join("providers.json"),
+        json!({ "connections": [connection("github-main", false), connection("github-off", true)] })
+            .to_string(),
+    )
+    .unwrap();
+    let cli = |args: &[&str]| {
+        let output = fx
+            .command(args)
+            .env("HOTSHEET_NATIVE_SECRETS", "deny")
+            .env("HOTSHEET_API_KEY_CLI_GITHUB_FIXTURE", "fixture-token")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let start = |link: &str| {
+        let job = cli(&[
+            "job",
+            "start",
+            "--title",
+            "Synthetic private title",
+            "--ticket",
+            link,
+            "--pid",
+            "1",
+        ]);
+        assert_eq!(job["checkout_id"], registered.id.as_str());
+        job
+    };
+    let finish = |job: &Value| {
+        cli(&[
+            "job",
+            "finish",
+            job["id"].as_str().unwrap(),
+            "--owner",
+            job["producer_token"]["owner"].as_str().unwrap(),
+            "--generation",
+            "1",
+            "--status",
+            "succeeded",
+            "--summary",
+            "Synthetic private text",
+        ])
+    };
+    let off = start("github-off:42");
+    finish(&off);
+    let job = start("github-main:42");
+    let id = job["id"].as_str().unwrap().to_owned();
+    finish(&job);
+    let bodies = github.bodies();
+    assert_eq!(bodies.len(), 1);
+    assert!(bodies[0].contains("## Job result: succeeded"));
+    assert!(bodies[0].contains(&format!("<!-- hotsheet-note-id:{id} -->")));
+    assert!(!bodies[0].contains("Synthetic private"));
+
+    // The explicit drain repeats safely; the disabled connection keeps its result pending.
+    let rows = cli(&["job", "results", "--checkout", "synthetic"]);
+    assert_eq!(rows[0]["delivered"], json!([]));
+    assert_eq!(
+        rows[0]["pending"],
+        json!([{ "job_id": off["id"], "code": "disabled" }])
+    );
+    assert_eq!(github.bodies().len(), 1);
+    let requests = github.requests.lock().unwrap().clone();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|line| line.starts_with("POST"))
+            .count(),
+        1
+    );
+}

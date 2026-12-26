@@ -11,10 +11,12 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 hotsheet-aitools.workspace = true
+hotsheet-extsync.workspace = true
 hotsheet-http.workspace = true
 hotsheet-jobs.workspace = true
 hotsheet-model.workspace = true
 hotsheet-plugins.workspace = true
+hotsheet-plugin-host.workspace = true
 hotsheet-process-journal.workspace = true
 hotsheet-remotes.workspace = true
 hotsheet-sync.workspace = true
