@@ -6717,6 +6717,25 @@ mod freshness_tests {
 
         // The parent renamed away and back.
         let moved_parent = temp.path().join("projects-moved");
+        // HS2-PR9X5H: NTFS refuses to rename a directory while a handle is open beneath it,
+        // and the platform stream holds the store root on Windows (HS2-C3REQ1), so a hosted
+        // store's parent cannot be renamed there. The refusal changes nothing: the store
+        // stays in sync and a later write is indexed.
+        if cfg!(windows) && stream.is_none() {
+            let refused = std::fs::rename(parent, &moved_parent).unwrap_err();
+            assert_eq!(
+                refused.kind(),
+                std::io::ErrorKind::PermissionDenied,
+                "{refused}"
+            );
+            assert!(root.is_dir() && !moved_parent.exists());
+            let after_refusal = create(store, "written after the refused parent rename");
+            wait_on(stream, "a write after the refused parent rename", || {
+                entry.freshness.in_sync() && indexed(&entry, &after_refusal)
+            });
+            // The removal below needs the root watch, which Windows has not enabled yet.
+            return;
+        }
         std::fs::rename(parent, &moved_parent).unwrap();
         let while_parent_away = create(
             &FsStore::open(moved_parent.join("store")).unwrap(),

@@ -282,7 +282,10 @@ write moved the row on is applied as a change (HS2-5WD1NP). One write usually ar
 watches the store's `tickets/` directory. On Windows it watches the store root and admits only events under
 `tickets/`, because NTFS refuses to rename a directory while any handle is open beneath it: a
 `tickets/` watch kept a hosted store from being moved or renamed (os error 5), so the relink flow
-for a moved store could not be reached. A handle on the root itself does not block the move.
+for a moved store could not be reached. A handle on the root itself does not block the move. The
+root handle still sits beneath the store's parent, so on Windows the parent of a watched store
+cannot be renamed while the server watches it (os error 5, HS2-PR9X5H); the refusal leaves the
+store in place and its watcher in sync.
 Windows directory handles and Linux inotify watches follow the directory, and notify keeps reporting
 the old path. On those platforms, events that arrive while the root is missing from its path are
 dropped rather than applied as deletions; the first ticket event after the store returns asks for
