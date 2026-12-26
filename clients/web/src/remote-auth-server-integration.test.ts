@@ -595,10 +595,13 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       await settled(page);
       await expectDevicesHeading(page);
       await page.screenshot({ path: capture('devices-wide'), fullPage: true });
-      // The row's menu holds its commands; Host Access is enabled for a host-trusted caller.
+      // The row's selection menu (HS2-6348BN) holds its commands; Host Access is enabled for a
+      // host-trusted caller.
       const tablet = devices.locator('[data-remote-device]').filter({ hasText: 'Synthetic tablet' });
-      await tablet.getByRole('button').first().click();
-      const hostAccess = tablet.locator('[data-action="toggle-remote-device-host-access"]');
+      await tablet.click({ button: 'right' });
+      const hostAccess = page
+        .getByRole('menu', { name: 'Actions for Synthetic tablet' })
+        .locator('[data-action="toggle-remote-device-host-access"]');
       await hostAccess.waitFor({ state: 'visible' });
       await expect(hostAccess.isDisabled()).resolves.toBe(false);
       await settled(page);
