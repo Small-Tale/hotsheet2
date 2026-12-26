@@ -1,4 +1,7 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
+import { List } from '@kerfjs/ui/list';
+import { signal } from 'kerfjs';
+import { createScope } from 'kerfjs/scope';
 
 import type {
   NotificationChannel,
@@ -7,9 +10,20 @@ import type {
   NotifierDescriptor,
   NotifierList,
 } from '../api';
+import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import { NotificationSettings, type NotificationSettingsProps } from '../components/notification-settings';
 import { wireNotificationSettings } from '../components/notification-settings-interactions';
+import { wireSettingsSelection } from '../components/settings-selection-interactions';
+import { TicketViewAction } from '../components/ticket-view-action';
+import { revealContextPopupMenu, type TriggeredMenuState } from '../context-menu-position';
 import { createNotificationSettings, type NotificationSettingsApi } from '../features/notification-settings';
+import {
+  NOTIFICATION_SETTINGS_PAGE,
+  notificationItemIds,
+  notificationItemOf,
+} from '../notification-settings-selection';
+import { EMPTY_SETTINGS_SELECTION, pruneSettingsSelection, type SettingsSelection } from '../settings-selection';
+import { SETTINGS_SELECTION_MENU_SURFACE } from '../settings-selection-state';
 import type { DemoModule } from './demo-module';
 
 const capabilities = (formats: string[], body: number): NotifierDescriptor['capabilities'] => ({
@@ -221,8 +235,15 @@ export const notificationSettingsDemoController = createNotificationSettings({
     ]),
 });
 
+/** The Interactive example's selection and open menu (HS2-Q10YY2), over the production wiring. */
+const selection = signal<SettingsSelection>(EMPTY_SETTINGS_SELECTION),
+  menu = signal<TriggeredMenuState | undefined>(undefined);
+const listedIds = () => notificationItemIds(notificationSettingsDemoController.config.value);
+
 export function resetNotificationSettingsDemo() {
   config = fixtureConfig();
+  selection.value = EMPTY_SETTINGS_SELECTION;
+  menu.value = undefined;
   notificationSettingsDemoController.closeChannelEditor();
   notificationSettingsDemoController.closeRuleEditor();
   notificationSettingsDemoController.message.value = '';
@@ -247,7 +268,21 @@ export function NotificationSettingsDemo() {
   return (
     <>
       <CatalogExample label="Interactive">
-        <NotificationSettings {...liveProps()} />
+        <List gap="m">
+          {/* The workspace toolbar's Add Channel… and Add Rule… pills (HS2-Q10YY2), above the page. */}
+          <TicketViewAction
+            action={{
+              kind: 'notification-settings',
+              ready: Boolean(notificationSettingsDemoController.config.value),
+              hasChannels: Boolean(notificationSettingsDemoController.config.value?.channels.length),
+            }}
+          />
+          <NotificationSettings
+            {...liveProps()}
+            selectedIds={pruneSettingsSelection(selection.value, listedIds()).ids}
+            menu={menu.value}
+          />
+        </List>
       </CatalogExample>
       <CatalogExample label="Loading">
         <NotificationSettings />
@@ -272,7 +307,44 @@ export const demoModule: DemoModule = {
     },
   },
   wire: (root) => {
+    const scope = createScope();
     void notificationSettingsDemoController.refresh();
-    return wireNotificationSettings(root, notificationSettingsDemoController);
+    scope.add(wireNotificationSettings(root, notificationSettingsDemoController));
+    // The production selection wiring over the demo's own selection and menu signals (HS2-Q10YY2).
+    scope.add(
+      wireSettingsSelection(root, {
+        items: listedIds,
+        selection: () => pruneSettingsSelection(selection.value, listedIds()),
+        select: (_page, next) => {
+          selection.value = next;
+        },
+        openMenu: (_page, at) => {
+          menu.value = at;
+          revealContextPopupMenu(SETTINGS_SELECTION_MENU_SURFACE, at, root);
+        },
+        currentPage: () => NOTIFICATION_SETTINGS_PAGE,
+        open: (_page, id) => {
+          const item = notificationItemOf(id);
+          if (item?.kind === 'channel') notificationSettingsDemoController.openChannelEditor(item.id);
+          else if (item) notificationSettingsDemoController.openRuleEditor(item.id);
+        },
+      }),
+    );
+    scope.add(
+      wireContextMenuDismissal(root, [
+        {
+          surface: SETTINGS_SELECTION_MENU_SURFACE,
+          isOpen: () => Boolean(menu.value),
+          stateToken: () => menu.value,
+          close: () => {
+            menu.value = undefined;
+          },
+          hide: true,
+        },
+      ]),
+    );
+    return () => {
+      scope.dispose();
+    };
   },
 };

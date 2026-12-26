@@ -314,6 +314,125 @@ export function createNotificationSettings(dependencies: {
       return 'Rule removed.';
     });
 
+  /**
+   * Run one change per selected row (HS2-Q10YY2): one at a time, so a refusal stops none of the others,
+   * with each channel marked busy, then one toast and one re-read for all of them. Refusals stay on the
+   * page, named, until the next change. Returns whether every row succeeded.
+   */
+  function changeMany(
+    ids: readonly string[],
+    busyIds: readonly string[],
+    each: (api: NotificationSettingsApi, id: string) => Promise<void>,
+    done: (count: number) => string,
+    name: (id: string) => string,
+  ) {
+    const unique = [...new Set(ids)];
+    busyChannels.value = [...busyChannels.value, ...busyIds];
+    return change(async (api) => {
+      const refusals: string[] = [];
+      for (const id of unique) {
+        try {
+          await each(api, id);
+        } catch (reason) {
+          refusals.push(`${name(id)}: ${errorText(reason)}`);
+        }
+      }
+      if (refusals.length > 0)
+        throw new Error(
+          `${String(unique.length - refusals.length)} of ${String(unique.length)} done. ${refusals.join(' · ')}`,
+        );
+      return done(unique.length);
+    }).finally(() => {
+      // One entry per operation, as `withChannel` keeps them (HS2-YAME3D).
+      let remaining = [...busyChannels.value];
+      for (const id of busyIds) {
+        const index = remaining.indexOf(id);
+        if (index >= 0) remaining = remaining.filter((_busy, at) => at !== index);
+      }
+      busyChannels.value = remaining;
+    });
+  }
+
+  const channelLabel = (id: string) => {
+    const channel = config.value?.channels.find((item) => item.id === id);
+    return channel?.label ?? id;
+  };
+  const ruleLabel = (id: string) => id;
+
+  /** HS2-Q10YY2: send a test to each selected channel. One channel is `testChannel`. */
+  const testChannels = (ids: readonly string[]) => {
+    const [only] = ids;
+    if (ids.length === 1 && only !== undefined) return testChannel(only);
+    return changeMany(
+      ids,
+      ids,
+      async (api, id) => {
+        const record = await api.testNotificationChannel(id);
+        if (record.outcome !== 'delivered') throw new Error(record.error ?? 'The test notification was not delivered.');
+      },
+      (count) => `${String(count)} test notifications sent.`,
+      channelLabel,
+    );
+  };
+
+  /** HS2-Q10YY2: enable or disable each selected channel. One channel is `setChannelEnabled`. */
+  const setChannelsEnabled = (ids: readonly string[], enabled: boolean) => {
+    const [only] = ids;
+    if (ids.length === 1 && only !== undefined) return setChannelEnabled(only, enabled);
+    return changeMany(
+      ids,
+      ids,
+      async (api, id) => {
+        const channel = config.value?.channels.find((item) => item.id === id);
+        if (!channel) return;
+        await api.saveNotificationChannel(id, {
+          notifier: channel.notifier,
+          label: channel.label,
+          enabled,
+          settings: channel.settings,
+          quiet_hours: channel.quiet_hours,
+          max_per_hour: channel.max_per_hour,
+        });
+      },
+      (count) => `${String(count)} channels ${enabled ? 'enabled' : 'disabled'}.`,
+      channelLabel,
+    );
+  };
+
+  /** HS2-Q10YY2: remove each selected channel, with the rules that used only it. */
+  const removeChannels = (ids: readonly string[]) => {
+    const [only] = ids;
+    if (ids.length === 1 && only !== undefined) return removeChannel(only);
+    let rules = 0;
+    return changeMany(
+      ids,
+      ids,
+      async (api, id) => {
+        rules += (await api.removeNotificationChannel(id)).removed_rules.length;
+      },
+      (count) =>
+        rules
+          ? `${String(count)} channels removed with ${rules === 1 ? '1 rule' : `${String(rules)} rules`} that used only them.`
+          : `${String(count)} channels removed.`,
+      channelLabel,
+    );
+  };
+
+  /** HS2-Q10YY2: remove each selected rule. One rule is `removeRule`. */
+  const removeRules = (ids: readonly string[]) => {
+    const [only] = ids;
+    if (ids.length === 1 && only !== undefined) return removeRule(only);
+    return changeMany(
+      ids,
+      [],
+      async (api, id) => {
+        await api.removeNotificationRule(id);
+      },
+      (count) => `${String(count)} rules removed.`,
+      ruleLabel,
+    );
+  };
+
   /** Save one delivery option; an empty link origin clears it, an empty number keeps the default. */
   function saveOption(name: 'link-base' | 'grace' | 'idle', raw: string) {
     const value = raw.trim();
@@ -353,6 +472,10 @@ export function createNotificationSettings(dependencies: {
     closeRuleEditor,
     saveRule,
     removeRule,
+    testChannels,
+    setChannelsEnabled,
+    removeChannels,
+    removeRules,
     saveOption,
   };
 }

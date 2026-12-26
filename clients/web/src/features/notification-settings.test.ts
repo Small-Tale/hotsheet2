@@ -518,3 +518,94 @@ describe('HS2-YAME3D notification settings save and refresh races', () => {
     expect(notify).toHaveBeenCalledWith('rule store is locked');
   });
 });
+
+describe('HS2-Q10YY2 batch commands for selected channels and rules', () => {
+  const channel = (id: string, enabled = true): NotificationChannel => ({
+    id,
+    notifier: 'ntfy',
+    label: `Label ${id}`,
+    enabled,
+    settings: { topic: id },
+  });
+  async function seeded(options: Parameters<typeof fakeApi>[0] = {}) {
+    const fake = fakeApi(options);
+    fake.config.channels = [channel('a'), channel('b', false), channel('c')];
+    fake.config.rules = [
+      { id: 'r1', events: ['ticket.blocked'], channels: ['a'] },
+      { id: 'r2', events: ['ticket.blocked'], channels: ['a', 'c'] },
+    ] as NotificationRule[];
+    const notify = vi.fn();
+    const settings = createNotificationSettings({ api: () => fake.api, notify });
+    await settings.refresh();
+    return { fake, settings, notify };
+  }
+
+  it('changes each selected row, then toasts once and reloads once', async () => {
+    const { fake, settings, notify } = await seeded();
+    const refreshes = vi.spyOn(fake.api, 'notificationConfig');
+    const done = settings.setChannelsEnabled(['a', 'c', 'a'], false);
+    expect(settings.busyChannels.value).toEqual(['a', 'c', 'a']);
+    expect(await done).toBe(true);
+    expect(settings.busyChannels.value).toEqual([]);
+    expect(fake.calls).toEqual([
+      'PUT channel a {"topic":"a"} enabled=false',
+      'PUT channel c {"topic":"c"} enabled=false',
+    ]);
+    expect(notify.mock.calls).toEqual([['2 channels disabled.']]);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+
+    fake.calls.length = 0;
+    await settings.testChannels(['a', 'b']);
+    await settings.removeRules(['r1', 'r2']);
+    await settings.removeChannels(['b', 'c']);
+    expect(fake.calls).toEqual([
+      'POST test a',
+      'POST test b',
+      'DELETE rule r1',
+      'DELETE rule r2',
+      'DELETE channel b',
+      'DELETE channel c',
+    ]);
+    expect(notify.mock.calls.slice(1)).toEqual([
+      ['2 test notifications sent.'],
+      ['2 rules removed.'],
+      ['2 channels removed.'],
+    ]);
+    expect(settings.config.value?.channels.map((entry) => entry.id)).toEqual(['a']);
+  });
+
+  it('counts the rules a batch channel removal took with it', async () => {
+    const { settings, notify } = await seeded();
+    await settings.removeChannels(['a', 'c']);
+    expect(notify).toHaveBeenLastCalledWith('2 channels removed with 1 rule that used only them.');
+  });
+
+  it('keeps going past a refusal and keeps the named refusals on the page', async () => {
+    const { fake, settings, notify } = await seeded({ testOutcome: 'failed' });
+    expect(await settings.testChannels(['a', 'c'])).toBe(false);
+    expect(fake.calls).toEqual(['POST test a', 'POST test c']);
+    const reason = '0 of 2 done. Label a: ntfy refused the message (400) · Label c: ntfy refused the message (400)';
+    expect(settings.message.value).toBe(reason);
+    expect(notify.mock.calls).toEqual([[reason]]);
+  });
+
+  it('runs one row as the single command', async () => {
+    const { fake, settings, notify } = await seeded();
+    await settings.testChannels(['a']);
+    await settings.setChannelsEnabled(['b'], true);
+    await settings.removeChannels(['c']);
+    await settings.removeRules(['r1']);
+    expect(fake.calls).toEqual([
+      'POST test a',
+      'PUT channel b {"topic":"b"} enabled=true',
+      'DELETE channel c',
+      'DELETE rule r1',
+    ]);
+    expect(notify.mock.calls.map(([text]) => String(text))).toEqual([
+      'Test notification sent.',
+      'Channel enabled.',
+      'Channel removed.',
+      'Rule removed.',
+    ]);
+  });
+});

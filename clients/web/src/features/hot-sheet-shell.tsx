@@ -238,6 +238,8 @@ export interface HotSheetShellDependencies {
   commandSettingsReady: (projectId: string) => boolean;
   /** Why App Settings › Devices' "+ Device…" pill is disabled, or undefined when it may enroll (HS2-6348BN). */
   deviceEnrollmentDisabledReason?: () => string | undefined;
+  /** App Settings › Notifications' add pills: loaded, and whether a channel exists for Add Rule… (HS2-Q10YY2). */
+  notificationSettingsAdd?: () => { ready: boolean; hasChannels: boolean };
   shellMode: Signal<ProjectStripMode>;
   /** The Systems screen's machines and readings (HS2-DR0ZSQ). */
   systems?: Pick<SystemsController, 'view'>;
@@ -372,6 +374,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     settingsInspector,
     commandSettingsReady,
     deviceEnrollmentDisabledReason,
+    notificationSettingsAdd,
     shellMode,
     systems,
     statsProjectId,
@@ -883,7 +886,14 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                               size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
                               disabledReason: deviceEnrollmentDisabledReason(),
                             }
-                          : undefined;
+                          : settingsCategory() === 'notifications' && notificationSettingsAdd
+                            ? // App Settings › Notifications' Add Channel… and Add Rule… (HS2-Q10YY2).
+                              {
+                                kind: 'notification-settings',
+                                size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
+                                ...notificationSettingsAdd(),
+                              }
+                            : undefined;
     const headingAction: TicketViewActionSpec | undefined = ![
       'settings',
       'notifications',

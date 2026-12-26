@@ -46,8 +46,13 @@ async function settled(page: Page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
+/** HS2-Q10YY2: right-clicking a channel or rule selects it and opens the selection menu; choose `item`. */
 async function rowMenu(page: Page, label: string, item: string) {
-  await page.getByRole('button', { name: `Actions for ${label}` }).click();
+  await page
+    .locator('[data-settings-page="notifications"]')
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .first()
+    .click({ button: 'right' });
   await page.getByRole('menuitem', { name: item }).click();
 }
 
@@ -66,10 +71,10 @@ test('manages notifier channels and rules through App Settings → Notifications
     const settings = page.locator('[data-component="notification-settings"]');
     await expect(settings.getByRole('heading', { name: 'Notifications' })).toBeVisible();
     await expect(settings.getByText('No channels yet.')).toBeVisible();
-    await expect(settings.getByRole('button', { name: 'Add Rule…' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Add Rule…' })).toBeDisabled();
 
     // Add a speech channel whose command is `true`, so the test send succeeds offline.
-    await settings.getByRole('button', { name: 'Add Channel…' }).click();
+    await page.getByRole('button', { name: 'Add Channel…' }).click();
     const channelDialog = page.getByRole('dialog', { name: 'Add Channel' });
     await expect(channelDialog).toBeVisible();
     await expect(page.locator('kui-select[name="notification-channel-notifier"]')).toHaveJSProperty('value', 'speak');
@@ -85,7 +90,7 @@ test('manages notifier channels and rules through App Settings → Notifications
     await expect(page.locator('[data-app-toast]').filter({ hasText: 'Channel added.' })).toBeVisible();
 
     // A credential field is a write-only password input that never shows a stored value.
-    await settings.getByRole('button', { name: 'Add Channel…' }).click();
+    await page.getByRole('button', { name: 'Add Channel…' }).click();
     await choose(page, 'notification-channel-notifier', 'ntfy');
     const token = page.getByRole('dialog', { name: 'Add Channel' }).getByLabel('Access Token');
     await expect(token).toHaveAttribute('type', 'password');
@@ -98,7 +103,7 @@ test('manages notifier channels and rules through App Settings → Notifications
     await expect(settings.getByText(/Delivered to desk-voice/)).toBeVisible();
 
     // A rule that sends project.stopped to the new channel.
-    await settings.getByRole('button', { name: 'Add Rule…' }).click();
+    await page.getByRole('button', { name: 'Add Rule…' }).click();
     const ruleDialog = page.getByRole('dialog', { name: 'Add Rule' });
     await ruleDialog.getByLabel('Name').fill('Stopped');
     await ruleDialog.getByRole('checkbox', { name: 'Project Stopped or Stuck' }).check();
@@ -141,7 +146,7 @@ test('manages notifier channels and rules through App Settings → Notifications
       await settings.getByRole('heading', { name: 'Notifications' }).scrollIntoViewIfNeeded();
     }
     await page.setViewportSize({ width: 1280, height: 860 });
-    await settings.getByRole('button', { name: 'Add Channel…' }).click();
+    await page.getByRole('button', { name: 'Add Channel…' }).click();
     await settled(page);
     await page.screenshot({ path: 'target/visual-captures/hs2-dpbjja-channel-dialog-wide.png' });
     await page.setViewportSize({ width: 420, height: 860 });
@@ -193,7 +198,7 @@ test('adds a rule for Job outcomes from the rule dialog', async ({ page }) => {
     await page.getByRole('button', { name: 'Notifications', exact: true }).click();
     const settings = page.locator('[data-component="notification-settings"]');
     await expect(settings.getByText('Desk Voice').first()).toBeVisible();
-    await settings.getByRole('button', { name: 'Add Rule…' }).click();
+    await page.getByRole('button', { name: 'Add Rule…' }).click();
     const add = page.getByRole('dialog', { name: 'Add Rule' });
     await add.getByLabel('Name').fill('Job failures');
     const finished = add.getByRole('checkbox', { name: 'Job Finished' }),
@@ -258,7 +263,7 @@ test('chooses saved views, categories, and priorities in the rule dialog', async
     const settings = page.locator('[data-component="notification-settings"]');
     await expect(settings.getByText('Desk Voice').first()).toBeVisible();
 
-    await settings.getByRole('button', { name: 'Add Rule…' }).click();
+    await page.getByRole('button', { name: 'Add Rule…' }).click();
     const add = page.getByRole('dialog', { name: 'Add Rule' });
     await add.getByLabel('Name').fill('Release blockers');
     await add.getByRole('checkbox', { name: 'Blocked' }).check();
@@ -408,8 +413,8 @@ test.describe('quiet hours follow the device', () => {
       await openMockedProject(page);
       await page.getByLabel('Settings View').click();
       await page.getByRole('button', { name: 'Notifications', exact: true }).click();
-      const settings = page.locator('[data-component="notification-settings"]');
-      await settings.getByRole('button', { name: 'Add Channel…' }).click();
+      await expect(page.locator('[data-component="notification-settings"]')).toBeVisible();
+      await page.getByRole('button', { name: 'Add Channel…' }).click();
       const dialog = page.getByRole('dialog', { name: 'Add Channel' });
       const mode = page.locator('kui-select[name="notification-channel-quiet-mode"]');
       const zone = page.locator('kui-select[name="notification-channel-quiet-zone"]');
@@ -455,8 +460,7 @@ test.describe('quiet hours follow the device', () => {
         });
 
       // HS2-WVJNYM: choosing "No quiet time" on an edited channel removes its stored window.
-      await page.getByRole('button', { name: 'Actions for Night Voice' }).click();
-      await page.getByRole('menuitem', { name: 'Edit…' }).click();
+      await rowMenu(page, 'Night Voice', 'Edit…');
       const edit = page.getByRole('dialog', { name: 'Edit Channel' });
       await expect(mode).toHaveJSProperty('value', 'daily');
       await expect(page.locator('kui-select[name="notification-channel-quiet-end"]')).toHaveJSProperty(
@@ -488,8 +492,8 @@ test('keeps a notifier choice setting across wide-narrow-wide re-renders', async
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
     await page.getByRole('button', { name: 'Notifications', exact: true }).click();
-    const settings = page.locator('[data-component="notification-settings"]');
-    await settings.getByRole('button', { name: 'Add Channel…' }).click();
+    await expect(page.locator('[data-component="notification-settings"]')).toBeVisible();
+    await page.getByRole('button', { name: 'Add Channel…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add Channel' });
     await choose(page, 'notification-channel-notifier', 'ntfy');
     const priority = page.locator('kui-select[name="setting:priority"]');
@@ -577,7 +581,7 @@ async function openNotifications(page: Page, server: Awaited<ReturnType<typeof r
 }
 
 async function fillSpeechChannel(page: Page, settings: Locator, name: string) {
-  await settings.getByRole('button', { name: 'Add Channel…' }).click();
+  await page.getByRole('button', { name: 'Add Channel…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add Channel' });
   await expect(dialog).toBeVisible();
   await settled(page);

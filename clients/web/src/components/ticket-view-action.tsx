@@ -40,6 +40,9 @@ export type TicketViewActionSpec =
   /** App Settings › Devices: open Add Device (HS2-6348BN); `compact` shortens it to "Device…". It stays
    * disabled, with `disabledReason` as its tooltip, while this session cannot enroll a device. */
   | { kind: 'add-device'; size?: 'default' | 'compact'; disabledReason?: string }
+  /** App Settings › Notifications: add a channel or a rule (HS2-Q10YY2). Two pills until Kerf offers a
+   * pill-shaped menu trigger (KF-MN8PV8), as Settings › Commands has; Add Rule… waits for a channel. */
+  | { kind: 'notification-settings'; size?: 'default' | 'compact'; ready?: boolean; hasChannels?: boolean }
   /** Settings › Claim backends: add a configuration (HS2-VXGJTD); `compact` shortens it to "Backend…". */
   | { kind: 'add-claim-backend'; size?: 'default' | 'compact' }
   /** Settings › Remote changes: add a connection (HS2-9DHKTF); `compact` shortens it to "Connection…". */
@@ -138,6 +141,33 @@ export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
         >
           {action.size === 'compact' ? 'Device…' : 'Add Device…'}
         </Button>
+      );
+    case 'notification-settings':
+      return (
+        <Row gap="xs" vAlign="middle">
+          <Button
+            tone="brand"
+            shape="pill"
+            size={action.size === 'compact' ? 'compact' : 'default'}
+            title="Add a notification channel"
+            disabled={action.ready === false}
+            action={NOTIFICATIONS_AND_LINKS_ACTIONS.addNotificationChannel.value}
+            icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+          >
+            {action.size === 'compact' ? 'Channel…' : 'Add Channel…'}
+          </Button>
+          <Button
+            emphasis="secondary"
+            shape="pill"
+            size={action.size === 'compact' ? 'compact' : 'default'}
+            title={action.hasChannels === false ? 'Add a channel first.' : 'Add a notification rule'}
+            disabled={action.ready === false || action.hasChannels === false}
+            action={NOTIFICATIONS_AND_LINKS_ACTIONS.addNotificationRule.value}
+            icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+          >
+            {action.size === 'compact' ? 'Rule…' : 'Add Rule…'}
+          </Button>
+        </Row>
       );
     case 'add-tag-guidance':
       return (

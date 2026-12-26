@@ -3,8 +3,8 @@ import { rem } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
-import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListHeader } from '@kerfjs/ui/list-header';
+import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
@@ -17,27 +17,29 @@ import {
   Mail,
   MessageCircle,
   MessageSquare,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Power,
-  PowerOff,
   Puzzle,
   RefreshCw,
-  Send,
-  ShieldCheck,
   Smartphone,
-  Trash2,
   Volume2,
   Webhook,
 } from 'lucide';
 
 import type { NotificationChannel, NotificationConfig, NotificationDelivery, NotifierList } from '../api';
+import type { ContextMenuPosition } from '../context-menu-position';
 import type { ChannelEditorState, RuleEditorState, SavedViewChoice } from '../features/notification-settings';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
+import { SETTINGS_SELECTION_ACTIONS } from '../interaction-attrs/settings-selection';
 import { eventLabel, notifierIconName, OPTIONS_FIELD, ruleSummary } from '../notification-settings-model';
+import {
+  channelItemId,
+  NOTIFICATION_SETTINGS_PAGE,
+  notificationSelected,
+  ruleItemId,
+} from '../notification-settings-selection';
 import { NotificationChannelDialog } from './notification-channel-dialog';
 import { NotificationRuleDialog } from './notification-rule-dialog';
+import { channelName, NotificationSettingsMenu, ruleName } from './notification-settings-menu';
+import { SettingsItemList } from './settings-item-list';
 
 export interface NotificationSettingsProps {
   /** Installed notifiers; absent while loading. */
@@ -53,7 +55,18 @@ export interface NotificationSettingsProps {
   ruleEditor?: RuleEditorState;
   /** The open projects' saved views a rule can name (HS2-DNQFB8). */
   viewChoices?: readonly SavedViewChoice[];
+  /** The selected channels' and rules' selection ids (HS2-Q10YY2). */
+  selectedIds?: readonly string[];
+  /** The open selection menu's anchor; absent while it is closed. */
+  menu?: ContextMenuPosition;
 }
+
+/** The selection attributes every channel and rule row carries (HS2-Q10YY2). */
+const selectable = (id: string) => ({
+  'data-settings-selectable': 'true',
+  'data-settings-page': NOTIFICATION_SETTINGS_PAGE,
+  'data-settings-item-id': id,
+});
 
 const ICONS = {
   'volume-2': Volume2,
@@ -87,8 +100,12 @@ function deliveryTime(at: string): string {
 
 /**
  * App Settings → Notifications (HS2-DPBJJA, docs/32): delivery options, channels, rules, and recent
- * deliveries. Machine-wide, so it sits with the app settings. Every action is a delegated `data-action`
- * handled in `interactions/notifications-and-links.ts`.
+ * deliveries. Machine-wide, so it sits with the app settings. Channels and rules are the shared
+ * selectable settings list (HS2-Q10YY2, HS2-JK2XD0): click, Cmd/Ctrl-click and Shift-click select,
+ * double-click edits, and no row has its own "…". Right-click, the keyboard menu key and the workspace
+ * toolbar's "…" open one selection menu (`notification-settings-menu.tsx`); the toolbar's Add Channel…
+ * and Add Rule… pills add. Every action is a delegated `data-action` handled in
+ * `notification-settings-interactions.ts`.
  */
 export function NotificationSettings({
   notifiers,
@@ -99,13 +116,19 @@ export function NotificationSettings({
   channelEditor,
   ruleEditor,
   viewChoices = [],
+  selectedIds = [],
+  menu,
 }: NotificationSettingsProps) {
   const loading = !config || !notifiers,
     channels = config?.channels ?? [],
     rules = config?.rules ?? [],
     descriptors = notifiers?.notifiers ?? [],
     displayName = (channel: NotificationChannel) =>
-      descriptors.find((item) => item.id === channel.notifier)?.display_name ?? channel.notifier;
+      descriptors.find((item) => item.id === channel.notifier)?.display_name ?? channel.notifier,
+    external = (channel: NotificationChannel) =>
+      descriptors.find((item) => item.id === channel.notifier)?.source.kind === 'external',
+    selected = new Set(selectedIds),
+    selection = notificationSelected(config, selectedIds);
   return (
     <div data-component="notification-settings">
       <List gap="l">
@@ -152,41 +175,25 @@ export function NotificationSettings({
           </Grid>
         </div>
         <List gap="xs">
-          <ListHeader
-            label="Channels"
-            action={ACTIONS.addNotificationChannel.value}
-            actionLabel="Add Channel…"
-            actionIcon={<LucideIcon icon={Plus} name="plus" />}
-            actionDisabled={loading}
-          />
+          <ListHeader label="Channels" />
           {loading ? (
-            <List gap={rem(0.125)}>
-              <ListActionRow
-                label="Loading"
-                action={ACTIONS.editNotificationChannel.value}
-                placeholder
-                trailingMenu={{
-                  label: 'Channel Actions',
-                  icon: <LucideIcon icon={MoreHorizontal} name="more-horizontal" />,
-                  items: [],
-                }}
-              />
-            </List>
+            <SettingsItemList>
+              <ListItem label="Loading" placeholder />
+            </SettingsItemList>
           ) : channels.length === 0 ? (
             <EmptyState
               title="No channels yet."
               detail="Add a channel to send notifications to speech, ntfy, email, or chat."
             />
           ) : (
-            <List gap={rem(0.125)}>
+            <SettingsItemList rootAttributes={{ 'data-notification-channel-list': '' }}>
               {channels.map((channel) => {
-                const descriptor = descriptors.find((item) => item.id === channel.notifier),
-                  external = descriptor?.source.kind === 'external',
-                  name = channel.label ?? channel.id,
-                  attributes = { 'data-channel-id': channel.id };
+                const id = channelItemId(channel.id);
                 return (
-                  <ListActionRow
-                    label={name}
+                  <ListItem
+                    action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+                    itemId={id}
+                    label={channelName(channel)}
                     description={displayName(channel)}
                     status={
                       channel.enabled ? undefined : (
@@ -197,110 +204,37 @@ export function NotificationSettings({
                     }
                     icon={notifierIcon(channel.notifier)}
                     iconTile="neutral"
-                    action={ACTIONS.editNotificationChannel.value}
-                    itemId={channel.id}
+                    pressed={selected.has(id)}
                     busy={busyChannels.includes(channel.id)}
-                    rootAttributes={{ 'data-notification-channel': channel.id }}
-                    trailingMenu={{
-                      label: `Actions for ${name}`,
-                      icon: <LucideIcon icon={MoreHorizontal} name="more-horizontal" />,
-                      items: [
-                        {
-                          label: 'Send Test',
-                          action: ACTIONS.testNotificationChannel.value,
-                          icon: <LucideIcon icon={Send} name="send" />,
-                          attributes,
-                        },
-                        {
-                          label: 'Edit…',
-                          action: ACTIONS.editNotificationChannel.value,
-                          icon: <LucideIcon icon={Pencil} name="pencil" />,
-                          attributes,
-                        },
-                        {
-                          label: channel.enabled ? 'Disable' : 'Enable',
-                          action: ACTIONS.toggleNotificationChannel.value,
-                          icon: channel.enabled ? (
-                            <LucideIcon icon={PowerOff} name="power-off" />
-                          ) : (
-                            <LucideIcon icon={Power} name="power" />
-                          ),
-                          attributes,
-                        },
-                        ...(external
-                          ? [
-                              {
-                                label: 'Approve Plugin',
-                                action: ACTIONS.trustNotificationChannel.value,
-                                icon: <LucideIcon icon={ShieldCheck} name="shield-check" />,
-                                attributes,
-                              },
-                            ]
-                          : []),
-                        { kind: 'divider' as const },
-                        {
-                          label: 'Remove',
-                          action: ACTIONS.removeNotificationChannel.value,
-                          tone: 'danger' as const,
-                          icon: <LucideIcon icon={Trash2} name="trash-2" />,
-                          attributes,
-                        },
-                      ],
-                    }}
+                    rootAttributes={{ 'data-notification-channel': channel.id, ...selectable(id) }}
                   />
                 );
               })}
-            </List>
+            </SettingsItemList>
           )}
         </List>
         <List gap="xs">
-          <ListHeader
-            label="Rules"
-            action={ACTIONS.addNotificationRule.value}
-            actionLabel="Add Rule…"
-            actionIcon={<LucideIcon icon={Plus} name="plus" />}
-            actionDisabled={loading || channels.length === 0}
-            disabledReason={channels.length === 0 ? 'Add a channel first.' : undefined}
-          />
+          <ListHeader label="Rules" />
           {!loading && rules.length === 0 ? (
             <EmptyState title="No rules yet." detail="Rules choose which events go to which channels." />
-          ) : (
-            <List gap={rem(0.125)}>
+          ) : rules.length === 0 ? null : (
+            <SettingsItemList rootAttributes={{ 'data-notification-rule-list': '' }}>
               {rules.map((rule) => {
-                const name = rule.events.map(eventLabel).join(', '),
-                  attributes = { 'data-rule-id': rule.id };
+                const id = ruleItemId(rule.id);
                 return (
-                  <ListActionRow
-                    label={name}
+                  <ListItem
+                    action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+                    itemId={id}
+                    label={ruleName(rule)}
                     description={ruleSummary(rule, channels)}
                     icon={<LucideIcon icon={BellRing} name="bell-ring" />}
                     iconTile="neutral"
-                    action={ACTIONS.editNotificationRule.value}
-                    itemId={rule.id}
-                    rootAttributes={{ 'data-notification-rule': rule.id }}
-                    trailingMenu={{
-                      label: `Actions for ${name}`,
-                      icon: <LucideIcon icon={MoreHorizontal} name="more-horizontal" />,
-                      items: [
-                        {
-                          label: 'Edit…',
-                          action: ACTIONS.editNotificationRule.value,
-                          icon: <LucideIcon icon={Pencil} name="pencil" />,
-                          attributes,
-                        },
-                        {
-                          label: 'Remove',
-                          action: ACTIONS.removeNotificationRule.value,
-                          tone: 'danger',
-                          icon: <LucideIcon icon={Trash2} name="trash-2" />,
-                          attributes,
-                        },
-                      ],
-                    }}
+                    pressed={selected.has(id)}
+                    rootAttributes={{ 'data-notification-rule': rule.id, ...selectable(id) }}
                   />
                 );
               })}
-            </List>
+            </SettingsItemList>
           )}
         </List>
         <List gap="xs">
@@ -337,6 +271,11 @@ export function NotificationSettings({
           </Text>
         ) : null}
       </List>
+      {menu && selection.count > 0 ? (
+        <NotificationSettingsMenu x={menu.x} y={menu.y} selected={selection} external={external} />
+      ) : (
+        <></>
+      )}
       {channelEditor && notifiers ? (
         <NotificationChannelDialog
           editor={channelEditor}

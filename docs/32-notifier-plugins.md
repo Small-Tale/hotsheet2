@@ -844,6 +844,19 @@ bottom, it shows:
   Its menu offers Edit… and Remove.
 - **Recent deliveries.** The last 20 records, with outcome icons and a Refresh action.
 
+Channels and rules are one selectable settings list (HS2-Q10YY2, HS2-JK2XD0). Click,
+Cmd/Ctrl-click and Shift-click select, and a Shift range runs from the channels into the
+rules. Double-click edits. No row has its own "…": right-click, Shift+F10 or the
+context-menu key, and the workspace toolbar's "…" ("More Actions for Selected Channels and
+Rules") open one selection menu. For one row it holds that row's menu above. For several
+it holds batch verbs for each kind: Send N Tests, Enable N or Disable N Channels (only the
+ones it changes), Remove N Channels, and Remove N Rules. A batch makes one change per row,
+keeps going past a refusal, shows one toast, and re-reads once; refusals stay on the page,
+named. Rows a re-read drops leave the selection, which belongs to the app, not the open
+project. The workspace toolbar carries Add Channel… and Add Rule… pills ("Channel…" and
+"Rule…" when compact); Add Rule… stays disabled until a channel exists. They are two pills
+until Kerf offers a pill-shaped menu trigger (KF-MN8PV8), as Settings › Commands has.
+
 **Channel dialog.** Add Channel… and Edit… open a modal dialog whose fields are generated
 from the notifier's settings schema:
 

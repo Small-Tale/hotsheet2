@@ -386,6 +386,11 @@ import { noteRepairTurn } from '../note-repair-conversation';
 import { noteRepairProblemDescription } from '../note-repair-problem';
 import { previewNoteRepair } from '../note-repair-proposal';
 import { responseLinkLabel, responseLinkTargets, responseLinkUnavailable } from '../note-response-link';
+import {
+  NOTIFICATION_SETTINGS_PAGE,
+  notificationItemIds,
+  notificationItemOf,
+} from '../notification-settings-selection';
 import { mergeRetainedCreatedRows, PendingCreatedTickets, prependCreatedTicketRow } from '../pending-created-tickets';
 import { PHONE_WORKSPACE_READER, phoneNavigationBackTarget, phoneNavigationEntries } from '../phone-navigation';
 import { createPhoneNavigationHistory } from '../phone-navigation-history';
@@ -2690,6 +2695,16 @@ export async function startHotSheetWebClient(
         settingsSelectionOf('', REGISTERED_PROJECTS_SETTINGS_PAGE),
         listed.map((item) => item.id),
       ),
+    );
+  });
+  // HS2-Q10YY2: a re-read that drops channels or rules drops them from the page's selection too.
+  effect(() => {
+    const listed = notificationSettings.config.value;
+    if (!listed) return;
+    setSettingsSelection(
+      '',
+      NOTIFICATION_SETTINGS_PAGE,
+      pruneSettingsSelection(settingsSelectionOf('', NOTIFICATION_SETTINGS_PAGE), notificationItemIds(listed)),
     );
   });
   let notificationSettingsShown = false;
@@ -7881,6 +7896,8 @@ export async function startHotSheetWebClient(
       channelEditor: notificationSettings.channelEditor.value,
       ruleEditor: notificationSettings.ruleEditor.value,
       viewChoices: notificationSettings.viewChoices.value,
+      selectedIds: settingsSelectionOf('', NOTIFICATION_SETTINGS_PAGE).ids,
+      menu: settingsSelectionMenuOf('', NOTIFICATION_SETTINGS_PAGE),
     }),
     remoteDevices: () => ({
       state: remoteDevices.state.value,
@@ -9091,6 +9108,11 @@ export async function startHotSheetWebClient(
         remoteDevices.busy.value.includes(DEVICE_ENROLLMENT_ID),
         remoteDevices.state.value === 'forbidden',
       ),
+    // HS2-Q10YY2: App Settings › Notifications' Add Channel… and Add Rule… pills.
+    notificationSettingsAdd: () => ({
+      ready: Boolean(notificationSettings.config.value && notificationSettings.notifiers.value),
+      hasChannels: Boolean(notificationSettings.config.value?.channels.length),
+    }),
     shellMode,
     statsProjectId,
     sidebarCollapsed,
@@ -9641,6 +9663,7 @@ export async function startHotSheetWebClient(
       if (page === REGISTERED_PROJECTS_SETTINGS_PAGE)
         return (registeredProjects.list.value ?? []).map((item) => item.id);
       if (page === REMOTE_DEVICES_SETTINGS_PAGE) return remoteDevicesItemIds(remoteDevices.list.value);
+      if (page === NOTIFICATION_SETTINGS_PAGE) return notificationItemIds(notificationSettings.config.value);
       return current && page === 'groups' ? ticketGroupSettings.listedIds(current.id) : [];
     },
     selection: (page) => {
@@ -9658,6 +9681,10 @@ export async function startHotSheetWebClient(
     currentPage: shownSettingsPage,
     open: (page, id) => {
       if (page === 'groups') ticketGroupSettings.viewTickets(id);
+      // HS2-Q10YY2: double-click edits a channel or rule.
+      const notification = page === NOTIFICATION_SETTINGS_PAGE ? notificationItemOf(id) : undefined;
+      if (notification?.kind === 'channel') notificationSettings.openChannelEditor(notification.id);
+      else if (notification) notificationSettings.openRuleEditor(notification.id);
     },
   });
   const disposeMilestoneSettings = wireMilestoneSettings(appRoot, {

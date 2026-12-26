@@ -10,20 +10,32 @@ import { CHANNEL_FIELD, OPTIONS_FIELD, RULE_FIELD } from '../notification-settin
 
 type ValueControl = HTMLElement & Pick<HTMLInputElement, 'value'>;
 
+/** The ids a selection menu entry carries in a `data-*` JSON list (HS2-Q10YY2). */
+export function idListOf(target: Element, attribute: 'data-channel-ids' | 'data-rule-ids'): readonly string[] {
+  const raw = target.closest(`[${attribute}]`)?.getAttribute(attribute);
+  if (!raw) return [];
+  try {
+    const values: unknown = JSON.parse(raw);
+    return Array.isArray(values)
+      ? values.filter((value): value is string => typeof value === 'string' && value.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Delegated handlers for App Settings → Notifications (HS2-DPBJJA): options save on change, rows and
- * menus open, test, toggle, approve, and remove, and the channel and rule dialogs submit explicitly.
- * The application and the catalog demo install the same handlers over the same controller.
+ * Delegated handlers for App Settings → Notifications (HS2-DPBJJA): options save on change, the
+ * selection menu's commands (HS2-Q10YY2) test, edit, toggle, approve, and remove one row or several,
+ * the toolbar's Add Channel… and Add Rule… pills open their dialogs, and the dialogs submit explicitly.
+ * Row selection and opening the menu are the shared `wireSettingsSelection`. The application and the
+ * catalog demo install the same handlers over the same controller.
  */
 export function wireNotificationSettings(root: HTMLElement, settings: NotificationSettings): () => void {
   const lifetime = createScope();
-  const notificationId = (target: Element, row: string, item: string) =>
-    target.closest<HTMLElement>(`[${row}]`)?.getAttribute(row) ??
-    target.getAttribute(item) ??
-    target.getAttribute('data-item-id') ??
-    undefined;
-  const channelOf = (target: Element) => notificationId(target, 'data-notification-channel', 'data-channel-id');
-  const ruleOf = (target: Element) => notificationId(target, 'data-notification-rule', 'data-rule-id');
+  // HS2-Q10YY2: selection menu entries name their channels or rules in a JSON list.
+  const channelsOf = (target: Element) => idListOf(target, 'data-channel-ids');
+  const rulesOf = (target: Element) => idListOf(target, 'data-rule-ids');
   /** A dialog's named controls: text values by name, a lone checkbox as a boolean, and checkbox groups listed. */
   function dialogValues(dialog: Element) {
     const values: Record<string, string | boolean> = {},
@@ -63,7 +75,7 @@ export function wireNotificationSettings(root: HTMLElement, settings: Notificati
   );
   lifetime.add(
     delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.editNotificationChannel.selector, (_event, target) => {
-      const id = channelOf(target);
+      const [id] = channelsOf(target);
       if (id && settings.config.value?.channels.some((channel) => channel.id === id)) settings.openChannelEditor(id);
     }),
   );
@@ -108,27 +120,29 @@ export function wireNotificationSettings(root: HTMLElement, settings: Notificati
   );
   lifetime.add(
     delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.testNotificationChannel.selector, (_event, target) => {
-      const id = channelOf(target);
-      if (id) void settings.testChannel(id);
+      const ids = channelsOf(target);
+      if (ids.length > 0) void settings.testChannels(ids);
     }),
   );
   lifetime.add(
     delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.toggleNotificationChannel.selector, (_event, target) => {
-      const id = channelOf(target),
-        channel = settings.config.value?.channels.find((item) => item.id === id);
-      if (channel) void settings.setChannelEnabled(channel.id, !channel.enabled);
+      const known = new Set(settings.config.value?.channels.map((channel) => channel.id)),
+        ids = channelsOf(target).filter((id) => known.has(id)),
+        enabled = target.closest('[data-enabled]')?.getAttribute('data-enabled');
+      if (ids.length > 0 && (enabled === 'true' || enabled === 'false'))
+        void settings.setChannelsEnabled(ids, enabled === 'true');
     }),
   );
   lifetime.add(
     delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.trustNotificationChannel.selector, (_event, target) => {
-      const id = channelOf(target);
+      const [id] = channelsOf(target);
       if (id) void settings.trustChannel(id);
     }),
   );
   lifetime.add(
     delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.removeNotificationChannel.selector, (_event, target) => {
-      const id = channelOf(target);
-      if (id) void settings.removeChannel(id);
+      const ids = channelsOf(target);
+      if (ids.length > 0) void settings.removeChannels(ids);
     }),
   );
   lifetime.add(
@@ -138,7 +152,7 @@ export function wireNotificationSettings(root: HTMLElement, settings: Notificati
   );
   lifetime.add(
     delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.editNotificationRule.selector, (_event, target) => {
-      const id = ruleOf(target);
+      const [id] = rulesOf(target);
       if (id && settings.config.value?.rules.some((rule) => rule.id === id)) settings.openRuleEditor(id);
     }),
   );
@@ -167,8 +181,8 @@ export function wireNotificationSettings(root: HTMLElement, settings: Notificati
   );
   lifetime.add(
     delegate(root, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.removeNotificationRule.selector, (_event, target) => {
-      const id = ruleOf(target);
-      if (id) void settings.removeRule(id);
+      const ids = rulesOf(target);
+      if (ids.length > 0) void settings.removeRules(ids);
     }),
   );
   lifetime.add(

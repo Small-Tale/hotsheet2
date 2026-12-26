@@ -13,7 +13,7 @@ export const settingsSelections = signal<Readonly<Partial<Record<string, Setting
  * App Settings pages list things of this computer, not of one project (HS2-622N6C), so their selection
  * is kept once for the app: switching projects keeps it, and the toolbar's "…" acts on it in any tab.
  */
-export const APP_SCOPED_SETTINGS_PAGES: ReadonlySet<string> = new Set(['projects', 'devices']);
+export const APP_SCOPED_SETTINGS_PAGES: ReadonlySet<string> = new Set(['projects', 'devices', 'notifications']);
 
 const selectionKey = (projectId: string, page: string) =>
   `${APP_SCOPED_SETTINGS_PAGES.has(page) ? '' : projectId}\u0000${page}`;
@@ -56,6 +56,7 @@ export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>
   groups: 'Groups',
   projects: 'Projects',
   devices: 'Devices',
+  notifications: 'Channels and Rules',
 };
 
 /** The toolbar's view of the shown settings page's selection, or undefined for a page without one. */

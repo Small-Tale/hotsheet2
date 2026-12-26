@@ -51,9 +51,16 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   from the keyboard context-menu key. A page joins through `settings-selection.ts`,
   `settings-selection-state.ts` (`SELECTABLE_SETTINGS_PAGES`) and `wireSettingsSelection`,
   and renders its rows in the shared `SettingsItemList`. Ticket groups is the first page;
-  App Settings › Projects and Devices follow (HS2-622N6C, HS2-6348BN). Pages that list this computer's things rather
+  App Settings › Projects, Devices and Notifications follow (HS2-622N6C, HS2-6348BN, HS2-Q10YY2). Pages that list this computer's things rather
   than one project's join `APP_SCOPED_SETTINGS_PAGES`, so their selection is kept once for the
-  app. HS2-JK2XD0 tracks the remaining pages.
+  app. HS2-JK2XD0 tracks the remaining pages. A page that holds several kinds of row keeps
+  one selectable page with an id prefix per kind and offers batch verbs per kind
+  (Devices, Notifications).
+- Interim, Kerf "Actions, feedback, and dialogs": the maintainer decision (HS2-JK2XD0) gives
+  a page with several kinds of item one toolbar add pill with a menu. Kerf has no pill-shaped
+  menu trigger that the toolbar accepts (KF-MN8PV8), so App Settings › Notifications shows two
+  pills, Add Channel… and Add Rule…, as Settings › Commands does (HS2-Q10YY2). Replace them
+  with one pill when KF-MN8PV8 ships.
 - Correcting a note's metadata (timeline summary, type, confidence, response link)
   deviates from the blur-save rule above and from Kerf's "Actions, feedback, and
   dialogs" preference for direct editing (HS2-K7CZR2, maintainer decision A). The
