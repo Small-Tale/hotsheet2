@@ -8527,7 +8527,10 @@ the `hs2_bn9mmj_smoke_*` tests in `code_ref_watch.rs` and `watcher.rs` and
 `hs2_vn96j5_a_root_scoped_watch_records_only_ticket_files`; and `hotsheet-aitools`
 `claude_transcript_usage.rs` `Smoke::new` (`hs2_jw6n67_*`). The decision and the probe loop are
 unit-tested with fake streams (`hs2_9ggnqq_*` in the helper, run by all three crates); off macOS
-the probe returns at once.
+the probe returns at once. HS2-QGGGTQ: when a stage of `watcher.rs`'s `SmokeBound` reaches its
+bound, `stalled_stage` times a fresh round trip. On a saturated host the failure then starts with
+`fseventsd saturated:`, and on a healthy host it names the stall as product evidence. The
+message and the uncached recheck are covered by `hs2_qgggtq_*` in the helper.
 
 Repro evidence: see the HS2-BN9MMJ status note for quiet and four-loop churn runs, retries off.
 

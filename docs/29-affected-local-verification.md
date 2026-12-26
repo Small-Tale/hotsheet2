@@ -226,7 +226,9 @@ The macOS real-stream watcher tests in the nextest stage first time one raw FSEv
 are not product evidence`. That line appears in the nextest failure excerpt the gate summary
 prints. It is a host condition, not a product regression. It is still a failed check, never a pass:
 record it in the ticket and leave those tests to the covering `main` CI run, or rerun them once
-the host recovers. Restarting `fseventsd` or rebooting is the remedy HS2-HKT77F recommends. The
+the host recovers. The same prefix appears when `fseventsd` stalls during the server's
+root-scope smoke test. In that case the round trip is timed again at the stalled stage, and the
+message ends with that stage (HS2-QGGGTQ). Restarting `fseventsd` or rebooting is the remedy HS2-HKT77F recommends. The
 probe, its cap and the choice to fail rather than skip are described in
 [12-code-organization-and-testing.md](12-code-organization-and-testing.md).
 

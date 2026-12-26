@@ -1201,6 +1201,13 @@ reading as a regression. The test's own bound (300 s; 150 s for the server's pus
 the transcript smoke test) is
 unchanged and starts after the probe. Off macOS the probe returns at once, so Linux CI is
 unaffected. The probe is measured once per test process and removes its temporary directory.
+`fseventsd` can also stall after the probe passed. HS2-QGGGTQ: a loaded host whose
+`hotsheet-cli doctor host` reported `fsevents: timed_out` failed a `watcher.rs` root-scope smoke
+stage at 300 s, while hosted macOS passes the same test in about 6 s. So when a stage of
+`watcher.rs`'s `SmokeBound` reaches its bound, `stalled_stage` times one more round trip on a
+fresh raw stream. If the host is saturated, the failure starts with `fseventsd saturated:` and
+ends with the stalled stage. If the host is healthy, the failure says the stall is product
+evidence. Either way the test fails.
 
 **macOS file watching under load (HS2-P0EHD4, HS2-T1M4VA).** Each FSEvents stream start is a
 blocking registration RPC to `fseventsd`. When `syspolicyd` is busy assessing newly written

@@ -39,6 +39,16 @@ pub(crate) fn require_fsevents_round_trip() {
         hotsheet_jobs::watch::raw_probe_stream(dir, events)
     });
 }
+
+/// HS2-QGGGTQ: `failure`, a real-stream stage that reached its bound, with one more round
+/// trip timed now on the same raw stream, so a host whose `fseventsd` stalled after the
+/// pre-flight is named as the cause (`fseventsd saturated:`) instead of the product.
+#[cfg(test)]
+pub(crate) fn fsevents_stalled_stage(failure: &str) -> String {
+    fsevents_preflight::stalled_stage(failure, |dir, events| {
+        hotsheet_jobs::watch::raw_probe_stream(dir, events)
+    })
+}
 pub mod code_review;
 pub mod command_cleanup;
 mod command_jobs;

@@ -8243,18 +8243,27 @@ mod store_root_scope_tests {
         ) -> bool {
             let give_up = Instant::now() + limit;
             while !done() {
-                assert!(
-                    Instant::now() < self.deadline,
-                    "{stage}: not reached after {:?} ({})",
-                    self.started.elapsed(),
-                    report()
-                );
+                if Instant::now() >= self.deadline {
+                    self.stalled(stage, report);
+                }
                 if Instant::now() >= give_up {
                     return false;
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
             true
+        }
+
+        /// Fails naming `stage`, the time spent and the stream's state, read at the stall.
+        /// HS2-QGGGTQ: then times one more `fseventsd` round trip, so a host that stalled
+        /// after the pre-flight fails as `fseventsd saturated:` rather than as the product.
+        fn stalled(&self, stage: &str, report: impl Fn() -> String) -> ! {
+            let failure = format!(
+                "{stage}: not reached after {:?} ({})",
+                self.started.elapsed(),
+                report()
+            );
+            panic!("{}", crate::fsevents_stalled_stage(&failure));
         }
 
         /// What is left of the shared deadline.
@@ -8528,12 +8537,9 @@ mod store_root_scope_tests {
                 // verification as a lookup would (HS2-P702Y8): its probe re-proves the
                 // stream, registering it again if needed, and a bridged reconcile indexes
                 // and announces the write meanwhile.
-                assert!(
-                    entry.freshness.verify(bound.remaining()),
-                    "the silent stream to be verified: not reached after {:?} ({})",
-                    bound.started.elapsed(),
-                    report_ticket()
-                );
+                if !entry.freshness.verify(bound.remaining()) {
+                    bound.stalled("the silent stream to be verified", report_ticket);
+                }
                 eprintln!(
                     "HS2-D2MQET smoke stream was silent for {SMOKE_SILENT_STREAM:?} and was \
                      verified again: {}",

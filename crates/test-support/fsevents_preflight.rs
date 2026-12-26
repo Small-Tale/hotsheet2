@@ -159,10 +159,49 @@ pub fn require_healthy<W: 'static>(
         return;
     }
     static VERDICT: OnceLock<Result<Duration, String>> = OnceLock::new();
-    let result =
-        VERDICT.get_or_init(|| verdict(&round_trip(PROBE_CAP, REWRITE_EVERY, start), PROBE_CAP));
+    let result = VERDICT.get_or_init(|| fresh_verdict(start));
     if let Err(message) = result {
         panic!("{message}");
+    }
+}
+
+/// One round trip timed now, never cached.
+fn fresh_verdict<W: 'static>(
+    start: impl FnOnce(&Path, Sender<Vec<PathBuf>>) -> Result<W, String> + Send + 'static,
+) -> Result<Duration, String> {
+    verdict(&round_trip(PROBE_CAP, REWRITE_EVERY, start), PROBE_CAP)
+}
+
+/// HS2-QGGGTQ: the failure message of a real-stream stage that reached its bound. The
+/// pre-flight runs once, when the test starts, and `fseventsd` can stall after it passed: a
+/// loaded host whose `hotsheet-cli doctor host` reported `fsevents: timed_out` failed a
+/// smoke stage at 300 s that hosted macOS passes in about 6 s. So the round trip is timed
+/// once more, on a fresh stream, when a stage stalls. A saturated host yields the
+/// `fseventsd saturated:` message (still a failure, never a skip); a healthy one says the
+/// stall is product evidence. Off macOS the failure is returned unchanged.
+pub fn stalled_stage<W: 'static>(
+    failure: &str,
+    start: impl FnOnce(&Path, Sender<Vec<PathBuf>>) -> Result<W, String> + Send + 'static,
+) -> String {
+    let recheck = cfg!(target_os = "macos").then(|| fresh_verdict(start));
+    stalled_message(failure, recheck.as_ref())
+}
+
+/// [`stalled_stage`]'s message for the round trip timed after the stall (`None`: no
+/// `fseventsd` on this platform).
+fn stalled_message(failure: &str, recheck: Option<&Result<Duration, String>>) -> String {
+    match recheck {
+        None => failure.to_owned(),
+        Some(Err(saturated)) => format!(
+            "{saturated}; it was timed again after this stage stalled, so the stall is a host \
+             condition: {failure}"
+        ),
+        Some(Ok(took)) => format!(
+            "{failure}; a fresh FSEvents round trip took {:.1} s (cap {} s) after the stall, so \
+             the host stream is healthy and this stall is product evidence",
+            took.as_secs_f64(),
+            PROBE_CAP.as_secs()
+        ),
     }
 }
 
@@ -221,6 +260,55 @@ mod tests {
                 }
             });
             Ok(())
+        }
+    }
+
+    #[test]
+    fn hs2_qgggtq_a_stall_on_a_saturated_host_is_reported_as_the_host() {
+        let saturated = verdict(&Outcome::Silent(Duration::from_millis(30_020)), CAP);
+        let stage = "ticket write: not reached after 300 s (state)";
+        let message = stalled_message(stage, Some(&saturated));
+        assert!(
+            message.starts_with("fseventsd saturated: no delivery after 30.0 s"),
+            "{message}"
+        );
+        assert!(
+            message.contains("timed again after this stage stalled"),
+            "{message}"
+        );
+        assert!(message.ends_with(stage), "{message}");
+    }
+
+    #[test]
+    fn hs2_qgggtq_a_stall_on_a_healthy_host_is_product_evidence() {
+        let message = stalled_message(
+            "ticket write: not reached after 300 s (state)",
+            Some(&Ok(Duration::from_millis(1_250))),
+        );
+        assert_eq!(
+            message,
+            "ticket write: not reached after 300 s (state); a fresh FSEvents round trip took \
+             1.2 s (cap 30 s) after the stall, so the host stream is healthy and this stall is \
+             product evidence"
+        );
+        assert_eq!(stalled_message("stage", None), "stage");
+    }
+
+    /// The recheck is timed afresh (not the cached pre-flight verdict) and only on macOS.
+    #[test]
+    fn hs2_qgggtq_a_stalled_stage_times_a_fresh_round_trip_on_macos() {
+        let message = stalled_stage("stage: not reached", fake(Duration::ZERO));
+        if cfg!(target_os = "macos") {
+            assert!(
+                message.starts_with("stage: not reached; a fresh FSEvents round trip took"),
+                "{message}"
+            );
+            assert!(
+                message.ends_with("this stall is product evidence"),
+                "{message}"
+            );
+        } else {
+            assert_eq!(message, "stage: not reached");
         }
     }
 
