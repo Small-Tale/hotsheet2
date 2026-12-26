@@ -852,7 +852,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['keyboard-settings', 1],
     ['ticket-source-setup-dialog', 1],
     ['provider-setup-form', 1],
-    ['ticket-sources-settings', 1],
+    ['ticket-sources-settings', 2], // HS2-PWVG2Q adds the Several Selected example
     ['accounts-settings', 2],
     ['settings-workspace', 1],
     ['trash-settings', 4],
