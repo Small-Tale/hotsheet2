@@ -3,6 +3,7 @@ import { AI_BACKUP_SETTINGS_PAGE } from '../components/ai-backup-providers-menu'
 import { COMMAND_SETTINGS_PAGE } from '../components/command-settings-menu';
 import type { SettingsCategory } from '../components/settings-navigation';
 import { SettingsWorkspace, type SettingsWorkspaceProps } from '../components/settings-workspace';
+import { TICKET_SOURCES_SETTINGS_PAGE } from '../components/ticket-sources-settings-menu';
 import type { TrashRetentionDraft, TrashRetentionFeedback } from '../components/trash-settings';
 import type { Project } from '../interactions/types';
 import { isNativeStoreSource, type ProjectTicketSources } from '../new-ticket-source';
@@ -209,6 +210,9 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
       }),
       error: providerSettingsError.value,
       setupOpen: Boolean(ticketSourceSetupProject.value),
+      // HS2-PWVG2Q: the Ticket sources selection and its open menu.
+      selectedIds: settingsSelectionOf(current.id, TICKET_SOURCES_SETTINGS_PAGE).ids,
+      menu: settingsSelectionMenuOf(current.id, TICKET_SOURCES_SETTINGS_PAGE),
     };
   }
   function settingsWorkspace(current: Project) {

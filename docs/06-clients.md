@@ -1965,8 +1965,12 @@ commands`, and the server's command saves). Switching between Archive and Delete
   Ticket sources are never global (HS2-SM9PM8, see
   [16-external-sync-interface.md](16-external-sync-interface.md#project-owned-sources-machine-wide-accounts-hs2-sm9pm8)).
   **Project Settings → Ticket sources** shows only the sources this project owns, with its
-  own default (HS2-3SCH1K). Every source row, including a default Git source, opens an
-  edit/view dialog. External source dialogs provide details, this project's default,
+  own default (HS2-3SCH1K). Source rows select like any settings list (HS2-PWVG2Q, HS2-JK2XD0):
+  click, Cmd/Ctrl-click and Shift-click select; double-click, or **Edit…** in the selection menu
+  that right-click, Shift+F10 or the menu key and the workspace toolbar's "…" open, opens a
+  source's edit/view dialog, including a default Git source's. **Remove from This Project…** in
+  that menu opens an external source's dialog at its removal confirmation; both act on one
+  source, so several selected sources see them disabled. A removed source leaves the selection. External source dialogs provide details, this project's default,
   **Disable / Enable**, and a visual icon color grid that previews the mark on subtly
   tinted tiles. The Git dialog shows its name and location for reference, offers the
   same color grid, and can remove the source from this project after confirmation.

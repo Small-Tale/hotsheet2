@@ -184,6 +184,7 @@ import { type TicketReaderDialogElement } from '../components/ticket-reader';
 import type { TicketPriority, TicketRowProps } from '../components/ticket-row';
 import { wireTicketSchedule } from '../components/ticket-schedule-interactions';
 import { restoreTicketSelection } from '../components/ticket-selection';
+import { TICKET_SOURCES_SETTINGS_PAGE } from '../components/ticket-sources-settings-menu';
 import { type TrashRetentionDraft, type TrashRetentionFeedback } from '../components/trash-settings';
 import { WorkerGitStatusDialog } from '../components/worker-git-status-dialog';
 import {
@@ -1771,6 +1772,9 @@ export async function startHotSheetWebClient(
     saveAiDefaults,
     conversationAiSelection,
   } = aiConfigurationController;
+  // HS2-PWVG2Q: the sources Project Settings › Ticket sources lists, in display order.
+  const ticketSourceIds = (projectId: string): readonly string[] =>
+    (defaultProviders.value[projectId]?.sources ?? []).map((source) => source.connectionId);
   // HS2-ZXPBRX: the backups the AI tools page lists, in the order tried (as `AiToolSettings` derives them).
   const backupProviderIds = (): readonly string[] => {
     const defaults = aiDefaults.value,
@@ -2644,6 +2648,19 @@ export async function startHotSheetWebClient(
   effect(() => {
     if (selectedSettingsCategory.value === 'devices' && Boolean(project())) remoteDevices.start();
     else remoteDevices.stop();
+  });
+  // HS2-PWVG2Q: sources that leave the project (removed here, or in another window) leave its selection.
+  effect(() => {
+    const current = project();
+    if (!current) return;
+    setSettingsSelection(
+      current.id,
+      TICKET_SOURCES_SETTINGS_PAGE,
+      pruneSettingsSelection(
+        settingsSelectionOf(current.id, TICKET_SOURCES_SETTINGS_PAGE),
+        ticketSourceIds(current.id),
+      ),
+    );
   });
   // HS2-ZXPBRX: backups that leave the project's list leave the Backup AI Providers selection.
   effect(() => {
@@ -9703,6 +9720,8 @@ export async function startHotSheetWebClient(
       if (page === NOTIFICATION_SETTINGS_PAGE) return notificationItemIds(notificationSettings.config.value);
       // HS2-ZXPBRX: the project's backup AI providers, in the order tried.
       if (current && page === AI_BACKUP_SETTINGS_PAGE) return backupProviderIds();
+      // HS2-PWVG2Q: the project's ticket sources, in display order.
+      if (current && page === TICKET_SOURCES_SETTINGS_PAGE) return ticketSourceIds(current.id);
       // HS2-8VAEM7: the project's commands, in display order.
       if (current && page === COMMAND_SETTINGS_PAGE)
         return commandSettingsDefinitions(current.id).map((command) => command.id);

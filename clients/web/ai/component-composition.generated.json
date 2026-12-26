@@ -14277,7 +14277,7 @@
       "id": "ticket-sources-settings",
       "name": "TicketSourcesSettings",
       "kind": "component",
-      "purpose": "One project's own ticket sources: default-source choice, editable rows with a remove-from-this-project action, and a note for a source another project shares.",
+      "purpose": "One project's own ticket sources: default-source choice, selectable rows whose selection menu edits a source or removes it from this project, and a note for a source another project shares.",
       "publicExports": [
         {
           "name": "TicketSourcesSettings"

@@ -226,8 +226,9 @@ the remaining wrapper markup that only existed because Badge lacked props:
   the settings text edge (HS2-1JSPX7).
 - The GitHub repository and attachment-assets fields are Kerf `Combobox`es instead of styled native
   datalist inputs, so the `__field`, `__field-control`, `__field-hint`, and iOS-zoom rules are gone.
-- Retained: the project Ticket sources and the reuse-account cards keep their bordered `List` of
-  actionable `ListItem`/`ListActionRow` rows. FramedList is not for navigation rows, and `List
+- Retained: the reuse-account cards keep their bordered `List` of actionable
+  `ListItem`/`ListActionRow` rows. Project Ticket sources moved to the shared `SettingsItemList`
+  (HS2-PWVG2Q), which retired `.ticket-provider-settings__connections`. FramedList is not for navigation rows, and `List
 frame` insets its rows. Also retained are the phrasing-only copy grids inside row labels, the
   device-code chip, the inline repository-access links, the settings text-link button, and the
   Grid full-width placement class.

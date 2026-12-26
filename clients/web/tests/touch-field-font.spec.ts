@@ -396,7 +396,16 @@ async function auditPopulatedSurfaces(page: Page, label: 'phone' | 'tablet') {
     if (phone) await page.getByRole('button', { name: 'Hide Settings Sidebar' }).click();
     await audit(`settings ${category}`);
     if (category === 'Ticket sources') {
-      await page.getByRole('button', { name: 'Edit Hot Sheet Git' }).click();
+      // HS2-PWVG2Q: touch has no double-click, so a tap selects the row and the workspace toolbar's "…"
+      // (or, when it folds away, its overflow entry) opens Edit….
+      await page.getByRole('button', { name: 'Hot Sheet Git', exact: true }).click();
+      const more = page.getByRole('button', { name: 'More Actions for Selected Sources' });
+      if (await more.isVisible()) await more.click();
+      else {
+        await page.getByRole('button', { name: 'More Workspace Controls' }).click();
+        await page.locator('[data-workspace-overflow-action="open-settings-selection-actions"]').click();
+      }
+      await page.getByRole('menuitem', { name: 'Edit…' }).click();
       await expect(page.getByRole('textbox', { name: 'Location' })).toHaveValue('/tickets');
       await audit('ticket source form');
       await page.keyboard.press('Escape');

@@ -11222,7 +11222,7 @@ test('renders project-owned ticket sources and machine-wide accounts at wide and
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/ux-demo?component=ticket-sources-settings');
-    const sources = page.locator('[data-component="ticket-sources-settings"]');
+    const sources = page.locator('[data-component="ticket-sources-settings"]').first();
     await expect(sources.locator('kui-select[name="project-default-source"]')).toHaveJSProperty('value', 'github-main');
     // Colors are edited in each source's dialog; the settings list shows the chosen marks.
     await expect(sources.locator('input[name="project-source-color"]')).toHaveCount(0);
@@ -11236,7 +11236,8 @@ test('renders project-owned ticket sources and machine-wide accounts at wide and
       'color',
       'rgb(59, 130, 246)',
     );
-    await expect(sources.getByRole('button', { name: 'Remove Product issues from this project' })).toBeVisible();
+    // HS2-PWVG2Q: rows have no remove action of their own; the selection menu offers it.
+    await expect(sources.locator('[data-action="remove-project-source"]')).toHaveCount(0);
     await expect(sources).toContainText('Also used by marketing-site');
     // Never another project's sources to attach.
     await expect(sources.locator('[data-action="attach-project-source"]')).toHaveCount(0);
@@ -11357,53 +11358,31 @@ test('a selected repository file row keeps its selected tint while hovered (HS2-
   }
 });
 
-test('git and external source rows share one leading-icon edge on the settings text edge (HS2-MWSKFQ)', async ({
+test('git and external source rows share one leading-icon edge in the shared settings list (HS2-MWSKFQ, HS2-PWVG2Q)', async ({
   page,
 }) => {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto('/ux-demo?component=ticket-sources-settings');
-    const card = page.locator('.ticket-provider-settings__connections');
-    await expect(card.locator('.kui-list-item__icon')).toHaveCount(1);
-    await expect(card.locator('.kui-list-action-row__icon')).toHaveCount(2);
-    const copyLeft = await page
-      .locator('[data-component="ticket-sources-settings"] p.kui-text')
-      .first()
-      .evaluate((element) => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        return range.getClientRects().item(0)!.left;
-      });
+    // HS2-PWVG2Q: every source row is the same selectable ListItem in the shared settings list, whose
+    // grouped Kerf List owns the card, separators and row inset (HS2-MM4VN2), so the git and external
+    // rows' icons sit on one edge inside the card and no app CSS sizes the rows.
+    const card = page.locator('[data-ticket-source-list]').first();
+    await expect(card.locator('.kui-list-item__icon')).toHaveCount(3);
+    await expect(card.locator('.kui-list-action-row__icon')).toHaveCount(0);
+    const frameLeft = await card.evaluate((node) => node.getBoundingClientRect().left);
     const iconLefts = await card
-      .locator('.kui-list-item__icon, .kui-list-action-row__icon')
+      .locator('.kui-list-item__icon')
       .evaluateAll((icons) => icons.map((icon) => icon.getBoundingClientRect().left));
-    for (const left of iconLefts) expect(Math.abs(left - copyLeft)).toBeLessThanOrEqual(1);
-  }
-});
-
-test('ticket source connection rows hover flush with their card edge (HS2-KZP94T)', async ({ page }) => {
-  for (const width of [1100, 390]) {
-    await page.setViewportSize({ width, height: 1000 });
-    await page.goto('/ux-demo?component=ticket-sources-settings');
-    const card = page.locator('.ticket-provider-settings__connections'),
-      rows = card.locator('.kui-list-action-row__primary');
-    await expect(rows).toHaveCount(2);
+    for (const left of iconLefts) expect(Math.abs(left - iconLefts[0]!)).toBeLessThanOrEqual(1);
+    expect(iconLefts[0]!).toBeGreaterThan(frameLeft);
+    // A hovered row fills inside the card's frame.
+    const rows = card.locator('[data-settings-page="sources"]');
     await rows.first().hover();
     const cardBox = (await card.boundingBox())!,
       rowBox = (await rows.first().boundingBox())!;
-    // Only the card's 1px border separates the row from the card edge: no inline inset.
-    expect(rowBox.x - cardBox.x).toBeCloseTo(1, 0);
-    const hovered = await rows.first().evaluate((node) => {
-      const row = node.closest<HTMLElement>('.kui-list-action-row')!,
-        fills = [getComputedStyle(node).backgroundColor, getComputedStyle(row).backgroundColor];
-      return {
-        left: getComputedStyle(row).borderLeftWidth,
-        background: fills.find((fill) => fill !== 'rgba(0, 0, 0, 0)') ?? 'rgba(0, 0, 0, 0)',
-      };
-    });
-    // No visible per-row hover outline doubling the card border; the hover fill still shows.
-    expect(hovered.left).toBe('0px');
-    expect(hovered.background).not.toBe('rgba(0, 0, 0, 0)');
+    expect(rowBox.x).toBeGreaterThanOrEqual(cardBox.x);
+    expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 0.5);
   }
 });
 

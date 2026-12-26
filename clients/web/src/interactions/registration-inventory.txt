@@ -332,6 +332,7 @@ commands-and-ai	delegate	document.body	'submit'	'[data-action="submit-manual-mod
 commands-and-ai	delegateCapture	document.body	'kui-request-close'	'[data-dialog-component="manual-model-dialog"]'
 commands-and-ai	delegate	document.body	'click'	'[data-action="open-provider-dialog"]'
 commands-and-ai	delegate	document.body	'click'	'[data-action="edit-provider-connection"]'
+commands-and-ai	delegate	document.body	'dblclick'	'[data-settings-page="sources"]'
 commands-and-ai	delegate	document.body	'click'	'[data-action="remove-project-source"]'
 commands-and-ai	delegate	document.body	'click'	'[data-action="use-github-account"]'
 commands-and-ai	delegate	document.body	'click'	'[data-action="use-provider-account"]'

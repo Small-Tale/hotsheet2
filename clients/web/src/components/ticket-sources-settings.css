@@ -8,25 +8,6 @@
   text-decoration: underline;
   cursor: pointer;
 }
-.ticket-provider-settings__connections {
-  /* Rows fill the bordered card edge to edge; kerf's default inline inset drew the hover
-     box inside the card (HS2-KZP94T). */
-  --kui-layout-inline-margin: 0;
-  --kui-layout-rounded-radius: 0;
-  /* Tall padded rows; the card border frames them, so no per-row hover border (Kerf public tokens). */
-  --kui-list-item-min-height: remify(64px);
-  --kui-list-item-padding-block: var(--wa-space-s);
-  /* Kerf's shared ListItem/ListActionRow inset (KF-N3TDV3): 7px plus the row's 1px border and the
-     card's 1px border puts both row kinds' leading icons on the settings text edge (HS2-MWSKFQ). */
-  --kui-list-row-padding-inline: remify(7px);
-  /* Kerf's group dividers need the row border, so the hover border is made transparent instead of removed. */
-  --kui-color-neutral-border-normal: transparent;
-  --kui-list-item-trailing-color: var(--wa-color-neutral-on-quiet);
-  overflow: hidden;
-  border: 1px solid var(--wa-color-neutral-border-normal);
-  border-radius: var(--wa-border-radius-l);
-  background: var(--wa-color-surface-default);
-}
 /* A source's copy inside a ListItem label (phrasing content only, so a span grid, not a Kerf List). */
 .ticket-provider-settings__connection-copy {
   display: grid;

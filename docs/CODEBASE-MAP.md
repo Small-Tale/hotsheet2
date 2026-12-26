@@ -730,6 +730,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/components/notification-rule-dialog.tsx # Add/edit rule DialogSurface: events, channels, filters, severity, cooldown (HS2-DPBJJA)
     src/components/notification-settings-interactions.ts # wireNotificationSettings: the delegated handlers the app and the catalog demo share (HS2-DPBJJA)
     src/notification-settings-model.ts # Pure schema-to-form mapping, form-to-request parsing, rule summaries, notifier icons (HS2-DPBJJA)
+    src/components/ticket-sources-settings-menu.tsx # Ticket sources selection menu: Edit… and Remove from This Project… for one source; `TICKET_SOURCES_SETTINGS_PAGE` (HS2-PWVG2Q)
     src/components/ticket-sources-settings.tsx # Project Settings → Ticket sources (only this project's own sources: default choice, edit, remove-from-this-project) and App Settings → Accounts (machine-wide sign-ins with their sources/projects, Sign out when unused), HS2-3SCH1K/HS2-SM9PM8
     src/project-tab-action-fit.ts # reads only Kerf's public TabBar onFitChange report (`endFree`, `endWidth`, KF-3A0DBM); compact `Ticket…` launcher (and Settings → Commands `Group…`/`Command…` pills, HS2-MQPY61) while the project tabs overflow, with hysteresis (HS2-RNR35H, HS2-A2CSNB, HS2-YATB6S)
     src/tab-reveal.ts # reveals a clipped tab of a free-scrolling Kerf TabBar strip at its nearest edge and leaves a wholly visible tab alone (HS2-R7ATJS, HS2-6CY096)

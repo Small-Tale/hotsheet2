@@ -4,21 +4,24 @@ import { Badge } from '@kerfjs/ui/badge';
 import { rem } from '@kerfjs/ui/css-values';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
-import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Select } from '@kerfjs/ui/select';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
-import { Cable, ChevronRight, Database, Unlink } from 'lucide';
+import { Cable, Database } from 'lucide';
 
+import type { ContextMenuPosition } from '../context-menu-position';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { SETTINGS_SELECTION_ACTIONS } from '../interaction-attrs/settings-selection';
 import { isNativeStoreSource, type NativeStoreSource } from '../new-ticket-source';
 import { resolveTicketSourceColor } from './customization-palette';
 import { DisabledBadge } from './disabled-badge';
 import { type ExternalProviderKind, providerName } from './provider-setup-form';
 import { Detail } from './settings-detail';
+import { SettingsItemList } from './settings-item-list';
 import { TicketSourceIcon } from './ticket-source-icon';
+import { TICKET_SOURCES_SETTINGS_PAGE, TicketSourcesSettingsMenu } from './ticket-sources-settings-menu';
 
 /** One ticket source this project's checkout owns (HS2-3SCH1K, HS2-SM9PM8). */
 export interface ProjectTicketSource extends NativeStoreSource {
@@ -44,6 +47,10 @@ export interface TicketSourcesSettingsProps {
   sources: readonly ProjectTicketSource[];
   error?: string;
   setupOpen?: boolean;
+  /** The selected sources' connection ids (HS2-PWVG2Q). */
+  selectedIds?: readonly string[];
+  /** The open selection menu's anchor; absent while it is closed. */
+  menu?: ContextMenuPosition;
 }
 
 function sourceKind(provider: string, nativeStore: boolean) {
@@ -127,9 +134,19 @@ function ConnectionCopy({
 /**
  * Project Settings → Ticket sources (HS2-3SCH1K, HS2-SM9PM8): only the sources this project owns —
  * never another project's. The default-source choice, editing, Disable, and Remove act on this
- * project's sources; sign-ins are machine-wide and live under App Settings → Accounts.
+ * project's sources; sign-ins are machine-wide and live under App Settings → Accounts. Rows sit in the
+ * shared settings list and select like any desktop list (HS2-JK2XD0, HS2-PWVG2Q): double-click edits,
+ * and right-click, the keyboard menu key, and the workspace toolbar's "…" open the selection menu.
  */
-export function TicketSourcesSettings({ sources, error = '', setupOpen = false }: TicketSourcesSettingsProps) {
+export function TicketSourcesSettings({
+  sources,
+  error = '',
+  setupOpen = false,
+  selectedIds = [],
+  menu,
+}: TicketSourcesSettingsProps) {
+  const selected = new Set(selectedIds),
+    selectedSources = sources.filter((source) => selected.has(source.connectionId));
   const defaultSource = sources.find((source) => source.default) ?? sources.at(0);
   const duplicates = sources.filter(
     (source, index) =>
@@ -179,10 +196,21 @@ export function TicketSourcesSettings({ sources, error = '', setupOpen = false }
             <></>
           )}
           {sources.length > 0 ? (
-            <div class="ticket-provider-settings__connections">
-              <List>
-                {sources.map((source, index) => {
-                  const copy = (
+            <SettingsItemList density="multiline" rootAttributes={{ 'data-ticket-source-list': '' }}>
+              {sources.map((source) => (
+                <ListItem
+                  action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+                  itemId={source.connectionId}
+                  multiline
+                  pressed={selected.has(source.connectionId)}
+                  accessibleLabel={source.name}
+                  icon={
+                    <TicketSourceIcon
+                      source={{ provider: source.provider, name: source.name, color: source.color }}
+                      size="compact"
+                    />
+                  }
+                  label={
                     <ConnectionCopy
                       name={source.name}
                       provider={source.provider}
@@ -196,43 +224,20 @@ export function TicketSourcesSettings({ sources, error = '', setupOpen = false }
                       storeUnavailable={source.storeUnavailable}
                       sharedWith={source.sharedWith}
                     />
-                  );
-                  const row = {
-                    action: 'edit-provider-connection',
-                    itemId: source.connectionId,
-                    multiline: true as const,
-                    divider: index > 0 ? ('before' as const) : ('none' as const),
-                    accessibleLabel: `Edit ${source.name}`,
-                    icon: (
-                      <TicketSourceIcon
-                        source={{ provider: source.provider, name: source.name, color: source.color }}
-                        size="compact"
-                      />
-                    ),
-                    label: copy,
-                    // The source hooks ride on the Kerf row root itself, so no app wrapper (or CSS)
-                    // has to size that root (HS2-Y49C09).
-                    rootAttributes: {
-                      'data-source-row': '',
-                      'data-source-id': source.connectionId,
-                      'data-source-provider': source.provider,
-                    },
-                  };
-                  return isNativeStoreSource(source) ? (
-                    <ListItem {...row} trailing={<LucideIcon icon={ChevronRight} name="chevron-right" size={16} />} />
-                  ) : (
-                    <ListActionRow
-                      {...row}
-                      trailingAction="remove-project-source"
-                      trailingActionLabel={`Remove ${source.name} from this project`}
-                      trailingActionTitle="Remove from this project"
-                      trailingActionIcon={<LucideIcon icon={Unlink} name="unlink" />}
-                      trailingActionAttributes={{ 'data-source-id': source.connectionId }}
-                    />
-                  );
-                })}
-              </List>
-            </div>
+                  }
+                  // The source hooks ride on the Kerf row root itself, so no app wrapper (or CSS)
+                  // has to size that root (HS2-Y49C09).
+                  rootAttributes={{
+                    'data-source-row': '',
+                    'data-source-id': source.connectionId,
+                    'data-source-provider': source.provider,
+                    'data-settings-selectable': 'true',
+                    'data-settings-page': TICKET_SOURCES_SETTINGS_PAGE,
+                    'data-settings-item-id': source.connectionId,
+                  }}
+                />
+              ))}
+            </SettingsItemList>
           ) : (
             <></>
           )}
@@ -258,6 +263,20 @@ export function TicketSourcesSettings({ sources, error = '', setupOpen = false }
           .
         </Text>
       </List>
+      {menu && selectedSources.length > 0 ? (
+        <TicketSourcesSettingsMenu
+          x={menu.x}
+          y={menu.y}
+          selected={selectedSources.map((source) => ({
+            connectionId: source.connectionId,
+            name: source.name,
+            provider: source.provider,
+            nativeStore: isNativeStoreSource(source),
+          }))}
+        />
+      ) : (
+        <></>
+      )}
     </div>
   );
 }
