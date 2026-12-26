@@ -348,6 +348,23 @@ impl Assignment {
             && (self.commit.is_some() || self.handoff.is_some())
             && self.recovery_note.is_some()
     }
+
+    /// HS2-K3D6CP: the admitted completion operation this assignment gave up by leaving
+    /// batch integration, which the caller retires on the ticket remote. Only a review
+    /// return leaves for good: its correction is a new assignment with a new claim and
+    /// operation. An abort, re-stage, invalidation or released hold returns the member to
+    /// handoff to re-batch with the same operation, a red unstaged member can still
+    /// finalize at a later green covering run, and `recover` only takes reservations, which
+    /// carry no handoff.
+    pub fn abandoned_admission(&self) -> Option<&str> {
+        if self.returned_for_review() {
+            self.handoff
+                .as_ref()
+                .and_then(HandoffEvidence::completion_operation)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

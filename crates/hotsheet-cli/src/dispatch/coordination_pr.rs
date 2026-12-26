@@ -227,6 +227,7 @@ fn observe(
 fn apply(
     coordinator: &Coordinator,
     ctx: &Ctx,
+    project: &Path,
     integrator: &super::Identity,
     now: i64,
     id: &str,
@@ -250,6 +251,17 @@ fn apply(
                 hotsheet_ticketing::actor::note_actor(ctx.actor.as_ref()),
             )?;
             report["pull_request"] = serde_json::to_value(&returned)?;
+            // HS2-K3D6CP: after the durable return, retire an admitted handoff's admission.
+            // A failure here leaves the return recorded; `review-return` with the same
+            // evidence note repeats the abandonment.
+            if let Some(admission) = super::super::managed_completion::abandon_left_admission(
+                coordinator,
+                project,
+                id,
+                super::super::managed_completion::DEFAULT_TICKET_BRANCH,
+            )? {
+                report["admission"] = admission;
+            }
             report["next"] = json!(
                 "the handoff is review-returned: assign its correction; the correction's pr-open updates the same review branch"
             );
@@ -387,6 +399,7 @@ pub(super) fn run(
                         apply(
                             coordinator,
                             ctx,
+                            project,
                             &integrator,
                             now,
                             &record.assignment,
@@ -421,7 +434,15 @@ pub(super) fn run(
                 .ok_or_else(|| anyhow::anyhow!("assignment {assignment} has no pull request"))?;
             let host = api(record.repository.clone())?;
             let (pull, observation) = observe(&host, &transport, &record, None)?;
-            let report = apply(coordinator, ctx, &integrator, now, &assignment, observation)?;
+            let report = apply(
+                coordinator,
+                ctx,
+                project,
+                &integrator,
+                now,
+                &assignment,
+                observation,
+            )?;
             let outcome: PullRequestOutcome = serde_json::from_value(report["outcome"].clone())?;
             let phase = coordinator
                 .state()?
@@ -481,7 +502,15 @@ pub(super) fn run(
                 updated_at: after.updated_at,
                 signal: None,
             };
-            apply(coordinator, ctx, &integrator, now, &assignment, observation)?
+            apply(
+                coordinator,
+                ctx,
+                project,
+                &integrator,
+                now,
+                &assignment,
+                observation,
+            )?
         }
         CoordinationCmd::PrList => match coordinator.pull_request_ledger()? {
             Some(ledger) => serde_json::to_value(ledger)?,

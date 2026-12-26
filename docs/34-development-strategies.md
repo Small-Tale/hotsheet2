@@ -265,6 +265,30 @@ reservation or receipt exists, only the serial abandonment or the receipt
 decides the operation. A live serial reservation cannot take an admitted
 operation or a claim keyed to another member's pending admission.
 
+**When a member leaves batch integration (HS2-K3D6CP).** Only a review return
+gives up a member's admission. The returned handoff stays fenced, and its
+correction is a new assignment with a new claim and operation. That includes a
+suspect held at a re-stage, which leaves through a review return. Every other
+batch transition keeps the admission:
+
+- an abort, a re-stage, an invalidation or a released hold returns members to
+  handoff, and they re-batch with the same operation (the worker's claim is
+  already released, so it could not admit again);
+- a red unstaged batch's code is already on `main`, and the publication verifier
+  accepts any green covering run whose head contains the publication, so the
+  member still finalizes after the fix forward;
+- `coordination recover` takes only interrupted Offered or Accepted
+  reservations, which carry no handoff.
+
+`coordination review-return` (`--ticket-branch` defaults to `refs/heads/main`), and
+the pr-review return inside `pr-sync`, record the durable return first. They then
+retire the returned handoff's admission through the registered checkout and report
+`{assignment, completion_operation, admission: abandoned|absent}`. A refused return
+never touches the admission. If the process stops between the two halves, replaying
+the same `review-return` with the same evidence note repairs the pair: the return
+replays without a change, and the abandonment reports `absent` once nothing is left
+to retire. A reservation or receipt still refuses abandonment.
+
 Worker and integrator wiring (HS2-H1CBM8):
 
 - **Worker.** While the claim is still live, the worker runs
@@ -279,8 +303,8 @@ Worker and integrator wiring (HS2-H1CBM8):
   command reads the remote admission and requires this ticket and the worker's
   exact claim attempt. The pool carries the operation only at schema ten
   (docs/05-ai-tool-plugins.md §5.9.1). `managed-admission ... show` reports the
-  admission and `abandon` retires the admission of a member that leaves batch
-  integration.
+  admission. `abandon` is the strict manual form; a review return now abandons
+  automatically (HS2-K3D6CP, above).
 - **Integrator.** `batch-open` copies each member's operation into the ledger.
   `hotsheet-cli managed-complete --admitted` finalizes an admitted member with its
   verified publication. The admitted claim attempt replaces the released lease and
@@ -292,9 +316,8 @@ Worker and integrator wiring (HS2-H1CBM8):
 - **Not yet wired.** The publication verifier binds one completion intent per
   code-owner marker, so only one member of a multi-member batch push can produce
   verified evidence today. Automatic finalization at batch green or promotion waits
-  on a batch publication binding (HS2-133KP1). Abandonment for members that leave
-  batch integration (red follow-ups, review return, recovery) is HS2-K3D6CP, and
-  the fresh-clone ledger rebuild is HS2-Z24GMK.
+  on a batch publication binding (HS2-133KP1). The fresh-clone ledger rebuild is
+  HS2-Z24GMK.
 
 The serial managed writer can prepare publication evidence with
 `scripts/push.sh --completion-intent <reviewed-file>` and the normal exact

@@ -268,6 +268,72 @@ fn require_admitted_handoff_at(
     Ok(())
 }
 
+/// The canonical ticket branch a handoff's admission is bound to unless the command names
+/// another (HS2-H1CBM8 `--ticket-branch` default).
+pub(super) const DEFAULT_TICKET_BRANCH: &str = "refs/heads/main";
+
+/// HS2-K3D6CP: the ticket-remote half of a review return. Called only after the pool
+/// durably records the return, so a refused return never touches the admission, and a
+/// replay of the same return repairs an abandonment the first attempt never reached.
+/// Returns the report, or `None` when the assignment gave up no admission.
+pub(super) fn abandon_left_admission(
+    coordinator: &hotsheet_cli::coordination::Coordinator,
+    project: &Path,
+    assignment: &str,
+    ticket_branch: &str,
+) -> Result<Option<Value>> {
+    abandon_left_admission_at(
+        &hotsheet_plugins::hotsheet_home(),
+        coordinator,
+        project,
+        assignment,
+        ticket_branch,
+    )
+}
+
+fn abandon_left_admission_at(
+    home: &Path,
+    coordinator: &hotsheet_cli::coordination::Coordinator,
+    project: &Path,
+    assignment: &str,
+    ticket_branch: &str,
+) -> Result<Option<Value>> {
+    let state = coordinator.state()?;
+    let a = state
+        .assignments
+        .get(assignment)
+        .with_context(|| format!("unknown assignment {assignment}"))?;
+    let Some(operation) = a.abandoned_admission() else {
+        return Ok(None);
+    };
+    let operation = Ulid::from_string(operation)
+        .with_context(|| format!("assignment {assignment} records an invalid operation"))?;
+    let retire = || -> Result<bool> {
+        let checkout = CheckoutRegistry::new(home.join("checkouts.json"))
+            .describe(&project.to_string_lossy())
+            .context("this project must be registered as a checkout of its Git ticket source")?;
+        let qualified = ProjectTicketRef {
+            project_id: checkout.id.clone(),
+            connection_id: a.ticket.connection_id.clone(),
+            native_id: a.ticket.native_id.clone(),
+        };
+        let store = checkout.verified_git_source(&qualified.connection_id)?;
+        let gate = ticket_gate_at(home, &store)?.ok_or(SerialCompletionError::Binding)?;
+        let serial = SerialCompletion::bind(&checkout, &qualified, &gate, ticket_branch)?;
+        Ok(serial.abandon_admitted_if_present(operation)?)
+    };
+    let abandoned = retire().with_context(|| {
+        format!(
+            "the review return of {assignment} is recorded but admission {operation} was not abandoned; repeat the same command to retry"
+        )
+    })?;
+    Ok(Some(json!({
+        "assignment": assignment,
+        "completion_operation": operation,
+        "admission": if abandoned { "abandoned" } else { "absent" },
+    })))
+}
+
 pub(super) fn run_handover(args: ManagedHandoverArgs, ctx: &Ctx) -> Result<()> {
     ctx.actor
         .as_ref()

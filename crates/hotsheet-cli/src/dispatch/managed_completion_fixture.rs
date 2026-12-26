@@ -533,3 +533,280 @@ fn hs2_h1cbm8_admitted_handoff_is_verified_then_finalized_by_the_integrator() {
     assert_eq!(git(&fixture.ticket_remote, &["rev-parse", BRANCH]), tip);
     assert!(admission(&request(AdmissionAction::Abandon), &home).is_err());
 }
+
+/// The admitted handoff of the fixture's ticket in a fresh pool: the worker admits while
+/// its claim is live, releases, and the pool records the handoff with its operation.
+fn admitted_handoff_pool(
+    fixture: &OperatorFixture,
+) -> (hotsheet_cli::coordination::Coordinator, PathBuf, String) {
+    use hotsheet_cli::coordination::{Assignment, Coordinator, Phase, ReturnRoute, Role};
+    use hotsheet_ticketing::TicketRef;
+    let home = fixture.home.clone();
+    let project = fixture.root.path().join("code");
+    let tickets = fixture.root.path().join("tickets");
+    admission(
+        &ManagedAdmissionArgs {
+            ticket: fixture.args.ticket.clone(),
+            ticket_branch: BRANCH.into(),
+            operation: fixture.args.operation,
+            action: AdmissionAction::Admit {
+                worker: WORKER.into(),
+                claim_attempt: fixture.args.claim_attempt,
+            },
+        },
+        &home,
+    )
+    .unwrap();
+    let ticket = Ulid::from_string(&fixture.args.ticket.native_id).unwrap();
+    let local = FsStore::open(&tickets).unwrap().with_deferred_push();
+    ops::release(&local, &ticket, now_ts(), WORKER, false).unwrap();
+    git(&tickets, &["push", "-q", "origin", "HEAD:main"]);
+    let slug = local.read_ticket(&ticket).unwrap().slug;
+
+    let coordinator = Coordinator::open_with_registry_home(&project, &tickets, home).unwrap();
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    coordinator
+        .register(
+            Role::Integrator,
+            "integrator",
+            "generation-1",
+            now,
+            3600,
+            ReturnRoute::HumanRelay,
+        )
+        .unwrap();
+    coordinator
+        .register(
+            Role::Worker,
+            WORKER,
+            "generation-1",
+            now,
+            3600,
+            ReturnRoute::HumanRelay,
+        )
+        .unwrap();
+    coordinator
+        .assign(
+            "integrator",
+            "generation-1",
+            now,
+            Assignment {
+                id: "member".into(),
+                worker: WORKER.into(),
+                generation: "generation-1".into(),
+                ticket: TicketRef {
+                    connection_id: fixture.args.ticket.connection_id.clone(),
+                    native_id: fixture.args.ticket.native_id.clone(),
+                },
+                slug,
+                base: fixture.code_head.clone(),
+                phase: Phase::Offered,
+                commit: None,
+                handoff: None,
+                return_route: ReturnRoute::HumanRelay,
+                recovery_note: None,
+                suspension: None,
+                suspension_history: Vec::new(),
+                scope: Vec::new(),
+                transitions: Vec::new(),
+                retirement_note: None,
+                worktree: None,
+            },
+        )
+        .unwrap();
+    coordinator
+        .worker_transition(WORKER, "generation-1", "member", Phase::Accepted, None)
+        .unwrap();
+    coordinator
+        .worker_admitted_handoff(
+            WORKER,
+            "generation-1",
+            "member",
+            fixture.code_head.clone(),
+            fixture.args.operation,
+            true,
+        )
+        .unwrap();
+    let note = Ulid::new();
+    ops::add_note(
+        &local,
+        &ticket,
+        note,
+        now_ts(),
+        hotsheet_model::NoteKind::Regular,
+        format!(
+            "## Review return\nmember {}\nSynthetic correction needed.",
+            fixture.code_head
+        ),
+    )
+    .unwrap();
+    (coordinator, project, note.to_string())
+}
+
+fn remote_admission(remote: &Path, operation: Ulid) -> String {
+    git(
+        remote,
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            &format!("refs/hotsheet/completion-admissions/{operation}"),
+        ],
+    )
+}
+
+/// HS2-K3D6CP: a review return retires the returned handoff's admission on the ticket
+/// remote after the durable return. A refused return keeps it, an interrupted pair is
+/// repaired by replaying the same return, and a further replay finds nothing to retire.
+/// A second clone of the remote sees the admission gone and the claim marker unkeyed.
+#[test]
+fn hs2_k3d6cp_review_return_abandons_the_admission_and_a_replay_repairs_the_pair() {
+    let fixture = OperatorFixture::new();
+    let operation = fixture.args.operation;
+    let (coordinator, project, note) = admitted_handoff_pool(&fixture);
+    let home = fixture.home.clone();
+    let abandon = || abandon_left_admission_at(&home, &coordinator, &project, "member", BRANCH);
+    let ret = |evidence: &str| {
+        coordinator.review_return(
+            "integrator",
+            "generation-1",
+            OffsetDateTime::now_utc(),
+            "member",
+            evidence,
+        )
+    };
+    let admitted = remote_admission(&fixture.ticket_remote, operation);
+    assert!(!admitted.is_empty());
+    let base = git(&fixture.ticket_remote, &["rev-parse", BRANCH]);
+    let ticket = Ulid::from_string(&fixture.args.ticket.native_id).unwrap();
+    let claim_marker = |remote: &Path| {
+        git(
+            remote,
+            &["log", "-1", "--format=%B", &GitRefCas::ticket_ref(&ticket)],
+        )
+    };
+    // The released worker's marker is keyed to the admission until it is abandoned.
+    assert!(claim_marker(&fixture.ticket_remote).contains(&operation.to_string()));
+
+    // Still a handoff: nothing is given up, and a refused return changes nothing.
+    assert_eq!(abandon().unwrap(), None);
+    assert!(ret(&Ulid::new().to_string()).is_err());
+    assert_eq!(abandon().unwrap(), None);
+    assert_eq!(
+        remote_admission(&fixture.ticket_remote, operation),
+        admitted
+    );
+
+    // The return is recorded but the process stops before the remote half, or the
+    // remote half cannot bind (an unregistered project): the admission stays and the
+    // error says to repeat the command.
+    ret(&note).unwrap();
+    assert_eq!(
+        remote_admission(&fixture.ticket_remote, operation),
+        admitted
+    );
+    let unbound = abandon_left_admission_at(
+        &home,
+        &coordinator,
+        &fixture.root.path().join("tickets"),
+        "member",
+        BRANCH,
+    )
+    .unwrap_err();
+    assert!(
+        format!("{unbound:#}").contains("repeat the same command"),
+        "{unbound:#}"
+    );
+    assert_eq!(
+        remote_admission(&fixture.ticket_remote, operation),
+        admitted
+    );
+
+    // Replaying the same return repairs the pair, then finds nothing more to retire.
+    ret(&note).unwrap();
+    let report = abandon().unwrap().unwrap();
+    assert_eq!(report["admission"], "abandoned");
+    assert_eq!(report["completion_operation"], json!(operation));
+    ret(&note).unwrap();
+    assert_eq!(abandon().unwrap().unwrap()["admission"], "absent");
+
+    // A second clone of the ticket remote sees the retired admission and an unkeyed
+    // claim marker; the canonical branch never moved.
+    let second = fixture.root.path().join("second-clone");
+    git(
+        fixture.root.path(),
+        &[
+            "clone",
+            "-q",
+            "--mirror",
+            path(&fixture.ticket_remote),
+            path(&second),
+        ],
+    );
+    assert!(remote_admission(&second, operation).is_empty());
+    let claim = claim_marker(&second);
+    assert!(
+        !claim.contains(&operation.to_string()),
+        "the claim marker still names the operation: {claim}"
+    );
+    assert_eq!(git(&second, &["rev-parse", BRANCH]), base);
+}
+
+/// HS2-K3D6CP: an abandonment the operator already ran by hand leaves the review return's
+/// remote half with nothing to do.
+#[test]
+fn hs2_k3d6cp_a_manual_abandonment_before_the_return_is_absent_afterwards() {
+    let fixture = OperatorFixture::new();
+    let operation = fixture.args.operation;
+    let (coordinator, project, note) = admitted_handoff_pool(&fixture);
+    let manual = ManagedAdmissionArgs {
+        ticket: fixture.args.ticket.clone(),
+        ticket_branch: BRANCH.into(),
+        operation,
+        action: AdmissionAction::Abandon,
+    };
+    admission(&manual, &fixture.home).unwrap();
+    assert!(remote_admission(&fixture.ticket_remote, operation).is_empty());
+    // The strict manual command still refuses a missing admission.
+    assert!(admission(&manual, &fixture.home).is_err());
+    coordinator
+        .review_return(
+            "integrator",
+            "generation-1",
+            OffsetDateTime::now_utc(),
+            "member",
+            &note,
+        )
+        .unwrap();
+    let report = abandon_left_admission_at(&fixture.home, &coordinator, &project, "member", BRANCH)
+        .unwrap()
+        .unwrap();
+    assert_eq!(report["admission"], "absent");
+}
+
+/// HS2-K3D6CP: once the admitted member has a receipt, the idempotent abandonment still
+/// refuses, leaving the receipt and the canonical branch as they are.
+#[test]
+fn hs2_k3d6cp_a_finalized_admission_is_never_abandoned() {
+    let mut fixture = OperatorFixture::new();
+    let actor = MutationActor::parse("human", Some("synthetic-operator".into())).unwrap();
+    let _pool = admitted_handoff_pool(&fixture);
+    fixture.args.admitted = true;
+    execute(&fixture.args, &actor, &fixture.home, |_, _, _, _| {
+        Ok(fixture.run(REPOSITORY_ID))
+    })
+    .unwrap();
+    let tip = git(&fixture.ticket_remote, &["rev-parse", BRANCH]);
+    let checkout = reviewed_checkout(&fixture.home, &fixture.args.ticket).unwrap();
+    let store = checkout
+        .verified_git_source(&fixture.args.ticket.connection_id)
+        .unwrap();
+    let gate = ticket_gate_at(&fixture.home, &store).unwrap().unwrap();
+    let serial = SerialCompletion::bind(&checkout, &fixture.args.ticket, &gate, BRANCH).unwrap();
+    assert!(
+        serial
+            .abandon_admitted_if_present(fixture.args.operation)
+            .is_err()
+    );
+    assert!(!remote_admission(&fixture.ticket_remote, fixture.args.operation).is_empty());
+    assert_eq!(git(&fixture.ticket_remote, &["rev-parse", BRANCH]), tip);
+}
