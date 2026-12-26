@@ -6,8 +6,11 @@
 //! Each device also says whether it has dedicated VRAM and how much is used (HS2-5KN88Q). A
 //! device that shares system memory says so, and one whose driver reports neither is
 //! `unsupported`: VRAM is never guessed.
+//!
+//! Linux reads `amdgpu` cards from sysfs; other Linux drivers list their cards as unsupported
+//! (HS2-B7AT4E).
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 use super::source::Probe;
 use serde::Serialize;
 
@@ -15,20 +18,33 @@ use serde::Serialize;
 #[serde(rename_all = "snake_case")]
 pub(super) enum GpuStatus {
     Unsupported,
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     Unavailable,
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     Ready,
 }
 
 /// Whether a GPU has its own memory (HS2-5KN88Q).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))] // HS2-5KN88Q: only macOS lists GPU devices.
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "linux", test)),
+    allow(
+        dead_code,
+        reason = "HS2-5KN88Q, HS2-B7AT4E: only macOS and Linux list GPU devices"
+    )
+)]
 pub(super) enum VramState {
     /// Dedicated VRAM with used and total bytes.
     Dedicated,
     /// The GPU uses system memory (Apple silicon, integrated graphics).
+    #[cfg_attr(
+        target_os = "linux",
+        allow(
+            dead_code,
+            reason = "HS2-B7AT4E: Linux sysfs gives no shared-memory signal"
+        )
+    )]
     Shared,
     /// The driver reports no memory reading.
     Unsupported,
@@ -42,7 +58,7 @@ pub(super) struct GpuVram {
     pub(super) total_bytes: Option<u64>,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 impl GpuVram {
     const fn of(state: VramState) -> Self {
         Self {
@@ -52,9 +68,24 @@ impl GpuVram {
         }
     }
 
+    /// A driver's used and total VRAM bytes (HS2-B7AT4E): dedicated only when the total is
+    /// positive and covers the used count, so an inconsistent pair is not a reading.
+    #[cfg(any(target_os = "linux", all(test, unix)))]
+    fn dedicated(used: Option<u64>, total: Option<u64>) -> Self {
+        match (used, total) {
+            (Some(used), Some(total)) if total > 0 && used <= total => Self {
+                state: VramState::Dedicated,
+                used_bytes: Some(used),
+                total_bytes: Some(total),
+            },
+            _ => Self::of(VramState::Unsupported),
+        }
+    }
+
     /// Classify a driver's statistics: used and free VRAM bytes give dedicated memory; a
     /// system-memory reading without them means the GPU shares system RAM. Negative or
     /// overflowing counts are not a reading.
+    #[cfg(any(target_os = "macos", test))]
     fn classify(used: Option<i64>, free: Option<i64>, system_in_use: bool) -> Self {
         let bytes = |value: Option<i64>| value.and_then(|value| u64::try_from(value).ok());
         match (bytes(used), bytes(free)) {
@@ -95,7 +126,7 @@ pub(super) fn unsupported() -> GpuReadings {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn unavailable() -> GpuReadings {
     GpuReadings {
         status: GpuStatus::Unavailable,
@@ -103,14 +134,14 @@ fn unavailable() -> GpuReadings {
     }
 }
 
-/// One accelerator: its registry id, its model name when the driver reports one, its percent,
-/// and its memory.
-#[cfg(any(target_os = "macos", test))]
-type GpuSample = (u64, Option<String>, Probe<u8>, GpuVram);
+/// One accelerator: its stable id (`ioreg-<registry id>` on macOS, `drm-<PCI address>` on
+/// Linux), its model name when the driver reports one, its percent, and its memory.
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+type GpuSample = (String, Option<String>, Probe<u8>, GpuVram);
 
 /// A registry `model` value as display text: a string, or C bytes as Intel Macs' PCI
 /// display devices store it. Blank or undecodable values give no name.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn model_name(raw: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(raw.split(|byte| *byte == 0).next()?)
         .ok()?
@@ -118,9 +149,9 @@ fn model_name(raw: &[u8]) -> Option<String> {
     (!text.is_empty() && !text.chars().any(char::is_control)).then(|| text.to_owned())
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn readings(mut samples: Vec<GpuSample>) -> GpuReadings {
-    samples.sort_unstable_by_key(|(id, ..)| *id);
+    samples.sort_unstable_by(|left, right| left.0.cmp(&right.0));
     if samples.windows(2).any(|pair| pair[0].0 == pair[1].0) {
         return unavailable();
     }
@@ -145,7 +176,7 @@ fn readings(mut samples: Vec<GpuSample>) -> GpuReadings {
         .into_iter()
         .enumerate()
         .map(|(index, (id, model, probe, vram))| GpuDevice {
-            id: format!("ioreg-{id:016x}"),
+            id,
             // HS2-AYR4RY: the driver's model name, or a numbered label when it gives none.
             name: model.unwrap_or_else(|| format!("GPU {}", index + 1)),
             percent: match probe {
@@ -167,9 +198,125 @@ pub(super) fn sample() -> GpuReadings {
     {
         macos::sample_devices().map_or_else(unavailable, readings)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::sample_devices(std::path::Path::new("/sys/class/drm"))
+            .map_or_else(unavailable, readings)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         unsupported()
+    }
+}
+
+/// Linux DRM cards (HS2-B7AT4E), read from sysfs without a subprocess.
+///
+/// `amdgpu` publishes `gpu_busy_percent` and `mem_info_vram_{used,total}` under each card's
+/// PCI device. Other drivers (the proprietary `nvidia` driver, `i915`, `xe`, `nouveau`, virtual
+/// adapters) publish no comparable counters there, so their cards are listed with no percent and
+/// unsupported VRAM; NVIDIA through NVML is HS2-CPEKRN.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod linux {
+    use super::{GpuSample, GpuVram, Probe, VramState, model_name};
+    use std::io::{ErrorKind, Read};
+    use std::path::Path;
+
+    /// Longest sysfs value read; real values are a few bytes.
+    const MAX_VALUE_BYTES: u64 = 256;
+
+    fn read_value(path: &Path) -> std::io::Result<String> {
+        let mut text = String::new();
+        std::fs::File::open(path)?
+            .take(MAX_VALUE_BYTES)
+            .read_to_string(&mut text)?;
+        Ok(text)
+    }
+
+    fn number(path: &Path) -> Option<u64> {
+        read_value(path).ok()?.trim().parse().ok()
+    }
+
+    /// The busy percent: a missing file means the driver has no counter; an unreadable or
+    /// out-of-range value means this tick's reading failed.
+    fn busy_percent(device: &Path) -> Probe<u8> {
+        match read_value(&device.join("gpu_busy_percent")) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Probe::Unsupported,
+            Err(_) => Probe::Unavailable,
+            Ok(text) => text
+                .trim()
+                .parse::<u8>()
+                .ok()
+                .filter(|percent| *percent <= 100)
+                .map_or(Probe::Unavailable, Probe::Value),
+        }
+    }
+
+    fn amdgpu(device: &Path) -> (Probe<u8>, GpuVram) {
+        // Reading the busy counter can resume a runtime-suspended GPU, and a suspended GPU is
+        // idle. The VRAM counters are memory-manager bookkeeping and do not wake it.
+        let suspended = read_value(&device.join("power/runtime_status"))
+            .is_ok_and(|status| status.trim() == "suspended");
+        let percent = if suspended {
+            Probe::Value(0)
+        } else {
+            busy_percent(device)
+        };
+        let vram = GpuVram::dedicated(
+            number(&device.join("mem_info_vram_used")),
+            number(&device.join("mem_info_vram_total")),
+        );
+        (percent, vram)
+    }
+
+    /// `card0`, not a connector such as `card0-DP-1` or a render node.
+    fn is_card(name: &str) -> bool {
+        name.strip_prefix("card")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    }
+
+    fn link_name(path: &Path) -> Option<String> {
+        Some(path.file_name()?.to_str()?.to_owned())
+    }
+
+    /// The cards under `drm` (`/sys/class/drm` in production). No DRM directory means no GPU
+    /// (containers, headless servers); another listing error discards this sample.
+    pub(super) fn sample_devices(drm: &Path) -> Option<Vec<GpuSample>> {
+        let entries = match std::fs::read_dir(drm) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Some(Vec::new()),
+            Err(_) => return None,
+        };
+        let mut devices = Vec::new();
+        for entry in entries {
+            let entry = entry.ok()?;
+            if !entry.file_name().to_str().is_some_and(is_card) {
+                continue;
+            }
+            // A card whose device or driver link is gone was unplugged during the listing.
+            let device = entry.path().join("device");
+            let Some(address) = std::fs::canonicalize(&device)
+                .ok()
+                .and_then(|path| link_name(&path))
+            else {
+                continue;
+            };
+            let Some(driver) = std::fs::read_link(device.join("driver"))
+                .ok()
+                .and_then(|path| link_name(&path))
+            else {
+                continue;
+            };
+            let (percent, vram) = if driver == "amdgpu" {
+                amdgpu(&device)
+            } else {
+                (Probe::Unsupported, GpuVram::of(VramState::Unsupported))
+            };
+            let name = read_value(&device.join("product_name"))
+                .ok()
+                .and_then(|text| model_name(text.as_bytes()));
+            devices.push((format!("drm-{address}"), name, percent, vram));
+        }
+        Some(devices)
     }
 }
 
@@ -262,7 +409,7 @@ mod macos {
                     vram(properties, &statistics)
                 });
             devices.push((
-                id,
+                format!("ioreg-{id:016x}"),
                 entry_model(&entry, properties.as_ref(), &model_key),
                 percent,
                 memory,
@@ -367,6 +514,10 @@ mod tests {
 
     const NONE: GpuVram = GpuVram::of(VramState::Unsupported);
 
+    fn id(registry: u64) -> String {
+        format!("ioreg-{registry:016x}")
+    }
+
     #[test]
     fn hs2_5kn88q_classifies_vram_without_guessing() {
         let dedicated = GpuVram::classify(Some(19 << 30), Some(5 << 30), false);
@@ -397,12 +548,12 @@ mod tests {
         // The wire shape: the byte counts are null unless dedicated.
         let device = readings(vec![
             (
-                4,
+                id(4),
                 Some("Synthetic dGPU".to_owned()),
                 Probe::Value(87),
                 dedicated,
             ),
-            (5, None, Probe::Value(3), GpuVram::of(VramState::Shared)),
+            (id(5), None, Probe::Value(3), GpuVram::of(VramState::Shared)),
         ]);
         let json = serde_json::to_value(&device.devices).unwrap();
         assert_eq!(
@@ -419,18 +570,18 @@ mod tests {
     fn hs2_tzbfqn_distinguishes_zero_from_missing_and_does_not_average_devices() {
         assert_eq!(readings(vec![]), unsupported());
         assert_eq!(
-            readings(vec![(2, None, Probe::Unsupported, NONE)]),
+            readings(vec![(id(2), None, Probe::Unsupported, NONE)]),
             unsupported()
         );
-        let lost = readings(vec![(2, None, Probe::Unavailable, NONE)]);
+        let lost = readings(vec![(id(2), None, Probe::Unavailable, NONE)]);
         assert_eq!(lost.status, GpuStatus::Unavailable);
         assert_eq!(lost.devices[0].percent, None);
-        let idle = readings(vec![(2, None, Probe::Value(0), NONE)]);
+        let idle = readings(vec![(id(2), None, Probe::Value(0), NONE)]);
         assert_eq!(idle.status, GpuStatus::Ready);
         assert_eq!(idle.summary_percent, Some(0));
         let mixed = readings(vec![
-            (9, None, Probe::Value(92), NONE),
-            (2, None, Probe::Unavailable, NONE),
+            (id(9), None, Probe::Value(92), NONE),
+            (id(2), None, Probe::Unavailable, NONE),
         ]);
         assert_eq!(mixed.status, GpuStatus::Ready);
         assert_eq!(mixed.summary_percent, None);
@@ -439,8 +590,8 @@ mod tests {
         assert_eq!(mixed.devices[1].percent, Some(92));
         assert_eq!(
             readings(vec![
-                (9, None, Probe::Value(10), NONE),
-                (9, None, Probe::Value(9), NONE)
+                (id(9), None, Probe::Value(10), NONE),
+                (id(9), None, Probe::Value(9), NONE)
             ]),
             unavailable()
         );
@@ -449,8 +600,13 @@ mod tests {
     #[test]
     fn hs2_ayr4ry_names_devices_by_model_and_numbers_only_unnamed_ones() {
         let named = readings(vec![
-            (7, None, Probe::Value(5), NONE),
-            (3, Some("Apple M5 Pro".to_owned()), Probe::Value(40), NONE),
+            (id(7), None, Probe::Value(5), NONE),
+            (
+                id(3),
+                Some("Apple M5 Pro".to_owned()),
+                Probe::Value(40),
+                NONE,
+            ),
         ]);
         let names: Vec<_> = named
             .devices
@@ -470,5 +626,268 @@ mod tests {
         assert_eq!(model_name(b"   "), None);
         assert_eq!(model_name(&[0xff, 0xfe]), None);
         assert_eq!(model_name(b"bad\tname"), None);
+    }
+
+    /// Synthetic `/sys` trees shaped like the kernel's (HS2-B7AT4E): `class/drm/cardN/device`
+    /// links to a PCI device directory whose `driver` links to the bound driver.
+    #[cfg(unix)]
+    mod linux_sysfs {
+        use super::super::Probe;
+        use super::super::{GpuStatus, VramState, linux, readings};
+        use std::os::unix::fs::symlink;
+        use std::path::{Path, PathBuf};
+
+        struct Sysfs {
+            root: tempfile::TempDir,
+        }
+
+        impl Sysfs {
+            fn new() -> Self {
+                let sysfs = Self {
+                    root: tempfile::tempdir().unwrap(),
+                };
+                std::fs::create_dir_all(sysfs.drm()).unwrap();
+                sysfs
+            }
+
+            fn drm(&self) -> PathBuf {
+                self.root.path().join("class/drm")
+            }
+
+            /// A card bound to `driver` at PCI `address`, with `files` in its device directory.
+            fn card(&self, card: &str, address: &str, driver: &str, files: &[(&str, &str)]) {
+                let device = self.root.path().join("devices/pci0000:00").join(address);
+                std::fs::create_dir_all(device.join("power")).unwrap();
+                let drivers = self.root.path().join("bus/pci/drivers").join(driver);
+                std::fs::create_dir_all(&drivers).unwrap();
+                symlink(&drivers, device.join("driver")).unwrap();
+                for (name, value) in files {
+                    std::fs::write(device.join(name), value).unwrap();
+                }
+                let card = self.drm().join(card);
+                std::fs::create_dir_all(&card).unwrap();
+                symlink(&device, card.join("device")).unwrap();
+            }
+
+            fn device(&self, address: &str) -> PathBuf {
+                self.root.path().join("devices/pci0000:00").join(address)
+            }
+
+            fn sample(&self) -> super::super::GpuReadings {
+                readings(linux::sample_devices(&self.drm()).unwrap())
+            }
+        }
+
+        const RX: [(&str, &str); 3] = [
+            ("gpu_busy_percent", "37\n"),
+            ("mem_info_vram_used", "1073741824\n"),
+            ("mem_info_vram_total", "8589934592\n"),
+        ];
+
+        #[test]
+        fn hs2_b7at4e_reads_one_amdgpu_card_percent_and_dedicated_vram() {
+            let sysfs = Sysfs::new();
+            sysfs.card("card0", "0000:03:00.0", "amdgpu", &RX);
+            // Connectors and render nodes are not cards.
+            std::fs::create_dir_all(sysfs.drm().join("card0-DP-1")).unwrap();
+            std::fs::create_dir_all(sysfs.drm().join("renderD128")).unwrap();
+            std::fs::write(sysfs.drm().join("version"), "drm 1.1.0\n").unwrap();
+            let gpu = sysfs.sample();
+            assert_eq!(gpu.status, GpuStatus::Ready);
+            assert_eq!(gpu.summary_percent, Some(37));
+            assert_eq!(gpu.devices.len(), 1);
+            let device = &gpu.devices[0];
+            assert_eq!(device.id, "drm-0000:03:00.0");
+            assert_eq!(device.name, "GPU 1");
+            assert_eq!(device.percent, Some(37));
+            assert_eq!(device.vram.state, VramState::Dedicated);
+            assert_eq!(device.vram.used_bytes, Some(1 << 30));
+            assert_eq!(device.vram.total_bytes, Some(8 << 30));
+        }
+
+        #[test]
+        fn hs2_b7at4e_lists_several_cards_by_pci_address_without_averaging() {
+            let sysfs = Sysfs::new();
+            // Card numbers do not decide the order or the id; the PCI address does.
+            sysfs.card(
+                "card1",
+                "0000:03:00.0",
+                "amdgpu",
+                &[
+                    ("gpu_busy_percent", "90"),
+                    ("product_name", "Synthetic Radeon Pro\n"),
+                    ("mem_info_vram_used", "2048"),
+                    ("mem_info_vram_total", "4096"),
+                ],
+            );
+            sysfs.card(
+                "card0",
+                "0000:0c:00.0",
+                "amdgpu",
+                &[("gpu_busy_percent", "0")],
+            );
+            sysfs.card("card2", "0000:01:00.0", "nvidia", &[]);
+            sysfs.card("card3", "0000:00:02.0", "i915", &[]);
+            let gpu = sysfs.sample();
+            assert_eq!(gpu.status, GpuStatus::Ready);
+            assert_eq!(gpu.summary_percent, None);
+            let rows: Vec<_> = gpu
+                .devices
+                .iter()
+                .map(|device| (device.id.as_str(), device.name.as_str(), device.percent))
+                .collect();
+            assert_eq!(
+                rows,
+                [
+                    ("drm-0000:00:02.0", "GPU 1", None),
+                    ("drm-0000:01:00.0", "GPU 2", None),
+                    ("drm-0000:03:00.0", "Synthetic Radeon Pro", Some(90)),
+                    ("drm-0000:0c:00.0", "GPU 4", Some(0)),
+                ]
+            );
+            let states: Vec<_> = gpu.devices.iter().map(|device| device.vram.state).collect();
+            assert_eq!(
+                states,
+                [
+                    VramState::Unsupported,
+                    VramState::Unsupported,
+                    VramState::Dedicated,
+                    // Busy percent without memory counters is not a VRAM reading.
+                    VramState::Unsupported,
+                ]
+            );
+        }
+
+        #[test]
+        fn hs2_b7at4e_other_drivers_and_missing_drm_are_unsupported_not_guessed() {
+            let missing = tempfile::tempdir().unwrap();
+            assert_eq!(
+                linux::sample_devices(&missing.path().join("class/drm")),
+                Some(Vec::new())
+            );
+            let sysfs = Sysfs::new();
+            assert_eq!(sysfs.sample(), super::super::unsupported());
+            // Counter files under another driver are not read: only amdgpu's meaning is known.
+            sysfs.card("card0", "0000:01:00.0", "nvidia", &RX);
+            sysfs.card("card1", "0000:00:02.0", "virtio-pci", &[]);
+            assert_eq!(sysfs.sample(), super::super::unsupported());
+            let devices = linux::sample_devices(&sysfs.drm()).unwrap();
+            assert_eq!(devices.len(), 2);
+            assert!(devices.iter().all(|(_, _, percent, vram)| {
+                *percent == Probe::Unsupported && vram.state == VramState::Unsupported
+            }));
+        }
+
+        #[test]
+        fn hs2_b7at4e_missing_and_garbage_values_never_become_readings() {
+            let sysfs = Sysfs::new();
+            // An older kernel without the busy file: no counter, not a failure.
+            sysfs.card(
+                "card0",
+                "0000:03:00.0",
+                "amdgpu",
+                &[("mem_info_vram_used", "1"), ("mem_info_vram_total", "2")],
+            );
+            let devices = linux::sample_devices(&sysfs.drm()).unwrap();
+            assert_eq!(devices[0].2, Probe::Unsupported);
+            assert_eq!(devices[0].3.state, VramState::Dedicated);
+            let device = sysfs.device("0000:03:00.0");
+            for (raw, expected) in [
+                ("0\n", Probe::Value(0)),
+                ("100", Probe::Value(100)),
+                ("101", Probe::Unavailable),
+                ("-1", Probe::Unavailable),
+                ("12.5", Probe::Unavailable),
+                ("", Probe::Unavailable),
+                ("busy", Probe::Unavailable),
+            ] {
+                std::fs::write(device.join("gpu_busy_percent"), raw).unwrap();
+                let devices = linux::sample_devices(&sysfs.drm()).unwrap();
+                assert_eq!(devices[0].2, expected, "{raw:?}");
+            }
+            // An unreadable busy file (a directory here) is a failed tick.
+            std::fs::remove_file(device.join("gpu_busy_percent")).unwrap();
+            std::fs::create_dir(device.join("gpu_busy_percent")).unwrap();
+            let lost = sysfs.sample();
+            assert_eq!(lost.status, GpuStatus::Unavailable);
+            assert_eq!(lost.devices[0].percent, None);
+            for (used, total) in [
+                ("5", "4"),
+                ("0", "0"),
+                ("-1", "4"),
+                ("x", "4"),
+                ("1", ""),
+                ("1", "18446744073709551616"),
+            ] {
+                std::fs::write(device.join("mem_info_vram_used"), used).unwrap();
+                std::fs::write(device.join("mem_info_vram_total"), total).unwrap();
+                let devices = linux::sample_devices(&sysfs.drm()).unwrap();
+                assert_eq!(
+                    devices[0].3.state,
+                    VramState::Unsupported,
+                    "{used:?} {total:?}"
+                );
+            }
+            std::fs::remove_file(device.join("mem_info_vram_total")).unwrap();
+            let devices = linux::sample_devices(&sysfs.drm()).unwrap();
+            assert_eq!(devices[0].3.state, VramState::Unsupported);
+            // A blank or control-character product name falls back to the numbered label.
+            std::fs::write(device.join("product_name"), "  \n").unwrap();
+            assert_eq!(sysfs.sample().devices[0].name, "GPU 1");
+        }
+
+        #[test]
+        fn hs2_b7at4e_runtime_suspended_card_is_idle_without_reading_its_counter() {
+            let sysfs = Sysfs::new();
+            sysfs.card(
+                "card0",
+                "0000:03:00.0",
+                "amdgpu",
+                &[
+                    // A value the reader must not see while the card is suspended.
+                    ("gpu_busy_percent", "garbage"),
+                    ("power/runtime_status", "suspended\n"),
+                    ("mem_info_vram_used", "0"),
+                    ("mem_info_vram_total", "4096"),
+                ],
+            );
+            let gpu = sysfs.sample();
+            assert_eq!(gpu.summary_percent, Some(0));
+            assert_eq!(gpu.devices[0].vram.state, VramState::Dedicated);
+            assert_eq!(gpu.devices[0].vram.used_bytes, Some(0));
+            std::fs::write(
+                sysfs.device("0000:03:00.0").join("power/runtime_status"),
+                "active\n",
+            )
+            .unwrap();
+            assert_eq!(sysfs.sample().status, GpuStatus::Unavailable);
+        }
+
+        fn unplug(path: &Path) {
+            std::fs::remove_file(path).unwrap();
+        }
+
+        #[test]
+        fn hs2_b7at4e_skips_cards_unplugged_during_the_listing_and_refills() {
+            let sysfs = Sysfs::new();
+            sysfs.card("card0", "0000:03:00.0", "amdgpu", &RX);
+            sysfs.card("card1", "0000:0c:00.0", "amdgpu", &RX);
+            assert_eq!(sysfs.sample().devices.len(), 2);
+            // The device link dangles once the PCI device is gone.
+            std::fs::remove_dir_all(sysfs.device("0000:0c:00.0")).unwrap();
+            let gpu = sysfs.sample();
+            assert_eq!(gpu.devices.len(), 1);
+            assert_eq!(gpu.summary_percent, Some(37));
+            // A card whose driver unbound is skipped too.
+            unplug(&sysfs.device("0000:03:00.0").join("driver"));
+            assert_eq!(sysfs.sample(), super::super::unsupported());
+            // A card that comes back is read again under its stable id.
+            std::fs::remove_dir_all(sysfs.drm().join("card1")).unwrap();
+            sysfs.card("card1", "0000:0c:00.0", "amdgpu", &RX);
+            let gpu = sysfs.sample();
+            assert_eq!(gpu.devices.len(), 1);
+            assert_eq!(gpu.devices[0].id, "drm-0000:0c:00.0");
+            assert_eq!(gpu.devices[0].percent, Some(37));
+        }
     }
 }

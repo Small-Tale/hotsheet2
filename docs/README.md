@@ -559,7 +559,7 @@ Areas choices in all MCP modes ([06 §6.12](06-clients.md), HS2-VSCVZQ).
 
 The host sidebar shows per-core CPU activity when a fresh frame is available (HS2-H6CKF2).
 Disk and network throughput, driver-reported GPU activity and measured memory bandwidth (Apple silicon only, HS2-Z6M1W2; Linux and Windows are HS2-S9PGEJ) are available on supported macOS
-hosts (HS2-YQBEC0, HS2-Y85WKB, HS2-TZBFQN). See the [host health capability and aggregation rules](host-health.md#live-disk-network-and-gpu-activity).
+hosts (HS2-YQBEC0, HS2-Y85WKB, HS2-TZBFQN). Linux reads disk and network throughput (HS2-257Y7D) and amdgpu GPU activity and VRAM from sysfs (HS2-B7AT4E, shipped; NVIDIA is HS2-CPEKRN). See the [host health capability and aggregation rules](host-health.md#live-disk-network-and-gpu-activity).
 
 Provider allowances have a shared authenticated host snapshot and headless read.
 Codex and Antigravity cover the default native credential context in the first slice

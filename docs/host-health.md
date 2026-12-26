@@ -385,8 +385,8 @@ Starting and sampling-task failures carry no readings.
 The macOS readers use native IORegistry disk and GPU properties and the interface statistics
 reported by the routing subsystem. The Linux disk and network readers (HS2-257Y7D) use
 `/proc/diskstats` and `/sys/class/net/<name>/statistics`. Both run as the existing host user.
-Windows reports `unsupported` until its reader ships (HS2-ZMY1FZ), and Linux GPU activity stays
-`unsupported`.
+The Linux GPU reader (HS2-B7AT4E) uses the DRM cards under `/sys/class/drm`, also without a
+subprocess. Windows reports `unsupported` until its reader ships (HS2-ZMY1FZ).
 
 On Linux:
 
@@ -400,6 +400,23 @@ On Linux:
 - The `kind` comes from sysfs: `wireless` or `phy80211` is Wi-Fi, another card is Ethernet,
   `tun_flags` is a VPN, `bridge` or `bonding` is virtual. Other names follow the shared name
   rules.
+- A GPU is a `cardN` entry (not a connector such as `card0-DP-1`, not a render node) whose
+  `device` link resolves to a device with a bound `driver`. Its id is `drm-<PCI address>`, so it
+  stays the same when card numbers change, and a card whose links vanish mid-listing (hot-unplug,
+  driver unbind) is left out of that sample. No `/sys/class/drm` (containers, headless servers)
+  means no GPU and reads `unsupported`.
+- An `amdgpu` card's percent is `device/gpu_busy_percent`, an integer from 0 to 100. A missing
+  file means the kernel has no counter; any other value or read error leaves that tick's percent
+  empty. A card whose `power/runtime_status` is `suspended` reads 0 % without opening the busy
+  file, since reading it can wake the GPU. VRAM is `dedicated` from `mem_info_vram_used` and
+  `mem_info_vram_total` when the total is positive and covers the used count, otherwise
+  `unsupported`; an APU reports its reserved carve-out this way. The name is `product_name` when
+  the board publishes one, otherwise "GPU n". Synthetic sysfs fixtures cover these rules; no AMD
+  hardware run is recorded yet.
+- Other drivers (the proprietary `nvidia` driver, `i915`, `xe`, `nouveau`, virtual adapters)
+  publish no comparable sysfs counters. Their cards are listed with no percent and `unsupported`
+  VRAM, so a host with only such cards reports GPU activity as `unsupported`. NVIDIA through NVML
+  is HS2-CPEKRN.
 
 The rules below apply to every platform.
 
@@ -436,7 +453,7 @@ The rules below apply to every platform.
   `vramUsedBytes` and `vramFreeBytes` (total = used + free). A device without them that reports
   `In use system memory` is `shared`; Apple silicon reports this, as observed on the M5 Pro. Any
   other device is `unsupported`, so VRAM is never guessed. The discrete-driver keys have not been
-  verified on hardware yet (HS2-BM48JV), and Linux has no GPU reader (HS2-B7AT4E).
+  verified on hardware yet (HS2-BM48JV). The Linux sysfs reader is described above (HS2-B7AT4E).
 - First readings, reset or replaced counters and incomplete measurements can leave an individual
   rate or aggregate empty. A completed interval with no recorded activity is zero.
 
