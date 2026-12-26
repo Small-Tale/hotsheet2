@@ -156,9 +156,27 @@ test('HS2-1G56ZD runs macOS browser shards at most two at a time with the same s
   assert.match(workflow, /needs: \[plan, intel-gpu, core, browsers, browsers-macos, browser-report, tauri\]/);
 });
 
+test(
+  'HS2-JMPW92 keeps the creds-gated live tier local-only, with no workflow or live secrets',
+  ROOT_TEST_OPTIONS,
+  () => {
+    // The maintainer chose local-only live tests for the beta: `op run --env-file=.env --` (docs/12).
+    assert.equal(existsSync(new URL('../.github/workflows/live.yml', import.meta.url)), false);
+    for (const name of ['platforms.yml', 'ci.yml', 'ci-quick.yml', 'release.yml']) {
+      const text = readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
+      assert.doesNotMatch(
+        text,
+        /HOTSHEET_(?:GITHUB|GITLAB|JIRA)_LIVE_|HOTSHEET_LIVE_RUNNER|HOTSHEET_(?:CODEX|CLAUDE)_LIVE\b/,
+        name,
+      );
+      assert.doesNotMatch(text, /--run-ignored/, name);
+    }
+  },
+);
+
 test('HS2-SX2YWN installs each package from its own directory so npm keeps the runner cache', ROOT_TEST_OPTIONS, () => {
   // A CLI --prefix also moves npm's global npmrc, which holds C:\npm\cache on hosted Windows.
-  const workflows = ['platforms.yml', 'ci.yml', 'ci-quick.yml', 'release.yml', 'live.yml'].map((name) =>
+  const workflows = ['platforms.yml', 'ci.yml', 'ci-quick.yml', 'release.yml'].map((name) =>
     readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8'),
   );
   for (const text of workflows) assert.doesNotMatch(text, /npm (ci|install)\b[^\n]*--prefix/);

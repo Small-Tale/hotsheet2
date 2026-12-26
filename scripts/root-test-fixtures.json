@@ -23,7 +23,6 @@
     ".github/vcpkg-ports/dav1d/vcpkg.json": ["platform-matrix"],
     ".github/workflows/ci-quick.yml": ["ci-cadence", "platform-matrix"],
     ".github/workflows/ci.yml": ["browser-engines", "ci-cadence", "gate-plan", "integration-batch", "platform-matrix", "throughput-baseline", "windows-cfg-check", "windows-crt-directives", "windows-crt-link-correlation"],
-    ".github/workflows/live.yml": ["platform-matrix"],
     ".github/workflows/platforms.yml": ["browser-engines", "platform-failure-report", "platform-matrix", "windows-crt-directives", "windows-crt-link-correlation"],
     ".github/workflows/release.yml": ["platform-matrix", "release-workflow"],
     "Cargo.lock": ["release-version"],

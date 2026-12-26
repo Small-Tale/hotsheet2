@@ -3473,7 +3473,7 @@ for consumers' tests.
   key registered", and any other storage failure keeps its original type, so routes render
   it as before. Each read emits the `hotsheet::credentials` audit event, consumer named by
   the provider kind (`installed-source` for packages).
-- The live tiers (`.github/workflows/live.yml`) read each CI-injected token as a
+- The local-only live tiers (HS2-JMPW92) read each `op run`-injected token as a
   `vault_read` reference over `EnvironmentVault` (`hotsheet_extsync::live_credentials`).
   The GitHub tiers fall back to the `github-live` registry key as a `static` reference. The
   live tier declares its own strategies (`static`, `vault_read`), since it is a consumer

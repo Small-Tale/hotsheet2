@@ -1,10 +1,11 @@
-//! Credential reads for the live test tiers (`.github/workflows/live.yml`), through the
+//! Credential reads for the local-only live test tiers (HS2-JMPW92), through the
 //! credential resolver (HS2-77WFZ4).
 //!
-//! CI injects each tier's token as an environment variable, read as a `vault_read` reference
-//! over [`EnvironmentVault`]. The GitHub tiers also accept the `github-live` key in the
-//! machine registry, read as a `static` reference. The live tier is a consumer, not a
-//! provider connection, so it declares its own strategies ([`LIVE_TIER_STRATEGIES`]).
+//! `op run --env-file=.env` injects each tier's token as an environment variable, read as a
+//! `vault_read` reference over [`EnvironmentVault`]. The GitHub tiers also accept the
+//! `github-live` key in the machine registry, read as a `static` reference. The live tier is
+//! a consumer, not a provider connection, so it declares its own strategies
+//! ([`LIVE_TIER_STRATEGIES`]).
 
 use hotsheet_ticketing::credential_resolution::{
     Capabilities, CredentialError, CredentialRef, EnvironmentVault, KeyReadError, RegistryRead,

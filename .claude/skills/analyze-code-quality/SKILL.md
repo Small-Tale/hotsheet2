@@ -40,7 +40,7 @@ those unsandboxed before treating a failure as a regression (AGENTS.md, memory n
    ```
 
    Report: format drift, clippy findings grouped by lint, and per-crate pass/fail counts.
-   The `#[ignore]` live tier (`.github/workflows/live.yml`) is creds-gated; do not run it
+   The `#[ignore]` live tier is creds-gated and local-only (HS2-JMPW92); do not run it
    unless asked, and do not report it as missing.
 
 2. **Rust coverage**

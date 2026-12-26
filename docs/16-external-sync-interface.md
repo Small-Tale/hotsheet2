@@ -1211,8 +1211,10 @@ comments, capped at 50 pages. In exchange, its newest notes, scores, and retry m
 never dropped.
 
 The reopen bound is covered by fake-transport tests on every provider. Opt-in live tests
-also exist in the creds-gated live tier (HS2-7D9BPK), but they have not run yet because
-they need live credentials:
+also exist in the creds-gated live tier (HS2-7D9BPK). That tier is local-only: no CI
+workflow runs it and the repository holds no tracker secrets (HS2-JMPW92, the maintainer's
+choice for the beta). An operator runs it with `op run --env-file=.env --` as described in
+[12 §12.7.6](12-code-organization-and-testing.md#1276-fixtures--ci):
 
 - **GitHub:** the CRUD test walks score, close, reopen, re-close (no score), then
   re-score.

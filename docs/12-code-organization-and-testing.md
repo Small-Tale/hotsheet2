@@ -1337,12 +1337,15 @@ fast for an idle client. Two rules follow:
   pattern from the test runner's directory before setting the child's working directory
   so the collector can find the profile after fixture cleanup. With an absent or empty
   setting, use the fixture's own temporary destination (HS2-7Y771Q).
-  A scheduled, creds-gated **`Live tier`** workflow (`live.yml`, nightly + manual
-  dispatch) runs the `#[ignore]` live
-  codex/claude turns (`HOTSHEET_CODEX_LIVE`/`HOTSHEET_CLAUDE_LIVE`) only on a runner
-  flagged `HOTSHEET_LIVE_RUNNER`, keeping the default tier fast. GitHub attachment
+  The creds-gated **live tier** is local-only (HS2-JMPW92, the maintainer's choice for
+  the beta): no CI workflow runs it and the repository holds no live-tier Actions secrets;
+  HS2-7Z1TX1 tracks re-enabling a credentialed CI live tier after the beta.
+  Its `#[ignore]` tests (codex/claude turns behind `HOTSHEET_CODEX_LIVE`/`HOTSHEET_CLAUDE_LIVE`,
+  and the GitHub/GitLab/Jira provider tests) run only when an operator passes
+  `--run-ignored` with their variables set, as in the local live-provider settings below,
+  keeping the default tier fast. GitHub attachment
   live tests (`crates/hotsheet-extsync/src/github_live_tests.rs`: upload round trip and
-  crop-manifest CAS) run there when `HOTSHEET_GITHUB_LIVE_REPO` and
+  crop-manifest CAS) run when `HOTSHEET_GITHUB_LIVE_REPO` and
   `HOTSHEET_GITHUB_LIVE_ASSETS_REPO` name approved non-production repositories, and skip
   otherwise; the 1/10/100 batched-manifest measurement also needs
   `HOTSHEET_GITHUB_LIVE_MANIFEST_SCALE=1`. Locally the token comes from the keychain key
@@ -1414,8 +1417,8 @@ fast for an idle client. Two rules follow:
   from a gitignored `.env` at the repo root whose secret values are 1Password references
   (`op://…`), resolved only at run time with
   `op run --env-file=.env -- cargo nextest run -p hotsheet-extsync --all-features --run-ignored only -E '<filter>'`.
-  Never commit resolved values. The variables, which mirror the `live.yml` Actions
-  secrets, are: Jira `HOTSHEET_JIRA_LIVE_BASE_URL`, `HOTSHEET_JIRA_LIVE_EMAIL`,
+  Never commit resolved values. The variables are: Jira `HOTSHEET_JIRA_LIVE_BASE_URL`,
+  `HOTSHEET_JIRA_LIVE_EMAIL`,
   `HOTSHEET_JIRA_LIVE_PROJECT` (the `HS2T` test project), `HOTSHEET_JIRA_LIVE_TOKEN`
   (classic API token, Basic auth), and the operator-prepared reopen pair
   `HOTSHEET_JIRA_LIVE_REOPENED_ISSUE` / `HOTSHEET_JIRA_LIVE_REOPENED_EXPECTED` (a score or
@@ -1423,8 +1426,8 @@ fast for an idle client. Two rules follow:
   `HOTSHEET_JIRA_LIVE_ATTACHMENT_ISSUE` (an operator-prepared issue that receives test
   attachments, HS2-KE18XX); GitLab `HOTSHEET_GITLAB_LIVE_TOKEN`, `HOTSHEET_GITLAB_LIVE_PROJECT`,
   `HOTSHEET_GITLAB_LIVE_WRITE`; benchmark targets `HOTSHEET_BENCH_JIRA_ISSUES`,
-  `HOTSHEET_BENCH_JIRA_ISSUE`, `HOTSHEET_BENCH_GITLAB_ISSUE`. In CI the same names come
-  from repository Actions secrets; a test whose variables are unset skips.
+  `HOTSHEET_BENCH_JIRA_ISSUE`, `HOTSHEET_BENCH_GITLAB_ISSUE`. No CI workflow sets them
+  (HS2-JMPW92); a test whose variables are unset skips.
   The reopen pair is prepared once by the opt-in helper `jira_live_prepare_reopened_issue`
   (HS2-JNM42S), which needs `HOTSHEET_JIRA_LIVE_WRITE=1` and refuses any issue outside
   `HOTSHEET_JIRA_LIVE_PROJECT`. It creates an `[HS2 benchmark] reopened-history` issue

@@ -271,8 +271,9 @@ pub trait Vault: Send + Sync {
     fn read(&self, item: &str) -> Result<Option<(String, i64)>, String>;
 }
 
-/// A [`Vault`] over process environment variables, the way CI injects the live tiers'
-/// secrets (HS2-77WFZ4). An item is a variable name; its value is re-read after [`STATIC_TTL`].
+/// A [`Vault`] over process environment variables, the way `op run` injects the local live
+/// tiers' secrets (HS2-77WFZ4, HS2-JMPW92). An item is a variable name; its value is re-read
+/// after [`STATIC_TTL`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EnvironmentVault;
 
