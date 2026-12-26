@@ -181,6 +181,8 @@ test('HS2-VNQ4AS keeps personal pins and shared order through real milestone Set
     for (const [step, width] of [1100, 390, 1440].entries()) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       await expect(region).toBeVisible();
+      // HS2-6HP49D: the AI Work Focus section now sits above the milestone list.
+      await pin(beta.title).scrollIntoViewIfNeeded();
       await expect(pin(beta.title)).toBeInViewport();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await capture(`${step}-${width}-dark`);

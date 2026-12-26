@@ -102,7 +102,10 @@ test('the real Milestones workspace follows publication failure and recovery (HS
     await create('Stable Release');
     await expect.poll(publication, { timeout: 30_000 }).toBe('local_only');
     await expect(warning).toHaveCount(0);
-    await expect(page.getByText('Stable Release', { exact: true })).toBeVisible();
+    // HS2-6HP49D: the AI Work Focus Select also lists every milestone title.
+    await expect(
+      page.getByRole('grid', { name: 'Open Milestones' }).getByText('Stable Release', { exact: true }),
+    ).toBeVisible();
   } finally {
     await server.stop(page);
   }

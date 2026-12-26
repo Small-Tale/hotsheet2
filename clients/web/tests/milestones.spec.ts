@@ -140,7 +140,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await dialog.getByLabel('Description').fill('Prepare the future update.');
       await dialog.getByRole('button', { name: 'Create Milestone' }).click();
       await expect(dialog).toHaveCount(0);
-      await expect(page.getByText('Future Work', { exact: true }).first()).toBeVisible();
+      // HS2-6HP49D: the AI Work Focus Select also lists every milestone title.
+      await expect(
+        page.locator('[data-settings-card-id]').getByText('Future Work', { exact: true }).first(),
+      ).toBeVisible();
 
       await card(beta.id).click();
       await card(beta.id).click({ button: 'right' });
