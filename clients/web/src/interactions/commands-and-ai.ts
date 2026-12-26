@@ -1791,26 +1791,54 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       void refreshProviderAccounts(current);
     }),
   );
+  // HS2-PWVG2Q: a project opened straight into its board has not read its provider connections, so an
+  // external source's Edit… or Remove from This Project… reads them first instead of doing nothing.
+  const withConnection = (id: string | undefined, act: () => void) => {
+    const current = project();
+    if (!current || !id) return;
+    if (providerConnections.value.some((item) => item.id === id)) act();
+    else
+      void refreshProviderConnections(current).then(() => {
+        if (project()?.id === current.id && providerConnections.value.some((item) => item.id === id)) act();
+      });
+  };
+  // Open one of the project's sources in its editor: the selection menu's Edit… (HS2-PWVG2Q), or a
+  // double-click on its row. A Git source is edited from its row data, as it has no provider connection.
+  const editProjectSource = (target: Element, id: string | undefined) => {
+    if (target.closest('[data-source-provider="git"]')) openProjectSource(id, true);
+    else
+      withConnection(id, () => {
+        openProjectSource(id, false);
+      });
+  };
+  const openProjectSource = (id: string | undefined, gitSource: boolean) => {
+    const current = project(),
+      connection = providerConnections.value.find((item) => item.id === id);
+    if (!current || !id || (!connection && !gitSource)) return;
+    ticketSourceSetupNavigation.value = 'none';
+    ticketSourceSetupProject.value = current;
+    providerSetupKind.value = connection?.provider as ExternalProviderKind | undefined;
+    providerEditingId.value = id;
+    providerRemovingId.value = undefined;
+    providerSettingsError.value = '';
+    if (connection) void loadEditingGitHubRepositories(connection, current);
+  };
   lifetime.add(
     delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.editProviderConnection.selector, (_event, target) => {
-      const current = project(),
-        id = data(target).itemId,
-        connection = providerConnections.value.find((item) => item.id === id),
-        gitSource = (target as HTMLElement).closest('[data-source-provider="git"]');
-      if (!current || !id || (!connection && !gitSource)) return;
-      ticketSourceSetupNavigation.value = 'none';
-      ticketSourceSetupProject.value = current;
-      providerSetupKind.value = connection?.provider as ExternalProviderKind | undefined;
-      providerEditingId.value = id;
-      providerRemovingId.value = undefined;
-      providerSettingsError.value = '';
-      if (connection) void loadEditingGitHubRepositories(connection, current);
+      editProjectSource(target, data(target).itemId);
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'dblclick', COMMANDS_AND_AI_TARGETS.ticketSourceRow.selector, (_event, target) => {
+      editProjectSource(target, data(target).sourceId);
     }),
   );
   lifetime.add(
     delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.removeProjectSource.selector, (_event, target) => {
       const id = data(target).sourceId;
-      if (id) requestProjectSourceRemoval(id);
+      withConnection(id, () => {
+        if (id) requestProjectSourceRemoval(id);
+      });
     }),
   );
   lifetime.add(

@@ -1794,7 +1794,7 @@ test('HS2-X76TFB explains designated Git publication in the source editor', asyn
   await page.goto('/');
   await openMockedProject(page);
   await page.getByLabel('Settings View').click();
-  await page.locator('[data-source-row][data-source-id="git-local"]').click();
+  await page.locator('[data-source-row][data-source-id="git-local"]').dblclick();
   const dialog = page.locator('[data-ticket-source-setup-dialog]');
   const editor = dialog.locator('[data-component="git-source-editor"]');
   const guidance = editor.getByText(/entire outgoing history/);
@@ -1888,14 +1888,14 @@ test('keeps Git source repair controls visible after an identity mismatch (HS2-A
   await expect(narrowSources.getByText('Identity mismatch')).toBeVisible();
   await waitForSettledMotion(narrow);
   await narrow.screenshot({ path: 'target/visual-captures/hs2-agc4zt-list-narrow.png', fullPage: true });
-  await sources.getByRole('button', { name: 'Edit HS git tickets' }).click();
+  await sources.getByRole('button', { name: 'HS git tickets', exact: true }).dblclick();
   await expect(page.getByRole('button', { name: 'Remove from This Project…' })).toBeVisible();
   const editor = page.locator('[data-component="git-source-editor"]');
   await expect(editor.getByRole('alert')).toContainText('This path contains a different Git store.');
   await expect(editor.locator('input[type="checkbox"][name="review-unverified-recovery"]')).toHaveCount(0);
   await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-agc4zt-mismatch-wide.png', fullPage: true });
-  await narrowSources.getByRole('button', { name: 'Edit HS git tickets' }).click();
+  await narrowSources.getByRole('button', { name: 'HS git tickets', exact: true }).dblclick();
   await expect(narrow.getByRole('button', { name: 'Remove from This Project…' })).toBeVisible();
   await waitForSettledMotion(narrow);
   await narrow.screenshot({ path: 'target/visual-captures/hs2-agc4zt-mismatch-narrow.png', fullPage: true });
@@ -1941,7 +1941,7 @@ test('shows repair controls when the linked Git store is unavailable (HS2-N4X1WG
   await page.setViewportSize({ width: 1280, height: 800 });
   const sources = await enterSettings(page, '/');
   await page.screenshot({ path: 'target/visual-captures/hs2-n4x1wg-unavailable-wide.png', fullPage: true });
-  await sources.getByRole('button', { name: 'Edit HS git tickets' }).click();
+  await sources.getByRole('button', { name: 'HS git tickets', exact: true }).dblclick();
   const editor = page.locator('[data-component="git-source-editor"]');
   await expect(editor.getByRole('alert')).toContainText('This Git store cannot be opened.');
   await expect(editor.locator('input[type="checkbox"][name="review-unverified-recovery"]')).toHaveCount(0);
@@ -5562,7 +5562,7 @@ test('changes a sole project source color in settings and inspector while cards 
   await page.getByLabel('Settings View').click();
   const sourceRow = page.locator('[data-source-row][data-source-id="git-local"]');
   await expect(sourceRow).not.toContainText('Edit icon color');
-  await sourceRow.click();
+  await sourceRow.dblclick();
   const appearance = page.locator('[data-ticket-source-setup-dialog] [data-component="git-source-editor"]');
   await expect(appearance).toContainText('Default ticket source for this project.');
   await expect(appearance).toContainText('Location');
@@ -5587,7 +5587,7 @@ test('changes a sole project source color in settings and inspector while cards 
     'rgb(59, 130, 246)',
   );
   await page.getByLabel('Settings View').click();
-  await sourceRow.click();
+  await sourceRow.dblclick();
   await appearance.locator('input[name="project-source-color"][value="#6b7280"]').check();
   await expect(appearance.locator('input[name="project-source-color"][value="#6b7280"]')).toBeChecked();
   await page.locator('[data-ticket-source-setup-dialog]').getByRole('button', { name: 'Done' }).click();
@@ -5629,7 +5629,7 @@ test('changes a git source ticket prefix through the real server on Enter and bl
     await page.goto('/');
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
-    await page.locator(`[data-source-row][data-source-id="${gitId}"]`).click();
+    await page.locator(`[data-source-row][data-source-id="${gitId}"]`).dblclick();
     const editor = page.locator('[data-ticket-source-setup-dialog] [data-component="git-source-editor"]'),
       field = editor.locator('input[name="git-ticket-prefix"]');
     await expect(field).toHaveValue('HS2');
@@ -5693,13 +5693,15 @@ test('closes the ticket source setup Kerf dialog by Escape and Close and returns
   await page.goto('/');
   await openMockedProject(page);
   await page.getByLabel('Settings View').click();
-  const row = page.locator('[data-source-row][data-source-id="git-local"][data-action="edit-provider-connection"]'),
+  const row = page.locator('[data-source-row][data-source-id="git-local"]'),
     dialog = page.locator('[data-ticket-source-setup-dialog]');
   const open = async () => {
     // Keyboard activation: WebKit does not focus a clicked button, and the native dialog returns
-    // focus to whatever was focused when it opened.
+    // focus to whatever was focused when it opened. HS2-PWVG2Q: the row's selection menu opens on
+    // Shift+F10 and its Edit… opens the editor.
     await row.focus();
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('Shift+F10');
+    await page.getByRole('menuitem', { name: 'Edit…' }).click();
     await expect(dialog).toHaveJSProperty('open', true);
     expect(await dialog.evaluate((node) => node.matches(':modal'))).toBe(true);
     await waitForSettledMotion(page);
@@ -5727,7 +5729,7 @@ test('relinks a moved git ticket repository from its source dialog (HS2-8BG4W9, 
   await page.goto('/');
   await openMockedProject(page);
   await page.getByLabel('Settings View').click();
-  await page.locator('[data-source-row][data-source-id="git-local"][data-action="edit-provider-connection"]').click();
+  await page.locator('[data-source-row][data-source-id="git-local"]').dblclick();
   const dialog = page.locator('[data-ticket-source-setup-dialog]');
   await page.screenshot({ path: testInfo.outputPath('git-relink-wide.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -5775,7 +5777,7 @@ test('disables linking and relinking a Git ticket repository by path without hos
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/?device=remote&store=demo-checkout');
   await page.getByLabel('Settings View').click();
-  await page.locator('[data-source-row][data-source-id="git-local"][data-action="edit-provider-connection"]').click();
+  await page.locator('[data-source-row][data-source-id="git-local"]').dblclick();
   const dialog = page.locator('[data-ticket-source-setup-dialog]');
   const location = dialog.getByRole('textbox', { name: 'Location' }),
     save = dialog.getByRole('button', { name: 'Save location' });
@@ -5831,7 +5833,7 @@ test('shows a host-access refusal for a Git relink as the host-only explanation 
   await page.goto('/');
   await openMockedProject(page);
   await page.getByLabel('Settings View').click();
-  await page.locator('[data-source-row][data-source-id="git-local"][data-action="edit-provider-connection"]').click();
+  await page.locator('[data-source-row][data-source-id="git-local"]').dblclick();
   const dialog = page.locator('[data-ticket-source-setup-dialog]');
   await dialog.getByRole('textbox', { name: 'Location' }).fill('/work/renamed.hs2');
   await dialog.getByRole('button', { name: 'Save location' }).click();
@@ -5847,7 +5849,7 @@ test('requires review and keeps an unverified recovery visible for a moved legac
   await page.goto('/');
   await openMockedProject(page);
   await page.getByLabel('Settings View').click();
-  await page.locator('[data-source-row][data-source-id="git-local"][data-action="edit-provider-connection"]').click();
+  await page.locator('[data-source-row][data-source-id="git-local"]').dblclick();
   const dialog = page.locator('[data-ticket-source-setup-dialog]');
   await dialog.getByRole('textbox', { name: 'Location' }).fill('/work/recovered.hs2');
   await dialog.getByRole('button', { name: 'Save location' }).click();
@@ -5876,7 +5878,7 @@ test('reviews a legacy store at its unchanged path before adopting it (HS2-RQXJQ
     animations: 'disabled',
   });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.locator('[data-source-row][data-source-id="git-local"][data-action="edit-provider-connection"]').click();
+  await page.locator('[data-source-row][data-source-id="git-local"]').dblclick();
   const dialog = page.locator('[data-ticket-source-setup-dialog]');
   await expect(dialog.getByRole('textbox', { name: 'Location' })).toHaveValue('/work/demo.hs2');
   await dialog.getByRole('button', { name: 'Save location' }).click();
@@ -6379,10 +6381,11 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
     'brand',
   );
   await expect(sourcesPanel.locator('[data-action="open-provider-dialog"]')).toHaveCount(0);
-  const primaryConnection = sourcesPanel.getByRole('button', { name: 'Edit GitHub Issues' });
+  const primaryConnection = sourcesPanel.getByRole('button', { name: 'GitHub Issues', exact: true });
   await expect(primaryConnection).toContainText('small-tale/hotsheet2');
   await expect(primaryConnection).toContainText('Default');
-  await expect(sourcesPanel.getByRole('button', { name: 'Remove GitHub Issues from this project' })).toBeVisible();
+  // HS2-PWVG2Q: no per-row action; the selection menu removes a source.
+  await expect(sourcesPanel.locator('[data-action="remove-project-source"]')).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-y4zpqq-provider-settings-list-after.png', fullPage: true });
   await page.getByRole('button', { name: 'Data Source…', exact: true }).click();
   await setup.getByRole('button', { name: 'Connect GitHub Issues' }).click();
@@ -6400,11 +6403,11 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await expect.poll(() => creates.length).toBe(2);
   expect(creates[1]).toMatchObject({ name: 'GitHub Secondary', make_default: false });
   await expect(setup).not.toHaveAttribute('open');
-  await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Issues' })).toBeVisible();
-  await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Secondary' })).toBeVisible();
+  await expect(sourcesPanel.getByRole('button', { name: 'GitHub Issues', exact: true })).toBeVisible();
+  await expect(sourcesPanel.getByRole('button', { name: 'GitHub Secondary', exact: true })).toBeVisible();
   // Editing a source from its project offers its details, this project's default, Disable, and
   // Remove from this project; there is no machine-wide catalog (HS2-3SCH1K, HS2-SM9PM8).
-  await sourcesPanel.getByRole('button', { name: 'Edit GitHub Issues' }).click();
+  await sourcesPanel.getByRole('button', { name: 'GitHub Issues', exact: true }).dblclick();
   await expect(providerForm.locator('#provider-setup-repository-listbox [data-value]')).toHaveCount(3);
   await expect(providerForm.locator('input[name="connection-locator"]')).toHaveValue('small-tale/hotsheet2');
   await expect(providerForm.locator('input[name="attachment-repo"]')).toHaveValue('small-tale/assets');
@@ -6455,7 +6458,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   expect(colorUpdates[0]).toMatchObject({ color: '#8b5cf6' });
   expect(updates[0]?.settings).not.toHaveProperty('attachment_repo');
   await expect(setup).not.toHaveAttribute('open');
-  await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Primary' })).toBeVisible();
+  await expect(sourcesPanel.getByRole('button', { name: 'GitHub Primary', exact: true })).toBeVisible();
   await expect(page.locator('.app-error')).toHaveCount(0);
 
   // The project's default source is its own choice.
@@ -6474,16 +6477,18 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await expect(page.locator('[data-app-toast]')).toContainText(
     "GitHub Secondary is now this project's default source.",
   );
-  await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Secondary' })).toContainText('Default');
-  await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Primary' })).not.toContainText('Default');
+  await expect(sourcesPanel.getByRole('button', { name: 'GitHub Secondary', exact: true })).toContainText('Default');
+  await expect(sourcesPanel.getByRole('button', { name: 'GitHub Primary', exact: true })).not.toContainText('Default');
   await expect(defaultSelect).toHaveJSProperty('value', 'github-small-tale-secondary');
   // Another project's sources are never offered here (HS2-SM9PM8).
   await expect(sourcesPanel).not.toContainText('Other connections on this machine');
   await expect(sourcesPanel.locator('[data-action="attach-project-source"]')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('project-sources-wide.png'), fullPage: true });
 
-  // A row's remove action opens that source's editor at an inline confirmation; Keep backs out.
-  await sourcesPanel.getByRole('button', { name: 'Remove GitHub Secondary from this project' }).click();
+  // The selection menu's Remove from This Project… opens that source's editor at an inline
+  // confirmation (HS2-PWVG2Q); Keep backs out.
+  await sourcesPanel.getByRole('button', { name: 'GitHub Secondary', exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove from This Project…' }).click();
   await expect(setup).toHaveAttribute('open', '');
   const prompt = footer.getByRole('alert');
   await expect(prompt).toContainText('Remove GitHub Secondary from demo?');
@@ -6506,12 +6511,12 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await expect(setup).not.toHaveAttribute('open');
   expect(detaches).toEqual(['github-small-tale-secondary']);
   await expect(page.locator('[data-app-toast]')).toContainText('GitHub Secondary removed from this project.');
-  await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Secondary' })).toHaveCount(0);
+  await expect(sourcesPanel.getByRole('button', { name: 'GitHub Secondary', exact: true })).toHaveCount(0);
   await expect(defaultSelect).toHaveCount(0);
-  const primaryRow = sourcesPanel.getByRole('button', { name: 'Edit GitHub Primary' });
+  const primaryRow = sourcesPanel.getByRole('button', { name: 'GitHub Primary', exact: true });
   await expect(primaryRow).toBeVisible();
   // Reopening another source starts without a stale confirmation.
-  await primaryRow.click();
+  await primaryRow.dblclick();
   await expect(footer.getByRole('button', { name: 'Save changes' })).toBeVisible();
   await expect(footer.getByRole('alert')).toHaveCount(0);
   await expect(page.locator('.app-error')).toHaveCount(0);
@@ -6525,7 +6530,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await expect(setup).not.toHaveAttribute('open');
   await expect(page.locator('[data-app-toast]')).toContainText('GitHub Primary disabled.');
   await expect(primaryRow.locator('[data-state="disabled"]')).toHaveText('Disabled');
-  await primaryRow.click();
+  await primaryRow.dblclick();
   await expect(footer.getByRole('button', { name: 'Enable' })).toBeVisible();
   await expect(footer.getByRole('button', { name: 'Disable' })).toHaveCount(0);
   await setup.evaluate(async (node) => {
@@ -6578,7 +6583,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   });
   expect(signIns).toEqual([]);
   await expect(setup).not.toHaveAttribute('open');
-  await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Reused' })).toBeVisible();
+  await expect(sourcesPanel.getByRole('button', { name: 'GitHub Reused', exact: true })).toBeVisible();
 
   // App Settings → Accounts lists sign-ins with the projects using each; only an unused one signs out.
   const identityLookups: string[] = [];
@@ -6728,8 +6733,8 @@ for (const width of [1280, 390])
     ]);
     await page.getByLabel('Settings View').click();
     const sources = page.locator('[data-component="ticket-sources-settings"]');
-    await expect(sources.getByRole('button', { name: 'Edit GitHub Issues' })).toContainText('Default');
-    await expect(sources.getByRole('button', { name: 'Remove GitHub Issues from this project' })).toBeVisible();
+    await expect(sources.getByRole('button', { name: 'GitHub Issues', exact: true })).toContainText('Default');
+    await expect(sources.locator('[data-action="remove-project-source"]')).toHaveCount(0);
     const noHorizontalScroll = () =>
       page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
     expect(await noHorizontalScroll()).toBe(true);
@@ -22705,19 +22710,18 @@ test('aligns settings page copy with field labels, group headers, row content, a
 
   await open('Ticket sources');
   const sourcesCopy = await textLeft('[data-component="ticket-sources-settings"] p.kui-text');
-  const sourcesFrame = await boxLeft('.ticket-provider-settings__connections');
+  const sourcesFrame = await boxLeft('[data-ticket-source-list] kui-list, [data-ticket-source-list] .kui-list');
   // Page copy sits on the field-label text edge, inset from the source card frame.
   expect(sourcesCopy).toBeGreaterThan(sourcesFrame);
   expect(await textLeft('.ticket-provider-settings__footnote')).toBe(sourcesCopy);
-  // Kerf's shared --kui-list-row-padding-inline puts git (ListItem) and external (ListActionRow)
-  // source icons on that same text edge (HS2-MWSKFQ, KF-N3TDV3).
+  // Git and external source rows are the same ListItem in the shared settings list (HS2-PWVG2Q), so
+  // their icons share one edge (HS2-MWSKFQ), inset inside the card the way every settings list's are.
   const sourceIcons = await page
-    .locator(
-      '.ticket-provider-settings__connections .kui-list-item__icon, .ticket-provider-settings__connections .kui-list-action-row__icon',
-    )
+    .locator('[data-ticket-source-list] .kui-list-item__icon')
     .evaluateAll((icons) => icons.map((icon) => Math.round(icon.getBoundingClientRect().left)));
   expect(sourceIcons.length).toBeGreaterThan(0);
-  for (const left of sourceIcons) expect(Math.abs(left - sourcesCopy)).toBeLessThanOrEqual(1);
+  for (const left of sourceIcons) expect(Math.abs(left - sourceIcons[0]!)).toBeLessThanOrEqual(1);
+  expect(sourceIcons[0]!).toBeGreaterThan(sourcesFrame);
 
   await open('Commands');
   const commandsCopy = await textLeft('[data-component="command-settings-editor"] > p.kui-text');

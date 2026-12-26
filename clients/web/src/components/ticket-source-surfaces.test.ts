@@ -473,12 +473,16 @@ describe('ticket source surfaces', () => {
     expect(markup).toMatch(/name="project-default-source"[^>]*value="github-main"/);
     expect(markup).toContain('data-source-id="git-demo"');
     expect(markup).toContain('/work/demo.hs2');
-    // The external row edits its source; its trailing action removes it from this project.
-    expect(markup).toContain('data-action="edit-provider-connection"');
-    expect(markup).toContain('data-action="remove-project-source"');
-    expect(markup).toContain('aria-label="Remove Issues from this project"');
-    expect(markup).toContain('data-lucide="unlink"');
-    expect(markup).not.toContain('data-action="remove-project-source" data-source-id="git-demo"');
+    // HS2-PWVG2Q: rows select in the shared settings list; Edit… and Remove from This Project… live in
+    // the selection menu, so no row carries its own edit or remove action.
+    expect(markup).toContain('data-action="select-settings-item"');
+    expect(markup).toContain('data-settings-page="sources"');
+    expect(markup).toContain('data-settings-item-id="github-main"');
+    expect(markup).toContain('data-ticket-source-list');
+    expect(markup).not.toContain('ticket-provider-settings__connections');
+    expect(markup).not.toContain('data-action="edit-provider-connection"');
+    expect(markup).not.toContain('data-action="remove-project-source"');
+    expect(markup).not.toContain('data-lucide="unlink"');
     expect(markup.match(/data-tone="info"[^>]*>Default<\/span>/g)).toHaveLength(1);
     // A source shared with another project (attached headlessly) says so.
     expect(markup).toContain('Also used by marketing-site');
@@ -516,7 +520,7 @@ describe('ticket source surfaces', () => {
     );
     expect(markup).toContain('data-state="identity-mismatch"');
     expect(markup).toContain('This path contains a different Git store.');
-    expect(markup).toContain('data-action="edit-provider-connection"');
+    expect(markup).toContain('data-settings-item-id="git-old"');
     expect(markup).toContain('data-source-id="git-old"');
   });
 
@@ -532,7 +536,7 @@ describe('ticket source surfaces', () => {
     const markup = String(TicketSourcesSettings({ sources: [source] }));
     expect(markup).toContain('data-state="store-unavailable"');
     expect(markup).toContain('This Git store cannot be opened.');
-    expect(markup).toContain('data-action="edit-provider-connection"');
+    expect(markup).toContain('data-settings-item-id="git-missing"');
     const editor = String(
       TicketSourceSetupDialog({
         project: { root: '/work/demo', name: 'Demo', stores: ['/work/missing.hs2'] },
@@ -555,13 +559,13 @@ describe('ticket source surfaces', () => {
     const repeated = String(TicketSourcesSettings({ sources }));
     expect(repeated).toContain('Some ticket sources look alike.');
     expect(repeated).not.toContain('name="project-source-color"');
-    expect(repeated).toContain('data-action="edit-provider-connection"');
+    expect(repeated).toContain('data-settings-item-id="gh-b"');
     const gitEditor = String(
       TicketSourcesSettings({ sources: [{ ...defined(sources[0]), connectionId: 'git-local', provider: 'git' }] }),
     );
     expect(gitEditor).toContain('data-source-provider="git"');
     expect(gitEditor).toContain('data-item-id="git-local"');
-    expect(gitEditor).toContain('aria-label="Edit Alpha"');
+    expect(gitEditor).toContain('aria-label="Alpha"');
     expect(gitEditor).not.toContain('Edit icon color');
     expect(gitEditor).not.toContain('name="project-source-color"');
     expect(repeated).toContain('data-provider="github"');

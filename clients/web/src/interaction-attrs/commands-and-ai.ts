@@ -161,6 +161,8 @@ export const COMMANDS_AND_AI_TARGETS = {
   guidanceUpdatesDialog: attr('data-dialog-component', 'guidance-updates-dialog'),
   trashRetentionDaysField: attr('name', 'trash-cleanup-days'),
   trashRetentionLeaveDialog: attr('data-dialog-component', 'trash-retention-leave-dialog'),
+  /** A Project Settings › Ticket sources row, which a double-click opens in its editor (HS2-PWVG2Q). */
+  ticketSourceRow: attr('data-settings-page', 'sources'),
 } as const;
 
 /**
