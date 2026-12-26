@@ -22,8 +22,10 @@ import {
   siteChoicesByProject,
   usablePolicyTools,
 } from '../orchestration-settings-model';
+import { orchestrationProjectAddDisabledReason } from '../orchestration-settings-selection';
 import { isRemoteProjectId } from '../remote-projects/identity';
-import { settingsSelectionMenuOf, settingsSelectionOf } from '../settings-selection-state';
+import { EMPTY_SETTINGS_SELECTION } from '../settings-selection';
+import { setSettingsSelection, settingsSelectionMenuOf, settingsSelectionOf } from '../settings-selection-state';
 import { systemsMachineForDestination } from '../systems-model';
 import { createOrchestrationSettings } from './orchestration-settings';
 import { createOrchestrationTemplateEditing } from './orchestration-template-editing';
@@ -89,6 +91,10 @@ export function createOrchestrationSettingsSurface(dependencies: OrchestrationSe
     hasTerminal: (projectId, terminalId) => dependencies.hasTerminal(`${projectId}:${terminalId}`),
     knownTools: () => dependencies.aiTools().map((tool) => tool.id),
     showInspector: dependencies.showInspector,
+    // HS2-H9ZRQM: a chosen project and the Templates selection exclude each other.
+    projectChosen: (projectId) => {
+      setSettingsSelection(projectId, ORCHESTRATION_TEMPLATES_SETTINGS_PAGE, EMPTY_SETTINGS_SELECTION);
+    },
     notify: dependencies.showToast,
   });
 
@@ -229,6 +235,22 @@ export function createOrchestrationSettingsSurface(dependencies: OrchestrationSe
     );
   }
 
+  /** Why a project open from another server cannot add projects now: its open projects could not be read. */
+  function hostedUnavailableReason(current: Project): string | undefined {
+    const state = settings.settings.value[current.id];
+    return isRemoteProjectId(current.id) && state?.hosted === undefined && state?.hostedError
+      ? `Could not read the projects open on ${current.remoteHost ?? 'the server'}. ${state.hostedError}`
+      : undefined;
+  }
+
+  /** HS2-H9ZRQM: why the workspace toolbar's Add Project… pill is disabled, or undefined when it may add. */
+  function projectAddDisabledReason(current: Project): string | undefined {
+    return orchestrationProjectAddDisabledReason({
+      loading: settings.settings.value[current.id]?.loading ?? true,
+      unavailableReason: hostedUnavailableReason(current),
+    });
+  }
+
   function orchestration(current: Project): OrchestrationSettingsProps {
     const state = settings.settings.value[current.id],
       labels = settings.remoteLabels.value,
@@ -244,6 +266,8 @@ export function createOrchestrationSettingsSurface(dependencies: OrchestrationSe
       collapsedGroups: settings.collapsedGroups.value,
       openTabs: projects.value.map((item) => item.id),
       selectedTarget: settings.selected.value[current.id],
+      // HS2-H9ZRQM: the toolbar "…"'s menu while it is open over the chosen project.
+      selectionMenu: settingsSelectionMenuOf(current.id, ORCHESTRATION_TEMPLATES_SETTINGS_PAGE),
       loading: state?.loading ?? true,
       busy: state?.busy,
       message: state?.message,
@@ -256,10 +280,7 @@ export function createOrchestrationSettingsSurface(dependencies: OrchestrationSe
               added: choice.added,
             })),
             hostedServer: current.remoteHost ?? 'the server',
-            unavailableReason:
-              state?.hosted === undefined && state?.hostedError
-                ? `Could not read the projects open on ${current.remoteHost ?? 'the server'}. ${state.hostedError}`
-                : undefined,
+            unavailableReason: hostedUnavailableReason(current),
           }
         : {}),
       policy: { draft: state?.draft, toolLabel: dependencies.toolLabel },
@@ -386,6 +407,7 @@ export function createOrchestrationSettingsSurface(dependencies: OrchestrationSe
     changed,
     projectGeneral,
     orchestration,
+    projectAddDisabledReason,
     inspector,
   };
 }

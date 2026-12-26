@@ -54,8 +54,13 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   App Settings › Projects, Devices and Notifications and Settings › Commands follow (HS2-622N6C,
   HS2-6348BN, HS2-Q10YY2, HS2-8VAEM7), as do AI tools › Backup AI Providers (HS2-ZXPBRX) and Ticket sources (HS2-PWVG2Q). Milestones
   keeps its cards and its one selected card, which fills the inspector; the toolbar's "…" opens
-  that card's own menu (HS2-S0AC2V). Orchestration › Templates follows (HS2-0HST1D); its page
-  id is the Orchestration category until HS2-H9ZRQM brings Projects to the same toolbar. Pages that list this computer's things rather
+  that card's own menu (HS2-S0AC2V). Orchestration › Templates follows (HS2-0HST1D), and
+  Orchestration › Projects shares its page (HS2-H9ZRQM): the chosen project row and the
+  Templates selection exclude each other, so the toolbar's "…" acts on and names whichever
+  holds the selection, and for a project opens that row's own actions. Interim, Kerf "Lists
+  and selection": the Projects `TreeList` keeps Kerf's row menu trigger, because Kerf's
+  trailing menu is also what gives tree rows their right-click and Shift+F10 menu; drop it
+  when Kerf ships a context-only trailing menu (KF-T8QRZ5, HS2-DQM7J5). Pages that list this computer's things rather
   than one project's join `APP_SCOPED_SETTINGS_PAGES`, so their selection is kept once for the
   app. HS2-JK2XD0 tracks the remaining pages. A page that holds several kinds of row keeps
   one selectable page with an id prefix per kind and offers batch verbs per kind
@@ -63,8 +68,11 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
 - Interim, Kerf "Actions, feedback, and dialogs": the maintainer decision (HS2-JK2XD0) gives
   a page with several kinds of item one toolbar add pill with a menu. Kerf has no pill-shaped
   menu trigger that the toolbar accepts (KF-MN8PV8), so App Settings › Notifications shows two
-  pills, Add Channel… and Add Rule…, as Settings › Commands does (HS2-Q10YY2). Replace them
-  with one pill when KF-MN8PV8 ships.
+  pills, Add Channel… and Add Rule…, as Settings › Commands does (HS2-Q10YY2), and Settings ›
+  Orchestration shows Add Project… and New Template… (HS2-H9ZRQM). Add Project… is a pill
+  Button that opens a context `PopupMenu` below itself, as the toolbar's "…" does, so it
+  lacks a menu trigger's `aria-haspopup` until KF-MN8PV8. Replace them with one pill when
+  KF-MN8PV8 ships.
 - Correcting a note's metadata (timeline summary, type, confidence, response link)
   deviates from the blur-save rule above and from Kerf's "Actions, feedback, and
   dialogs" preference for direct editing (HS2-K7CZR2, maintainer decision A). The

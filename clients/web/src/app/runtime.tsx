@@ -400,6 +400,7 @@ import {
   notificationItemIds,
   notificationItemOf,
 } from '../notification-settings-selection';
+import { orchestrationToolbarSelection } from '../orchestration-settings-selection';
 import { mergeRetainedCreatedRows, PendingCreatedTickets, prependCreatedTicketRow } from '../pending-created-tickets';
 import { PHONE_WORKSPACE_READER, phoneNavigationBackTarget, phoneNavigationEntries } from '../phone-navigation';
 import { createPhoneNavigationHistory } from '../phone-navigation-history';
@@ -7759,6 +7760,12 @@ export async function startHotSheetWebClient(
     showToast,
     personId: () => orchestrationPersonId(localStorage),
   });
+  // HS2-H9ZRQM: what Settings › Orchestration's toolbar "…" acts on: the chosen project, else the templates.
+  const orchestrationSettingsSelection = (projectId: string) =>
+    orchestrationToolbarSelection(
+      orchestrationSurface.settings.selected.value[projectId],
+      settingsSelectionOf(projectId, ORCHESTRATION_TEMPLATES_SETTINGS_PAGE).ids,
+    );
   // HS2-0HST1D: Settings › Orchestration's template ids, in display order (active first, by name).
   const orchestrationTemplateIds = (projectId: string): readonly string[] =>
     templateSettingsRows(orchestrationSurface.templates.lists.value[projectId]?.templates ?? []).map(
@@ -9057,9 +9064,21 @@ export async function startHotSheetWebClient(
       const list = orchestrationSurface.templates.lists.value[projectId];
       return (list?.loading ?? true) && !list?.templates.length ? 'Templates are loading.' : undefined;
     },
+    // HS2-H9ZRQM: Add Project… waits for the projects' first read, and says why projects cannot be added.
+    orchestrationProjectAddDisabledReason: (projectId) => {
+      const current = project();
+      return current?.id === projectId
+        ? orchestrationSurface.projectAddDisabledReason(current)
+        : 'Projects are loading.';
+    },
     // HS2-S0AC2V: Milestones' one selected card, which the inspector shows, is the toolbar "…"'s selection.
+    // HS2-H9ZRQM: Orchestration's chosen project or else its selected templates.
     ownedSettingsSelection: (projectId, page) =>
-      page === MILESTONE_SETTINGS_PAGE ? milestoneSettingsSelectedIds(projectId) : undefined,
+      page === MILESTONE_SETTINGS_PAGE
+        ? { ids: milestoneSettingsSelectedIds(projectId) }
+        : page === ORCHESTRATION_TEMPLATES_SETTINGS_PAGE
+          ? orchestrationSettingsSelection(projectId)
+          : undefined,
     settingsInspector: (current) =>
       settingsCategory() === 'milestones'
         ? milestoneInspector(current.id)
@@ -9770,11 +9789,25 @@ export async function startHotSheetWebClient(
       const current = project();
       // HS2-S0AC2V: Milestones keeps its one selected card in the milestone workspace.
       if (current && page === MILESTONE_SETTINGS_PAGE) return { ids: milestoneSettingsSelectedIds(current.id) };
+      // HS2-H9ZRQM: a chosen project is the page's selection until a template is selected.
+      const chosenProject =
+        current && page === ORCHESTRATION_TEMPLATES_SETTINGS_PAGE
+          ? orchestrationSurface.settings.selected.value[current.id]
+          : undefined;
+      if (chosenProject) return { ids: [chosenProject] };
       return current ? settingsSelectionOf(current.id, page) : { ids: [] };
     },
     select: (page, next) => {
       const current = project();
-      if (current) setSettingsSelection(current.id, page, next);
+      if (!current) return;
+      if (page === ORCHESTRATION_TEMPLATES_SETTINGS_PAGE) {
+        // HS2-H9ZRQM: selecting a template closes the chosen project, and only templates stay selected.
+        const templates = pruneSettingsSelection(next, orchestrationTemplateIds(current.id));
+        if (templates.ids.length > 0) orchestrationSurface.settings.closeDetail(current.id);
+        setSettingsSelection(current.id, page, templates);
+        return;
+      }
+      setSettingsSelection(current.id, page, next);
     },
     openMenu: (page, at) => {
       const current = project();

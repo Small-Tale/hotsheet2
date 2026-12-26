@@ -122,7 +122,7 @@ import { unavailableProjectKind, unavailableProjectShell } from '../project-unav
 import type { DesktopRemoteServer } from '../remote-projects/client';
 import { parseRemoteProjectId } from '../remote-projects/identity';
 import { remotePlaceholderTabId, type RemoteTabPlaceholder } from '../remote-projects/reconnect';
-import { settingsPageSelection } from '../settings-selection-state';
+import { type OwnedSettingsSelection, settingsPageSelection } from '../settings-selection-state';
 import { showsStaleSourceNotice } from '../source-stale-notice';
 import { interleaveByRank } from '../tab-order';
 import type { TerminalVisibilityState } from '../terminal-visibility';
@@ -236,8 +236,13 @@ export interface HotSheetShellDependencies {
   settingsInspector?: (current: Project) => SidebarPanelParts | undefined;
   /** Why Settings › Orchestration's New Template… pill is disabled, or undefined when it may add (HS2-0HST1D). */
   orchestrationTemplateAddDisabledReason?: (projectId: string) => string | undefined;
-  /** A settings page's selection that another store owns, such as Milestones' inspected card (HS2-S0AC2V). */
-  ownedSettingsSelection?: (projectId: string, page: string) => readonly string[] | undefined;
+  /** Why Settings › Orchestration's Add Project… pill is disabled, or undefined when it may add (HS2-H9ZRQM). */
+  orchestrationProjectAddDisabledReason?: (projectId: string) => string | undefined;
+  /**
+   * A settings page's selection that another store owns, such as Milestones' inspected card (HS2-S0AC2V)
+   * or Orchestration's chosen project (HS2-H9ZRQM), with the noun it goes by.
+   */
+  ownedSettingsSelection?: (projectId: string, page: string) => OwnedSettingsSelection | undefined;
   /** Whether a project's command settings have loaded (HS2-A6K8D5). */
   commandSettingsReady: (projectId: string) => boolean;
   /** Why App Settings › Devices' "+ Device…" pill is disabled, or undefined when it may enroll (HS2-6348BN). */
@@ -380,6 +385,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     settingsInspector,
     ownedSettingsSelection,
     orchestrationTemplateAddDisabledReason,
+    orchestrationProjectAddDisabledReason,
     commandSettingsReady,
     deviceEnrollmentDisabledReason,
     notificationSettingsAdd,
@@ -910,11 +916,12 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                                   disabledReason: backupProviderAddDisabledReason(),
                                 }
                               : settingsCategory() === 'orchestration' && orchestrationTemplateAddDisabledReason
-                                ? // Settings › Orchestration's New Template… (HS2-0HST1D).
+                                ? // Settings › Orchestration's Add Project… (HS2-H9ZRQM) and New Template… (HS2-0HST1D).
                                   {
-                                    kind: 'new-orchestration-template',
+                                    kind: 'orchestration-settings',
                                     size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
-                                    disabledReason: orchestrationTemplateAddDisabledReason(current.id),
+                                    projectAddDisabledReason: orchestrationProjectAddDisabledReason?.(current.id),
+                                    templateAddDisabledReason: orchestrationTemplateAddDisabledReason(current.id),
                                   }
                                 : undefined;
     const headingAction: TicketViewActionSpec | undefined = ![

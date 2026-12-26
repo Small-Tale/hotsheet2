@@ -5,6 +5,7 @@ import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import type { ProjectType } from '../api';
+import { menuTriggerAnchor, openContextPopupMenu } from '../context-menu-position';
 import type { OrchestrationSettings } from '../features/orchestration-settings';
 import { ORCHESTRATION_SETTINGS_ACTIONS as ACTIONS } from '../interaction-attrs/orchestration-settings';
 import { targetOfNode } from '../orchestration-project-tree';
@@ -13,6 +14,8 @@ import { OrchestrationLimitsHelp } from './orchestration-limits-help';
 
 const SESSION_ROW = '[data-orchestration-session]';
 const ROW_MENU = '[data-component="popup-menu"]';
+/** HS2-H9ZRQM: Settings › Orchestration's add menu, which the toolbar's Add Project… pill opens. */
+const ADD_PROJECT_MENU = '[data-orchestration-add-project]';
 /** Kerf's `kui-menu-select`; cancelling it keeps the menu open. */
 const POPUP_MENU_SELECT = 'kui-menu-select';
 const PROJECT_TYPE = '[data-component="project-general-settings"] [name="project-type"]';
@@ -56,6 +59,13 @@ export function wireOrchestrationSettings(
       const value = (target as HTMLInputElement).value;
       if (value === 'software' || value === 'orchestration')
         withProject((projectId) => void settings.setType(projectId, value satisfies ProjectType));
+    }),
+  );
+  // HS2-H9ZRQM: the workspace toolbar's Add Project… pill opens the page's add menu below itself.
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.showAddProjectMenu.selector, (_event, target) => {
+      const menu = root.querySelector<HTMLElement>(ADD_PROJECT_MENU);
+      if (menu) openContextPopupMenu(menu, menuTriggerAnchor(target as HTMLElement));
     }),
   );
   lifetime.add(

@@ -193,7 +193,7 @@ test('HS2-W27N1D Project Type adds the Orchestration category, which adds, detai
     await orchestrationNav(page).click();
     const settings = page.locator('[data-component="orchestration-settings"]');
     await expect(settings.getByText('No projects yet.')).toBeVisible();
-    await settings.getByRole('button', { name: 'Add Project' }).click();
+    await page.locator('[data-action="show-orchestration-add-project-menu"]').click();
     const menu = page.getByRole('menu');
     await expect(menu.getByRole('menuitemcheckbox', { name: /Launch/ }).or(menu.getByText('Launch'))).toHaveCount(0);
     await menu
@@ -342,7 +342,7 @@ test('HS2-W27N1D captures Project Type, Orchestration, the Add Project menu and 
         if (size.width === 390) await hideRails(['Hide Settings Sidebar', 'Hide Ticket Inspector']);
         await fits();
         await capture(`orchestration-settings-${String(size.width)}-${scheme}`);
-        await settings.getByRole('button', { name: 'Add Project' }).click();
+        await page.locator('[data-action="show-orchestration-add-project-menu"]').click();
         await expect(page.getByRole('menu').getByText('Open Another Project…')).toBeVisible();
         await capture(`add-project-menu-${String(size.width)}-${scheme}`);
         await page.keyboard.press('Escape');
@@ -974,7 +974,7 @@ test('HS2-92FJXM a remote orchestration project adds the projects open on its se
     const settings = page.locator('[data-component="orchestration-settings"]');
     // No longer the old explanation: + Add Project is enabled and lists that server's open projects.
     await expect(settings).not.toContainText('Add projects to it on the computer it runs on');
-    const add = settings.getByRole('button', { name: 'Add Project' });
+    const add = page.locator('[data-action="show-orchestration-add-project-menu"]');
     await expect(add).toBeEnabled();
     await add.click();
     const menu = page.getByRole('menu');
@@ -1061,7 +1061,7 @@ test('HS2-89YNGN a remote orchestration project adds a site from the projects op
       page.screenshot({ path: join(directory, `hs2-89yngn-${name}-${browserName}.png`), animations: 'disabled' });
 
     // + Add Project → Docs, a duplicate of Web's store: asked, and Cancel adds nothing.
-    await settings.getByRole('button', { name: 'Add Project' }).click();
+    await page.locator('[data-action="show-orchestration-add-project-menu"]').click();
     await page.getByRole('menu', { name: 'Add Project' }).getByRole('menuitemcheckbox', { name: /Docs/ }).click();
     const question = page.getByRole('alertdialog', { name: 'Is Docs another site of Web?' });
     await expect(question).toBeVisible();
@@ -1140,7 +1140,7 @@ test('HS2-40CTDS a refused add toasts and keeps its record; a success is only a 
     await showProjectSettings(page, 'General');
     await orchestrationNav(page).click();
     const settings = page.locator('[data-component="orchestration-settings"]');
-    const add = settings.getByRole('button', { name: 'Add Project' });
+    const add = page.locator('[data-action="show-orchestration-add-project-menu"]');
     await expect(add).toBeEnabled();
     let refused = false;
     await page.route(/\/orchestration\/hosted-projects$/, async (route) => {
@@ -1176,28 +1176,17 @@ test('HS2-40CTDS a refused add toasts and keeps its record; a success is only a 
       }
     }
     await page.emulateMedia({ colorScheme: 'light' });
-    // The next change clears the record; its success is the toast, and nothing is inlined under + Add Project.
-    // Where + Add Project sits within the settings, not the window: a connection banner above the settings
-    // (a remote project reconnecting) may come and go meanwhile and move them all. Both boxes are read
-    // in one layout (HS2-Q7MJJH): two separate reads straddled such a move on CI and saw the button
-    // 71px higher within the settings than it ever sits.
-    const placed = async () => {
-      await waitForSettledMotion(page);
-      const button = await add.elementHandle();
-      return settings.evaluate((within, target) => {
-        const [box, frame] = [target.getBoundingClientRect(), within.getBoundingClientRect()];
-        return { x: box.x - frame.x, y: box.y - frame.y, width: box.width };
-      }, button);
-    };
-    const box = await placed();
-    expect(box.width).toBeGreaterThan(0);
+    // The next change clears the record; its success is the toast, and nothing is inlined in the settings.
+    // HS2-H9ZRQM: Add Project… is the toolbar pill now, so the message line itself is what must stay empty.
+    const message = settings.locator('[data-orchestration-message]');
     await add.click();
     await page.getByRole('menu').getByRole('menuitemcheckbox', { name: 'Docs' }).click();
     await expect(page.locator('[data-app-toast]').filter({ hasText: 'Docs added.' })).toBeVisible();
     await expect(settings.locator('[data-orchestration-project]').filter({ hasText: 'Docs' })).toBeVisible();
     await expect(record).toHaveCount(0);
     await expect(settings.getByText('Docs added.')).toHaveCount(0);
-    expect(await placed()).toEqual(box);
+    await expect(message).toBeHidden();
+    await expect(message).toHaveText('');
     await capture('added-1440-light');
   } finally {
     await server.stop(page);
@@ -2152,7 +2141,7 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
 
     // + Add Project → Clone, a duplicate of an added project's store: asked, and Cancel adds nothing.
     const addClone = async () => {
-      await settings.getByRole('button', { name: 'Add Project' }).click();
+      await page.locator('[data-action="show-orchestration-add-project-menu"]').click();
       await page.getByRole('menu', { name: 'Add Project' }).getByRole('menuitemcheckbox', { name: /Clone/ }).click();
       const question = page.getByRole('alertdialog', { name: 'Is Clone another site of Docs?' });
       await expect(question).toBeVisible();
@@ -2195,7 +2184,7 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
     expect((await declared()).sort()).toEqual(['Clone < ' + (await docsId()), 'Docs', 'Widgets'].sort());
 
     // + Add Project → Other, whose store no added project uses: added at once, no question.
-    await settings.getByRole('button', { name: 'Add Project' }).click();
+    await page.locator('[data-action="show-orchestration-add-project-menu"]').click();
     await page.getByRole('menu', { name: 'Add Project' }).getByRole('menuitemcheckbox', { name: /Other/ }).click();
     await expect(page.locator('[data-app-toast]').filter({ hasText: 'Other added.' })).toBeVisible();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -2234,7 +2223,7 @@ test('HS2-W27N1D catalog demos render the production components and run their co
   await expect(page.getByRole('menu', { name: 'Actions for API' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu', { name: 'Actions for API' })).toBeHidden();
-  await interactive.getByRole('button', { name: 'Add Project' }).click();
+  await interactive.locator('[data-action="show-orchestration-add-project-menu"]').click();
   await page.getByRole('menu').getByText('Mobile').click();
   await expect(interactive.locator('[data-orchestration-project]')).toHaveCount(4);
   // HS2-E9VVQF: Mobile reaches API's ticket store, so the demo's duplicate question adds it as a site.

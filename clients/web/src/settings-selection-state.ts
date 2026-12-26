@@ -62,21 +62,32 @@ export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>
   sources: 'Sources',
   // HS2-S0AC2V: Milestones selects one card, which also fills the inspector.
   milestones: 'Milestone',
-  // HS2-0HST1D: Settings › Orchestration's Templates.
-  orchestration: 'Templates',
+  // HS2-0HST1D, HS2-H9ZRQM: Settings › Orchestration's Projects and Templates, whose selections exclude
+  // each other; the toolbar names the one that holds a selection (orchestration-settings-selection.ts).
+  orchestration: 'Projects and Templates',
 };
 
 /**
+ * A settings page's selection that another store owns, such as Milestones' inspected card (HS2-S0AC2V),
+ * with the noun it goes by when that differs from the page's, as Orchestration's sections (HS2-H9ZRQM).
+ */
+export interface OwnedSettingsSelection {
+  readonly ids: readonly string[];
+  readonly noun?: string;
+}
+
+/**
  * The toolbar's view of the shown settings page's selection, or undefined for a page without one.
- * `selectedIds` names a selection another store owns, as Milestones' inspected card (HS2-S0AC2V).
+ * `owned` names a selection another store owns (HS2-S0AC2V, HS2-H9ZRQM).
  */
 export function settingsPageSelection(
   projectId: string,
   page: string,
-  selectedIds: readonly string[] = settingsSelectionOf(projectId, page).ids,
+  owned?: OwnedSettingsSelection,
 ): { readonly noun: string; readonly count: number } | undefined {
   const noun = SELECTABLE_SETTINGS_PAGES[page];
-  return noun ? { noun, count: selectedIds.length } : undefined;
+  if (!noun) return undefined;
+  return { noun: owned?.noun ?? noun, count: (owned?.ids ?? settingsSelectionOf(projectId, page).ids).length };
 }
 
 /** Clear every selection and the open menu. */

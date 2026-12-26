@@ -154,8 +154,11 @@ describe('Settings › Milestones toolbar "…"', () => {
   it('HS2-S0AC2V names the page by its one selected milestone, counted from the store that owns it', () => {
     expect(SELECTABLE_SETTINGS_PAGES[MILESTONE_SETTINGS_PAGE]).toBe('Milestone');
     expect(settingsPageSelection('demo', MILESTONE_SETTINGS_PAGE)).toEqual({ noun: 'Milestone', count: 0 });
-    expect(settingsPageSelection('demo', MILESTONE_SETTINGS_PAGE, ['docs'])).toEqual({ noun: 'Milestone', count: 1 });
-    expect(settingsPageSelection('demo', 'general', ['docs'])).toBeUndefined();
+    expect(settingsPageSelection('demo', MILESTONE_SETTINGS_PAGE, { ids: ['docs'] })).toEqual({
+      noun: 'Milestone',
+      count: 1,
+    });
+    expect(settingsPageSelection('demo', 'general', { ids: ['docs'] })).toBeUndefined();
   });
 
   it('HS2-S0AC2V opens the selected card menu at the toolbar button, only in the panel of its project', () => {

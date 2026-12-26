@@ -445,7 +445,9 @@ export function createDemoOrchestrationApi({ empty = false }: { empty?: boolean 
 }
 
 /** The production controller over an in-memory project, with deterministic confirmations. */
-export function createDemoOrchestrationSettings(options: { empty?: boolean } = {}) {
+export function createDemoOrchestrationSettings(
+  options: { empty?: boolean; projectChosen?: (projectId: string) => void } = {},
+) {
   let demo = createDemoOrchestrationApi(options);
   const settings = createOrchestrationSettings({
     api: () => demo.api,
@@ -460,6 +462,7 @@ export function createDemoOrchestrationSettings(options: { empty?: boolean } = {
     hasTerminal: (_project, terminal) => terminal === 'synthetic-terminal-1',
     knownTools: () => ['claude', 'codex'],
     showInspector: () => undefined,
+    projectChosen: options.projectChosen,
     defer: (run) => {
       run();
     },

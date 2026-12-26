@@ -760,7 +760,8 @@ test('HS2-0HST1D selects templates and acts from the selection menu and the tool
     await expect(section.getByRole('button', { name: /Actions for/u })).toHaveCount(0);
     await expect(section.getByRole('button', { name: /New Template/u })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'New Template…', exact: true })).toBeEnabled();
-    await expect(more).toBeDisabled();
+    // HS2-H9ZRQM: with nothing selected, "…" names both of the page's sections.
+    await expect(page.getByRole('button', { name: 'More Actions for Selected Projects and Templates' })).toBeDisabled();
 
     // A click selects without opening the editor; Shift extends.
     await row('Feature in Self').click();
@@ -821,6 +822,120 @@ test('HS2-0HST1D selects templates and acts from the selection menu and the tool
       await shot(`selected-${String(width)}`);
       await page.keyboard.press('Escape');
       await expect(feature).toBeHidden();
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+// HS2-H9ZRQM: Settings › Orchestration's Projects and Templates share one toolbar "…". The chosen project row
+// and the Templates selection exclude each other, so "…" acts on and names whichever holds the selection:
+// the chosen project opens that row's own actions. Add Project… is a toolbar pill whose add menu opens below it.
+test('HS2-H9ZRQM shares the toolbar "…" between projects and templates and adds projects from the toolbar @ci-webkit', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  try {
+    await orchestrateSelf(server);
+    await send(server, 'POST', `/checkouts/${server.checkoutId}/orchestration/templates/set`, {
+      actor: person,
+      templates: [
+        { name: 'Feature in Self', goal: { title: 'Feature' }, steps: [{ key: 'b', target: TARGET, title: 'B' }] },
+      ],
+    });
+    await resizeTo(page, { width: 1280, height: 860 });
+    await openProject(page, server);
+    const section = await showTemplatesSettings(page);
+    const settings = page.locator('[data-component="orchestration-settings"]');
+    const projects = settings.locator('[data-orchestration-projects]');
+    const self = projects.getByRole('treeitem').filter({ hasText: 'Self' });
+    const template = section.getByRole('button', { name: 'Feature in Self', exact: true });
+    const more = page.getByRole('button', { name: /^More Actions for Selected / });
+    const detail = page.locator('[data-component="orchestration-project-detail"]');
+    const pill = page.getByRole('button', { name: 'Add Project…', exact: true });
+    const shot = (name: string) =>
+      page.screenshot({ path: testInfo.outputPath(`hs2-h9zrqm-${browserName}-${name}.png`) });
+    await expect(self).toBeVisible();
+    await waitForSettledMotion(page);
+
+    // The add moved to the toolbar: no in-page Add Project; the pill sits beside New Template….
+    await expect(projects.getByRole('button', { name: /Add Project/u })).toHaveCount(0);
+    await expect(pill).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'New Template…', exact: true })).toBeEnabled();
+    await expect(more).toHaveAccessibleName('More Actions for Selected Projects and Templates');
+    await expect(more).toBeDisabled();
+
+    // The pill opens the add menu below itself, the same choices as before.
+    await pill.click();
+    const add = page.getByRole('menu', { name: 'Add Project' });
+    await expect(add.getByRole('menuitem', { name: 'Open Another Project…' })).toBeVisible();
+    const [pillBox, addBox] = [await pill.boundingBox(), await add.boundingBox()];
+    expect(addBox!.y).toBeGreaterThanOrEqual(pillBox!.y + pillBox!.height - 1);
+    await waitForSettledMotion(page);
+    await shot('add-menu-1280');
+    await page.keyboard.press('Escape');
+    await expect(add).toBeHidden();
+
+    // Choosing the project row makes "…" act on it and open that row's own actions.
+    await self.click();
+    await expect(self).toHaveAttribute('aria-selected', 'true');
+    await expect(detail.first()).toBeVisible();
+    await expect(more).toHaveAccessibleName('More Actions for Selected Project');
+    await more.click();
+    const selfMenu = page.getByRole('menu', { name: 'Actions for Self' });
+    await expect(selfMenu.getByRole('menuitem', { name: 'Stop Orchestrating…' })).toBeVisible();
+    await waitForSettledMotion(page);
+    await shot('project-menu-1280');
+    await page.keyboard.press('Escape');
+    await expect(selfMenu).toBeHidden();
+
+    // Selecting a template closes the chosen project; "…" then acts on the template.
+    await template.click();
+    await expect(template).toHaveAttribute('aria-pressed', 'true');
+    await expect(self).not.toHaveAttribute('aria-selected', 'true');
+    await expect(more).toHaveAccessibleName('More Actions for Selected Templates');
+    await more.click();
+    const templateMenu = page.getByRole('menu', { name: 'Actions for Feature in Self' });
+    await expect(templateMenu.getByRole('menuitem', { name: 'Edit Template…' })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(templateMenu).toBeHidden();
+
+    // Choosing the project again clears the Templates selection; repeated switches keep one selection.
+    for (let round = 0; round < 2; round += 1) {
+      await self.click();
+      await expect(template).toHaveAttribute('aria-pressed', 'false');
+      await expect(more).toHaveAccessibleName('More Actions for Selected Project');
+      await template.click();
+      await expect(self).not.toHaveAttribute('aria-selected', 'true');
+      await expect(more).toHaveAccessibleName('More Actions for Selected Templates');
+    }
+
+    // The row's right-click menu still opens the same actions.
+    await self.click();
+    await self.click({ button: 'right' });
+    await expect(selfMenu.getByRole('menuitem', { name: 'Stop Orchestrating…' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(selfMenu).toBeHidden();
+
+    // Wide to narrow to wide: the pills fit, and narrow widths reach the project's menu from the overflow entry.
+    for (const width of [820, 390, 1280]) {
+      await resizeTo(page, { width, height: 860 });
+      await waitForSettledMotion(page);
+      const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+      expect(fits, `page fits at ${String(width)}px`).toBe(true);
+      await expect(page.locator('[data-action="show-orchestration-add-project-menu"]')).toBeVisible();
+      if (await more.isVisible()) await more.click();
+      else {
+        await page.getByRole('button', { name: 'More Workspace Controls' }).click();
+        await page.getByRole('menuitem', { name: 'Show Selected Project Actions…' }).click();
+      }
+      await expect(selfMenu.getByRole('menuitem', { name: 'Stop Orchestrating…' })).toBeVisible();
+      await waitForSettledMotion(page);
+      await shot(`project-menu-${String(width)}`);
+      await page.keyboard.press('Escape');
+      await expect(selfMenu).toBeHidden();
     }
   } finally {
     await server.stop(page);
