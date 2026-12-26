@@ -8607,7 +8607,9 @@ Linux runtime evidence comes from the `glassbox-linux-verify` Docker image (real
   it; a removed parent recreated with a new store replaces the index (macOS, and Linux since
   HS2-CRXWR9; Windows skips that step until HS2-PR9X5H); later writes are indexed after each
   transition. HS2-VNR1AF: where the root watch is supported, the store's stream is the in-process
-  one (the moves and the root watch stay real); Windows keeps the platform stream.
+  one (the moves and the root watch stay real); Windows keeps the platform stream. On Windows the
+  platform stream holds the store root, so NTFS refuses the parent rename (HS2-PR9X5H): the test
+  asserts the refusal (os error 5) leaves the store in place and in sync and indexes a later write.
 - `hs2_crxwr9_the_store_watcher_follows_a_recreated_grandparent_and_rapid_parents`: the
   grandparent removed with the store and the chain recreated with a new store replaces the index;
   then the parent removed and recreated with another store three times without waiting ends on the
