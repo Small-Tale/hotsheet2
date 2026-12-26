@@ -1,6 +1,5 @@
 //! HS2-5P32MR: installed Restore keeps the native Trash transition and typed wrong-state error.
 
-use std::fs;
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -12,7 +11,7 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::{
-    GITLAB_AUTH, SECRET, TITLE, collection::install_unary_probe, read_synthetic_request,
+    GITLAB_AUTH, SECRET, TITLE, collection::UnaryFallback, read_synthetic_request,
     register_gitlab_checkout, respond, serve_read, serve_startup_gitlab_trash_scan, stage_server,
     start_server,
 };
@@ -84,19 +83,15 @@ fn hs2_5p32mr_installed_restore_preserves_prior_status_and_refusal() {
     let native = restore(&standalone, "started");
     assert!(!data.exists(), "unapproved package stays native");
     let installed = resources.join("gitlab");
-    let current = root.join("current-gitlab");
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "gitlab");
+    let mut fallback = UnaryFallback::stage(&installed, "gitlab");
     let trust = TrustStore::new(&home);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(restore(&standalone, "started"), native);
     assert!(data.is_dir(), "legacy package reached the feature check");
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(restore(&standalone, "started"), native);
-    assert!(data.is_dir(), "approved package handled Restore");
+    fallback.assert_current_started(&agent, &url, "approved package handled Restore");
 
     let path = format!("/checkouts/{checkout}/tickets/{CONNECTION}:42/restore");
     assert_eq!(restore(&path, "completed")["store"], CONNECTION);

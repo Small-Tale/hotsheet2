@@ -1,6 +1,5 @@
 //! HS2-5P32MR: ordinary field updates keep source identity, stale errors and provider timing.
 
-use std::fs;
 use std::io::Write;
 use std::net::TcpListener;
 use std::sync::{
@@ -16,7 +15,7 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::{
-    SECRET, TOKEN, collection::install_unary_probe, read_synthetic_request, respond, serve_read,
+    SECRET, TOKEN, collection::UnaryFallback, read_synthetic_request, respond, serve_read,
     stage_server, start_server,
 };
 
@@ -96,18 +95,14 @@ fn hs2_5p32mr_installed_field_updates_preserve_timing_and_stale_errors() {
     let native = update(1);
     assert!(!data.exists(), "unapproved package remains native");
     let installed = resources.join("gitlab");
-    let current = root.join("current-gitlab");
-    fs::rename(&installed, &current).unwrap();
     // The diagnostic package advertises Update but has no timing method.
-    install_unary_probe(&installed, "gitlab");
+    let mut fallback = UnaryFallback::stage(&installed, "gitlab");
     let trust = TrustStore::new(&home);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(stale(1), native_stale);
     assert_eq!(update(2), native, "untimed packages preserve native timing");
     assert!(data.is_dir(), "legacy package reached its capability check");
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(
         stale(2),
@@ -119,7 +114,7 @@ fn hs2_5p32mr_installed_field_updates_preserve_timing_and_stale_errors() {
         native,
         "the timed package preserves the native result"
     );
-    assert!(data.is_dir(), "current package handled field updates");
+    fallback.assert_current_started(&agent, &url, "current package handled field updates");
     let (error, retry_after) = crate::rate_limited(
         request().answer_status().send(&patch(REJECTED, INITIAL)),
         "a dispatched provider error must return directly",

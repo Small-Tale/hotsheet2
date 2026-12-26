@@ -11,7 +11,7 @@ use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, St
 use serde_json::{Value, json};
 
 use super::{
-    GITLAB_AUTH, GITLAB_COLLECTION, SECRET, TITLE, TOKEN, collection::install_unary_probe,
+    GITLAB_AUTH, GITLAB_COLLECTION, SECRET, TITLE, TOKEN, collection::UnaryFallback,
     read_synthetic_request, respond, serve_read, serve_startup_gitlab_trash_scan, stage_server,
     start_server,
 };
@@ -170,9 +170,7 @@ fn hs2_5p32mr_installed_duplicate_backlinks_preserve_qualified_source() {
     let native = read();
     assert!(!data.exists(), "unapproved package stays native");
     let installed = resources.join("github");
-    let current = root.join("current-github");
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "github");
+    let mut fallback = UnaryFallback::stage(&installed, "github");
     let trust = TrustStore::new(&home);
     trust.approve("github", &installed).unwrap();
     assert_eq!(
@@ -181,18 +179,17 @@ fn hs2_5p32mr_installed_duplicate_backlinks_preserve_qualified_source() {
         "unsupported streaming falls back before the read"
     );
     assert!(data.is_dir(), "legacy package reached the capability check");
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("legacy-github")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("github", &installed).unwrap();
     assert_eq!(
         read(),
         native,
         "the streamed backlink keeps the native shape"
     );
-    assert!(
-        data.is_dir(),
-        "current package served the backlink collection"
+    fallback.assert_current_started(
+        &agent,
+        &url,
+        "current package served the backlink collection",
     );
     stop_github.send(()).unwrap();
     drop(TcpStream::connect(github_address).unwrap());

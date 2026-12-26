@@ -1,6 +1,5 @@
 //! HS2-9MMH5N: detail reads retain native aliases across package generations.
 
-use std::fs;
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -12,7 +11,7 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::{
-    GITLAB_AUTH, SECRET, TITLE, collection::install_unary_probe, read_synthetic_request,
+    GITLAB_AUTH, SECRET, TITLE, collection::UnaryFallback, read_synthetic_request,
     register_gitlab_checkout, respond_with_status, serve_read, serve_startup_gitlab_trash_scan,
     stage_server, start_server,
 };
@@ -51,13 +50,11 @@ fn hs2_9mmh5n_detail_aliases_keep_canonical_ids_and_typed_errors() {
         .join(hotsheet_plugin_host::PLUGIN_DATA_DIR)
         .join("gitlab");
     let installed = resources.join("gitlab");
-    let current = root.join("current-gitlab");
     let trust = TrustStore::new(&home);
     exercise();
     assert!(!data.exists(), "unapproved package stays native");
 
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "gitlab");
+    let mut fallback = UnaryFallback::stage(&installed, "gitlab");
     trust.approve("gitlab", &installed).unwrap();
     exercise();
     assert!(
@@ -65,12 +62,10 @@ fn hs2_9mmh5n_detail_aliases_keep_canonical_ids_and_typed_errors() {
         "legacy package was contacted for negotiation"
     );
 
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("gitlab", &installed).unwrap();
     exercise();
-    assert!(data.is_dir(), "current package handled the detail routes");
+    fallback.assert_current_started(&agent, &url, "current package handled the detail routes");
     backend.join().unwrap();
 }
 

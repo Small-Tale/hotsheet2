@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::super::{
-    JIRA_EMAIL, SECRET, TOKEN, collection::install_unary_probe, read_synthetic_request, respond,
+    JIRA_EMAIL, SECRET, TOKEN, collection::UnaryFallback, read_synthetic_request, respond,
     serve_read, stage_server, start_server,
 };
 use super::{FIRST_CHUNK, TAIL, UPLOAD_FILENAME, attachment_issue_for, receive_multipart};
@@ -83,26 +83,23 @@ fn hs2_zgkcgk_standalone_attachment_copy_preserves_aliases_in_each_package_mode(
         .join(hotsheet_plugin_host::PLUGIN_DATA_DIR)
         .join("jira");
     let installed = resources.join("jira");
-    let current = root.join("current-jira");
     let trust = TrustStore::new(&home);
     exercise("native");
     assert!(!data.exists(), "unapproved copy stays native");
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "jira");
+    let mut fallback = UnaryFallback::stage(&installed, "jira");
     trust.approve("jira", &installed).unwrap();
     exercise("legacy");
     assert!(
         data.is_dir(),
         "legacy package reached capability negotiation"
     );
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("legacy-jira")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("jira", &installed).unwrap();
     exercise("installed");
-    assert!(
-        data.is_dir(),
-        "approved current package reached the copy route"
+    fallback.assert_current_started(
+        &agent,
+        &url,
+        "approved current package reached the copy route",
     );
     backend.join().unwrap();
 }

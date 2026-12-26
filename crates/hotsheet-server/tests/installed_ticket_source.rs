@@ -216,6 +216,14 @@ fn hs2_5p32mr_installed_server_reads_jira_details_after_exact_approval_and_resta
 }
 
 fn plugin_pid(agent: &ureq::Agent, url: &str, id: &str) -> u64 {
+    let status = plugin_status(agent, url, id);
+    status["pid"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{id} is not running: {status}"))
+}
+
+/// The management supervisor status of package `id` (`state`, and `pid` while running).
+fn plugin_status(agent: &ureq::Agent, url: &str, id: &str) -> Value {
     let reply = agent
         .get(&format!("{url}/plugins"))
         .header("x-hotsheet-secret", SECRET)
@@ -227,9 +235,18 @@ fn plugin_pid(agent: &ureq::Agent, url: &str, id: &str) -> u64 {
         .unwrap()
         .iter()
         .find(|plugin| plugin["id"] == id)
-        .unwrap()["status"]["pid"]
-        .as_u64()
-        .unwrap()
+        .unwrap_or_else(|| panic!("{id} is listed: {data}"))["status"]
+        .clone()
+}
+
+/// HS2-PECPT1: a provider that did not start since `before` is stopped or keeps its process.
+/// This replaces deleting the data directory, which Windows refuses while it is a live
+/// provider's working directory.
+fn assert_no_new_launch(before: &Value, after: &Value, context: &str) {
+    assert!(
+        after["state"] != "running" || after == before,
+        "{context}: {before} then {after}"
+    );
 }
 
 fn stage_server(root: &Path) -> (PathBuf, PathBuf) {

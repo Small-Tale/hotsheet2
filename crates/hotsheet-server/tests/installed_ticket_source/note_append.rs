@@ -1,6 +1,5 @@
 //! HS2-5P32MR: compound provider edits retain the field and feedback-note contracts.
 
-use std::fs;
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -12,7 +11,7 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::{
-    GITLAB_AUTH, SECRET, collection::install_unary_probe, read_synthetic_request,
+    GITLAB_AUTH, SECRET, collection::UnaryFallback, read_synthetic_request,
     register_gitlab_checkout, respond, serve_read, serve_startup_gitlab_trash_scan, stage_server,
     start_server,
 };
@@ -134,9 +133,7 @@ fn hs2_5p32mr_installed_note_appends_preserve_combined_update_and_feedback_valid
     let native_link_error = bad_link(&standalone);
     assert!(!data.exists(), "an unapproved package remains native");
     let installed = resources.join("gitlab");
-    let current = root.join("current-gitlab");
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "gitlab");
+    let mut fallback = UnaryFallback::stage(&installed, "gitlab");
     let trust = TrustStore::new(&home);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(
@@ -148,9 +145,7 @@ fn hs2_5p32mr_installed_note_appends_preserve_combined_update_and_feedback_valid
         data.is_dir(),
         "legacy package reached capability negotiation"
     );
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("gitlab", &installed).unwrap();
 
     let checkout = format!("/checkouts/{checkout}/tickets/{CONNECTION}:42");
@@ -166,7 +161,7 @@ fn hs2_5p32mr_installed_note_appends_preserve_combined_update_and_feedback_valid
     assert_eq!(ticket["store"], CONNECTION);
     assert_eq!(note, native_note);
     assert_eq!(bad_link(&checkout), native_link_error);
-    assert!(data.is_dir(), "the approved runtime handled compound edits");
+    fallback.assert_current_started(&agent, &url, "the approved runtime handled compound edits");
     fixture_http.join().expect("exact field and note exchanges");
 }
 

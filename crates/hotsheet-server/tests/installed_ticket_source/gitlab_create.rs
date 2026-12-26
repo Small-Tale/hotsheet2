@@ -1,6 +1,5 @@
 //! HS2-5P32MR: the approved GitLab package handles creation exactly once.
 
-use std::fs;
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::sync::{
@@ -16,7 +15,7 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::{
-    SECRET, TOKEN, collection::install_unary_probe, read_synthetic_request, respond_with_status,
+    SECRET, TOKEN, collection::UnaryFallback, read_synthetic_request, respond_with_status,
     stage_server, start_server,
 };
 
@@ -89,18 +88,14 @@ fn hs2_5p32mr_installed_gitlab_creates_once_and_keeps_native_fallback() {
     );
 
     let installed = resources.join("gitlab");
-    let current = root.join("current-gitlab");
-    fs::rename(&installed, &current).expect("save current fixture package");
-    install_unary_probe(&installed, "gitlab");
+    let mut fallback = UnaryFallback::stage(&installed, "gitlab");
     let trust = TrustStore::new(&home);
     trust
         .approve("gitlab", &installed)
         .expect("approve legacy package");
     assert_eq!(create(2), native, "legacy package keeps native creation");
     assert!(data.is_dir(), "legacy package reached the capability check");
-    fs::remove_dir_all(&data).expect("reset synthetic process marker");
-    fs::rename(&installed, root.join("legacy-gitlab")).expect("retire legacy package");
-    fs::rename(&current, &installed).expect("restore current package");
+    fallback.restore_current(&agent, &url);
     trust
         .approve("gitlab", &installed)
         .expect("approve current package");
@@ -114,9 +109,10 @@ fn hs2_5p32mr_installed_gitlab_creates_once_and_keeps_native_fallback() {
     );
     assert!(refused["error"].as_str().unwrap().contains("disabled"));
     assert_eq!(attempts.load(Ordering::SeqCst), 2);
-    assert!(
-        !data.exists(),
-        "disabled source cannot start even an approved child"
+    fallback.assert_not_restarted(
+        &agent,
+        &url,
+        "disabled source cannot start even an approved child",
     );
     config
         .set_disabled(CONNECTION, false)
@@ -127,7 +123,7 @@ fn hs2_5p32mr_installed_gitlab_creates_once_and_keeps_native_fallback() {
         native,
         "approved package preserves native creation"
     );
-    assert!(data.is_dir(), "the current package handled creation");
+    fallback.assert_current_started(&agent, &url, "the current package handled creation");
     let (error, retry_after) = crate::rate_limited(
         request().answer_status().send(&body(REJECTED)),
         "upstream rejection should propagate",

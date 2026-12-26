@@ -1,6 +1,5 @@
 //! HS2-5P32MR: installed Empty Trash retains the native report and guards each deletion.
 
-use std::fs;
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -10,7 +9,8 @@ use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, St
 use serde_json::{Value, json};
 
 use super::{
-    GITLAB_AUTH, GITLAB_COLLECTION, SECRET, TITLE, collection::install_unary_probe,
+    GITLAB_AUTH, GITLAB_COLLECTION, SECRET, TITLE,
+    collection::{UnaryFallback, install_unary_probe},
     read_synthetic_request, register_gitlab_checkout, respond_with_status, serve_read,
     serve_startup_gitlab_trash_scan, stage_server, start_server,
 };
@@ -91,9 +91,7 @@ fn hs2_5p32mr_installed_empty_trash_preserves_refusal_race_and_rate_limit() {
         .join("gitlab");
     assert!(!data.exists(), "unapproved package stays native");
     let installed = resources.join("gitlab");
-    let current = root.join("current-gitlab");
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "gitlab");
+    let mut fallback = UnaryFallback::stage(&installed, "gitlab");
     let trust = TrustStore::new(&home);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(
@@ -102,16 +100,14 @@ fn hs2_5p32mr_installed_empty_trash_preserves_refusal_race_and_rate_limit() {
         "older package falls back before deletion"
     );
     assert!(data.is_dir(), "older package reached the feature check");
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(
         repeated(),
         native,
         "current package preserves the native report"
     );
-    assert!(data.is_dir(), "approved current package was opened");
+    fallback.assert_current_started(&agent, &url, "approved current package was opened");
     fixture_http
         .join()
         .expect("only intended provider requests");

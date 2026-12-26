@@ -1,6 +1,5 @@
 //! HS2-5P32MR: an approved source can assign its credential user without replacing assignees.
 
-use std::fs;
 use std::net::TcpListener;
 use std::time::Duration;
 
@@ -11,8 +10,8 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::{
-    SECRET, TITLE, TOKEN, collection::install_unary_probe, read_synthetic_request, respond,
-    serve_read, stage_server, start_server,
+    SECRET, TITLE, TOKEN, collection::UnaryFallback, read_synthetic_request, respond, serve_read,
+    stage_server, start_server,
 };
 
 const CONNECTION: &str = "legacy-gitlab";
@@ -66,19 +65,15 @@ fn hs2_5p32mr_installed_gitlab_assigns_credential_user_once() {
     let native = ticket();
     assert!(!data.exists(), "unapproved package stays native");
     let installed = resources.join("gitlab");
-    let current = root.join("current-gitlab");
-    fs::rename(&installed, &current).unwrap();
-    install_unary_probe(&installed, "gitlab");
+    let mut fallback = UnaryFallback::stage(&installed, "gitlab");
     let trust = TrustStore::new(&home);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(ticket(), native, "legacy package keeps native assignment");
     assert!(data.is_dir(), "legacy package reached capability check");
-    fs::remove_dir_all(&data).unwrap();
-    fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
-    fs::rename(&current, &installed).unwrap();
+    fallback.restore_current(&agent, &url);
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(ticket(), native, "approved package keeps native result");
-    assert!(data.is_dir(), "approved package handled assignment");
+    fallback.assert_current_started(&agent, &url, "approved package handled assignment");
     assert_eq!(
         ticket(),
         native,
