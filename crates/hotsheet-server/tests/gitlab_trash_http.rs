@@ -77,7 +77,13 @@ impl FakeGitLab {
         let now = {
             let mut clock = self.clock.lock().unwrap();
             *clock += 1;
-            format!("2026-11-24T00:00:{:02}.000Z", *clock)
+            // HS2-W7KXB9: stamp writes at the real time so a retention test's recent
+            // ticket stays recent; the counter keeps every stamp increasing.
+            let second = jiff::Timestamp::now().as_second() + i64::try_from(*clock).unwrap();
+            jiff::Timestamp::from_second(second)
+                .unwrap()
+                .strftime("%Y-%m-%dT%H:%M:%S.000Z")
+                .to_string()
         };
         if let Some(labels) = body.get("labels").and_then(Value::as_str) {
             issue["labels"] = json!(

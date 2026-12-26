@@ -109,7 +109,13 @@ impl FakeJira {
         let now = {
             let mut clock = self.clock.lock().unwrap();
             *clock += 1;
-            format!("2026-11-24T00:00:{:02}.000+0000", *clock)
+            // HS2-W7KXB9: stamp writes at the real time so a retention test's recent
+            // ticket stays recent; the counter keeps every stamp increasing.
+            let second = jiff::Timestamp::now().as_second() + i64::try_from(*clock).unwrap();
+            jiff::Timestamp::from_second(second)
+                .unwrap()
+                .strftime("%Y-%m-%dT%H:%M:%S.000+0000")
+                .to_string()
         };
         if let Some(fields) = body.get("fields").and_then(Value::as_object) {
             for (name, value) in fields {
