@@ -171,6 +171,11 @@ export interface OrchestrationSettingsDependencies {
   knownTools: () => readonly string[];
   /** Open the inspector, where a selected project's detail shows. */
   showInspector: () => void;
+  /**
+   * HS2-H9ZRQM: a project row was chosen. Settings › Orchestration clears its Templates selection, so
+   * the toolbar's "…" acts on the chosen project.
+   */
+  projectChosen?: (projectId: string) => void;
   /** Run after a microtask, for settling the open flow; tests run it at once. */
   defer?: (run: () => void) => void;
   /** HS2-1K6122: the app's toast, which announces each change's outcome. */
@@ -763,6 +768,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
   function openDetail(projectId: string, targetId: string, nodeId?: string) {
     selected.value = { ...selected.value, [projectId]: targetId };
     selectedNodes.value = { ...selectedNodes.value, [projectId]: nodeId ?? targetId };
+    dependencies.projectChosen?.(projectId);
     syncLimits(projectId, targetId);
     dependencies.showInspector();
     void loadDetail(projectId, targetId);

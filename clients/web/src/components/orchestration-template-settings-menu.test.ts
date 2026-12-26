@@ -17,10 +17,14 @@ const rows: TemplateSettingsRow[] = [
 ];
 
 describe('Orchestration templates selection menu (HS2-0HST1D)', () => {
-  it('joins the selectable settings pages as Templates', () => {
+  it('joins the selectable settings pages, which Projects shares (HS2-H9ZRQM)', () => {
     expect(ORCHESTRATION_TEMPLATES_SETTINGS_PAGE).toBe('orchestration');
-    expect(SELECTABLE_SETTINGS_PAGES.orchestration).toBe('Templates');
-    expect(settingsPageSelection('demo', 'orchestration')).toEqual({ noun: 'Templates', count: 0 });
+    expect(SELECTABLE_SETTINGS_PAGES.orchestration).toBe('Projects and Templates');
+    expect(settingsPageSelection('demo', 'orchestration')).toEqual({ noun: 'Projects and Templates', count: 0 });
+    expect(settingsPageSelection('demo', 'orchestration', { ids: ['a', 'b'], noun: 'Templates' })).toEqual({
+      noun: 'Templates',
+      count: 2,
+    });
   });
 
   it('offers Edit Template… and Retire Template… for one active template', () => {
@@ -77,19 +81,29 @@ describe('Orchestration templates selection menu (HS2-0HST1D)', () => {
     expect(String(OrchestrationTemplateSettings({ loading: true }))).toContain('Loading');
   });
 
-  it('adds from the toolbar New Template… pill, compact and disabled while loading', () => {
-    const pill = String(TicketViewAction({ action: { kind: 'new-orchestration-template' } }));
-    expect(pill).toContain('New Template…');
-    expect(pill).toContain('data-action="new-orchestration-template"');
-    expect(pill).not.toMatch(/\sdisabled/);
+  it('adds from the toolbar Add Project… and New Template… pills, compact and disabled while loading', () => {
+    const pills = String(TicketViewAction({ action: { kind: 'orchestration-settings' } }));
+    expect(pills).toContain('Add Project…');
+    expect(pills).toContain('data-action="show-orchestration-add-project-menu"');
+    expect(pills).toContain('New Template…');
+    expect(pills).toContain('data-action="new-orchestration-template"');
+    expect(pills).not.toMatch(/\sdisabled/);
     const compact = String(
       TicketViewAction({
-        action: { kind: 'new-orchestration-template', size: 'compact', disabledReason: 'Templates are loading.' },
+        action: {
+          kind: 'orchestration-settings',
+          size: 'compact',
+          projectAddDisabledReason: 'Projects are loading.',
+          templateAddDisabledReason: 'Templates are loading.',
+        },
       }),
     );
+    expect(compact).toContain('Project…');
     expect(compact).toContain('Template…');
     expect(compact).not.toContain('New Template…');
+    expect(compact).not.toContain('Add Project…');
+    expect(compact).toContain('Projects are loading.');
     expect(compact).toContain('Templates are loading.');
-    expect(compact).toMatch(/\sdisabled/);
+    expect(compact.match(/\sdisabled/g)).toHaveLength(2);
   });
 });

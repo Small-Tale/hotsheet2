@@ -44,9 +44,16 @@ export type TicketViewActionSpec =
   /** Project Settings › AI tools: open Add Backup Provider (HS2-ZXPBRX); `compact` shortens it to
    * "Backup Provider…". Disabled with `disabledReason` when no installed provider is left to add. */
   | { kind: 'add-backup-provider'; size?: 'default' | 'compact'; disabledReason?: string }
-  /** Settings › Orchestration: open a blank template in the editor (HS2-0HST1D); `compact` shortens it
-   * to "Template…". Disabled with `disabledReason` while the templates are still loading. */
-  | { kind: 'new-orchestration-template'; size?: 'default' | 'compact'; disabledReason?: string }
+  /** Settings › Orchestration: Add Project… opens the add menu below itself (HS2-H9ZRQM) and New Template…
+   * opens a blank template in the editor (HS2-0HST1D). Two pills until Kerf offers a pill-shaped menu
+   * trigger (KF-MN8PV8); `compact` shortens them to "Project…" and "Template…". Each is disabled with
+   * its reason: projects or templates still loading, or projects that cannot be added here. */
+  | {
+      kind: 'orchestration-settings';
+      size?: 'default' | 'compact';
+      projectAddDisabledReason?: string;
+      templateAddDisabledReason?: string;
+    }
   /** App Settings › Notifications: add a channel or a rule (HS2-Q10YY2). Two pills until Kerf offers a
    * pill-shaped menu trigger (KF-MN8PV8), as Settings › Commands has; Add Rule… waits for a channel. */
   | { kind: 'notification-settings'; size?: 'default' | 'compact'; ready?: boolean; hasChannels?: boolean }
@@ -163,19 +170,32 @@ export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
           {action.size === 'compact' ? 'Backup Provider…' : 'Add Backup Provider…'}
         </Button>
       );
-    case 'new-orchestration-template':
+    case 'orchestration-settings':
       return (
-        <Button
-          tone="brand"
-          shape="pill"
-          size={action.size}
-          disabled={Boolean(action.disabledReason)}
-          title={action.disabledReason ?? 'Open a blank orchestration template'}
-          action={ORCHESTRATION_SETTINGS_ACTIONS.newTemplate.value}
-          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
-        >
-          {action.size === 'compact' ? 'Template…' : 'New Template…'}
-        </Button>
+        <Row gap="xs" vAlign="middle">
+          <Button
+            tone="brand"
+            shape="pill"
+            size={action.size}
+            disabled={Boolean(action.projectAddDisabledReason)}
+            title={action.projectAddDisabledReason ?? 'Add a project to orchestrate'}
+            action={ORCHESTRATION_SETTINGS_ACTIONS.showAddProjectMenu.value}
+            icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+          >
+            {action.size === 'compact' ? 'Project…' : 'Add Project…'}
+          </Button>
+          <Button
+            emphasis="secondary"
+            shape="pill"
+            size={action.size}
+            disabled={Boolean(action.templateAddDisabledReason)}
+            title={action.templateAddDisabledReason ?? 'Open a blank orchestration template'}
+            action={ORCHESTRATION_SETTINGS_ACTIONS.newTemplate.value}
+            icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+          >
+            {action.size === 'compact' ? 'Template…' : 'New Template…'}
+          </Button>
+        </Row>
       );
     case 'notification-settings':
       return (

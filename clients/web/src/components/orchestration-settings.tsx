@@ -6,11 +6,11 @@ import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { LoadingSpinner } from '@kerfjs/ui/loading-spinner';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu, type PopupMenuEntry } from '@kerfjs/ui/popup-menu';
-import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
 import { TreeList, type TreeListNode } from '@kerfjs/ui/tree-list';
-import { FolderOpen, House, Layers, MoreHorizontal, Plus, Workflow } from 'lucide';
+import { FolderOpen, House, Layers, MoreHorizontal, Workflow } from 'lucide';
 
+import { contextMenuAnchor, type TriggeredMenuState } from '../context-menu-position';
 import { ORCHESTRATION_SETTINGS_ACTIONS as ACTIONS } from '../interaction-attrs/orchestration-settings';
 import {
   expandedProjectGroups,
@@ -19,6 +19,7 @@ import {
   selectedProjectNode,
 } from '../orchestration-project-tree';
 import type { AddChoice, OrchestrationProjectRow, SiteChoice } from '../orchestration-settings-model';
+import { SETTINGS_SELECTION_MENU_SURFACE } from '../settings-selection-state';
 import { OrchestrationPolicySettings, type OrchestrationPolicySettingsProps } from './orchestration-policy-settings';
 import { placeIcon, projectActionItems } from './orchestration-project-actions';
 import {
@@ -35,12 +36,17 @@ export interface HostedProjectChoiceView {
 
 export interface OrchestrationSettingsProps {
   rows?: readonly OrchestrationProjectRow[];
-  /** The + Add Project menu's open projects. */
+  /** The Add Project… menu's open projects. */
   choices?: readonly AddChoice[];
   /** Open project tabs, so a row's Show Project Tab is enabled only when its tab is open. */
   openTabs?: readonly string[];
   /** The project whose detail the inspector shows. */
   selectedTarget?: string;
+  /**
+   * HS2-H9ZRQM: the workspace toolbar "…"'s menu while it is open over the chosen project: that row's own
+   * actions, as a context menu below the toolbar button.
+   */
+  selectionMenu?: TriggeredMenuState;
   /** HS2-M1T6KN: the tree row the person chose, when it is a project group standing for its home site. */
   selectedNode?: string;
   /** HS2-M1T6KN: the orchestration project, whose closed project groups `collapsedGroups` names. */
@@ -125,19 +131,35 @@ function hostedMenuItems(choices: readonly HostedProjectChoiceView[], server: st
   ];
 }
 
-interface ProjectsTreeInput {
-  rows: readonly OrchestrationProjectRow[];
+interface RowActionInput {
   labels: ReadonlyMap<string, string>;
   openTabs: readonly string[];
-  selectedTarget?: string;
-  selectedNode?: string;
-  ownerId: string;
-  collapsedGroups: ReadonlySet<string>;
   busy: readonly string[];
   adding: boolean;
   siteChoices?: Readonly<Record<string, readonly SiteChoice[]>>;
   showAllSites: boolean;
   hostedSites: boolean;
+}
+
+/** A project row's actions, the same in its tree menu and the toolbar "…"'s menu (HS2-H9ZRQM). */
+function rowActionItems(row: OrchestrationProjectRow, input: RowActionInput): PopupMenuEntry[] {
+  return projectActionItems(row, {
+    tabOpen: Boolean(row.tabProjectId && input.openTabs.includes(row.tabProjectId)),
+    busy: input.busy.includes(row.targetId),
+    projectLabel: row.siteOf ? input.labels.get(row.siteOf) : undefined,
+    siteChoices: input.siteChoices ? (input.siteChoices[row.targetId] ?? []) : undefined,
+    showAllSites: input.showAllSites,
+    adding: input.adding,
+    hostedSites: input.hostedSites,
+  });
+}
+
+interface ProjectsTreeInput extends RowActionInput {
+  rows: readonly OrchestrationProjectRow[];
+  selectedTarget?: string;
+  selectedNode?: string;
+  ownerId: string;
+  collapsedGroups: ReadonlySet<string>;
 }
 
 const nodeIcon = (node: ProjectTreeNode) =>
@@ -174,15 +196,7 @@ function projectsTree(input: ProjectsTreeInput) {
       trailingMenu: {
         label: `Actions for ${row.label}`,
         icon: menuIcon,
-        items: projectActionItems(row, {
-          tabOpen: Boolean(row.tabProjectId && input.openTabs.includes(row.tabProjectId)),
-          busy: busyOf(row.targetId),
-          projectLabel: row.siteOf ? input.labels.get(row.siteOf) : undefined,
-          siteChoices: input.siteChoices ? (input.siteChoices[row.targetId] ?? []) : undefined,
-          showAllSites: input.showAllSites,
-          adding: input.adding,
-          hostedSites: input.hostedSites,
-        }),
+        items: rowActionItems(row, input),
       },
       rootAttributes:
         node.kind === 'project'
@@ -208,14 +222,17 @@ function projectsTree(input: ProjectsTreeInput) {
 
 /**
  * Settings → Orchestration (HS2-W27N1D), shown only for an Orchestration project: the projects it
- * orchestrates, added with + Add Project, then the limits-only policy. Adding a project is the consent
- * to read and follow it (HS2-XHQ1EH); a row opens that project's detail in the inspector.
+ * orchestrates, then the templates and the limits-only policy. Adding a project is the consent to read
+ * and follow it (HS2-XHQ1EH); a row opens that project's detail in the inspector. HS2-H9ZRQM: the
+ * workspace toolbar's Add Project… pill opens the add menu rendered here, and its "…" opens the chosen
+ * project's actions, which a right-click or Shift+F10 on the row also opens.
  */
 export function OrchestrationSettings({
   rows = [],
   choices = [],
   openTabs = [],
   selectedTarget,
+  selectionMenu,
   selectedNode,
   ownerId = '',
   collapsedGroups = new Set<string>(),
@@ -233,6 +250,8 @@ export function OrchestrationSettings({
 }: OrchestrationSettingsProps) {
   const adding = busy.includes('add');
   const labels = new Map(rows.map((row) => [row.targetId, row.label]));
+  const actionInput: RowActionInput = { labels, openTabs, busy, adding, siteChoices, showAllSites, hostedSites };
+  const chosen = selectionMenu && selectedTarget ? rows.find((row) => row.targetId === selectedTarget) : undefined;
   return (
     <section data-component="orchestration-settings">
       <List gap="l">
@@ -247,23 +266,6 @@ export function OrchestrationSettings({
                 first, through the permission prompt.
               </Text>
             </List>
-            <Row>
-              <PopupMenu
-                text="Add Project"
-                icon={<LucideIcon icon={Plus} name="plus" />}
-                emphasis="secondary"
-                disabled={Boolean(unavailableReason) || loading}
-                popupNote={
-                  hostedChoices
-                    ? `Projects open on ${hostedServer} can be added. Open others on that computer.`
-                    : 'A project you open from here also opens in its own tab.'
-                }
-                rootAttributes={{ 'data-orchestration-add-project': '' }}
-                items={
-                  hostedChoices ? hostedMenuItems(hostedChoices, hostedServer, adding) : addMenuItems(choices, adding)
-                }
-              />
-            </Row>
             {/* HS2-Y2H7BP: both message slots are always present (hidden when empty), so a background read that
                 starts or stops failing never shifts the project rows below, which closed a row's open menu. */}
             <List hidden={!unavailableReason} rootAttributes={{ 'data-orchestration-unavailable': '' }}>
@@ -302,21 +304,41 @@ export function OrchestrationSettings({
               />
             ) : (
               projectsTree({
+                ...actionInput,
                 rows,
-                labels,
-                openTabs,
                 selectedTarget,
                 selectedNode,
                 ownerId,
                 collapsedGroups,
-                busy,
-                adding,
-                siteChoices,
-                showAllSites,
-                hostedSites,
               })
             )}
           </List>
+          {/* HS2-H9ZRQM: the toolbar's Add Project… pill opens this menu below itself. */}
+          <PopupMenu
+            context
+            label="Add Project"
+            anchor={contextMenuAnchor(0, 0)}
+            popupNote={
+              hostedChoices
+                ? `Projects open on ${hostedServer} can be added. Open others on that computer.`
+                : 'A project you open from here also opens in its own tab.'
+            }
+            rootAttributes={{ 'data-orchestration-add-project': '' }}
+            items={hostedChoices ? hostedMenuItems(hostedChoices, hostedServer, adding) : addMenuItems(choices, adding)}
+          />
+          {chosen && selectionMenu ? (
+            <PopupMenu
+              context
+              anchor={contextMenuAnchor(selectionMenu.x, selectionMenu.y)}
+              label={`Actions for ${chosen.label}`}
+              // The shell reveals and dismisses this menu as its settings selection surface.
+              rootAttributes={{
+                'data-context-menu': SETTINGS_SELECTION_MENU_SURFACE,
+                'data-orchestration-selection-menu': chosen.targetId,
+              }}
+              items={rowActionItems(chosen, actionInput)}
+            />
+          ) : null}
         </section>
         {templates ? <OrchestrationTemplateSettings {...templates} /> : null}
         <OrchestrationPolicySettings {...policy} saving={busy.includes('policy') || policy.saving} />

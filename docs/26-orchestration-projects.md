@@ -6861,7 +6861,10 @@ the type changes to Software while it shows.
   reports, with no Open Another Project… (nothing new is opened on that server), and adds
   through the hosted route with `site_of`; + Add Project there asks the same duplicate
   question.
-- **+ Add Project.** The other open projects first, local and remote with their machine,
+- **+ Add Project.** HS2-H9ZRQM: the workspace toolbar's **Add Project…** pill (compact
+  **Project…**, beside **New Template…**; disabled while the projects first load or when
+  they cannot be read) opens this menu below itself; the page has no in-page add button.
+  The other open projects first, local and remote with their machine,
   checked when already added; then **Open Another Project…**, which runs the regular
   open-project flow (HS2-BT4KN6). The project it opens appears in its own tab, is added,
   and the orchestration project's settings show again. A cancelled flow adds nothing.
@@ -6870,6 +6873,15 @@ the type changes to Software while it shows.
   asks _Is <name> another site of <project>?_ with Cancel, **Add as a Separate Project**
   and **Add as a Site of <project>**. Cancel adds nothing. A project already added and
   bound is not a duplicate.
+- **Toolbar "…" (HS2-H9ZRQM).** Projects and Templates are one selectable settings page.
+  The chosen project row and the Templates selection exclude each other: choosing a row
+  clears the Templates selection, and selecting a template closes the chosen row. The
+  workspace toolbar's "…" acts on whichever holds the selection and names it (**More
+  Actions for Selected Project**, **…Selected Templates**, or, disabled with neither,
+  **…Selected Projects and Templates**). For the chosen project it opens that row's own
+  actions below itself, the same entries its right-click, Shift+F10 or row menu opens.
+  The tree keeps Kerf's row menu trigger until Kerf offers a context-only one (KF-T8QRZ5,
+  HS2-DQM7J5).
 - **Detail.** Selecting a row opens its detail in the inspector. Each part is its own read
   through an existing route, so a part the gate refuses says so in place and hides
   nothing else: binding and connection (a fresh `resolve` first, because the reads after
@@ -8489,7 +8501,8 @@ first declared project). Rows select like any settings list (HS2-0HST1D, HS2-JK2
 click, Cmd/Ctrl-click and Shift-click select, and no row has its own "…". Double-click, or
 **Edit Template…** (**Show Template** for a retired one) in the selection menu that
 right-click, Shift+F10 or the menu key and the toolbar's "…" (**More Actions for Selected
-Templates**) open, opens the template; **Retire Template…** in that menu asks first (it can
+Templates**; it acts on the chosen project instead while a project row is chosen, HS2-H9ZRQM)
+open, opens the template; **Retire Template…** in that menu asks first (it can
 no longer be applied, its id is never reused, applied work keeps its work) and then calls
 `retire`. Both act on one template, so several selected templates see them disabled. The list is read when the
 category shows and again on the project's `orchestration_changed` event; nothing polls.

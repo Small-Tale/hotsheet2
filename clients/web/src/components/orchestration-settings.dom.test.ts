@@ -68,3 +68,43 @@ describe('HS2-Y2H7BP project settings messages', () => {
     }
   });
 });
+
+describe('HS2-H9ZRQM toolbar Add Project… and "…"', () => {
+  it('has no in-page Add Project button; its menu waits for the toolbar pill', () => {
+    const host = document.createElement('main');
+    host.innerHTML = render({ choices: [] });
+    document.body.append(host);
+    const add = host.querySelector<HTMLElement>('[data-orchestration-add-project]');
+    expect(add?.dataset.trigger).toBe('context');
+    expect([...host.querySelectorAll('button')].some((button) => button.textContent.includes('Add Project'))).toBe(
+      false,
+    );
+    expect(add?.textContent).toContain('No other projects are open');
+    expect(add?.textContent).toContain('Open Another Project…');
+  });
+
+  it('lists another server’s open projects in the add menu', () => {
+    const markup = render({
+      hostedChoices: [{ checkoutId: 'c1', name: 'Remote Web', added: false }],
+      hostedServer: 'Build Host',
+    });
+    expect(markup).toContain('Open on Build Host');
+    expect(markup).toContain('Remote Web');
+    expect(markup).not.toContain('Open Another Project…');
+  });
+
+  it('opens the chosen project’s own actions as the selection menu, only while the menu is open', () => {
+    expect(render({ selectedTarget: 'demo-docs' })).not.toContain('data-orchestration-selection-menu');
+    expect(render({ selectionMenu: { x: 4, y: 8 } })).not.toContain('data-orchestration-selection-menu');
+    const host = document.createElement('main');
+    host.innerHTML = render({ selectedTarget: 'demo-api-build', selectionMenu: { x: 4, y: 8 } });
+    document.body.append(host);
+    const menu = host.querySelector<HTMLElement>('[data-orchestration-selection-menu]');
+    expect(menu?.dataset.orchestrationSelectionMenu).toBe('demo-api-build');
+    expect(menu?.dataset.contextMenu).toBe('settings-selection');
+    // The same entries as the row's own menu in the tree.
+    const rowMenu = host.querySelector('[data-orchestration-project="demo-api-build"] [role="menu"]');
+    expect(menu?.querySelector('[role="menu"]')?.textContent).toBe(rowMenu?.textContent);
+    expect(menu?.textContent).toContain('Make Build Host · API the Home Site');
+  });
+});

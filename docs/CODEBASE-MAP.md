@@ -731,6 +731,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/components/notification-settings-interactions.ts # wireNotificationSettings: the delegated handlers the app and the catalog demo share (HS2-DPBJJA)
     src/notification-settings-model.ts # Pure schema-to-form mapping, form-to-request parsing, rule summaries, notifier icons (HS2-DPBJJA)
     src/components/orchestration-template-settings-menu.tsx # Orchestration › Templates selection menu: Edit Template… / Show Template and Retire Template… for one template; `ORCHESTRATION_TEMPLATES_SETTINGS_PAGE` (HS2-0HST1D)
+    src/orchestration-settings-selection.ts # Settings › Orchestration's shared toolbar "…": the chosen project or else the selected templates, and the Add Project… pill's disabled reason (HS2-H9ZRQM)
     src/components/ticket-sources-settings-menu.tsx # Ticket sources selection menu: Edit… and Remove from This Project… for one source; `TICKET_SOURCES_SETTINGS_PAGE` (HS2-PWVG2Q)
     src/components/permission-rules-menu.tsx # Remembered answers selection menu (bulk verbs) and the preview/dialog selection page ids (HS2-KEMJYW)
     src/components/ticket-sources-settings.tsx # Project Settings → Ticket sources (only this project's own sources: default choice, edit, remove-from-this-project) and App Settings → Accounts (machine-wide sign-ins with their sources/projects, Sign out when unused), HS2-3SCH1K/HS2-SM9PM8

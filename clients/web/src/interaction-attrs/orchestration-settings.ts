@@ -6,6 +6,8 @@ export const ORCHESTRATION_SETTINGS_ACTIONS = {
   openAnotherProject: action('open-another-orchestration-project'),
   /** HS2-92FJXM: one of the serving machine's open checkouts, for a project open from another server. */
   addHostedProject: action('add-hosted-orchestration-project'),
+  /** HS2-H9ZRQM: the workspace toolbar's Add Project… pill, which opens the add menu below itself. */
+  showAddProjectMenu: action('show-orchestration-add-project-menu'),
   openProjectDetail: action('open-orchestration-project'),
   /** HS2-M1T6KN: a project group's disclosure arrow in the Projects tree, and Right and Left on its row. */
   toggleProjectGroup: action('toggle-orchestration-project-group'),

@@ -38,6 +38,7 @@ function setup({
   const activated: string[] = [];
   const shown: string[] = [];
   const toasts: string[] = [];
+  const chosen: string[] = [];
   const settings = createOrchestrationSettings({
     api: () => api,
     openProjects: () => open,
@@ -60,12 +61,14 @@ function setup({
     hasTerminal: (_project, terminal) => terminal === 'synthetic-terminal-1',
     knownTools: () => ['claude', 'codex'],
     showInspector: vi.fn(),
+    projectChosen: (id) => chosen.push(id),
     defer: (run) => deferred.push(run),
     notify: (message) => toasts.push(message),
     viewStorage: storage,
   });
   return {
     settings,
+    chosen,
     api,
     toasts,
     asked,
@@ -196,6 +199,16 @@ describe('Settings → Orchestration (HS2-W27N1D)', () => {
     t.setBusy(true);
     t.setBusy(false);
     t.flush();
+  });
+
+  it('HS2-H9ZRQM: tells each choice of a project row, so the Templates selection clears', async () => {
+    const t = setup();
+    await t.settings.loadSettings(DEMO_OWNER);
+    t.settings.openDetail(DEMO_OWNER, DEMO_TARGETS.web);
+    t.settings.closeDetail(DEMO_OWNER);
+    t.settings.openDetail(DEMO_OWNER, DEMO_TARGETS.api);
+    expect(t.chosen).toEqual([DEMO_OWNER, DEMO_OWNER]);
+    expect(t.settings.selected.value[DEMO_OWNER]).toBe(DEMO_TARGETS.api);
   });
 
   it('removes a project only after confirmation and closes its detail', async () => {

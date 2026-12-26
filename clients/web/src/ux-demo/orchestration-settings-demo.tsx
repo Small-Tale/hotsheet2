@@ -24,7 +24,7 @@ import {
   type EditorPart,
   newTemplateDraft,
 } from '../orchestration-template-editor';
-import { EMPTY_SETTINGS_SELECTION, type SettingsSelection } from '../settings-selection';
+import { EMPTY_SETTINGS_SELECTION, pruneSettingsSelection, type SettingsSelection } from '../settings-selection';
 import { SETTINGS_SELECTION_MENU_SURFACE } from '../settings-selection-state';
 import type { DemoModule } from './demo-module';
 import {
@@ -40,7 +40,12 @@ import {
   demoToolLabel,
 } from './orchestration-settings-fixtures';
 
-const demo = createDemoOrchestrationSettings();
+// HS2-H9ZRQM: choosing a project clears the Templates selection, as Settings › Orchestration does.
+const demo = createDemoOrchestrationSettings({
+  projectChosen: () => {
+    templateSelection.value = EMPTY_SETTINGS_SELECTION;
+  },
+});
 const templateDemo = createDemoTemplateEditing();
 
 const DEMO_PROJECTS = [
@@ -177,9 +182,12 @@ export function orchestrationSettingsWorkspaceFixture(): OrchestrationSettingsPr
   };
 }
 
-/** The Interactive example's Templates selection and open menu (HS2-0HST1D), over the production wiring. */
+/**
+ * The Interactive example's Templates selection (HS2-0HST1D) and the open selection menu, which shows the
+ * templates' or the chosen project's actions (HS2-H9ZRQM), over the production wiring.
+ */
 const templateSelection = signal<SettingsSelection>(EMPTY_SETTINGS_SELECTION),
-  templateMenu = signal<TriggeredMenuState | undefined>(undefined);
+  selectionMenu = signal<TriggeredMenuState | undefined>(undefined);
 const demoTemplateIds = () =>
   templateSettingsRows(templateDemo.editing.lists.value[DEMO_OWNER]?.templates ?? []).map((row) => row.templateId);
 
@@ -192,8 +200,9 @@ export function OrchestrationSettingsDemo() {
     <>
       <CatalogExample label="Interactive" viewport={{ width: 'full' }}>
         <List gap="m">
-          {/* The workspace toolbar's New Template… pill (HS2-0HST1D), above the page whose editor it opens. */}
-          <TicketViewAction action={{ kind: 'new-orchestration-template' }} />
+          {/* The workspace toolbar's Add Project… (HS2-H9ZRQM) and New Template… (HS2-0HST1D) pills, above
+              the page whose add menu and editor they open. */}
+          <TicketViewAction action={{ kind: 'orchestration-settings' }} />
           {/* HS2-E9VVQF: API's Add a Site offers Mobile, a clone of the same ticket store. */}
           <OrchestrationSettings
             rows={rows}
@@ -209,6 +218,7 @@ export function OrchestrationSettingsDemo() {
             showAllSites={Boolean(state?.showAllSites)}
             openTabs={DEMO_OPEN_PROJECTS.map((project) => project.id)}
             selectedTarget={demo.settings.selected.value[DEMO_OWNER]}
+            selectionMenu={selectionMenu.value}
             selectedNode={demo.settings.selectedNodes.value[DEMO_OWNER]}
             ownerId={DEMO_OWNER}
             collapsedGroups={demo.settings.collapsedGroups.value}
@@ -221,7 +231,7 @@ export function OrchestrationSettingsDemo() {
               loading: templateDemo.editing.lists.value[DEMO_OWNER]?.loading ?? true,
               busy: templateDemo.editing.lists.value[DEMO_OWNER]?.busy,
               selectedIds: templateSelection.value.ids,
-              menu: templateMenu.value,
+              menu: selectionMenu.value,
             }}
           />
         </List>
@@ -326,7 +336,7 @@ export const demoModule: DemoModule = {
         void resetProjectActionsDemo();
         void templateDemo.reset();
         templateSelection.value = EMPTY_SETTINGS_SELECTION;
-        templateMenu.value = undefined;
+        selectionMenu.value = undefined;
       },
     },
   },
@@ -342,16 +352,22 @@ export const demoModule: DemoModule = {
       firstProject: () => DEMO_TARGETS.api,
     });
     const scope = createScope();
-    // HS2-0HST1D: the production selection wiring over the Interactive example's templates.
+    // HS2-0HST1D: the production selection wiring over the Interactive example's templates. HS2-H9ZRQM: a
+    // chosen project is the selection until a template is selected, which closes the project.
     scope.add(
       wireSettingsSelection(root, {
         items: demoTemplateIds,
-        selection: () => templateSelection.value,
+        selection: () => {
+          const chosen = demo.settings.selected.value[DEMO_OWNER];
+          return chosen ? { ids: [chosen] } : templateSelection.value;
+        },
         select: (_page, next) => {
-          templateSelection.value = next;
+          const templates = pruneSettingsSelection(next, demoTemplateIds());
+          if (templates.ids.length > 0) demo.settings.closeDetail(DEMO_OWNER);
+          templateSelection.value = templates;
         },
         openMenu: (_page, at) => {
-          templateMenu.value = at;
+          selectionMenu.value = at;
           revealContextPopupMenu(SETTINGS_SELECTION_MENU_SURFACE, at, root);
         },
         currentPage: () => ORCHESTRATION_TEMPLATES_SETTINGS_PAGE,
@@ -364,10 +380,10 @@ export const demoModule: DemoModule = {
       wireContextMenuDismissal(root, [
         {
           surface: SETTINGS_SELECTION_MENU_SURFACE,
-          isOpen: () => Boolean(templateMenu.value),
-          stateToken: () => templateMenu.value,
+          isOpen: () => Boolean(selectionMenu.value),
+          stateToken: () => selectionMenu.value,
           close: () => {
-            templateMenu.value = undefined;
+            selectionMenu.value = undefined;
           },
           hide: true,
         },

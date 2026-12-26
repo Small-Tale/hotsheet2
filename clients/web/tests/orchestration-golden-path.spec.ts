@@ -200,7 +200,7 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
     await empty.getByRole('button', { name: 'Choose Projects…' }).click();
     const settings = page.locator('[data-component="orchestration-settings"]');
     await expect(settings.getByText('No projects yet.')).toBeVisible();
-    await settings.getByRole('button', { name: 'Add Project' }).click();
+    await page.locator('[data-action="show-orchestration-add-project-menu"]').click();
     const menu = page.getByRole('menu');
     await menu
       .getByRole('menuitemcheckbox', { name: /Web/ })
