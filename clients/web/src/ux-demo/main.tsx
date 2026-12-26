@@ -112,9 +112,24 @@ const triggeredDemoMenuState = (surface: string | undefined) =>
     .filter(([id]) => id === surface)
     .map(([, state]) => state())
     .find((state) => typeof state === 'object' && state !== null && 'trigger' in state && Boolean(state.trigger));
+const demoMenuRequest = (surface: string | undefined) =>
+  triggeredDemoMenus
+    .filter(([id]) => id === surface)
+    .map(([, state]) => state())
+    .find((state) => typeof state === 'object' && state !== null);
+// A signal-owned menu opens once per request, as production's opener does (HS2-S1EE53). Escape or a
+// selection hides it before the deferred state clear unmounts it; reopening it for an unrelated render
+// in that gap would coalesce the popover's queued closing `toggle` into open->open, so the close never
+// reaches the dismissal helper and the menu stays open (HS2-SP5Q1W). Static specimens stay open.
+const openedDemoMenuRequests = new WeakMap<ContextPopupMenuElement, unknown>();
 const openStagedContextMenus = () => {
-  for (const menu of root.querySelectorAll<ContextPopupMenuElement>('[data-context-menu]'))
-    if (!isPopupMenuOpen(menu)) openContextPopupMenu(menu, triggeredDemoMenuState(menu.dataset.contextMenu));
+  for (const menu of root.querySelectorAll<ContextPopupMenuElement>('[data-context-menu]')) {
+    if (isPopupMenuOpen(menu)) continue;
+    const request = demoMenuRequest(menu.dataset.contextMenu);
+    if (request !== undefined && openedDemoMenuRequests.get(menu) === request) continue;
+    openContextPopupMenu(menu, triggeredDemoMenuState(menu.dataset.contextMenu));
+    if (request !== undefined && isPopupMenuOpen(menu)) openedDemoMenuRequests.set(menu, request);
+  }
 };
 new MutationObserver(openStagedContextMenus).observe(root, { childList: true, subtree: true });
 // Magnified terminals are manual popovers in the top layer, as in the app (HS2-Z9PQSC).

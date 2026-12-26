@@ -12196,6 +12196,48 @@ test('opens row, thumbnail, and gallery attachment menus through production open
   }
 });
 
+test('keeps an Escape-dismissed attachment menu closed when a render lands before its toggle (HS2-SP5Q1W)', async ({
+  page,
+}) => {
+  for (const viewport of [
+    { width: 1280, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/ux-demo?component=ticket-attachments');
+    const menu = page.locator('[data-context-menu="attachment"]'),
+      item = page.getByRole('region', { name: 'Editable', exact: true }).locator('[data-attachment-id="demo-video"]');
+    await item.getByRole('button', { name: 'More Actions for choppy.mov' }).click();
+    await expect(menu.getByRole('menu').first()).toBeVisible();
+    // Hosted macOS runners landed an unrelated catalog render between Kerf's synchronous hide and the
+    // popover's queued `toggle`; the demo reopened the hidden menu and the close coalesced away. Model
+    // that render as a child mutation right after the hide.
+    await page.evaluate(() => {
+      const toggles: string[] = [];
+      (window as unknown as { sp5q1wToggles: string[] }).sp5q1wToggles = toggles;
+      const hide = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidePopover')!.value as (
+        this: HTMLElement,
+      ) => void;
+      HTMLElement.prototype.hidePopover = function (this: HTMLElement) {
+        hide.call(this);
+        this.parentElement?.append(document.createComment('render'));
+      };
+      document.addEventListener(
+        'toggle',
+        (event) => {
+          if (event instanceof ToggleEvent) toggles.push(`${event.oldState}->${event.newState}`);
+        },
+        { capture: true },
+      );
+    });
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { sp5q1wToggles: string[] }).sp5q1wToggles)).toContain(
+      'open->closed',
+    );
+  }
+});
+
 test('answers the shared ConfirmationDialog demo through production wiring, one queued request at a time (HS2-6S1346)', async ({
   page,
 }) => {
