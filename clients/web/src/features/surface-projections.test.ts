@@ -274,6 +274,9 @@ describe('settings surface projection (HS2-BSSWGV)', () => {
       ],
       error: 'bad token',
       setupOpen: false,
+      // HS2-PWVG2Q: nothing is selected and no selection menu is open.
+      selectedIds: [],
+      menu: undefined,
     });
   });
 });

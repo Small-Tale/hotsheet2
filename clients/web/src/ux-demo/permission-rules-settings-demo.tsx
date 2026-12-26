@@ -9,9 +9,13 @@ import {
   PERMISSION_RULES_DEMO_ORCHESTRATOR,
   permissionRulesDemoDialog,
   permissionRulesDemoEditor,
+  permissionRulesDemoMenu,
   permissionRulesDemoPreview,
   permissionRulesDemoRules,
 } from './setup-settings-demo';
+
+const demoMenu = (surface: 'preview' | 'dialog') =>
+  permissionRulesDemoMenu.value?.surface === surface ? permissionRulesDemoMenu.value : undefined;
 
 /** Remembered permission answers: Kerf ListHeader with empty, listed, and revoke-error states. */
 export function PermissionRulesSettingsDemo() {
@@ -33,8 +37,9 @@ export function PermissionRulesSettingsDemo() {
             rules={permissionRulesDemoRules.value}
             owner={{ id: remote, name: 'Studio · Demo Code Project', root: remote }}
             editor={permissionRulesDemoEditor.value}
-            preview={permissionRulesDemoPreview.value}
-            dialog={permissionRulesDemoDialog.value}
+            // HS2-KEMJYW: each surface shows the selection menu while it is open there.
+            preview={{ ...permissionRulesDemoPreview.value, menu: demoMenu('preview') }}
+            dialog={permissionRulesDemoDialog.value && { ...permissionRulesDemoDialog.value, menu: demoMenu('dialog') }}
           />
         </div>
       </CatalogExample>
@@ -101,6 +106,8 @@ export const demoModule: DemoModule = {
       Demo: PermissionRulesSettingsDemo,
       reset: () => {
         permissionRulesDemoDialog.value = undefined;
+        permissionRulesDemoPreview.value = undefined;
+        permissionRulesDemoMenu.value = undefined;
       },
     },
   },

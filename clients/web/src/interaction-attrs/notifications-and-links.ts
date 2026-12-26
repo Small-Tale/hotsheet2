@@ -20,7 +20,6 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   resumeNotifications: action('resume-notifications'),
   resolvePermission: action('resolve-permission'),
   cancelRememberedPermission: action('cancel-remembered-permission'),
-  copyPermissionRuleAction: action('copy-permission-rule-action'),
   copySelectedPermissionRuleActions: action('copy-selected-permission-rule-actions'),
   revokePermissionRule: action('revoke-permission-rule'),
   changePermissionRuleDecision: action('change-permission-rule-decision'),
@@ -34,7 +33,6 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   loadMorePermissionRules: action('load-more-permission-rules'),
   filterPermissionRuleLifetime: action('filter-permission-rule-lifetime'),
   filterPermissionRuleDecision: action('filter-permission-rule-decision'),
-  selectPermissionRuleRow: action('select-permission-rule-row'),
   togglePermissionRuleAction: action('toggle-permission-rule-action'),
   openPermissionRuleEditor: action('open-permission-rule-editor'),
   closePermissionRuleEditor: action('close-permission-rule-editor'),
@@ -134,6 +132,8 @@ export const NOTIFICATIONS_AND_LINKS_TARGETS = {
   permissionRuleEditor: attr('data-dialog-component', 'permission-rule-editor'),
   permissionRuleEditorPattern: attr('name', 'permission-rule-editor-pattern'),
   permissionRulesSearch: attr('name', 'permission-rule-search'),
+  /** HS2-KEMJYW: a remembered answer's selectable row, which a double-click opens in the match editor. */
+  permissionRuleRow: attr('data-permission-rule-row', 'true'),
   notificationChannelDialog: attr('data-dialog-component', 'notification-channel-dialog'),
   notificationRuleDialog: attr('data-dialog-component', 'notification-rule-dialog'),
   /** HS2-KQ8NEP: App Settings → Devices → Download Renewal…. */

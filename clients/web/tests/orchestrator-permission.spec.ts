@@ -218,11 +218,8 @@ test('keeps orchestrator answers listed and revocable while the vault is locked 
       await page.screenshot({ path: `target/visual-captures/hs2-4k43dk-locked-${width}.png` });
     }
     const row = preview.locator('[data-permission-rule]').first();
-    await row.locator('[data-action="select-permission-rule-row"]').click();
-    await page
-      .locator('[data-permission-selection-surface="preview"][data-permission-bulk-menu]')
-      .getByRole('button', { name: 'Selected Answer Actions' })
-      .click();
+    // HS2-KEMJYW: the row's right-click opens the shared selection menu.
+    await row.locator('[data-permission-rule-row="true"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete Selected' }).click();
     await page.getByRole('button', { name: 'Confirm Delete' }).click();
     await expect(preview).toHaveCount(0);

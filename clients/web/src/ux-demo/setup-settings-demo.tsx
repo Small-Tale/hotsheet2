@@ -1,10 +1,15 @@
 import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
-import { openPopupMenuAt } from '@kerfjs/ui/popup-menu';
 import { attr, delegate, delegateCapture, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import { wireKeyboardSettings } from '../components/keyboard-settings-interactions';
+import {
+  PERMISSION_RULES_SETTINGS_PAGE,
+  type PermissionRulesSurface,
+  permissionRulesSurfaceOf,
+} from '../components/permission-rules-menu';
 import {
   PERMISSION_RULE_BATCH_SIZE,
   type PermissionRuleEditorState,
@@ -12,17 +17,19 @@ import {
   permissionRulesList,
 } from '../components/permission-rules-settings';
 import { type SettingsCategory } from '../components/settings-navigation';
+import { wireSettingsSelection } from '../components/settings-selection-interactions';
 import { TicketSourceSetupDialog } from '../components/ticket-source-setup-dialog';
 import { trashDraftIsDirty, type TrashRetentionDraft, type TrashRetentionFeedback } from '../components/trash-settings';
 import { wireTrashSettings } from '../components/trash-settings-interactions';
+import { revealContextPopupMenu, type TriggeredMenuState } from '../context-menu-position';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
 } from '../interaction-attrs/notifications-and-links';
-import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { type PermissionAutomationAction, type PermissionRule, permissionRuleKey } from '../permission-notifications';
 import { createPermissionRuleEditorFocus } from '../permission-rule-editor-focus';
+import { SETTINGS_SELECTION_MENU_SURFACE } from '../settings-selection-state';
 import { parseThemePreference } from '../theme-preference';
 import { type DemoDevice, DeviceSetting } from './components/device-setting';
 import type { DemoModule, FormControl } from './demo-module';
@@ -298,10 +305,24 @@ export const permissionRulesDemoPreview = signal<
     }
   | undefined
 >(undefined);
+/** The remembered answers example's open selection menu and the surface it opened on (HS2-KEMJYW). */
+export const permissionRulesDemoMenu = signal<(TriggeredMenuState & { surface: PermissionRulesSurface }) | undefined>(
+  undefined,
+);
 const demoSelectionIsPreview = (target: Element) =>
   target.closest<HTMLElement>('[data-permission-selection-surface]')?.dataset.permissionSelectionSurface === 'preview';
+/** The rows a remembered answers surface lists in the demo, in display order. */
+function demoAnswerItems(surface: PermissionRulesSurface): readonly string[] {
+  const rules = permissionRulesDemoRules.value,
+    dialog = permissionRulesDemoDialog.value;
+  if (surface === 'preview')
+    return permissionRulesList(rules, '', PERMISSION_RULE_BATCH_SIZE).rows.slice(0, 3).map(permissionRuleKey);
+  return dialog
+    ? permissionRulesList(rules, dialog.query, dialog.visibleCount, dialog).rows.map(permissionRuleKey)
+    : [];
+}
 function updateDemoSelection(
-  target: Element,
+  target: Element | PermissionRulesSurface,
   update: (state: {
     selected: readonly string[];
     expandedActions?: readonly string[];
@@ -314,7 +335,7 @@ function updateDemoSelection(
     confirmingDelete?: boolean;
   },
 ) {
-  if (demoSelectionIsPreview(target)) {
+  if (typeof target === 'string' ? target === 'preview' : demoSelectionIsPreview(target)) {
     permissionRulesDemoPreview.value = update(permissionRulesDemoPreview.value ?? { selected: [] });
     return;
   }
@@ -483,9 +504,11 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
           lifetime: 'permanent',
           decision: 'allow',
           selected: permissionRulesDemoPreview.value?.selected ?? [],
+          selectionAnchor: permissionRulesDemoPreview.value?.selectionAnchor,
           expandedActions: permissionRulesDemoPreview.value?.expandedActions,
         };
         permissionRulesDemoPreview.value = undefined;
+        permissionRulesDemoMenu.value = undefined;
       },
     ),
   );
@@ -614,7 +637,7 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
     delegate(
       root,
       'dblclick',
-      `[data-demo-permission-rules] ${NOTIFICATIONS_AND_LINKS_ACTIONS.selectPermissionRuleRow.selector}`,
+      `[data-demo-permission-rules] ${NOTIFICATIONS_AND_LINKS_TARGETS.permissionRuleRow.selector}`,
       (_event, target) => {
         const key = (target as HTMLElement).getAttribute('data-rule-key');
         const rule = permissionRulesDemoRules.value.find((item) => permissionRuleKey(item) === key);
@@ -626,65 +649,6 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
           expression: rule.pattern?.expression ?? rule.exact_action,
           busy: false,
         };
-      },
-    ),
-  );
-  demoListeners.add(
-    delegate(root, 'contextmenu', '[data-demo-permission-rules] [data-permission-rule]', (event, target) => {
-      if (target.getAttribute('data-rule-disabled') === 'true') return;
-      const key = target.getAttribute('data-permission-rule');
-      if (!key) return;
-      event.preventDefault();
-      if (target.getAttribute('data-rule-selected') !== 'true')
-        updateDemoSelection(target, (state) => ({ ...state, selected: [key], selectionAnchor: key }));
-      const { clientX, clientY } = event as MouseEvent;
-      queueMicrotask(() => {
-        const row = [...root.querySelectorAll<HTMLElement>('[data-demo-permission-rules] [data-permission-rule]')].find(
-          (item) =>
-            item.getAttribute('data-permission-rule') === key &&
-            demoSelectionIsPreview(item) === demoSelectionIsPreview(target),
-        );
-        const menu = row?.querySelector<HTMLElement>('[data-permission-rule-menu]');
-        if (menu) openPopupMenuAt(menu, clientX, clientY);
-      });
-    }),
-  );
-  // HS2-XT3BA1: the same shared keyboard menu helper as production's permission rules.
-  demoListeners.add(
-    wireKeyboardContextMenu(
-      root,
-      `[data-demo-permission-rules] ${NOTIFICATIONS_AND_LINKS_ACTIONS.selectPermissionRuleRow.selector}`,
-      (target) => {
-        const row = target.closest<HTMLElement>('[data-permission-rule]');
-        const key = row?.getAttribute('data-permission-rule');
-        if (!row || !key) return false;
-        if (row.getAttribute('data-rule-selected') !== 'true')
-          updateDemoSelection(row, (state) => ({ ...state, selected: [key], selectionAnchor: key }));
-        const rect = target.getBoundingClientRect();
-        queueMicrotask(() => {
-          const current = [
-            ...root.querySelectorAll<HTMLElement>('[data-demo-permission-rules] [data-permission-rule]'),
-          ].find(
-            (item) =>
-              item.getAttribute('data-permission-rule') === key &&
-              demoSelectionIsPreview(item) === demoSelectionIsPreview(row),
-          );
-          const menu = current?.querySelector<HTMLElement>('[data-permission-rule-menu]');
-          if (menu) openPopupMenuAt(menu, rect.left + 20, rect.top + 20);
-        });
-        return true;
-      },
-    ),
-  );
-  demoListeners.add(
-    delegate(
-      root,
-      'click',
-      `[data-demo-permission-rules] ${NOTIFICATIONS_AND_LINKS_ACTIONS.copyPermissionRuleAction.selector}`,
-      (_event, target) => {
-        const key = (target as HTMLElement).getAttribute('data-rule-key');
-        const action = permissionRulesDemoRules.value.find((item) => permissionRuleKey(item) === key)?.exact_action;
-        if (action) void navigator.clipboard.writeText(action);
       },
     ),
   );
@@ -815,47 +779,51 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
       },
     ),
   );
+  // HS2-KEMJYW: the production selection wiring over the demo's two surfaces and its own menu signal.
   demoListeners.add(
-    delegate(
-      root,
-      'click',
-      `[data-demo-permission-rules] ${NOTIFICATIONS_AND_LINKS_ACTIONS.selectPermissionRuleRow.selector}`,
-      (event, target) => {
-        const preview = demoSelectionIsPreview(target),
-          state = preview ? (permissionRulesDemoPreview.value ?? { selected: [] }) : permissionRulesDemoDialog.value,
-          key = (target as HTMLElement).getAttribute('data-rule-key');
-        if (!state || !key) return;
-        const dialog = permissionRulesDemoDialog.value,
-          rows = (
-            preview
-              ? permissionRulesList(permissionRulesDemoRules.value, '', PERMISSION_RULE_BATCH_SIZE).rows.slice(0, 3)
-              : permissionRulesList(
-                  permissionRulesDemoRules.value,
-                  dialog?.query ?? '',
-                  dialog?.visibleCount ?? PERMISSION_RULE_BATCH_SIZE,
-                  dialog,
-                ).rows
-          ).map(permissionRuleKey),
-          index = rows.indexOf(key);
-        if (index < 0) return;
-        const pointer = event as MouseEvent,
-          toggle = pointer.metaKey || pointer.ctrlKey,
-          range = pointer.shiftKey,
-          selected = new Set(toggle || range ? (state.selected ?? []) : []);
-        if (range && state.selectionAnchor && rows.includes(state.selectionAnchor)) {
-          const anchorIndex = rows.indexOf(state.selectionAnchor);
-          for (const rowKey of rows.slice(Math.min(anchorIndex, index), Math.max(anchorIndex, index) + 1))
-            selected.add(rowKey);
-        } else if (toggle && selected.has(key)) selected.delete(key);
-        else selected.add(key);
-        updateDemoSelection(target, () => ({
-          ...state,
-          selected: [...selected],
-          selectionAnchor: range && rows.includes(state.selectionAnchor ?? '') ? state.selectionAnchor : key,
-          confirmingDelete: false,
-        }));
+    wireSettingsSelection(root, {
+      items: (page) => {
+        const surface = permissionRulesSurfaceOf(page);
+        return surface ? demoAnswerItems(surface) : [];
       },
-    ),
+      selection: (page) => {
+        const surface = permissionRulesSurfaceOf(page),
+          state = surface === 'preview' ? permissionRulesDemoPreview.value : permissionRulesDemoDialog.value;
+        return surface && state
+          ? { ids: state.selected ?? [], ...(state.selectionAnchor ? { anchor: state.selectionAnchor } : {}) }
+          : { ids: [] };
+      },
+      select: (page, next) => {
+        const surface = permissionRulesSurfaceOf(page);
+        if (surface)
+          updateDemoSelection(surface, (state) => ({
+            ...state,
+            selected: next.ids,
+            selectionAnchor: next.anchor,
+            confirmingDelete: false,
+          }));
+      },
+      openMenu: (page, at) => {
+        const surface = permissionRulesSurfaceOf(page);
+        if (!surface) return;
+        permissionRulesDemoMenu.value = { ...at, surface };
+        revealContextPopupMenu(SETTINGS_SELECTION_MENU_SURFACE, at, root);
+      },
+      currentPage: () => PERMISSION_RULES_SETTINGS_PAGE,
+    }),
+  );
+  demoListeners.add(
+    wireContextMenuDismissal(root, [
+      {
+        surface: SETTINGS_SELECTION_MENU_SURFACE,
+        isOpen: () => Boolean(permissionRulesDemoMenu.value),
+        stateToken: () => permissionRulesDemoMenu.value,
+        close: () => {
+          permissionRulesDemoMenu.value = undefined;
+        },
+        hide: true,
+      },
+    ]),
   );
   demoListeners.add(
     delegate(root, 'keydown', '[data-demo-permission-rules] .permission-rules-settings__all', (event) => {
@@ -990,8 +958,16 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
       '[data-demo-permission-rules] [data-dialog-component="permission-rules-dialog"]',
       () => {
         permissionRulesDemoDialog.value = undefined;
+        if (permissionRulesDemoMenu.value?.surface === 'dialog') permissionRulesDemoMenu.value = undefined;
       },
     ),
+  );
+  // A chosen verb closes the demo's selection menu even when its own state change re-renders the open
+  // menu first. Registered last, so every verb's handler above runs while the chosen item is in the DOM.
+  demoListeners.add(
+    delegate(root, 'click', '[data-permission-rules-menu] [role="menuitem"]', () => {
+      permissionRulesDemoMenu.value = undefined;
+    }),
   );
   return () => {
     demoListeners.dispose();

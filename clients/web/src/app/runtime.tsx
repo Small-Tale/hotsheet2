@@ -145,6 +145,7 @@ import { OrchestrationTemplateDialog } from '../components/orchestration-templat
 import { OrchestrationTemplateEditor } from '../components/orchestration-template-editor';
 import { OrchestrationToolbar } from '../components/orchestration-toolbar';
 import { OrchestrationTriggerDialog } from '../components/orchestration-trigger-dialog';
+import { permissionRulesPage, permissionRulesSurfaceOf } from '../components/permission-rules-menu';
 import { phaseReportQuery, type PhaseReportRange, type PhaseReportState } from '../components/phase-report';
 import { type ProjectCloseDialogState } from '../components/project-close-dialog';
 import { projectRestoreTabId } from '../components/project-restore-error';
@@ -1879,7 +1880,9 @@ export async function startHotSheetWebClient(
     searchPermissionRules,
     filterPermissionRules,
     loadMorePermissionRules,
-    selectPermissionRuleRow,
+    permissionRuleItems,
+    selectablePermissionRuleKeys,
+    selectPermissionRules,
     togglePermissionRuleAction,
     selectVisiblePermissionRules,
     permissionRuleActionsToCopy,
@@ -2661,6 +2664,23 @@ export async function startHotSheetWebClient(
         ticketSourceIds(current.id),
       ),
     );
+  });
+  // HS2-KEMJYW: remembered answers that leave a surface (deleted here, in another window, or pushed out of
+  // the three recent answers) leave its selection.
+  effect(() => {
+    const current = project();
+    if (!current) return;
+    for (const surface of ['preview', 'dialog'] as const) {
+      const page = permissionRulesPage(surface);
+      setSettingsSelection(
+        current.id,
+        page,
+        pruneSettingsSelection(
+          settingsSelectionOf(current.id, page),
+          selectablePermissionRuleKeys(current.id, surface),
+        ),
+      );
+    }
   });
   // HS2-ZXPBRX: backups that leave the project's list leave the Backup AI Providers selection.
   effect(() => {
@@ -9722,6 +9742,9 @@ export async function startHotSheetWebClient(
       if (current && page === AI_BACKUP_SETTINGS_PAGE) return backupProviderIds();
       // HS2-PWVG2Q: the project's ticket sources, in display order.
       if (current && page === TICKET_SOURCES_SETTINGS_PAGE) return ticketSourceIds(current.id);
+      // HS2-KEMJYW: the recent remembered answers, or the all-answers dialog's rows.
+      const answers = permissionRulesSurfaceOf(page);
+      if (current && answers) return permissionRuleItems(current.id, answers);
       // HS2-8VAEM7: the project's commands, in display order.
       if (current && page === COMMAND_SETTINGS_PAGE)
         return commandSettingsDefinitions(current.id).map((command) => command.id);
@@ -9733,7 +9756,11 @@ export async function startHotSheetWebClient(
     },
     select: (page, next) => {
       const current = project();
-      if (current) setSettingsSelection(current.id, page, next);
+      if (!current) return;
+      // HS2-KEMJYW: remembered answers refuse a change while a bulk change runs.
+      const answers = permissionRulesSurfaceOf(page);
+      if (answers) selectPermissionRules(current.id, answers, next);
+      else setSettingsSelection(current.id, page, next);
     },
     openMenu: (page, at) => {
       const current = project();
@@ -10670,7 +10697,6 @@ export async function startHotSheetWebClient(
     searchPermissionRules,
     filterPermissionRules,
     loadMorePermissionRules,
-    selectPermissionRuleRow,
     togglePermissionRuleAction,
     selectVisiblePermissionRules,
     permissionRuleActionsToCopy,

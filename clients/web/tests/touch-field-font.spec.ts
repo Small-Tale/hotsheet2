@@ -184,12 +184,15 @@ test.describe('touch phone audit (HS2-JDXSND)', () => {
     const example = page
       .getByRole('region', { name: 'Command Titles, Flowing Badges, and a Dedicated Reviewed-Match Dialog' })
       .locator('[data-demo-permission-rules]');
-    await example
+    // HS2-KEMJYW: touch has no right-click; the all-answers dialog's own "…" opens the selection menu.
+    await example.getByRole('button', { name: 'Show all 6 answers' }).tap();
+    const answers = page.getByRole('dialog', { name: 'Remembered answers', exact: true });
+    await answers
       .locator('[data-permission-rule-scope="always"]')
       .first()
-      .locator('[data-action="select-permission-rule-row"]')
+      .locator('[data-permission-rule-row="true"]')
       .tap();
-    await example.getByRole('button', { name: 'Selected Answer Actions' }).tap();
+    await answers.getByRole('button', { name: 'More Actions for Selected Answers' }).tap();
     await page.getByRole('menuitem', { name: 'Edit Match', exact: true }).tap();
     const editor = page.getByRole('dialog', { name: 'Edit Remembered Answer', exact: true });
     await editor.getByRole('button', { name: 'Placeholders', exact: true }).tap();

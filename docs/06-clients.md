@@ -4888,8 +4888,8 @@ decision, lifetime, and exact match label so each rule is independently reviewab
 duplicate result-count line is absent (HS2-CA5MSD).
 Preview and dialog answers use the same compact ListItem layout with the decision shield in
 its leading icon slot. Each row shows its exact action, tool, AI-session reach, decision,
-lifetime, and match type. Copy, Edit Match, and Delete live in the row context menu; double-click
-opens the editor. Checkout-owned rows name the code project and path in preview, full dialog,
+lifetime, and match type. Rows have no menu of their own; the selection menu below offers Copy,
+Edit Match, and Delete, and double-click opens the editor. Checkout-owned rows name the code project and path in preview, full dialog,
 and editor. Legacy source-scoped rows identify the original ticket source instead of implying
 project-wide approval; the confirmation card likewise distinguishes code-project, legacy, and
 unknown owners (HS2-7T5GPN).
@@ -4901,20 +4901,27 @@ of the exact action, editable match type, example, warning, and rule reach befor
 Selecting an action span and inserting a placeholder is supported; constrained regex is
 also available with server validation. The optional Bash name selector and
 short fingerprint label have been removed (HS2-CA5MSD). The
-preview and dialog rows are selection controls: plain click selects one,
-Command/Ctrl-click toggles a row, Shift-click extends from the last visible anchor, and
-Command/Ctrl-A while focused in a list adds its visible rows. Search and filter changes keep
+preview and dialog rows are the shared selectable settings rows (HS2-JK2XD0, HS2-KEMJYW): plain
+click selects one, Command/Ctrl-click toggles a row, Shift-click selects the range from the last
+clicked row, and Command/Ctrl-A while focused in a list adds its visible rows. Kerf paints a
+selected row. A row busy with a change is disabled and cannot be selected. Search and filter changes keep
 selected keys but reset the range anchor; Load more extends the rows eligible for select-all.
 Show all opens the dialog at any nonzero answer count and carries preview selection into it.
-Each surface has one bordered toolbar ellipsis menu for the selected rows, with Copy,
-Edit Match for one selected row, Allow, Disallow, Delete, and project-wide duration changes.
+Each surface has one selection menu for the selected rows, with Copy Selected Actions,
+Edit Match for one selected row, Allow Selected, Deny Selected, Delete Selected, and
+project-wide duration changes. Right-click, Shift+F10 or the context-menu key on a row opens it
+on either surface; for the preview the workspace toolbar's "…" (More Actions for Selected
+Answers) opens it too, and the modal all-answers dialog has the same "…" in its own header with
+its selected count and Clear. The preview has no in-page count, Clear or "…" (HS2-KEMJYW).
 Copy joins selected exact actions in newest-first order; Delete confirms the whole selection.
 Right-clicking an unselected row selects it first, while right-clicking an already selected row
-keeps the multi-selection. Chat-only answers have no duration change. Inline overflow, trash,
+keeps the multi-selection. An answer deleted here or elsewhere, or pushed out of the three
+recent answers, leaves the selection. Chat-only answers have no duration change. Inline overflow, trash,
 and duration buttons are absent (HS2-1Q8EF7, HS2-ZVP9CB, HS2-X4ES6Z, HS2-QFWSEF,
 HS2-PMZG5Y).
-Denied answers have a distinct background in both views; selection and keyboard focus remain
-visible over that background (HS2-7Q3K4P). Its search field has
+Denied answers have a distinct background in both views, set through the row's public resting
+and hover tokens; Kerf's selected paint and focus ring replace it on a selected or focused row
+(HS2-7Q3K4P, HS2-KEMJYW). Its search field has
 an accessible name and a Filter placeholder without a separate visible label
 (HS2-4HTTMK); search covers only
 the visible tool, exact action, project, reach, and lifetime. Search resets the visible window to 100 answers;

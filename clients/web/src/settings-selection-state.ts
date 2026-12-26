@@ -60,6 +60,8 @@ export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>
   commands: 'Commands',
   ai: 'Backup Providers',
   sources: 'Sources',
+  // HS2-KEMJYW: the Permissions page's recent remembered answers.
+  permissions: 'Answers',
 };
 
 /** The toolbar's view of the shown settings page's selection, or undefined for a page without one. */

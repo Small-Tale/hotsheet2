@@ -10,6 +10,7 @@ import {
   setRememberedPermissionPreview,
   updatePermissionCountdownText,
 } from '../components/permission-request-card';
+import { permissionRulesPage, type PermissionRulesSurface } from '../components/permission-rules-menu';
 import {
   PERMISSION_RULE_BATCH_SIZE,
   type PermissionRuleEditorState,
@@ -45,6 +46,8 @@ import {
   VisiblePermissionTimer,
 } from '../permission-notifications';
 import type { LegacyPermissionPreview } from '../server-response-parsers';
+import { EMPTY_SETTINGS_SELECTION, type SettingsSelection } from '../settings-selection';
+import { setSettingsSelection, settingsSelectionOf } from '../settings-selection-state';
 
 /** How one remembered-answer load settled; `skipped` means the list was already fresh (HS2-9YVX6Q). */
 export type PermissionRulesLoad = { status: 'loaded' | 'skipped' | 'locked' } | { status: 'failed'; reason: string };
@@ -127,9 +130,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
           visibleCount: number;
           lifetime: PermissionRuleFilters['lifetime'];
           decision: PermissionRuleFilters['decision'];
-          selected?: readonly string[];
           expandedActions?: readonly string[];
-          selectionAnchor?: string;
           busy?: boolean;
           confirmingDelete?: boolean;
         }
@@ -138,9 +139,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     permissionRulesPreview = signal<
       | {
           projectId: string;
-          selected: readonly string[];
           expandedActions?: readonly string[];
-          selectionAnchor?: string;
           busy?: boolean;
           confirmingDelete?: boolean;
         }
@@ -540,9 +539,20 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     );
   }
 
+  // HS2-KEMJYW: each surface's selected answers live in the shared settings selection, under the
+  // Permissions page (the recent answers) or the all-answers dialog's own page.
+  const answerSelection = (projectId: string, surface: PermissionRulesSurface) =>
+    settingsSelectionOf(projectId, permissionRulesPage(surface));
+  const setAnswerSelection = (projectId: string, surface: PermissionRulesSurface, next: SettingsSelection) => {
+    setSettingsSelection(projectId, permissionRulesPage(surface), next);
+  };
+
   function permissionRulesDialogFor(projectId: string, visible: boolean) {
     const current = permissionRulesDialog.value;
-    if (current && (!visible || current.projectId !== projectId)) permissionRulesDialog.value = undefined;
+    if (current && (!visible || current.projectId !== projectId)) {
+      permissionRulesDialog.value = undefined;
+      setAnswerSelection(current.projectId, 'dialog', EMPTY_SETTINGS_SELECTION);
+    }
     return visible && current?.projectId === projectId ? current : undefined;
   }
 
@@ -560,37 +570,48 @@ export function createPermissionsController(dependencies: PermissionsDependencie
       visibleCount: PERMISSION_RULE_BATCH_SIZE,
       lifetime: 'permanent',
       decision: 'allow',
-      selected: preview?.selected ?? [],
       ...(preview?.expandedActions ? { expandedActions: preview.expandedActions } : {}),
     };
+    // The dialog opens with the recent answers' selection, which moves there.
+    setAnswerSelection(projectId, 'dialog', answerSelection(projectId, 'preview'));
+    setAnswerSelection(projectId, 'preview', EMPTY_SETTINGS_SELECTION);
     permissionRulesPreview.value = undefined;
   }
 
   function closePermissionRules() {
+    const current = permissionRulesDialog.value;
     permissionRulesDialog.value = undefined;
+    if (current) setAnswerSelection(current.projectId, 'dialog', EMPTY_SETTINGS_SELECTION);
+  }
+
+  /** A filter change keeps the selected answers but restarts a Shift range. */
+  function restartAnswerRange(projectId: string) {
+    setAnswerSelection(projectId, 'dialog', { ids: answerSelection(projectId, 'dialog').ids });
   }
 
   function searchPermissionRules(projectId: string, query: string) {
-    if (permissionRulesDialog.value?.projectId === projectId)
+    if (permissionRulesDialog.value?.projectId === projectId) {
       permissionRulesDialog.value = {
         ...permissionRulesDialog.value,
         query,
         visibleCount: PERMISSION_RULE_BATCH_SIZE,
-        selectionAnchor: undefined,
         confirmingDelete: false,
       };
+      restartAnswerRange(projectId);
+    }
   }
 
   function filterPermissionRules(projectId: string, filters: Partial<PermissionRuleFilters>) {
     const current = permissionRulesDialog.value;
-    if (current?.projectId === projectId && !current.busy)
+    if (current?.projectId === projectId && !current.busy) {
       permissionRulesDialog.value = {
         ...current,
         ...filters,
         visibleCount: PERMISSION_RULE_BATCH_SIZE,
-        selectionAnchor: undefined,
         confirmingDelete: false,
       };
+      restartAnswerRange(projectId);
+    }
   }
 
   function loadMorePermissionRules(projectId: string) {
@@ -619,95 +640,63 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     if (expandedActions.has(key)) expandedActions.delete(key);
     else expandedActions.add(key);
     if (surface === 'preview')
-      permissionRulesPreview.value = { projectId, selected: [], ...state, expandedActions: [...expandedActions] };
+      permissionRulesPreview.value = { projectId, ...state, expandedActions: [...expandedActions] };
     else if (permissionRulesDialog.value?.projectId === projectId)
       permissionRulesDialog.value = { ...permissionRulesDialog.value, expandedActions: [...expandedActions] };
   }
 
-  function selectPermissionRuleRow(
-    projectId: string,
-    key: string,
-    modifiers: { toggle: boolean; range: boolean },
-    surface: 'preview' | 'dialog' = 'dialog',
-  ) {
-    const state = surface === 'preview' ? permissionRulesPreview.value : permissionRulesDialog.value;
-    if (state?.projectId !== projectId && surface === 'dialog') return;
-    if (state?.busy) return;
-    const rules = permissionRulesByProject.value[projectId] ?? [],
-      rows = (
-        surface === 'preview'
-          ? permissionRulesList(rules, '', PERMISSION_RULE_BATCH_SIZE).rows.slice(0, 3)
-          : permissionRulesList(
-              rules,
-              permissionRulesDialog.value?.query ?? '',
-              permissionRulesDialog.value?.visibleCount ?? PERMISSION_RULE_BATCH_SIZE,
-              permissionRulesDialog.value,
-            ).rows
-      ).map(permissionRuleKey),
-      index = rows.indexOf(key);
-    if (index < 0) return;
-    const selected = new Set(modifiers.toggle || modifiers.range ? (state?.selected ?? []) : []);
-    if (modifiers.range && state?.selectionAnchor && rows.includes(state.selectionAnchor)) {
-      const anchorIndex = rows.indexOf(state.selectionAnchor);
-      for (const rowKey of rows.slice(Math.min(anchorIndex, index), Math.max(anchorIndex, index) + 1))
-        selected.add(rowKey);
-    } else if (modifiers.toggle && selected.has(key)) selected.delete(key);
-    else selected.add(key);
-    permissionRulesMessage.value = '';
-    const selectionAnchor =
-      modifiers.range && rows.includes(state?.selectionAnchor ?? '') ? state?.selectionAnchor : key;
+  /** The answers a surface lists, in display order: the selectable ids of its rows (HS2-KEMJYW). */
+  function permissionRuleItems(projectId: string, surface: PermissionRulesSurface): readonly string[] {
+    const rules = permissionRulesByProject.value[projectId] ?? [];
     if (surface === 'preview')
-      permissionRulesPreview.value = {
-        ...state,
-        projectId,
-        selected: [...selected],
-        selectionAnchor,
-        confirmingDelete: false,
-      };
-    else
-      permissionRulesDialog.value = {
-        ...permissionRulesDialog.value!,
-        selected: [...selected],
-        selectionAnchor,
-        confirmingDelete: false,
-      };
-  }
-
-  function selectVisiblePermissionRules(projectId: string, surface: 'preview' | 'dialog' = 'dialog') {
-    if (surface === 'preview') {
-      const current =
-        permissionRulesPreview.value?.projectId === projectId
-          ? permissionRulesPreview.value
-          : { projectId, selected: [] as readonly string[], busy: false };
-      if (current.busy) return;
-      const selected = new Set(current.selected);
-      for (const rule of permissionRulesList(
-        permissionRulesByProject.value[projectId] ?? [],
-        '',
-        PERMISSION_RULE_BATCH_SIZE,
-      ).rows.slice(0, 3))
-        selected.add(permissionRuleKey(rule));
-      permissionRulesPreview.value = { ...current, selected: [...selected], confirmingDelete: false };
-      return;
-    }
+      return permissionRulesList(rules, '', PERMISSION_RULE_BATCH_SIZE).rows.slice(0, 3).map(permissionRuleKey);
     const dialog = permissionRulesDialog.value;
-    if (dialog?.projectId !== projectId || dialog.busy) return;
-    const rows = permissionRulesList(
-      permissionRulesByProject.value[projectId] ?? [],
-      dialog.query,
-      dialog.visibleCount,
-      dialog,
-    ).rows;
-    const selected = new Set(dialog.selected ?? []);
-    for (const rule of rows) selected.add(permissionRuleKey(rule));
-    permissionRulesMessage.value = '';
-    permissionRulesDialog.value = { ...dialog, selected: [...selected], confirmingDelete: false };
+    if (dialog?.projectId !== projectId) return [];
+    return permissionRulesList(rules, dialog.query, dialog.visibleCount, dialog).rows.map(permissionRuleKey);
   }
 
-  function permissionRuleActionsToCopy(projectId: string, surface: 'preview' | 'dialog', key?: string) {
-    const state = surface === 'preview' ? permissionRulesPreview.value : permissionRulesDialog.value;
-    if (state?.projectId !== projectId && !key) return '';
-    const selected = new Set(key ? [key] : (state?.selected ?? []));
+  /**
+   * The answers a surface's selection may keep after a refresh (HS2-KEMJYW): the recent answers keep only
+   * the three they list, while the dialog keeps answers across searches, filters, and batches.
+   */
+  function selectablePermissionRuleKeys(projectId: string, surface: PermissionRulesSurface): readonly string[] {
+    if (surface === 'preview') return permissionRuleItems(projectId, 'preview');
+    return permissionRulesList(
+      permissionRulesByProject.value[projectId] ?? [],
+      '',
+      PERMISSION_RULE_BATCH_SIZE,
+    ).matches.map(permissionRuleKey);
+  }
+
+  /**
+   * Apply a selection gesture from the shared settings selection wiring (HS2-KEMJYW). A surface busy
+   * with a bulk change keeps its selection, and a new selection withdraws a pending delete confirmation.
+   */
+  function selectPermissionRules(projectId: string, surface: PermissionRulesSurface, next: SettingsSelection) {
+    const preview = permissionRulesPreview.value,
+      dialog = permissionRulesDialog.value,
+      state = surface === 'preview' ? preview : dialog;
+    if (surface === 'dialog' && state?.projectId !== projectId) return;
+    if (state?.projectId === projectId && state.busy) return;
+    if (next === answerSelection(projectId, surface)) return;
+    permissionRulesMessage.value = '';
+    if (state?.projectId === projectId && state.confirmingDelete) {
+      if (surface === 'preview' && preview) permissionRulesPreview.value = { ...preview, confirmingDelete: false };
+      else if (dialog) permissionRulesDialog.value = { ...dialog, confirmingDelete: false };
+    }
+    setAnswerSelection(projectId, surface, next);
+  }
+
+  /** Cmd/Ctrl+A in a surface's list: add every row it lists to the selection. */
+  function selectVisiblePermissionRules(projectId: string, surface: PermissionRulesSurface = 'dialog') {
+    const items = permissionRuleItems(projectId, surface),
+      current = answerSelection(projectId, surface),
+      ids = [...current.ids, ...items.filter((key) => !current.ids.includes(key))];
+    selectPermissionRules(projectId, surface, { ...current, ids });
+  }
+
+  function permissionRuleActionsToCopy(projectId: string, surface: PermissionRulesSurface, key?: string) {
+    const selected = new Set(key ? [key] : answerSelection(projectId, surface).ids);
     return permissionRulesList(permissionRulesByProject.value[projectId] ?? [], '', PERMISSION_RULE_BATCH_SIZE)
       .matches.filter((rule) => selected.has(permissionRuleKey(rule)))
       .map((rule) => rule.exact_action)
@@ -715,42 +704,26 @@ export function createPermissionsController(dependencies: PermissionsDependencie
       .join('\n');
   }
 
-  function clearPermissionRuleSelection(projectId: string, surface: 'preview' | 'dialog' = 'dialog') {
-    if (surface === 'preview') {
-      const current = permissionRulesPreview.value;
-      if (current?.projectId === projectId && !current.busy) {
-        permissionRulesMessage.value = '';
-        permissionRulesPreview.value = {
-          ...current,
-          selected: [],
-          selectionAnchor: undefined,
-          confirmingDelete: false,
-        };
-      }
-      return;
-    }
-    const dialog = permissionRulesDialog.value;
-    if (dialog?.projectId === projectId && !dialog.busy) {
-      permissionRulesMessage.value = '';
-      permissionRulesDialog.value = { ...dialog, selected: [], selectionAnchor: undefined, confirmingDelete: false };
-    }
+  function clearPermissionRuleSelection(projectId: string, surface: PermissionRulesSurface = 'dialog') {
+    selectPermissionRules(projectId, surface, EMPTY_SETTINGS_SELECTION);
   }
 
   function requestDeleteSelectedPermissionRules(
     projectId: string,
     confirmingDelete: boolean,
-    surface: 'preview' | 'dialog' = 'dialog',
+    surface: PermissionRulesSurface = 'dialog',
   ) {
+    const selectedCount = answerSelection(projectId, surface).ids.length;
     if (surface === 'preview') {
-      const current = permissionRulesPreview.value;
-      if (current?.projectId === projectId && !current.busy && current.selected.length > 0) {
+      const current = permissionRulesPreview.value ?? { projectId };
+      if (current.projectId === projectId && !current.busy && selectedCount > 0) {
         permissionRulesMessage.value = '';
         permissionRulesPreview.value = { ...current, confirmingDelete };
       }
       return;
     }
     const dialog = permissionRulesDialog.value;
-    if (dialog?.projectId === projectId && !dialog.busy && (dialog.selected?.length ?? 0) > 0) {
+    if (dialog?.projectId === projectId && !dialog.busy && selectedCount > 0) {
       permissionRulesMessage.value = '';
       permissionRulesDialog.value = { ...dialog, confirmingDelete };
     }
@@ -759,16 +732,17 @@ export function createPermissionsController(dependencies: PermissionsDependencie
   async function applySelectedPermissionRules(
     projectId: string,
     operation: 'delete' | 'allow' | 'deny' | 'session' | 'always',
-    surface: 'preview' | 'dialog' = 'dialog',
+    surface: PermissionRulesSurface = 'dialog',
   ) {
     const dialog = permissionRulesDialog.value,
-      preview = permissionRulesPreview.value,
+      preview = permissionRulesPreview.value ?? (surface === 'preview' ? { projectId } : undefined),
       selection = surface === 'preview' ? preview : dialog,
+      selectedKeys = answerSelection(projectId, surface).ids,
       project = projects.value.find((value) => value.id === projectId);
-    if (!project || selection?.projectId !== projectId || selection.busy || !selection.selected?.length) return;
+    if (!project || selection?.projectId !== projectId || selection.busy || !selectedKeys.length) return;
     if (operation === 'delete' && !selection.confirmingDelete) return;
     const rules = permissionRulesByProject.value[projectId] ?? [],
-      selected = new Set(selection.selected),
+      selected = new Set(selectedKeys),
       scopeChange = operation === 'session' || operation === 'always',
       targets = rules.filter(
         (rule) =>
@@ -781,8 +755,9 @@ export function createPermissionsController(dependencies: PermissionsDependencie
         showToast?.('No selected answers need that duration change.');
       return;
     }
-    if (surface === 'preview') permissionRulesPreview.value = { ...preview!, busy: true, confirmingDelete: false };
-    else permissionRulesDialog.value = { ...dialog!, busy: true, confirmingDelete: false };
+    if (surface === 'preview' && preview)
+      permissionRulesPreview.value = { ...preview, busy: true, confirmingDelete: false };
+    else if (dialog) permissionRulesDialog.value = { ...dialog, busy: true, confirmingDelete: false };
     startPermissionRuleAction(projectId);
     const succeeded = new Set<string>(),
       failed = new Set<string>();
@@ -820,15 +795,13 @@ export function createPermissionsController(dependencies: PermissionsDependencie
       if (surface === 'preview') {
         const current = permissionRulesPreview.value;
         if (current?.projectId !== projectId) return false;
-        permissionRulesPreview.value = { ...current, busy: false, selected, selectionAnchor: undefined };
+        permissionRulesPreview.value = { ...current, busy: false };
       } else {
         const current = permissionRulesDialog.value;
         if (current?.projectId !== projectId) return false;
         permissionRulesDialog.value = {
           ...current,
           busy: false,
-          selected,
-          selectionAnchor: undefined,
           visibleCount: permissionRulesList(
             permissionRulesByProject.value[projectId] ?? [],
             current.query,
@@ -837,6 +810,8 @@ export function createPermissionsController(dependencies: PermissionsDependencie
           ).visibleCount,
         };
       }
+      // The answers that failed stay selected for a retry.
+      setAnswerSelection(projectId, surface, { ids: selected });
       return true;
     }
     if (finishSelection() && selectedProjectId.value === projectId)
@@ -1211,7 +1186,9 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     searchPermissionRules,
     filterPermissionRules,
     loadMorePermissionRules,
-    selectPermissionRuleRow,
+    permissionRuleItems,
+    selectablePermissionRuleKeys,
+    selectPermissionRules,
     togglePermissionRuleAction,
     selectVisiblePermissionRules,
     permissionRuleActionsToCopy,

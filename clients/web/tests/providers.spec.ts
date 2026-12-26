@@ -23085,8 +23085,9 @@ test('answers identical permission requests for this chat and revokes the rememb
   await expect(row).not.toContainText('Details hidden');
   // WebKit has no clipboard-write permission; its menu click is the write gesture (HS2-JT66F9).
   await grantClipboardAccess(page);
-  await row.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Copy Exact Action' }).click();
+  // HS2-KEMJYW: the row's right-click opens the shared selection menu for that one answer.
+  await row.locator('[data-permission-rule-row="true"]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Copy Selected Actions' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secretAction);
   await remembered.screenshot({ path: 'target/visual-captures/hs2-jnhayb-remembered-rules-1280.png' });
   await page.setViewportSize({ width: 2048, height: 1128 });
@@ -23184,8 +23185,7 @@ test('answers identical permission requests for this chat and revokes the rememb
   await expectPhoneSettingsClear();
   await page.screenshot({ path: 'target/visual-captures/hs2-jnhayb-remembered-rules-390.png' });
   await page.screenshot({ path: 'target/visual-captures/hs2-4mf2m1-remembered-rules-390.png' });
-  await row.locator('[data-action="select-permission-rule-row"]').click();
-  await remembered.getByRole('button', { name: 'Selected Answer Actions' }).first().click();
+  await row.locator('[data-permission-rule-row="true"]').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete Selected' }).click();
   await remembered.getByRole('button', { name: 'Confirm Delete' }).click();
   await expect(remembered).toContainText('No Remembered Answers');
@@ -23264,14 +23264,14 @@ for (const width of [1280, 390]) {
     const preview = page.locator('[data-component="permission-rules-settings"]');
     await expect.poll(async () => (await preview.boundingBox())?.x ?? -1).toBeGreaterThanOrEqual(8);
     const row = preview.locator('[data-permission-rule]');
-    await expect(row.locator('[data-action="select-permission-rule-row"]')).toHaveAccessibleName(/; allowed$/);
+    await expect(row.locator('[data-permission-rule-row="true"]')).toHaveAccessibleName(/; allowed$/);
     await expect(row.locator('[data-lucide="shield-check"]')).toBeVisible();
     await expect(row.getByText('Allowed', { exact: true })).toHaveCount(0);
     await expect(row.locator('[data-rule-tool-badge]')).toHaveText('Bash');
     await expect(row.locator('[data-rule-lifetime-badge]')).toHaveText('Persistent');
     await expect(row.locator('[data-permission-rule-badges]')).toHaveCSS('flex-wrap', 'wrap');
     await expect(row).not.toContainText('Exact match');
-    await expect(row.locator('.kui-list-item__description')).toHaveCount(0);
+    await expect(row.getByText('Denied', { exact: true })).toHaveCount(0);
     await preview.screenshot({
       path: `target/visual-captures/hs2-y8fyvy-preview-collapsed-${width}.png`,
       animations: 'disabled',
@@ -23288,8 +23288,8 @@ for (const width of [1280, 390]) {
       'true',
     );
     expect(await title.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(collapsedHeight);
-    await expect(row).not.toHaveAttribute('data-rule-selected', 'true');
-    await row.locator('[data-action="select-permission-rule-row"]').click();
+    await expect(row.locator('[data-permission-rule-row="true"]')).toHaveAttribute('aria-pressed', 'false');
+    await row.locator('[data-permission-rule-row="true"]').click();
     await expect(title).not.toHaveAttribute('data-max-lines', '2');
     await preview.screenshot({
       path: `target/visual-captures/hs2-y8fyvy-preview-expanded-${width}.png`,
@@ -23297,13 +23297,11 @@ for (const width of [1280, 390]) {
     });
     await row.getByRole('button', { name: 'Collapse action', exact: true }).click();
     await expect(title).toHaveAttribute('data-max-lines', '2');
-    await expect(row).toHaveAttribute('data-rule-selected', 'true');
+    await expect(row.locator('[data-permission-rule-row="true"]')).toHaveAttribute('aria-pressed', 'true');
     await preview.getByRole('button', { name: 'Show all 1 answer', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Remembered answers', exact: true });
-    await expect(dialog.locator('[data-action="select-permission-rule-row"]')).toHaveAccessibleName(/; allowed$/);
-    await expect(
-      dialog.locator('[data-action="select-permission-rule-row"] [data-lucide="shield-check"]'),
-    ).toBeVisible();
+    await expect(dialog.locator('[data-permission-rule-row="true"]')).toHaveAccessibleName(/; allowed$/);
+    await expect(dialog.locator('[data-permission-rule-row="true"] [data-lucide="shield-check"]')).toBeVisible();
     await expect(dialog.getByText('Allowed', { exact: true })).toHaveCount(0);
     await expect(dialog.locator('[data-permission-rule]')).not.toContainText('Exact match');
     await expect(dialog.locator('[data-rule-tool-badge]')).toHaveText('Bash');
@@ -23326,7 +23324,7 @@ for (const width of [1280, 390]) {
     await dialog.getByRole('button', { name: 'Collapse action', exact: true }).click();
     await expect(dialogTitle).toHaveAttribute('data-max-lines', '2');
     if (width === 1280) await page.setViewportSize({ width: 1401, height: 1630 });
-    await dialog.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+    await dialog.locator('[data-permission-rule-row="true"]').first().dblclick();
     const editor = page.getByRole('dialog', { name: 'Edit Remembered Answer', exact: true });
     await expect(editor.getByRole('textbox', { name: 'Exact Action', exact: true })).toHaveValue(action);
     await editor.screenshot({
@@ -23491,8 +23489,8 @@ test('reapproves a legacy Bash answer after reviewing the exact command again (H
   await page.getByRole('button', { name: 'Permissions' }).click();
   const remembered = page.locator('[data-component="permission-rules-settings"]');
   await expect(remembered).toContainText('Action unavailable');
-  await remembered.locator('[data-permission-rule] [data-action="select-permission-rule-row"]').first().click();
-  await remembered.getByRole('button', { name: 'Selected Answer Actions' }).first().click();
+  await remembered.locator('[data-permission-rule] [data-permission-rule-row="true"]').first().click();
+  await page.getByRole('button', { name: 'More Actions for Selected Answers' }).click();
   await page.getByRole('menuitem', { name: 'Delete Selected' }).click();
   await remembered.getByRole('button', { name: 'Confirm Delete' }).click();
   await expect(remembered).toContainText('No Remembered Answers');
@@ -23584,7 +23582,7 @@ for (const width of [1280, 390]) {
     await page.getByRole('button', { name: 'Permissions', exact: true }).click();
     await setLeftRail(page, false, 'Settings Sidebar');
     const preview = page.locator('[data-component="permission-rules-settings"]');
-    const edit = preview.locator('[data-action="select-permission-rule-row"]').first();
+    const edit = preview.locator('[data-permission-rule-row="true"]').first();
     const editor = page.getByRole('dialog', { name: 'Edit Remembered Answer', exact: true });
     await edit.dblclick();
     await expect(editor.getByRole('textbox', { name: 'Exact Action', exact: true })).toHaveValue(action);
@@ -23635,7 +23633,7 @@ for (const width of [1280, 390]) {
     await expect(preview).toContainText('^npm test --token=[A-Za-z]{1,64}$');
     await preview.getByRole('button', { name: 'Show all 1 answer', exact: true }).click();
     const list = page.getByRole('dialog', { name: 'Remembered answers', exact: true });
-    await list.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+    await list.locator('[data-permission-rule-row="true"]').first().dblclick();
     await expect(editor.getByLabel('Pattern for Bash')).toHaveValue('^npm test --token=[A-Za-z]{1,64}$');
     await editor.screenshot({
       path: `target/visual-captures/hs2-400wzz-full-list-${width}.png`,
@@ -23649,7 +23647,7 @@ for (const width of [1280, 390]) {
     expect(edits[2]?.pattern).toBe('exact');
     expect(rule.decision).toBe('allow');
     expect(rule.scope).toBe('always');
-    await list.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+    await list.locator('[data-permission-rule-row="true"]').first().dblclick();
     await editor.getByRole('button', { name: 'Placeholders', exact: true }).click();
     await editor.getByLabel('Pattern for Bash').fill('npm test --token={{token}}');
     await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
@@ -23710,7 +23708,7 @@ for (const width of [1280, 390]) {
     const editor = page.getByRole('dialog', { name: 'Edit Remembered Answer', exact: true });
     await expect(preview).toContainText(action);
     await expect(retry).toHaveCount(0);
-    await preview.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+    await preview.locator('[data-permission-rule-row="true"]').first().dblclick();
     await editor.getByRole('button', { name: 'Regex', exact: true }).click();
     await editor.getByLabel('Pattern for Bash').fill('^npm test --token=[a-z]+$');
     await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
@@ -23836,7 +23834,7 @@ test('reports a lock found by the refresh after a saved reviewed match (HS2-9YVX
   await page.getByLabel('Settings View').click();
   await page.getByRole('button', { name: 'Permissions', exact: true }).click();
   const preview = page.locator('[data-component="permission-rules-settings"]');
-  await preview.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+  await preview.locator('[data-permission-rule-row="true"]').first().dblclick();
   const editor = page.getByRole('dialog', { name: 'Edit Remembered Answer', exact: true });
   await editor.getByRole('button', { name: 'Exact Action', exact: true }).click();
   await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
@@ -23905,10 +23903,7 @@ async function bulkPermissionRulesFixture(page: import('@playwright/test').Page)
   const settings = page.locator('[data-component="permission-rules-settings"]');
   const list = page.getByRole('list', { name: 'Recent Remembered Answers' });
   const row = (action: string) =>
-    list
-      .locator('[data-permission-rule]')
-      .filter({ hasText: action })
-      .locator('[data-action="select-permission-rule-row"]');
+    list.locator('[data-permission-rule]').filter({ hasText: action }).locator('[data-permission-rule-row="true"]');
   const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
   await expect(list).toContainText('npm run lint');
   return {
@@ -23917,14 +23912,12 @@ async function bulkPermissionRulesFixture(page: import('@playwright/test').Page)
     list,
     status: settings.getByRole('status'),
     retry: settings.getByRole('button', { name: 'Retry', exact: true }),
-    /** Select `actions` in the preview, then apply one Selected Answer Actions item. */
+    /** Select `actions` in the preview, then apply one item of the selection menu a selected row opens. */
     bulk: async (actions: string[], item: 'Allow Selected' | 'Deny Selected') => {
       await row(defined(actions[0])).click();
       for (const action of actions.slice(1)) await row(action).click({ modifiers: [modifier] });
-      await page
-        .locator('[data-permission-selection-surface="preview"][data-permission-bulk-menu]')
-        .getByRole('button', { name: 'Selected Answer Actions' })
-        .click();
+      // HS2-KEMJYW: a right-click on a selected row keeps the group.
+      await row(defined(actions.at(-1))).click({ button: 'right' });
       await page.getByRole('menuitem', { name: item }).click();
     },
   };
@@ -23945,10 +23938,12 @@ for (const width of [1280, 390]) {
     await expect(retry).toBeVisible();
     // The last good list stays, with the saved change, and the failed row stays selected.
     await expect(list.locator('[data-permission-rule-decision="deny"]')).toHaveCount(1);
-    await expect(list.locator('[data-permission-rule]').filter({ hasText: 'npm run lint' })).toHaveAttribute(
-      'data-rule-selected',
-      'true',
-    );
+    await expect(
+      list
+        .locator('[data-permission-rule]')
+        .filter({ hasText: 'npm run lint' })
+        .locator('[data-permission-rule-row="true"]'),
+    ).toHaveAttribute('aria-pressed', 'true');
     await settings.screenshot({ path: `target/visual-captures/hs2-hbaemm-refresh-failed-${width}.png` });
     // No automatic refetch replaced the result: one GET for the view, one refresh after the edit.
     await expect(status).toHaveText(`${summary} The list could not be refreshed. rule store busy 500`);
@@ -24110,7 +24105,7 @@ test('validates and applies the dedicated match editor through a real permission
     await page.getByLabel('Settings View').click();
     await page.getByRole('button', { name: 'Permissions', exact: true }).click();
     const preview = page.locator('[data-component="permission-rules-settings"]');
-    await preview.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+    await preview.locator('[data-permission-rule-row="true"]').first().dblclick();
     const editor = page.getByRole('dialog', { name: 'Edit Remembered Answer', exact: true });
     await editor.getByRole('button', { name: 'Regex', exact: true }).click();
     await editor.getByLabel('Pattern for Bash').fill('.*');
@@ -24134,7 +24129,7 @@ test('validates and applies the dedicated match editor through a real permission
       action: "curl -H 'Bearer second word' https://site.test",
     });
     expect(repeat).toEqual({ decision: 'allow' });
-    await preview.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+    await preview.locator('[data-permission-rule-row="true"]').first().dblclick();
     await editor.getByRole('button', { name: 'Exact Action', exact: true }).click();
     await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
     await expect(editor).toHaveCount(0);
@@ -24228,7 +24223,7 @@ test('reviews a placeholder grant and edits its saved match in Settings (HS2-JCS
   await page.getByRole('button', { name: 'Permissions' }).click();
   const remembered = page.locator('[data-component="permission-rules-settings"]');
   await expect(remembered).toContainText("curl -H 'Bearer {{token}}' https://site.test");
-  await remembered.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+  await remembered.locator('[data-permission-rule-row="true"]').first().dblclick();
   const editor = page.getByRole('dialog', { name: 'Edit Remembered Answer', exact: true });
   await editor.screenshot({ path: 'target/visual-captures/hs2-400wzz-existing-flow-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -24237,7 +24232,7 @@ test('reviews a placeholder grant and edits its saved match in Settings (HS2-JCS
   await page.getByRole('button', { name: 'Permissions' }).click();
   await page.getByRole('button', { name: 'Hide Settings Sidebar' }).click();
   await waitForSettledMotion(page);
-  await remembered.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+  await remembered.locator('[data-permission-rule-row="true"]').first().dblclick();
   await editor.screenshot({ path: 'target/visual-captures/hs2-400wzz-existing-flow-phone.png' });
   await editor.getByRole('button', { name: 'Regex', exact: true }).click();
   await editor.getByLabel('Pattern for Bash').fill("^curl -H 'Bearer [A-Za-z]{1,64}' https://site\\.test$");
@@ -24451,11 +24446,11 @@ test('previews three recent permission answers and searches the scrollable full 
   await expect(recent.locator('[data-component="list-item"]')).toHaveCount(3);
   await expect(recent.locator('[data-component="list-item"] .kui-list-item__icon')).toHaveCount(3);
   const deniedBackground = await recent
-    .locator('[data-permission-rule-decision="deny"]')
+    .locator('[data-permission-rule-decision="deny"] [data-permission-rule-row="true"]')
     .first()
     .evaluate((row) => getComputedStyle(row).backgroundColor);
   const allowedBackground = await recent
-    .locator('[data-permission-rule-decision="allow"]')
+    .locator('[data-permission-rule-decision="allow"] [data-permission-rule-row="true"]')
     .first()
     .evaluate((row) => getComputedStyle(row).backgroundColor);
   expect(deniedBackground).not.toBe(allowedBackground);
@@ -24494,19 +24489,13 @@ test('previews three recent permission answers and searches the scrollable full 
   await search.clear();
   await expect(all.locator('[data-component="list-item"]')).toHaveCount(6);
   await expect(all.locator('[data-component="list-item"] .kui-list-item__icon')).toHaveCount(6);
-  await all.locator('[data-action="select-permission-rule-row"]').first().click();
-  await expect(all.locator('[data-action="select-permission-rule-row"]').first()).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await all.locator('[data-permission-rule-row="true"]').first().click();
+  await expect(all.locator('[data-permission-rule-row="true"]').first()).toHaveAttribute('aria-pressed', 'true');
   await all
-    .locator('[data-action="select-permission-rule-row"]')
+    .locator('[data-permission-rule-row="true"]')
     .first()
     .click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
-  await expect(all.locator('[data-action="select-permission-rule-row"]').first()).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
+  await expect(all.locator('[data-permission-rule-row="true"]').first()).toHaveAttribute('aria-pressed', 'false');
   await expect(all.locator('[data-permission-rule-decision="deny"]')).toHaveCount(0);
   await expect(dialog).not.toContainText('OtherProjectTool');
   await expect(dialog.getByRole('button', { name: /Load .* more answers/ })).toHaveCount(0);
@@ -24525,9 +24514,9 @@ test('previews three recent permission answers and searches the scrollable full 
   await all
     .locator('[data-permission-rule]')
     .filter({ hasText: 'command-00000001' })
-    .locator('[data-action="select-permission-rule-row"]')
+    .locator('[data-permission-rule-row="true"]')
     .click();
-  await dialog.getByRole('button', { name: 'Selected Answer Actions' }).click();
+  await dialog.getByRole('button', { name: 'More Actions for Selected Answers' }).click();
   await page.getByRole('menuitem', { name: 'Delete Selected' }).click();
   await dialog.getByRole('button', { name: 'Confirm Delete' }).click();
   await expect(all.locator('[data-permission-rule]')).toHaveCount(5);
@@ -24721,9 +24710,7 @@ test('selects remembered-answer rows with modifiers and Command-A (HS2-ZVP9CB)',
   await page.getByRole('button', { name: 'Permissions' }).click();
   await page.getByRole('button', { name: 'Show all 6 answers' }).click();
   const dialog = page.locator('[data-dialog-component="permission-rules-dialog"]'),
-    rows = dialog
-      .getByRole('list', { name: 'All Remembered Answers' })
-      .locator('[data-action="select-permission-rule-row"]'),
+    rows = dialog.getByRole('list', { name: 'All Remembered Answers' }).locator('[data-permission-rule-row="true"]'),
     scroll = dialog.getByLabel('Scrollable Remembered Answers');
   await expect(rows).toHaveCount(6);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
@@ -24732,14 +24719,15 @@ test('selects remembered-answer rows with modifiers and Command-A (HS2-ZVP9CB)',
   await expect(dialog).toContainText('1 selected');
   await rows.nth(2).click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
   await expect(dialog).toContainText('2 selected');
+  // HS2-KEMJYW: the shared model's Shift range runs from the anchor (the last toggled row) and replaces.
   await rows.nth(4).click({ modifiers: ['Shift'] });
-  await expect(dialog).toContainText('4 selected');
-  await rows.nth(0).click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
   await expect(dialog).toContainText('3 selected');
+  await rows.nth(0).click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+  await expect(dialog).toContainText('4 selected');
   await scroll.focus();
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
   await expect(dialog).toContainText('6 selected');
-  await expect(dialog.locator('[data-action="select-permission-rule-row"][aria-pressed="true"]')).toHaveCount(6);
+  await expect(dialog.locator('[data-permission-rule-row="true"][aria-pressed="true"]')).toHaveCount(6);
   await dialog.screenshot({ path: 'target/visual-captures/hs2-zvp9cb-selected-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   await dialog.screenshot({ path: 'target/visual-captures/hs2-zvp9cb-selected-phone.png' });
@@ -24747,7 +24735,7 @@ test('selects remembered-answer rows with modifiers and Command-A (HS2-ZVP9CB)',
   await expect(dialog).toContainText('6 selected');
   await expect(dialog.getByRole('button', { name: 'Clear' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Clear' }).click();
-  await expect(dialog.getByRole('button', { name: 'Selected Answer Actions' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'More Actions for Selected Answers' })).toBeDisabled();
 });
 
 test('uses selected-answer toolbar menus for decisions, duration, and deletion (HS2-X4ES6Z, HS2-QFWSEF)', async ({
@@ -24781,20 +24769,19 @@ test('uses selected-answer toolbar menus for decisions, duration, and deletion (
   await page.getByRole('button', { name: 'Permissions' }).click();
   const preview = page.getByRole('list', { name: 'Recent Remembered Answers' }),
     row = preview.locator('[data-permission-rule]').first(),
-    previewMenu = page
-      .locator('[data-permission-selection-surface="preview"][data-permission-bulk-menu]')
-      .getByRole('button', { name: 'Selected Answer Actions' });
-  await expect(row.locator('[data-permission-rule-menu]')).toHaveCount(1);
+    // HS2-KEMJYW: the workspace toolbar's "…" acts on the preview's selection; rows have no menu of their own.
+    previewMenu = page.getByRole('button', { name: 'More Actions for Selected Answers' });
+  await expect(row.locator('[data-permission-rule-menu]')).toHaveCount(0);
   await expect(previewMenu).toBeDisabled();
-  await row.locator('[data-action="select-permission-rule-row"]').click();
+  await row.locator('[data-permission-rule-row="true"]').click();
   await previewMenu.click();
   await page.getByRole('menuitem', { name: 'Deny Selected' }).click();
   await expect(row).toHaveAttribute('data-permission-rule-decision', 'deny');
-  await row.locator('[data-action="select-permission-rule-row"]').click();
+  await row.locator('[data-permission-rule-row="true"]').click();
   await previewMenu.click();
   await page.getByRole('menuitem', { name: 'Remember Until Hot Sheet Restarts' }).click();
   await expect(preview.locator('[data-permission-rule-scope="session"]')).toHaveCount(1);
-  await row.locator('[data-action="select-permission-rule-row"]').click();
+  await row.locator('[data-permission-rule-row="true"]').click();
   await previewMenu.click();
   await page.getByRole('menuitem', { name: 'Set Selected to Persistent' }).click();
   await page.screenshot({ path: 'target/visual-captures/hs2-x4es6z-preview-wide.png' });
@@ -24817,7 +24804,7 @@ test('uses selected-answer toolbar menus for decisions, duration, and deletion (
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole('button', { name: 'Show all 3 answers' }).click();
   const dialog = page.locator('[data-dialog-component="permission-rules-dialog"]'),
-    bulk = dialog.getByRole('button', { name: 'Selected Answer Actions' });
+    bulk = dialog.getByRole('button', { name: 'More Actions for Selected Answers' });
   await expect(bulk).toBeDisabled();
   await dialog.getByLabel('Scrollable Remembered Answers').focus();
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
@@ -24834,7 +24821,7 @@ test('uses selected-answer toolbar menus for decisions, duration, and deletion (
   await expect(dialog).toContainText('Updated 2 of 2 answers');
   await dialog.locator('[data-action="filter-permission-rule-lifetime"][data-segment-value="session"]').click();
   await expect(dialog.locator('[data-permission-rule-scope="session"]')).toHaveCount(2);
-  await dialog.locator('[data-permission-rule] [data-action="select-permission-rule-row"]').first().click();
+  await dialog.locator('[data-permission-rule] [data-permission-rule-row="true"]').first().click();
   await bulk.click();
   await page.getByRole('menuitem', { name: 'Delete Selected' }).click();
   await dialog.getByRole('button', { name: 'Confirm Delete' }).click();
@@ -24872,31 +24859,32 @@ test('applies the one selected-answer menu to multiple preview and dialog rows (
   await page.getByRole('button', { name: 'Permissions' }).click();
   const settings = page.locator('[data-component="permission-rules-settings"]'),
     preview = settings.getByRole('list', { name: 'Recent Remembered Answers' }),
-    previewRows = preview.locator('[data-action="select-permission-rule-row"]'),
-    previewMenu = settings.locator('[data-permission-bulk-menu][data-permission-selection-surface="preview"]');
-  await expect(preview.locator('[data-permission-rule-menu]')).toHaveCount(3);
-  await expect(previewMenu.getByRole('button', { name: 'Selected Answer Actions' })).toBeDisabled();
+    previewRows = preview.locator('[data-permission-rule-row="true"]'),
+    // HS2-KEMJYW: the workspace toolbar's "…" acts on the preview's selection.
+    previewMenu = page.getByRole('button', { name: 'More Actions for Selected Answers' });
+  await expect(preview.locator('[data-permission-rule-menu]')).toHaveCount(0);
+  await expect(previewMenu).toBeDisabled();
   await previewRows.nth(0).click();
   await previewRows.nth(1).click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
-  await expect(settings).toContainText('2 selected');
-  await previewMenu.getByRole('button', { name: 'Selected Answer Actions' }).click();
+  await expect(preview.locator('[data-permission-rule-row="true"][aria-pressed="true"]')).toHaveCount(2);
+  await previewMenu.click();
   await expect(page.getByRole('menuitem', { name: 'Remember Until Hot Sheet Restarts' })).toBeVisible();
   await testInfo.attach('hs2-qfwsef-preview-wide', {
     body: await page.screenshot({ path: testInfo.outputPath('hs2-qfwsef-preview-wide.png'), animations: 'disabled' }),
     contentType: 'image/png',
   });
   await page.getByRole('menuitem', { name: 'Remember Until Hot Sheet Restarts' }).click();
-  await expect(previewMenu.getByRole('button', { name: 'Selected Answer Actions' })).toBeDisabled();
+  await expect(previewMenu).toBeDisabled();
   await expect.poll(() => changed.length).toBe(2);
   await page.setViewportSize({ width: 1416, height: 1816 });
   await settings.getByRole('button', { name: 'Show all 4 answers' }).click();
   const dialog = settings.locator('[data-dialog-component="permission-rules-dialog"]'),
-    dialogRows = dialog.locator('[data-action="select-permission-rule-row"]'),
-    dialogMenu = dialog.locator('[data-permission-bulk-menu][data-permission-selection-surface="dialog"]');
+    dialogRows = dialog.locator('[data-permission-rule-row="true"]'),
+    dialogMenu = dialog.getByRole('button', { name: 'More Actions for Selected Answers' });
   await expect(dialogRows).toHaveCount(2);
   await dialogRows.first().click();
   await dialogRows.last().click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
-  await dialogMenu.getByRole('button', { name: 'Selected Answer Actions' }).click();
+  await dialogMenu.click();
   await testInfo.attach('hs2-qfwsef-dialog-wide', {
     body: await page.screenshot({ path: testInfo.outputPath('hs2-qfwsef-dialog-wide.png'), animations: 'disabled' }),
     contentType: 'image/png',
@@ -24999,7 +24987,7 @@ test('bulk edits and deletes mixed remembered answers with partial failure recov
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
   };
   const chooseBulk = async (name: string) => {
-    await dialog.getByRole('button', { name: 'Selected Answer Actions' }).click();
+    await dialog.getByRole('button', { name: 'More Actions for Selected Answers' }).click();
     await page.getByRole('menuitem', { name }).click();
   };
   await selectLoaded();
@@ -25010,7 +24998,7 @@ test('bulk edits and deletes mixed remembered answers with partial failure recov
   await expect(dialog).toContainText('6 selected');
   const firstRuleOption = dialog
     .getByRole('list', { name: 'All Remembered Answers' })
-    .locator('[data-action="select-permission-rule-row"]')
+    .locator('[data-permission-rule-row="true"]')
     .first();
   await firstRuleOption.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
   await expect(dialog).toContainText('5 selected');
@@ -25023,7 +25011,7 @@ test('bulk edits and deletes mixed remembered answers with partial failure recov
   await expect(dialog).toContainText('1 selected');
   failAction = '';
   await chooseBulk('Allow Selected');
-  await expect(dialog.getByRole('button', { name: 'Selected Answer Actions' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'More Actions for Selected Answers' })).toBeDisabled();
   await lifetime('permanent').click();
   await decision('allow').click();
   await selectLoaded();
@@ -25040,7 +25028,7 @@ test('bulk edits and deletes mixed remembered answers with partial failure recov
   await expect(dialog.getByRole('button', { name: 'Confirm Delete' })).toHaveCount(0);
   await chooseBulk('Delete Selected');
   await dialog.getByRole('button', { name: 'Confirm Delete' }).click();
-  await expect(dialog.getByRole('button', { name: 'Selected Answer Actions' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'More Actions for Selected Answers' })).toBeDisabled();
   await expect(
     dialog.getByRole('list', { name: 'All Remembered Answers' }).locator('[data-permission-rule]'),
   ).toHaveCount(1);
@@ -25076,12 +25064,9 @@ test('changes remembered answer duration in compact and expanded lists and keeps
   await preview
     .locator('[data-permission-rule]')
     .filter({ hasText: 'command-00000002' })
-    .locator('[data-action="select-permission-rule-row"]')
+    .locator('[data-permission-rule-row="true"]')
     .click();
-  await page
-    .locator('[data-permission-selection-surface="preview"][data-permission-bulk-menu]')
-    .getByRole('button', { name: 'Selected Answer Actions' })
-    .click();
+  await page.getByRole('button', { name: 'More Actions for Selected Answers' }).click();
   await page.getByRole('menuitem', { name: 'Set Selected to Persistent' }).click();
   await expect(preview.locator('[data-permission-rule-scope="always"]')).toHaveCount(3);
   await expect(page.locator('[data-component="permission-rules-settings"]')).toContainText('Updated 1 of 1 answers.');
@@ -25099,9 +25084,9 @@ test('changes remembered answer duration in compact and expanded lists and keeps
   await dialog
     .locator('[data-permission-rule]')
     .filter({ hasText: 'command-00000002' })
-    .locator('[data-action="select-permission-rule-row"]')
+    .locator('[data-permission-rule-row="true"]')
     .click();
-  await dialog.getByRole('button', { name: 'Selected Answer Actions' }).click();
+  await dialog.getByRole('button', { name: 'More Actions for Selected Answers' }).click();
   await page.getByRole('menuitem', { name: 'Remember Until Hot Sheet Restarts' }).click();
   await dialog.locator('[data-action="filter-permission-rule-lifetime"][data-segment-value="session"]').click();
   await expect(dialog.locator('[data-permission-rule-scope="session"]')).toHaveCount(1);
@@ -25119,15 +25104,13 @@ test('changes remembered answer duration in compact and expanded lists and keeps
   await page.getByRole('button', { name: 'Permissions' }).click();
   await page.getByRole('button', { name: 'Hide Settings Sidebar' }).click();
   await expect(page.getByRole('list', { name: 'Recent Remembered Answers' })).toContainText('Until Hot Sheet restarts');
+  // At phone width the workspace toolbar's "…" sits in its overflow menu; the row's right-click opens
+  // the same selection menu (HS2-KEMJYW).
   await preview
     .locator('[data-permission-rule]')
     .filter({ hasText: 'command-00000002' })
-    .locator('[data-action="select-permission-rule-row"]')
-    .click();
-  await page
-    .locator('[data-permission-selection-surface="preview"][data-permission-bulk-menu]')
-    .getByRole('button', { name: 'Selected Answer Actions' })
-    .click();
+    .locator('[data-permission-rule-row="true"]')
+    .click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Set Selected to Persistent' }).click();
   await expect(preview.locator('[data-permission-rule-scope="always"]')).toHaveCount(3);
   expect(edits.map((edit) => edit.scope)).toEqual(['always', 'session', 'always']);
@@ -25187,8 +25170,7 @@ test('refreshes another client’s remembered answers when a rule is revoked or 
 
   // The first client revokes a rule; the second's open list follows the server's event.
   const lint = first.remembered.locator('[data-permission-rule-scope="always"]').filter({ hasText: 'npm run lint' });
-  await lint.locator('[data-action="select-permission-rule-row"]').click();
-  await first.remembered.getByRole('button', { name: 'Selected Answer Actions' }).first().click();
+  await lint.locator('[data-permission-rule-row="true"]').click({ button: 'right' });
   await first.page.getByRole('menuitem', { name: 'Delete Selected' }).click();
   await first.remembered.getByRole('button', { name: 'Confirm Delete' }).click();
   await expect(first.remembered.locator('[data-permission-rule-scope="always"]')).toHaveCount(1);

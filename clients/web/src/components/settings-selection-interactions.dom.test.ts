@@ -133,6 +133,20 @@ describe('wireSettingsSelection', () => {
     expect(menus).toHaveLength(2);
   });
 
+  it('opens a modal surface\'s own "…" for the page it names, whatever page is shown (HS2-KEMJYW)', () => {
+    const own = document.createElement('button');
+    own.type = 'button';
+    own.dataset.action = 'open-settings-selection-actions';
+    own.dataset.settingsSelectionPage = 'permission-answers';
+    root.append(own);
+    page = undefined;
+    click(own);
+    expect(menus).toEqual([]);
+    selection = { ids: ['a'], anchor: 'a' };
+    click(own);
+    expect(menus.at(-1)).toMatchObject({ page: 'permission-answers', at: { trigger: { element: own } } });
+  });
+
   describe('HS2-S6DZTY focus after a delete or merge removes the row', () => {
     // A refresh drops rows from the page's ids and the DOM together, as the controlled render does.
     const remove = (...ids: string[]) => {

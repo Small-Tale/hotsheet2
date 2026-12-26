@@ -1,7 +1,4 @@
-import {
-  NOTIFICATIONS_AND_LINKS_ACTIONS,
-  NOTIFICATIONS_AND_LINKS_TARGETS,
-} from './interaction-attrs/notifications-and-links';
+import { NOTIFICATIONS_AND_LINKS_TARGETS } from './interaction-attrs/notifications-and-links';
 
 /** Return to the logical opener after a controlled editor is removed by a render. */
 export function createPermissionRuleEditorFocus(root: ParentNode, context: () => string = () => '') {
@@ -9,7 +6,7 @@ export function createPermissionRuleEditorFocus(root: ParentNode, context: () =>
   const surfaceFor = (node: Element) =>
     node.closest('[data-permission-selection-surface]')?.getAttribute('data-permission-selection-surface') ?? 'preview';
   const openers = (surface: string) =>
-    [...root.querySelectorAll<HTMLElement>(NOTIFICATIONS_AND_LINKS_ACTIONS.selectPermissionRuleRow.selector)].filter(
+    [...root.querySelectorAll<HTMLElement>(NOTIFICATIONS_AND_LINKS_TARGETS.permissionRuleRow.selector)].filter(
       (node) => surfaceFor(node) === surface,
     );
   return {

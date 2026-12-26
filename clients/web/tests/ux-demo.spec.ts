@@ -852,7 +852,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['keyboard-settings', 1],
     ['ticket-source-setup-dialog', 1],
     ['provider-setup-form', 1],
-    ['ticket-sources-settings', 1],
+    ['ticket-sources-settings', 2], // HS2-PWVG2Q added Several Selected.
     ['accounts-settings', 2],
     ['settings-workspace', 1],
     ['trash-settings', 4],
@@ -861,7 +861,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['permission-rules-settings', 8],
     ['project-sidebar', 1],
     ['command-settings-editor', 4], // HS2-BZKTDC adds the loading and failed-load examples; HS2-MA31ZN adds the scheduled AI command
-    ['ai-tool-settings', 3], // HS2-RWA8V6 and HS2-83KTJF add the ordered-backup specimens.
+    ['ai-tool-settings', 4], // HS2-RWA8V6 and HS2-83KTJF add the ordered-backup specimens; HS2-ZXPBRX adds Several Selected.
     ['permission-request', 1],
     ['notification-center', 1],
     ['project-dialog', 1],
@@ -1096,7 +1096,7 @@ test('lets the remembered-answer demo search and dismiss its scrollable dialog (
   ).toHaveCount(1);
   const firstDialogRow = dialog
     .getByRole('list', { name: 'All Remembered Answers' })
-    .locator('[data-action="select-permission-rule-row"]')
+    .locator('[data-permission-rule-row="true"]')
     .first();
   await firstDialogRow.click();
   await expect(firstDialogRow).toHaveAttribute('aria-pressed', 'true');
@@ -1123,15 +1123,20 @@ test('lets the remembered-answer demo search and dismiss its scrollable dialog (
   await expect(dialog).toHaveCount(0);
 });
 
-test('uses the selected-answer toolbar in the remembered-answer demo preview (HS2-QFWSEF)', async ({ page }) => {
+test('opens the selection menu from a selected row in the remembered-answer demo preview (HS2-QFWSEF, HS2-KEMJYW)', async ({
+  page,
+}) => {
   await page.goto('/ux-demo?component=permission-rules-settings');
   const example = page.locator('[data-demo-permission-rules]');
   const preview = example.getByRole('list', { name: 'Recent Remembered Answers' });
-  const rows = preview.locator('[data-action="select-permission-rule-row"]');
+  const rows = preview.locator('[data-permission-rule-row="true"]');
   await rows.first().click();
   await rows.nth(1).click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
-  await expect(example.getByRole('button', { name: 'Selected Answer Actions' })).toBeEnabled();
-  await example.getByRole('button', { name: 'Selected Answer Actions' }).click();
+  // The preview has no in-page "…": the app's workspace toolbar owns it, and a right-click on a selected
+  // row keeps the group.
+  await expect(example.getByRole('button', { name: 'Selected Answer Actions' })).toHaveCount(0);
+  await rows.nth(1).click({ button: 'right' });
+  await expect(page.getByRole('menu', { name: 'Actions for 2 Selected Answers' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Deny Selected' }).click();
   await expect(rows.first()).toHaveAttribute('aria-pressed', 'false');
   await expect(preview.locator('[data-permission-rule-decision="deny"]')).toHaveCount(2);
@@ -1139,7 +1144,13 @@ test('uses the selected-answer toolbar in the remembered-answer demo preview (HS
   await example.getByRole('button', { name: 'Show all 6 answers' }).click();
   const dialog = example.locator('[data-dialog-component="permission-rules-dialog"]');
   await expect(dialog.getByText('1 selected')).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Selected Answer Actions' })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'More Actions for Selected Answers' })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'More Actions for Selected Answers' }).click();
+  await expect(
+    page
+      .locator('[data-permission-rules-menu][data-permission-selection-surface="dialog"]')
+      .getByRole('menuitem', { name: 'Copy Selected Actions' }),
+  ).toBeVisible();
 });
 
 test('shows the remembered answers under a Kerf ListHeader (HS2-KHKM0W)', async ({ page }) => {
@@ -1180,15 +1191,15 @@ test('lets the remembered-answer demo edit and confirm deletion of shown answers
   const dialog = example.locator('[data-dialog-component="permission-rules-dialog"]');
   const firstRule = dialog
     .getByRole('list', { name: 'All Remembered Answers' })
-    .locator('[data-action="select-permission-rule-row"]')
+    .locator('[data-permission-rule-row="true"]')
     .first();
   await firstRule.click();
   await firstRule.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
-  await expect(dialog.getByRole('button', { name: 'Selected Answer Actions' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'More Actions for Selected Answers' })).toBeDisabled();
   await firstRule.click();
-  await dialog.getByRole('button', { name: 'Selected Answer Actions' }).click();
+  await dialog.getByRole('button', { name: 'More Actions for Selected Answers' }).click();
   await page.getByRole('menuitem', { name: 'Deny Selected' }).click();
-  await expect(dialog.getByRole('button', { name: 'Selected Answer Actions' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'More Actions for Selected Answers' })).toBeDisabled();
   await dialog.locator('[data-action="filter-permission-rule-decision"][data-segment-value="deny"]').click();
   await expect(
     dialog.getByRole('list', { name: 'All Remembered Answers' }).locator('[data-permission-rule-decision="deny"]'),
@@ -1196,7 +1207,7 @@ test('lets the remembered-answer demo edit and confirm deletion of shown answers
   await dialog.getByLabel('Scrollable Remembered Answers').focus();
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
   await firstRule.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
-  await dialog.getByRole('button', { name: 'Selected Answer Actions' }).click();
+  await dialog.getByRole('button', { name: 'More Actions for Selected Answers' }).click();
   await page.getByRole('menuitem', { name: 'Delete Selected' }).click();
   await expect(dialog.getByRole('button', { name: 'Confirm Delete' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Confirm Delete' }).click();
@@ -1211,7 +1222,7 @@ test('wires the dedicated reviewed-match editor in both demo parents (HS2-400WZZ
   const opener = example
     .locator('[data-permission-rule-scope="always"]')
     .first()
-    .locator('[data-action="select-permission-rule-row"]');
+    .locator('[data-permission-rule-row="true"]');
   await opener.dblclick();
   const editor = page.getByRole('dialog', { name: 'Edit Remembered Answer', exact: true });
   const exact = await editor.getByRole('textbox', { name: 'Exact Action', exact: true }).inputValue();
@@ -1224,14 +1235,14 @@ test('wires the dedicated reviewed-match editor in both demo parents (HS2-400WZZ
   await expect(opener).toBeFocused();
   await example.getByRole('button', { name: 'Show all 6 answers' }).click();
   const list = page.getByRole('dialog', { name: 'Remembered answers', exact: true });
-  await list.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+  await list.locator('[data-permission-rule-row="true"]').first().dblclick();
   await editor.getByRole('button', { name: 'Placeholders', exact: true }).click();
   const expression = exact.replace('npm run lint', 'npm run {{token}}');
   await editor.getByLabel('Pattern for Bash').fill(expression);
   await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
   await expect(editor).toHaveCount(0);
   await expect(list).toContainText(expression);
-  await list.locator('[data-action="select-permission-rule-row"]').first().dblclick();
+  await list.locator('[data-permission-rule-row="true"]').first().dblclick();
   await expect(editor.getByRole('button', { name: 'Placeholders', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -1249,13 +1260,14 @@ test('offers remembered-answer row and selected actions in preview and dialog (H
   await page.goto('/ux-demo?component=permission-rules-settings');
   const example = page.locator('[data-demo-permission-rules]');
   const preview = example.getByRole('list', { name: 'Recent Remembered Answers' });
-  const rows = preview.locator('[data-permission-rule]');
+  // HS2-KEMJYW: each row is the shared selectable row, and every gesture opens the one selection menu.
+  const rows = preview.locator('[data-permission-rule-row="true"]');
   const firstAction = await rows.nth(0).locator('[data-exact-action]').innerText();
   const secondAction = await rows.nth(1).locator('[data-exact-action]').innerText();
   await rows.nth(0).click({ button: 'right' });
-  await expect(rows.nth(0)).toHaveAttribute('data-rule-selected', 'true');
+  await expect(rows.nth(0)).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: 'target/visual-captures/hs2-pmzg5y-preview-wide.png', animations: 'disabled' });
-  await page.getByRole('menuitem', { name: 'Copy Exact Action' }).click();
+  await page.getByRole('menuitem', { name: 'Copy Selected Actions' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(firstAction);
   await rows.nth(0).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit Match' }).click();
@@ -1267,14 +1279,8 @@ test('offers remembered-answer row and selected actions in preview and dialog (H
   const previewConfirmation = example.getByRole('group', { name: 'Confirm preview deletion' });
   await expect(previewConfirmation.getByRole('button', { name: 'Confirm Delete' })).toBeVisible();
   await previewConfirmation.getByRole('button', { name: 'Cancel' }).click();
-  await rows
-    .nth(1)
-    .locator('[data-action="select-permission-rule-row"]')
-    .click({
-      modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'],
-    });
-  const previewMenu = example.locator('[data-permission-bulk-menu][data-permission-selection-surface="preview"]');
-  await previewMenu.getByRole('button', { name: 'Selected Answer Actions' }).click();
+  await rows.nth(1).click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+  await rows.nth(1).click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Edit Match' })).toBeDisabled();
   await page.getByRole('menuitem', { name: 'Copy Selected Actions' }).click();
   expect(await readClipboardText(page)).toBe(`${firstAction}\n${secondAction}`);
@@ -1288,7 +1294,7 @@ test('offers remembered-answer row and selected actions in preview and dialog (H
   await page.setViewportSize({ width: 1280, height: 800 });
   await example.getByRole('button', { name: 'Show all 6 answers' }).click();
   const dialog = page.getByRole('dialog', { name: 'Remembered answers', exact: true });
-  const dialogRow = dialog.locator('[data-permission-rule]').first();
+  const dialogRow = dialog.locator('[data-permission-rule-row="true"]').first();
   await dialogRow.click({ button: 'right' });
   await page.screenshot({ path: 'target/visual-captures/hs2-pmzg5y-dialog-wide.png', animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });

@@ -1,6 +1,7 @@
 import type { ProviderConnection } from '../api';
 import { AI_BACKUP_SETTINGS_PAGE } from '../components/ai-backup-providers-menu';
 import { COMMAND_SETTINGS_PAGE } from '../components/command-settings-menu';
+import { permissionRulesPage, type PermissionRulesSurface } from '../components/permission-rules-menu';
 import type { SettingsCategory } from '../components/settings-navigation';
 import { SettingsWorkspace, type SettingsWorkspaceProps } from '../components/settings-workspace';
 import { TICKET_SOURCES_SETTINGS_PAGE } from '../components/ticket-sources-settings-menu';
@@ -215,6 +216,19 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
       menu: settingsSelectionMenuOf(current.id, TICKET_SOURCES_SETTINGS_PAGE),
     };
   }
+  /** HS2-KEMJYW: a remembered answers surface's shared selection and open menu. */
+  function permissionAnswersSelection(projectId: string, surface: PermissionRulesSurface) {
+    const page = permissionRulesPage(surface);
+    return { selected: settingsSelectionOf(projectId, page).ids, menu: settingsSelectionMenuOf(projectId, page) };
+  }
+  function permissionAnswersDialog(projectId: string) {
+    const dialog = permissionRulesDialogFor(projectId, settingsCategory() === 'permissions');
+    return dialog && { ...dialog, ...permissionAnswersSelection(projectId, 'dialog') };
+  }
+  function permissionAnswersPreview(projectId: string) {
+    const preview = permissionRulesPreviewFor(projectId, settingsCategory() === 'permissions');
+    return { ...preview, ...permissionAnswersSelection(projectId, 'preview') };
+  }
   function settingsWorkspace(current: Project) {
     return (
       <SettingsWorkspace
@@ -296,8 +310,8 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
           rules: settingsCategory() === 'permissions' ? permissionRules(current.id) : [],
           rulesLoading: settingsCategory() === 'permissions' && permissionRulesLoading(current.id),
           editor: permissionRuleEditorFor(current.id, settingsCategory() === 'permissions'),
-          dialog: permissionRulesDialogFor(current.id, settingsCategory() === 'permissions'),
-          preview: permissionRulesPreviewFor(current.id, settingsCategory() === 'permissions'),
+          dialog: permissionAnswersDialog(current.id),
+          preview: permissionAnswersPreview(current.id),
           revoking: revokingPermissionRules.value,
           rulesMessage: permissionRulesMessage.value,
           locked: lockedPermissionRules.value.has(current.id),

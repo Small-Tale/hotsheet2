@@ -12,6 +12,7 @@ import {
   type ToolConnection,
 } from '../api';
 import { setRememberedPermissionPreview } from '../components/permission-request-card';
+import { permissionRulesPage, type PermissionRulesSurface } from '../components/permission-rules-menu';
 import type { ProjectTabBarMode } from '../components/project-tab-bar';
 import type { MobileMagnifiedTerminal, TerminalDashboardGroup } from '../components/terminal-dashboard';
 import { createConfirmation } from '../confirmation';
@@ -21,6 +22,7 @@ import { INACTIVE_MOBILE_TERMINAL_FOCUS } from '../mobile-terminal-focus';
 import { type PermissionRule, permissionRuleKey } from '../permission-notifications';
 import type { DrawerAIChat } from '../project-drive';
 import { serverInFlightCount } from '../server-busy';
+import { selectSettingsItem } from '../settings-selection';
 import {
   resetSettingsSelections,
   setSettingsSelection,
@@ -37,6 +39,32 @@ import { createGalleryController } from './gallery';
 import { createPermissionsController } from './permissions';
 import { createRepositoryController } from './repository';
 import { createTerminalPresentation } from './terminal-presentation';
+
+/** The selected answers of a remembered answers surface (HS2-KEMJYW). */
+function answerKeys(projectId: string, surface: PermissionRulesSurface = 'dialog'): readonly string[] {
+  return settingsSelectionOf(projectId, permissionRulesPage(surface)).ids;
+}
+
+/** A click on a remembered answer through the shared settings selection model (HS2-KEMJYW). */
+function clickAnswer(
+  owner: ReturnType<typeof createPermissionsController>,
+  projectId: string,
+  key: string,
+  modifiers: { toggle: boolean; range: boolean },
+  surface: PermissionRulesSurface = 'dialog',
+) {
+  owner.selectPermissionRules(
+    projectId,
+    surface,
+    selectSettingsItem(
+      settingsSelectionOf(projectId, permissionRulesPage(surface)),
+      owner.permissionRuleItems(projectId, surface),
+      key,
+      { metaKey: modifiers.toggle, ctrlKey: false, shiftKey: modifiers.range },
+      true,
+    ),
+  );
+}
 
 const project = (id: string): Project => ({
   id,
@@ -59,6 +87,8 @@ function deferred<T>() {
 }
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
+  // HS2-KEMJYW: remembered answers keep their selection in the shared settings selection.
+  resetSettingsSelections();
   vi.useFakeTimers();
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
@@ -514,9 +544,9 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       visibleCount: 100,
       lifetime: 'permanent',
       decision: 'allow',
-      selected: [],
       confirmingDelete: false,
     });
+    expect(answerKeys('a')).toEqual([]);
     expect(owner.permissionRulesDialogFor('b', true)).toBeUndefined();
     expect(owner.permissionRulesDialogFor('a', true)).toBeUndefined();
     owner.openPermissionRules('b');
@@ -526,8 +556,8 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       visibleCount: 100,
       lifetime: 'permanent',
       decision: 'allow',
-      selected: [],
     });
+    expect(answerKeys('b')).toEqual([]);
     expect(owner.permissionRulesDialogFor('b', false)).toBeUndefined();
     expect(owner.permissionRulesDialogFor('b', true)).toBeUndefined();
     owner.dispose();
@@ -550,16 +580,16 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.loadMorePermissionRules('a');
     expect(owner.permissionRulesDialogFor('a', true)?.visibleCount).toBe(200);
     owner.selectVisiblePermissionRules('a');
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toHaveLength(200);
+    expect(answerKeys('a')).toHaveLength(200);
     owner.searchPermissionRules('a', '00000204');
-    expect(owner.permissionRulesDialogFor('a', true)).toMatchObject({ visibleCount: 100, selected: expect.any(Array) });
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toHaveLength(200);
+    expect(owner.permissionRulesDialogFor('a', true)).toMatchObject({ visibleCount: 100 });
+    expect(answerKeys('a')).toHaveLength(200);
     owner.searchPermissionRules('a', '');
     owner.loadMorePermissionRules('a');
     owner.loadMorePermissionRules('a');
     expect(owner.permissionRulesDialogFor('a', true)?.visibleCount).toBe(205);
     owner.selectVisiblePermissionRules('a');
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toHaveLength(205);
+    expect(answerKeys('a')).toHaveLength(205);
     owner.dispose();
   });
 
@@ -583,25 +613,25 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     for (let turn = 0; turn < 20; turn += 1) await vi.advanceTimersByTimeAsync(1);
     owner.openPermissionRules('a');
     const keys = rules.map(permissionRuleKey).reverse();
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 0), { toggle: false, range: false });
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([keys[0]]);
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 2), { toggle: true, range: false });
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([keys[0], keys[2]]);
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 4), { toggle: false, range: true });
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([keys[0], keys[2], keys[3], keys[4]]);
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 0), { toggle: true, range: false });
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([keys[2], keys[3], keys[4]]);
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 0), { toggle: false, range: false });
+    expect(answerKeys('a')).toEqual([keys[0]]);
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 2), { toggle: true, range: false });
+    expect(answerKeys('a')).toEqual([keys[0], keys[2]]);
+    // HS2-KEMJYW: the shared model's Shift range runs from the anchor and replaces the selection.
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 4), { toggle: false, range: true });
+    expect(answerKeys('a')).toEqual([keys[2], keys[3], keys[4]]);
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 0), { toggle: true, range: false });
+    expect(answerKeys('a')).toEqual([keys[0], keys[2], keys[3], keys[4]]);
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 0), { toggle: true, range: false });
+    expect(answerKeys('a')).toEqual([keys[2], keys[3], keys[4]]);
     owner.filterPermissionRules('a', { lifetime: 'session' });
     owner.selectVisiblePermissionRules('a');
-    expect(owner.permissionRulesDialogFor('a', true)).toMatchObject({
-      selected: [keys[2], keys[3], keys[4]],
-      selectionAnchor: undefined,
-    });
+    expect(settingsSelectionOf('a', permissionRulesPage('dialog'))).toEqual({ ids: [keys[2], keys[3], keys[4]] });
     owner.filterPermissionRules('a', { lifetime: 'permanent' });
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 1), { toggle: false, range: false });
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([keys[1]]);
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 1), { toggle: false, range: false });
+    expect(answerKeys('a')).toEqual([keys[1]]);
     owner.clearPermissionRuleSelection('a');
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([]);
+    expect(answerKeys('a')).toEqual([]);
     owner.dispose();
   });
 
@@ -618,16 +648,16 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.permissionRules('a');
     for (let turn = 0; turn < 20; turn += 1) await vi.advanceTimersByTimeAsync(1);
     const keys = rules.map(permissionRuleKey).reverse();
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 0), { toggle: false, range: false }, 'preview');
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 2), { toggle: false, range: true }, 'preview');
-    expect(owner.permissionRulesPreviewFor('a', true)?.selected).toEqual(keys.slice(0, 3));
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 0), { toggle: true, range: false }, 'preview');
-    expect(owner.permissionRulesPreviewFor('a', true)?.selected).toEqual(keys.slice(1, 3));
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 0), { toggle: false, range: false }, 'preview');
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 2), { toggle: false, range: true }, 'preview');
+    expect(answerKeys('a', 'preview')).toEqual(keys.slice(0, 3));
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 0), { toggle: true, range: false }, 'preview');
+    expect(answerKeys('a', 'preview')).toEqual(keys.slice(1, 3));
     owner.requestDeleteSelectedPermissionRules('a', true, 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)?.confirmingDelete).toBe(true);
     owner.requestDeleteSelectedPermissionRules('a', false, 'preview');
     owner.openPermissionRules('a');
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual(keys.slice(1, 3));
+    expect(answerKeys('a')).toEqual(keys.slice(1, 3));
     expect(owner.permissionRulesPreviewFor('a', true)).toBeUndefined();
     owner.dispose();
   });
@@ -646,8 +676,8 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.permissionRules('a');
     for (let turn = 0; turn < 20; turn += 1) await vi.advanceTimersByTimeAsync(1);
     const keys = rules.map(permissionRuleKey);
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 0), { toggle: false, range: false }, 'preview');
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 2), { toggle: true, range: false }, 'preview');
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 0), { toggle: false, range: false }, 'preview');
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 2), { toggle: true, range: false }, 'preview');
     expect(owner.permissionRuleActionsToCopy('a', 'preview')).toBe('third\nfirst');
     expect(owner.permissionRuleActionsToCopy('a', 'preview', requiredRuleFixtureKey(keys, 1))).toBe('second');
     owner.openPermissionRules('a');
@@ -677,17 +707,16 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.togglePermissionRuleAction('a', 'missing', 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)).toBeUndefined();
     owner.togglePermissionRuleAction('a', requiredRuleFixtureKey(keys, 0), 'preview');
-    expect(owner.permissionRulesPreviewFor('a', true)).toMatchObject({ expandedActions: [keys[0]], selected: [] });
-    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 1), { toggle: false, range: false }, 'preview');
+    expect(owner.permissionRulesPreviewFor('a', true)).toMatchObject({ expandedActions: [keys[0]] });
+    expect(answerKeys('a', 'preview')).toEqual([]);
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 1), { toggle: false, range: false }, 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)?.expandedActions).toEqual([keys[0]]);
     owner.togglePermissionRuleAction('a', requiredRuleFixtureKey(keys, 1), 'preview');
     owner.togglePermissionRuleAction('a', requiredRuleFixtureKey(keys, 0), 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)?.expandedActions).toEqual([keys[1]]);
     owner.openPermissionRules('a');
-    expect(owner.permissionRulesDialogFor('a', true)).toMatchObject({
-      expandedActions: [keys[1]],
-      selected: [keys[1]],
-    });
+    expect(owner.permissionRulesDialogFor('a', true)).toMatchObject({ expandedActions: [keys[1]] });
+    expect(answerKeys('a')).toEqual([keys[1]]);
     owner.searchPermissionRules('a', 'one');
     owner.filterPermissionRules('a', { lifetime: 'session' });
     expect(owner.permissionRulesDialogFor('a', true)?.expandedActions).toEqual([keys[1]]);
@@ -901,12 +930,12 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.selectVisiblePermissionRules('a');
     owner.filterPermissionRules('a', { decision: 'deny' });
     owner.selectVisiblePermissionRules('a');
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toHaveLength(3);
+    expect(answerKeys('a')).toHaveLength(3);
     owner.requestDeleteSelectedPermissionRules('a', true);
     expect(owner.permissionRulesDialogFor('a', true)?.confirmingDelete).toBe(true);
     owner.filterPermissionRules('a', { decision: 'deny' });
+    expect(answerKeys('a')).toHaveLength(3);
     expect(owner.permissionRulesDialogFor('a', true)).toMatchObject({
-      selected: expect.any(Array),
       confirmingDelete: false,
       visibleCount: 100,
     });
@@ -916,11 +945,11 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       ['deny', 'session'],
       ['deny', 'always'],
     ]);
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toHaveLength(1);
+    expect(answerKeys('a')).toHaveLength(1);
     expect(owner.permissionRulesMessage.value).toContain('1 failed');
     failTwo = false;
     await owner.applySelectedPermissionRules('a', 'allow');
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([]);
+    expect(answerKeys('a')).toEqual([]);
     owner.filterPermissionRules('a', { lifetime: 'permanent', decision: 'deny' });
     owner.selectVisiblePermissionRules('a');
     owner.filterPermissionRules('a', { lifetime: 'session', decision: 'allow' });
@@ -932,7 +961,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.requestDeleteSelectedPermissionRules('a', true);
     await owner.applySelectedPermissionRules('a', 'delete');
     expect(owner.permissionRules('a')).toEqual([]);
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([]);
+    expect(answerKeys('a')).toEqual([]);
     owner.dispose();
   });
 
@@ -1005,17 +1034,59 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.selectVisiblePermissionRules('a');
     owner.filterPermissionRules('a', { lifetime: 'session' });
     owner.selectVisiblePermissionRules('a');
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toHaveLength(3);
+    expect(answerKeys('a')).toHaveLength(3);
     await owner.applySelectedPermissionRules('a', 'session');
     expect(owner.permissionRules('a').map((rule) => rule.scope)).toEqual(['session', 'always', 'chat']);
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([permissionRuleKey(defined(rules[1]))]);
+    expect(answerKeys('a')).toEqual([permissionRuleKey(defined(rules[1]))]);
     expect(owner.permissionRulesMessage.value).toContain('1 failed');
     failTwo = false;
     await owner.applySelectedPermissionRules('a', 'session');
     expect(owner.permissionRules('a').map((rule) => rule.scope)).toEqual(['session', 'session', 'chat']);
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([]);
+    expect(answerKeys('a')).toEqual([]);
     await owner.changePermissionRuleDecision('a', permissionRuleKey(defined(rules[0])), 'deny');
     expect(owner.permissionRules('a')[0]?.decision).toBe('deny');
+    owner.dispose();
+  });
+
+  it('keeps a surface selection while its bulk change runs, then leaves only failures selected (HS2-KEMJYW)', async () => {
+    const owner = createPermissionsController({ projects: signal([project('a')]), selectedProjectId: signal('a') }),
+      rules = ['one', 'two'].map((action) => ({
+        project: '/work/a',
+        tool: 'Bash',
+        action,
+        exact_action: action,
+        decision: 'allow',
+        scope: 'session',
+      })),
+      pending = deferred<Response>();
+    fetchMock.mockImplementation(async (_url, options) => {
+      if (options?.method === 'PATCH') return pending.promise;
+      return json(rules);
+    });
+    owner.permissionRules('a');
+    for (let turn = 0; turn < 20; turn += 1) await vi.advanceTimersByTimeAsync(1);
+    const keys = rules.map(permissionRuleKey).reverse();
+    expect(owner.permissionRuleItems('a', 'preview')).toEqual(keys);
+    expect(owner.permissionRuleItems('a', 'dialog')).toEqual([]);
+    // The dialog's selection survives searches and filters, so a refresh prunes it against every answer.
+    expect(owner.selectablePermissionRuleKeys('a', 'dialog')).toEqual(keys);
+    expect(owner.selectablePermissionRuleKeys('a', 'preview')).toEqual(keys);
+    owner.selectVisiblePermissionRules('a', 'preview');
+    expect(answerKeys('a', 'preview')).toEqual(keys);
+    owner.requestDeleteSelectedPermissionRules('a', true, 'preview');
+    // A new selection withdraws the pending delete confirmation.
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 0), { toggle: false, range: false }, 'preview');
+    expect(owner.permissionRulesPreviewFor('a', true)?.confirmingDelete).toBe(false);
+    owner.selectVisiblePermissionRules('a', 'preview');
+    const editing = owner.applySelectedPermissionRules('a', 'deny', 'preview');
+    expect(owner.permissionRulesPreviewFor('a', true)?.busy).toBe(true);
+    clickAnswer(owner, 'a', requiredRuleFixtureKey(keys, 1), { toggle: false, range: false }, 'preview');
+    owner.clearPermissionRuleSelection('a', 'preview');
+    expect(answerKeys('a', 'preview')).toEqual(keys);
+    pending.resolve(new Response(null, { status: 204 }));
+    await editing;
+    for (let turn = 0; turn < 20; turn += 1) await vi.advanceTimersByTimeAsync(1);
+    expect(answerKeys('a', 'preview')).toEqual([]);
     owner.dispose();
   });
 
@@ -1045,8 +1116,8 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       visibleCount: 100,
       lifetime: 'permanent',
       decision: 'allow',
-      selected: [],
     });
+    expect(answerKeys('b')).toEqual([]);
     expect(owner.permissionRulesMessage.value).toBe('');
     owner.dispose();
   });
@@ -3228,7 +3299,7 @@ describe('remembered-rule refresh after a saved reviewed match (HS2-9YVX6Q)', ()
     expect(shown).toEqual([orchestratorRule.action]);
     expect(owner.permissionRulesMessage.value).toMatch(/^Remembered answers are locked\./);
     // Revoking it reloads the locked list without calling the refresh a failure.
-    owner.selectPermissionRuleRow('a', permissionRuleKey(orchestratorRule), { toggle: false, range: false }, 'preview');
+    clickAnswer(owner, 'a', permissionRuleKey(orchestratorRule), { toggle: false, range: false }, 'preview');
     owner.requestDeleteSelectedPermissionRules('a', true, 'preview');
     await owner.applySelectedPermissionRules('a', 'delete', 'preview');
     await flush();
@@ -3373,7 +3444,7 @@ describe('bulk remembered-answer summary across list refreshes (HS2-HBAEMM)', ()
       'Updated 1 of 2 answers. 1 failed and remain selected for retry. The list could not be refreshed. status 500',
     );
     expect(owner.unrefreshedPermissionRules.value.has('a')).toBe(true);
-    expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([permissionRuleKey(rule('two'))]);
+    expect(answerKeys('a')).toEqual([permissionRuleKey(rule('two'))]);
     expect(rows()).toEqual(['one:deny', 'two:allow']);
     expect(calls('GET')).toBe(2);
     // Retry re-reads the list only; it never resubmits a PATCH, and the bulk counts stay.
