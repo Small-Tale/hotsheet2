@@ -480,6 +480,65 @@ export function createRemoteDevices(
     );
   }
 
+  /**
+   * Run one change per selected row (HS2-6348BN): one at a time, so a refusal stops none of the others,
+   * with every row marked busy, then one toast naming the refusals. One row is the single `change`. The
+   * long poll then shows the host's new list once. Returns how many the host accepted.
+   */
+  async function changeMany(
+    ids: readonly string[],
+    /** The toast lead for one row, then for several. */
+    failure: readonly [one: string, many: string],
+    method: 'POST' | 'DELETE',
+    path: (id: string) => string,
+    body?: (id: string) => unknown,
+    busyId: (id: string) => string = (id) => id,
+  ) {
+    const pending = [...new Set(ids)].filter((id) => !busy.value.includes(busyId(id)));
+    const [only] = pending;
+    if (only === undefined) return 0;
+    if (pending.length === 1) return (await change(busyId(only), failure[0], method, path(only), body?.(only))) ? 1 : 0;
+    const marks = pending.map(busyId);
+    busy.value = [...busy.value, ...marks];
+    writeError.value = '';
+    let accepted = 0;
+    const refusals: string[] = [];
+    try {
+      for (const id of pending) {
+        const payload = body?.(id);
+        try {
+          await send(path(id), {
+            method,
+            ...(payload === undefined
+              ? {}
+              : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }),
+          });
+          accepted += 1;
+        } catch (reason) {
+          refusals.push(`${rowName(id)}: ${errorText(reason)}`);
+        }
+      }
+      if (refusals.length > 0) {
+        writeError.value = refusals.join(' · ');
+        dependencies.showToast?.(
+          `${failure[1]} ${String(refusals.length)} of ${String(pending.length)} refused. ${writeError.value}`,
+        );
+      }
+      return accepted;
+    } finally {
+      busy.value = busy.value.filter((item) => !marks.includes(item));
+    }
+  }
+
+  /** A row's name for a refusal message: its label, else its id or certificate name. */
+  function rowName(id: string) {
+    return (
+      current?.pending.find((request) => request.id === id)?.label ??
+      current?.devices.find((device) => device.id === id)?.label ??
+      id
+    );
+  }
+
   /** Run one row command with its busy mark; a failure shows in the region and as a toast. */
   async function run(id: string, failure: string, work: () => Promise<void>) {
     if (busy.value.includes(id)) return false;
@@ -570,6 +629,60 @@ export function createRemoteDevices(
         'Could not renew the host certificate.',
         'POST',
         `${REMOTE_DEVICES_PATH}/host-certificate/renew`,
+      ),
+    /** HS2-6348BN: approve the selected pairing requests with one role. */
+    approveMany: (ids: readonly string[], role: RemoteDeviceRole) =>
+      changeMany(
+        ids,
+        ['Could not approve the pairing request.', 'Could not approve every pairing request.'],
+        'POST',
+        () => `${REMOTE_DEVICES_PATH}/approve`,
+        (id) => ({ id, role }),
+      ),
+    /** HS2-6348BN: reject the selected pairing requests. */
+    rejectMany: (ids: readonly string[]) =>
+      changeMany(
+        ids,
+        ['Could not reject the pairing request.', 'Could not reject every pairing request.'],
+        'POST',
+        () => `${REMOTE_DEVICES_PATH}/reject`,
+        (id) => ({ id }),
+      ),
+    /** HS2-6348BN: renew the selected paired devices. */
+    renewMany: (ids: readonly string[]) =>
+      changeMany(
+        ids,
+        ['Could not renew the device.', 'Could not renew every device.'],
+        'POST',
+        (id) => `${REMOTE_DEVICES_PATH}/devices/${encodeURIComponent(id)}/renew`,
+      ),
+    /** HS2-6348BN: revoke the selected paired devices. */
+    revokeMany: (ids: readonly string[]) =>
+      changeMany(
+        ids,
+        ['Could not revoke the device.', 'Could not revoke every device.'],
+        'DELETE',
+        (id) => `${REMOTE_DEVICES_PATH}/devices/${encodeURIComponent(id)}`,
+      ),
+    /** HS2-6348BN: approve renewals for the selected device certificates. */
+    renewCertificates: (names: readonly string[]) =>
+      changeMany(
+        names,
+        ['Could not renew the certificate.', 'Could not renew every certificate.'],
+        'POST',
+        (name) => `${REMOTE_DEVICES_PATH}/certificates/${encodeURIComponent(name)}/renew`,
+        undefined,
+        (name) => `certificate:${name}`,
+      ),
+    /** HS2-6348BN: revoke the selected device certificates. */
+    revokeCertificates: (names: readonly string[]) =>
+      changeMany(
+        names,
+        ['Could not revoke the certificate.', 'Could not revoke every certificate.'],
+        'DELETE',
+        (name) => `${REMOTE_DEVICES_PATH}/certificates/${encodeURIComponent(name)}`,
+        undefined,
+        (name) => `certificate:${name}`,
       ),
     /** Renew a device in place, before or after it expired (HS2-4B0KSD). */
     renew: (id: string) =>

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { RemoteDeviceList } from '../remote-devices-model';
 import { defined } from '../test-defined';
 import { RemoteDevicesSettings } from './remote-devices-settings';
+import { TicketViewAction } from './ticket-view-action';
 
 const at = (seconds: number) => `t${String(seconds)}`;
 const fixture = (manager: RemoteDeviceList['manager']): RemoteDeviceList => ({
@@ -49,6 +50,9 @@ const fixture = (manager: RemoteDeviceList['manager']): RemoteDeviceList => ({
   ],
 });
 const render = (props: Parameters<typeof RemoteDevicesSettings>[0]) => String(RemoteDevicesSettings(props));
+/** HS2-6348BN: the page with `ids` selected and its selection menu open, as right-click leaves it. */
+const withMenu = (props: Parameters<typeof RemoteDevicesSettings>[0], ids: readonly string[]) =>
+  render({ ...props, selectedIds: ids, menu: { x: 0, y: 0 } });
 
 describe('HS2-4B0KSD device lifetime in App Settings → Devices', () => {
   it('marks expired, renewal-requested and reminder devices and offers Renew on every row', () => {
@@ -62,45 +66,53 @@ describe('HS2-4B0KSD device lifetime in App Settings → Devices', () => {
     expect(markup).toContain('Expired');
     expect(markup).toContain('Renewal Requested');
     expect(markup).toContain('Renew Soon');
-    expect(markup.match(/data-action="renew-remote-device"/g)).toHaveLength(3);
+    // HS2-6348BN: Renew sits in each device's selection menu, not on the row.
+    expect(markup).not.toContain('data-action="renew-remote-device"');
+    for (const id of ['D1', 'D2', 'D3'])
+      expect(
+        withMenu({ state: 'ready', list, formatTime: at }, [id]).match(/data-action="renew-remote-device"/g),
+        id,
+      ).toHaveLength(1);
     expect(markup).toContain('approval expired t9; renew to restore it');
     expect(markup).toContain('An approval lasts 90 days, or 30 days without use');
   });
 });
 
 describe('HS2-DXM0YN App Settings → Devices', () => {
-  it('lists requests and devices with every command in each row menu', () => {
-    const markup = render({ state: 'ready', list: fixture({ local: true }), formatTime: at });
+  it('lists requests and devices with every command in each row’s selection menu', () => {
+    const props = { state: 'ready' as const, list: fixture({ local: true }), formatTime: at };
+    const markup = render(props);
     expect(markup).toContain('A pairing request expires after 15 minutes.');
     expect(markup).toContain('data-remote-pending="P1"');
     expect(markup).toContain('Request P1 · expires t2 · https://h.example');
-    for (const command of [
-      'Approve Read-Write',
-      'Approve Read-Only',
-      'Reject',
-      'Make Read-Only',
-      'Allow Changes',
-      'Administrator',
-      'Host Access',
-      'Revoke',
-    ])
-      expect(markup, command).toContain(command);
-    expect(markup).toContain('data-action="approve-remote-device"');
-    expect(markup).toContain('data-role="read_write"');
-    expect(markup).toContain('data-device-id="D2"');
+    const request = withMenu(props, ['P1']),
+      writable = withMenu(props, ['D1']),
+      readOnly = withMenu(props, ['D2']);
+    for (const command of ['Approve Read-Write', 'Approve Read-Only', 'Reject'])
+      expect(request, command).toContain(command);
+    for (const command of ['Make Read-Only', 'Administrator', 'Host Access', 'Revoke'])
+      expect(writable, command).toContain(command);
+    expect(readOnly).toContain('Allow Changes');
+    expect(request).toContain('data-action="approve-remote-device"');
+    expect(request).toContain('data-role="read_write"');
+    expect(readOnly).toContain('data-device-ids="[&quot;D2&quot;]"');
     expect(markup).toContain('Read-write, administrator, host access · last used t5');
     expect(markup).not.toContain('Only the host or a device with host access');
     expect(markup).not.toContain('This Device');
   });
 
   it('HS2-KTHQE5 offers Host Access to an administrator without host access, and marks its own row', () => {
-    const markup = render({ state: 'ready', list: fixture({ device_id: 'D2', local: false }), formatTime: at });
+    const markup = withMenu({ state: 'ready', list: fixture({ device_id: 'D2', local: false }), formatTime: at }, [
+      'D2',
+    ]);
     expect(markup).toContain('Host Access');
     expect(markup).not.toContain('Only the host or a device with host access');
     expect(markup).toContain('This Device');
     expect(markup).toContain('Revoke This Device');
     // The manager's own host access no longer changes what it may do.
-    expect(markup).toBe(render({ state: 'ready', list: fixture({ device_id: 'D2', local: true }), formatTime: at }));
+    expect(markup).toBe(
+      withMenu({ state: 'ready', list: fixture({ device_id: 'D2', local: true }), formatTime: at }, ['D2']),
+    );
   });
 
   it('distinguishes loading, empty, refused, and failed states', () => {
@@ -174,7 +186,8 @@ describe('HS2-MSXYJN certificates in App Settings → Devices', () => {
         certificate('synthetic-expired', 'expired', null),
       ],
     };
-    const markup = render({ state: 'ready', list, formatTime: at, busy: ['certificate:synthetic-asks'] });
+    const props = { state: 'ready' as const, list, formatTime: at, busy: ['certificate:synthetic-asks'] };
+    const markup = render(props);
     expect(markup).toContain('Certificates');
     expect(markup).toContain('data-host-certificate');
     expect(markup).toContain('Host Certificate');
@@ -182,15 +195,20 @@ describe('HS2-MSXYJN certificates in App Settings → Devices', () => {
       expect(markup).toContain(`data-client-certificate="${name}"`);
     for (const badge of ['Renew Soon', 'Renewal Requested', 'Waiting for Device', 'Export Needed', 'Expired'])
       expect(markup).toContain(badge);
-    expect(markup).toContain('Actions for synthetic-soon');
-    expect(markup).toContain('Renew Certificate');
-    expect(markup).toContain('Allow Changes');
-    expect(markup).toContain('Make Read-Only');
-    expect(markup).toContain('data-action="renew-client-certificate"');
-    expect(markup).toContain('data-action="set-client-certificate-role"');
-    expect(markup).toContain('data-action="revoke-client-certificate"');
-    expect(markup).toContain('data-action="renew-host-certificate"');
-    expect(markup).toContain('data-certificate-name="synthetic-soon"');
+    const soon = withMenu(props, ['certificate:synthetic-soon']),
+      ok = withMenu(props, ['certificate:synthetic-ok']),
+      hostMenu = withMenu(props, ['host-certificate']);
+    expect(soon).toContain('Actions for synthetic-soon');
+    expect(soon).toContain('Renew Certificate');
+    expect(soon).toContain('Allow Changes');
+    expect(ok).toContain('Make Read-Only');
+    expect(soon).toContain('data-action="renew-client-certificate"');
+    expect(soon).toContain('data-action="set-client-certificate-role"');
+    expect(soon).toContain('data-action="revoke-client-certificate"');
+    expect(soon).toContain('data-certificate-names="[&quot;synthetic-soon&quot;]"');
+    expect(hostMenu).toContain('Actions for Host Certificate');
+    expect(hostMenu).toContain('data-action="renew-host-certificate"');
+    expect(markup).not.toContain('data-action="renew-host-certificate"');
   });
 
   // HS2-6GZ1XX: the action button of the Download Renewal entry, or undefined when the row has none.
@@ -199,19 +217,22 @@ describe('HS2-MSXYJN certificates in App Settings → Devices', () => {
 
   it('HS2-6GZ1XX offers Download Renewal only on an Export Needed row, and only with host access', () => {
     const withState = (state: Parameters<typeof certificate>[1], local: boolean, exported: number | null = null) =>
-      render({
-        state: 'ready',
-        list: {
-          ...fixture({ local }),
-          certificates: [{ ...certificate('synthetic-tablet', state, 'read_only'), renewal_exported_at: exported }],
+      withMenu(
+        {
+          state: 'ready',
+          list: {
+            ...fixture({ local }),
+            certificates: [{ ...certificate('synthetic-tablet', state, 'read_only'), renewal_exported_at: exported }],
+          },
+          formatTime: at,
         },
-        formatTime: at,
-      });
+        ['certificate:synthetic-tablet'],
+      );
 
     // Export Needed, seen on the host: the first, enabled entry, and the row says what to do.
     const host = withState('export_needed', true);
     const entry = downloadEntry(host);
-    expect(entry).toContain('data-certificate-name="synthetic-tablet"');
+    expect(entry).toContain('data-certificate-names="[&quot;synthetic-tablet&quot;]"');
     expect(entry).not.toMatch(/\sdisabled|aria-disabled="true"/);
     expect(host.indexOf('Download Renewal')).toBeLessThan(host.indexOf('Renew Certificate'));
     expect(host).toContain('Download Renewal once and copy it to the device');
@@ -243,7 +264,7 @@ describe('HS2-MSXYJN certificates in App Settings → Devices', () => {
     const dialog = (markup: string) => /<dialog[^>]*renewal-download-dialog[\s\S]*<\/dialog>/.exec(markup)?.[0];
 
     // The row's entry is a command that opens a dialog, so it ends with an ellipsis.
-    const closed = render({ state: 'ready', list, formatTime: at });
+    const closed = withMenu({ state: 'ready', list, formatTime: at }, ['certificate:synthetic-tablet']);
     expect(closed).toContain('Download Renewal…');
     expect(dialog(closed)).toBeUndefined();
 
@@ -322,10 +343,25 @@ describe('HS2-KQ8NEP initial device enrollment in Devices', () => {
   const list = { ...fixture({ local: true }), enrollment_hosts: hosts, certificates: [] };
   const draft = { name: 'synthetic-phone', role: 'read_only' as const, host: '127.0.0.1' };
   const view = { ...draft, id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', expires_at: 600, phase: 'ready' as const };
-  it('offers Add Device only to the manager with host access and supported TLS capability', () => {
-    expect(render({ state: 'ready', list })).toContain('Add Device…');
-    expect(render({ state: 'ready', list: { ...list, manager: { local: false } } })).not.toContain('Add Device…');
-    expect(render({ state: 'ready', list: { ...list, enrollment_hosts: undefined } })).not.toContain('Add Device…');
+  it('HS2-6348BN leaves Add Device to the workspace toolbar pill', () => {
+    // The Certificates header no longer carries the action; `deviceEnrollmentDisabledReason` gates the pill.
+    expect(render({ state: 'ready', list })).not.toContain('Add Device…');
+    expect(render({ state: 'ready', list })).not.toContain('data-action="open-device-enrollment"');
+    const active = render({ state: 'ready', list: { ...list, enrollment: { ...view, phase: 'ready' } } });
+    expect(active).toContain('Enrollment Active');
+  });
+  it('HS2-6348BN renders the toolbar pill, enabled or disabled with its reason', () => {
+    const pill = (action: Parameters<typeof TicketViewAction>[0]['action']) =>
+      /<[^>]*data-action="open-device-enrollment"[^>]*>/.exec(String(TicketViewAction({ action })))?.[0] ?? '';
+    const enabled = pill({ kind: 'add-device' });
+    expect(enabled).not.toMatch(/\sdisabled/);
+    expect(String(TicketViewAction({ action: { kind: 'add-device' } }))).toContain('Add Device…');
+    expect(String(TicketViewAction({ action: { kind: 'add-device', size: 'compact' } }))).toContain('Device…');
+    const disabled = pill({ kind: 'add-device', disabledReason: 'Adding a device needs administrator access.' });
+    expect(disabled).toMatch(/\sdisabled/);
+    expect(String(TicketViewAction({ action: { kind: 'add-device', disabledReason: 'Why not.' } }))).toContain(
+      'title="Why not."',
+    );
   });
   it('renders the form, one-time QR, passphrase after redemption and no secret after expiry', () => {
     const form = render({ state: 'ready', list, enrollment: { draft } });
@@ -356,5 +392,84 @@ describe('HS2-KQ8NEP initial device enrollment in Devices', () => {
     const expired = render({ state: 'ready', list, enrollment: { draft, view: { ...view, phase: 'expired' } } });
     expect(expired).toContain('The enrollment link expired.');
     expect(expired).not.toContain('demo-only');
+  });
+});
+
+describe('HS2-6348BN selectable Devices rows', () => {
+  const certificateOf = (name: string) => ({
+    name,
+    fingerprint: name.padEnd(64, '0'),
+    role: 'read_write' as const,
+    issued_at: 1,
+    expires_at: 90,
+    state: 'ok' as const,
+    reminder_days_left: null,
+    renewal_requested_at: null,
+    renewal_approved_at: null,
+    renewal_exported_at: null,
+  });
+  const list: RemoteDeviceList = {
+    ...fixture({ local: true, device_id: 'D1' }),
+    host_certificate: {
+      fingerprint: 'h'.repeat(64),
+      issued_at: 1,
+      expires_at: 400,
+      state: 'ok',
+      reminder_days_left: null,
+    },
+    certificates: [certificateOf('synthetic-a'), certificateOf('synthetic-b')],
+  };
+  const props = { state: 'ready' as const, list, formatTime: at };
+
+  it('renders every row as a selectable settings item without its own "…"', () => {
+    const markup = render({ ...props, selectedIds: ['D2', 'certificate:synthetic-b'] });
+    for (const id of ['P1', 'D1', 'D2', 'host-certificate', 'certificate:synthetic-a', 'certificate:synthetic-b'])
+      expect(markup, id).toContain(`data-settings-item-id="${id}"`);
+    expect(markup.match(/data-settings-page="devices"/g)).toHaveLength(6);
+    expect(markup.match(/data-action="select-settings-item"/g)).toHaveLength(6);
+    expect(markup.match(/aria-pressed="true"/g)).toHaveLength(2);
+    expect(markup).not.toMatch(/aria-label="Actions for /);
+    expect(markup).not.toContain('data-remote-devices-menu');
+  });
+
+  it('opens one menu for several rows with batch verbs per kind', () => {
+    const markup = withMenu(props, [
+      'P1',
+      'D1',
+      'D2',
+      'host-certificate',
+      'certificate:synthetic-a',
+      'certificate:synthetic-b',
+    ]);
+    expect(markup).toContain('Actions for 6 Selected Devices');
+    for (const verb of [
+      'Approve 1 Request Read-Write',
+      'Approve 1 Request Read-Only',
+      'Reject 1 Request',
+      'Renew 2 Devices',
+      'Revoke 2 Devices',
+      'Renew Host Certificate',
+      'Renew 2 Certificates',
+      'Revoke 2 Certificates',
+    ])
+      expect(markup, verb).toContain(verb);
+    // One-row commands stay out of the batch.
+    for (const single of ['Administrator', 'Host Access', 'Make Read-Only', 'Download Renewal'])
+      expect(markup, single).not.toContain(single);
+    expect(markup).toContain('data-device-ids="[&quot;D1&quot;,&quot;D2&quot;]"');
+    expect(markup).toContain('data-certificate-names="[&quot;synthetic-a&quot;,&quot;synthetic-b&quot;]"');
+  });
+
+  it('disables batch approval when every selected request is already approved', () => {
+    const request = { ...defined(list.pending[0]), approved: true };
+    const menu = withMenu({ ...props, list: { ...list, pending: [request, { ...request, id: 'P2' }] } }, ['P1', 'P2']);
+    const approve = /<[^>]*data-action="approve-remote-device"[^>]*>/.exec(menu)?.[0];
+    expect(approve).toMatch(/\sdisabled|aria-disabled="true"/);
+    expect(menu).toContain('Approve Requests Read-Write');
+    expect(menu).toContain('Reject 2 Requests');
+  });
+
+  it('opens no menu when the selection names no listed row', () => {
+    expect(withMenu(props, ['gone'])).not.toContain('data-remote-devices-menu');
   });
 });

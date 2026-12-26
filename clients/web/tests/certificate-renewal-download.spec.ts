@@ -10,6 +10,13 @@ import { openDemoProject } from './mobile-project-fixture';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
+/** HS2-6348BN: a Devices row by its exact label; right-clicking it selects it and opens the selection menu. */
+const deviceSettingsRow = (page: Page, label: string) =>
+  page
+    .locator('[data-settings-page="devices"]')
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .first();
+
 const execute = promisify(execFile);
 const DAY = 86_400;
 const NAME = 'synthetic-tablet';
@@ -70,7 +77,7 @@ const dialog = (page: Page) => page.getByRole('dialog', { name: 'Download Renewa
 
 /** Download Renewal… opens the format choice (HS2-KQ8NEP). */
 async function openDownload(page: Page) {
-  await page.getByRole('button', { name: `Actions for ${NAME}` }).click();
+  await deviceSettingsRow(page, NAME).click({ button: 'right' });
   await page
     .getByRole('menu', { name: `Actions for ${NAME}` })
     .getByRole('menuitem', { name: 'Download Renewal…' })
@@ -125,7 +132,7 @@ test('HS2-6GZ1XX downloads an Export Needed renewal once from App Settings → D
     // The host's long poll moves the row on: it waits for the device, and the entry is gone.
     await expect(row(page)).toContainText('Waiting for Device');
     await expect(row(page)).toContainText('Renewal downloaded');
-    await page.getByRole('button', { name: `Actions for ${NAME}` }).click();
+    await deviceSettingsRow(page, NAME).click({ button: 'right' });
     const menu = page.getByRole('menu', { name: `Actions for ${NAME}` });
     await expect(menu.getByRole('menuitem', { name: 'Renew Certificate' })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Download Renewal…' })).toHaveCount(0);
@@ -150,7 +157,7 @@ test('HS2-6GZ1XX downloads an Export Needed renewal once from App Settings → D
     expect(`${again?.stdout ?? ''}${again?.stderr ?? ''}`).not.toContain('PRIVATE KEY');
 
     // Renew Certificate issues a fresh one, which downloads once more.
-    await page.getByRole('button', { name: `Actions for ${NAME}` }).click();
+    await deviceSettingsRow(page, NAME).click({ button: 'right' });
     await menu.getByRole('menuitem', { name: 'Renew Certificate' }).click();
     await expect(row(page)).toContainText('Export Needed');
     const second = page.waitForEvent('download');
@@ -183,7 +190,7 @@ test('HS2-6GZ1XX Export Needed and downloaded rows read at every width and in bo
         expect(overflow).toBeLessThanOrEqual(1);
         await capture(`export-needed-${scheme}-${String(width)}${index === 3 ? '-back' : ''}`);
       }
-      await page.getByRole('button', { name: `Actions for ${NAME}` }).click();
+      await deviceSettingsRow(page, NAME).click({ button: 'right' });
       await expect(page.getByRole('menuitem', { name: 'Download Renewal…' })).toBeVisible();
       await settled(page);
       await capture(`menu-${scheme}`);
@@ -288,7 +295,7 @@ test('HS2-KQ8NEP downloads an Export Needed renewal once as a .p12 and shows its
     expect(again?.stderr).toContain('already exported');
 
     // A fresh renewal; the dialog opens, then the export happens elsewhere before Download is pressed.
-    await page.getByRole('button', { name: `Actions for ${NAME}` }).click();
+    await deviceSettingsRow(page, NAME).click({ button: 'right' });
     await page
       .getByRole('menu', { name: `Actions for ${NAME}` })
       .getByRole('menuitem', { name: 'Renew Certificate' })

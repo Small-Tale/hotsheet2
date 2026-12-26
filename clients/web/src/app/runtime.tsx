@@ -292,7 +292,7 @@ import {
   sessionLifetimeOf,
 } from '../features/remote-approval-reminders';
 import { createRemoteChangeSettings } from '../features/remote-change-settings';
-import { createRemoteDevices } from '../features/remote-devices';
+import { createRemoteDevices, DEVICE_ENROLLMENT_ID } from '../features/remote-devices';
 import { createRepositoryController } from '../features/repository';
 import { createSavedViewsController } from '../features/saved-views';
 import { createSettingScopeSettings } from '../features/setting-scope-settings';
@@ -432,6 +432,11 @@ import { createRefreshBarrier } from '../refresh-barrier';
 import { formatRelativeTime } from '../relative-time';
 import { requestBrowserRenewal } from '../remote-auth-client';
 import { deviceTime } from '../remote-devices-model';
+import {
+  deviceEnrollmentDisabledReason,
+  REMOTE_DEVICES_SETTINGS_PAGE,
+  remoteDevicesItemIds,
+} from '../remote-devices-selection';
 import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from '../remote-host-health';
 import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from '../remote-live-states';
 import {
@@ -2622,6 +2627,16 @@ export async function startHotSheetWebClient(
   effect(() => {
     if (selectedSettingsCategory.value === 'devices' && Boolean(project())) remoteDevices.start();
     else remoteDevices.stop();
+  });
+  // HS2-6348BN: a list update that drops a request, device or certificate drops it from the selection too.
+  effect(() => {
+    const listed = remoteDevices.list.value;
+    if (!listed) return;
+    setSettingsSelection(
+      '',
+      REMOTE_DEVICES_SETTINGS_PAGE,
+      pruneSettingsSelection(settingsSelectionOf('', REMOTE_DEVICES_SETTINGS_PAGE), remoteDevicesItemIds(listed)),
+    );
   });
   // A new pairing request reaches an admin or host page without opening Devices (HS2-BZHMEV): badges on
   // Settings and the Devices category, plus one notice per arrival unless Devices already shows it.
@@ -7875,6 +7890,8 @@ export async function startHotSheetWebClient(
       busy: remoteDevices.busy.value,
       renewalDownload: remoteDevices.renewalDownload.value,
       enrollment: remoteDevices.enrollment.value,
+      selectedIds: settingsSelectionOf('', REMOTE_DEVICES_SETTINGS_PAGE).ids,
+      menu: settingsSelectionMenuOf('', REMOTE_DEVICES_SETTINGS_PAGE),
     }),
     registeredProjects: () => ({
       state: registeredProjects.state.value,
@@ -9067,6 +9084,13 @@ export async function startHotSheetWebClient(
     selectedView,
     settingsCategory,
     commandSettingsReady,
+    // HS2-6348BN: App Settings › Devices' "+ Device…" pill.
+    deviceEnrollmentDisabledReason: () =>
+      deviceEnrollmentDisabledReason(
+        remoteDevices.list.value,
+        remoteDevices.busy.value.includes(DEVICE_ENROLLMENT_ID),
+        remoteDevices.state.value === 'forbidden',
+      ),
     shellMode,
     statsProjectId,
     sidebarCollapsed,
@@ -9616,6 +9640,7 @@ export async function startHotSheetWebClient(
       const current = project();
       if (page === REGISTERED_PROJECTS_SETTINGS_PAGE)
         return (registeredProjects.list.value ?? []).map((item) => item.id);
+      if (page === REMOTE_DEVICES_SETTINGS_PAGE) return remoteDevicesItemIds(remoteDevices.list.value);
       return current && page === 'groups' ? ticketGroupSettings.listedIds(current.id) : [];
     },
     selection: (page) => {

@@ -1,16 +1,17 @@
 import { mkdir } from 'node:fs/promises';
 
-import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { focusTabKey } from './engine-input';
 import { openDemoProject } from './mobile-project-fixture';
 import { waitForSettledMotion } from './settled-motion';
 
 /**
- * HS2-GN5VBP: three row menus open from a visible trailing "…" button rather than a keyboard
- * context-menu route: command settings rows, App Settings → Devices and the repository status file
- * rows. App Settings → Projects left this list when its rows became selectable (HS2-622N6C); its
- * keyboard menu route is pinned in `registered-projects-settings.spec.ts`. Kerf's PopupMenu contract (accessibility.md, PopupMenu and
+ * HS2-GN5VBP: two row menus open from a visible trailing "…" button rather than a keyboard
+ * context-menu route: command settings rows and the repository status file rows. App Settings →
+ * Projects (HS2-622N6C) and App Settings → Devices (HS2-6348BN) left this list when their rows became
+ * selectable; their keyboard menu routes are pinned in `registered-projects-settings.spec.ts` and
+ * `remote-devices-selection.spec.ts`. Kerf's PopupMenu contract (accessibility.md, PopupMenu and
  * ListActionRow) is the menu-button pattern: the button follows the row's primary control in Tab
  * order with a focus ring, Enter or Space opens on the first command, the arrow keys move, Enter
  * chooses, and Escape returns focus to the button. This pins that contract on the shipped parents
@@ -147,55 +148,13 @@ async function chooseNext(page: Page, surface: Surface) {
   await expect(menu).toBeHidden();
 }
 
-const NOW = Math.floor(Date.UTC(2026, 11, 1) / 1000);
-const DEVICE = {
-  id: '01SYNTHETICLAPTOP',
-  label: 'Synthetic laptop',
-  role: 'read_write',
-  admin: false,
-  local: false,
-  origin: 'https://synthetic-laptop.example',
-  created_at: NOW - 86_400,
-  last_used_at: NOW - 60,
-  expires_at: NOW + 80 * 86_400,
-  renewed_at: NOW - 86_400,
-  idle_expires_at: NOW + 29 * 86_400,
-  renewal_requested_at: null,
-  reminder_day: null,
-  expired: false,
-};
-
-test('HS2-GN5VBP command and device row menus open and close from the keyboard @ci-webkit', async ({
-  page,
-  browserName,
-}) => {
+test('HS2-GN5VBP command row menus open and close from the keyboard @ci-webkit', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
-  const changes: string[] = [];
   await openDemoProject(page, false, 1, undefined, undefined, {
     commands: [
       { id: 'lint', title: 'Lint project', kind: 'shell', command: 'npm run lint', cwd: '/work/demo' },
       { id: 'test', title: 'Test project', kind: 'shell', command: 'npm test', cwd: '/work/demo' },
     ],
-    remoteAuthOwner: async (route: Route) => {
-      const request = route.request(),
-        url = new URL(request.url());
-      if (request.method() !== 'GET') {
-        changes.push(`${request.method()} ${url.pathname}`);
-        return route.fulfill({ json: { device: { ...DEVICE, role: 'read_only' } } });
-      }
-      // The long poll stays held: nothing changes on this host during the test.
-      if (url.pathname.endsWith('/changes')) return;
-      return route.fulfill({
-        json: {
-          server_id: 'synthetic-server',
-          revision: 1,
-          pair_ttl_seconds: 600,
-          manager: { local: true },
-          devices: [DEVICE],
-          pending: [],
-        },
-      });
-    },
   });
   await page.getByLabel('Settings View').click();
 
@@ -224,25 +183,6 @@ test('HS2-GN5VBP command and device row menus open and close from the keyboard @
   await expect(commands.menu).toBeHidden();
   await expect(editor.locator('[data-editing="true"]')).toHaveAttribute('data-command-id', 'lint');
   await page.keyboard.press('Escape');
-
-  // App Settings → Devices: Renew, then Make Read-Only past the divider.
-  await page.locator('[data-item-id="devices"]').click();
-  const devicesSettings = page.locator('[data-component="remote-devices-settings"]');
-  const deviceRow = devicesSettings.locator(`[data-remote-device="${DEVICE.id}"]`);
-  await expect(deviceRow).toBeVisible();
-  await settled(page);
-  const devices: Surface = {
-    primary: deviceRow.locator('button').first(),
-    trigger: deviceRow.getByRole('button', { name: `Actions for ${DEVICE.label}` }),
-    menu: page.getByRole('menu', { name: `Actions for ${DEVICE.label}` }),
-    first: 'Renew',
-    next: 'Make Read-Only',
-  };
-  await openFromContextKeys(page, devices.primary, devices.menu, devices.first, 'devices');
-  await openAndDismiss(page, devices, 'devices', browserName);
-  await chooseNext(page, devices);
-  await expect.poll(() => changes).toContain(`PATCH /__hotsheet/remote-auth/owner/devices/${DEVICE.id}`);
-  await expectTriggerFocused(page, devices.trigger);
 });
 
 test('HS2-GN5VBP repository status file menus open and close from the keyboard @ci-webkit', async ({

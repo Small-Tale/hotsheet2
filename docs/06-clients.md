@@ -98,9 +98,9 @@ to the row. Chromium's own keyboard `contextmenu` for the same key never opens a
 attachment row, chip or Markdown reference, a ticket group header control, a milestone inspector card,
 a saved view, a terminal visibility group tab and a terminal dashboard preview tile, below the focused
 control at its leading edge with focus returned to it on dismissal (HS2-PR3HXJ). They also open the "…" menu
-of a command settings row, an App Settings → Projects row, an App Settings → Devices row and a repository
-status file row from its focused row control, below that control, with Escape returning focus to it
-(HS2-JJQNTW). A saved view's sidebar
+of a command settings row and a repository status file row from its focused row control, below that
+control, with Escape returning focus to it (HS2-JJQNTW). App Settings → Projects and Devices rows open
+their page's selection menu from the same keys instead (HS2-622N6C, HS2-6348BN). A saved view's sidebar
 row starts inside Kerf's popup viewport padding; its keyboard menu stays anchored to the row and Kerf
 shifts it the few pixels rather than flipping it to the row's trailing edge (HS2-7JYX6T, HS2-QN9PAV;
 Kerf KF-449TPE). Surfaces that also show a menu button
@@ -2283,10 +2283,21 @@ commands`, and the server's command saves). Switching between Archive and Delete
 
 - **Remote devices (App Settings → Devices, HS2-DXM0YN).** The category lists this host's
   pairing requests and paired browsers (`components/remote-devices-settings.tsx`). The workspace
-  toolbar supplies the single level-one Devices heading at every width (HS2-W214FK). Each row's
-  "…" menu, also opened by the row itself and by right-click, holds its commands: a request
-  offers Approve Read-Write, Approve Read-Only and Reject; a device offers its read role
-  (Make Read-Only or Allow Changes), Administrator, Host Access and Revoke. Every caller
+  toolbar supplies the single level-one Devices heading at every width (HS2-W214FK). Rows are a
+  selectable settings list (HS2-6348BN, HS2-JK2XD0): click, Cmd/Ctrl-click and Shift-click
+  select, a Shift range runs across the Pairing Requests, Paired Devices and Certificates
+  sections, and no row has its own "…". Right-click, Shift+F10 or the context-menu key on a row,
+  and the workspace toolbar's "…" ("More Actions for Selected Devices"), open one selection menu
+  (`components/remote-devices-settings-menu.tsx`). For one row it holds that row's commands: a
+  request offers Approve Read-Write, Approve Read-Only and Reject; a device offers Renew, its read
+  role (Make Read-Only or Allow Changes), Administrator, Host Access and Revoke; a certificate
+  offers its commands below. For several rows it holds batch verbs for each kind selected, one
+  group per kind: Approve N Requests Read-Write or Read-Only and Reject N Requests, Renew N
+  Devices and Revoke N Devices, Renew Host Certificate, and Renew N Certificates and Revoke N
+  Certificates. Role changes, grant toggles and Download Renewal… stay one-row commands. A batch
+  sends one change per row, keeps going past a refusal, and shows one toast naming the refusals;
+  the long poll then shows the new list, and rows that leave it leave the selection. The
+  selection belongs to the app, not to the open project. Every caller
   that may open the category may change Host Access, an administrator without it included
   (HS2-KTHQE5). The caller's own row is marked This Device. The request row shows the request id so
   the owner can compare it with the id on the requesting browser. While the category shows,
@@ -2315,8 +2326,11 @@ commands`, and the server's command saves). Switching between Archive and Delete
   counted on the Settings view-mode choice (the same count badge as Notifications, with "N
   pairing requests waiting" in its name and in the overflow menu's Show Settings item) and on
   the Devices category row (a Kerf `Badge` in its trailing slot), which leads to the requests.
-  For a host with TLS material, the Certificates section's Add Device… action (HS2-KQ8NEP) opens a
-  dialog to enter a device name, choose read-only or read-write access and a signed host address. Create Link
+  The workspace toolbar's "+ Add Device…" pill ("Device…" when compact, HS2-6348BN) opens a
+  dialog (HS2-KQ8NEP). It stays disabled, with the reason as its tooltip, while the list loads,
+  without administrator access, for a session without Host Access, on a host that serves no
+  client certificates, and while an enrollment starts; the Certificates header shows Enrollment
+  Active while a link is live. The dialog takes a device name, read-only or read-write access and a signed host address. Create Link
   opens a separate 10-minute HTTPS enrollment. The dialog shows the QR, copyable link, CA fingerprint and
   generated passphrase. The phone establishes CA trust separately, scans the QR and downloads the `.p12`
   once. A cursor-backed state update removes the link after redemption while keeping its passphrase until

@@ -3,6 +3,13 @@ import { expect, type Page, type Route, test } from '@playwright/test';
 import { openDemoProject } from './mobile-project-fixture';
 import { waitForSettledMotion } from './settled-motion';
 
+/** HS2-6348BN: a Devices row by its exact label; right-clicking it selects it and opens the selection menu. */
+const deviceSettingsRow = (page: Page, label: string) =>
+  page
+    .locator('[data-settings-page="devices"]')
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .first();
+
 const DAY = 86_400;
 
 type State = 'ok' | 'reminder' | 'renewal_requested' | 'awaiting_device' | 'export_needed' | 'expired';
@@ -134,7 +141,7 @@ const certificateRow = (page: Page, name: string) => page.locator(`[data-client-
 
 /** Choose `item` from the row menu of `row`; the menu closes once chosen. */
 async function choose(page: Page, row: string, item: string) {
-  await page.getByRole('button', { name: `Actions for ${row}` }).click();
+  await deviceSettingsRow(page, row).click({ button: 'right' });
   await page
     .getByRole('menu', { name: `Actions for ${row}` })
     .getByRole('menuitem', { name: item })
@@ -235,7 +242,7 @@ test('certificates read at every width and in both color schemes', async ({ page
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await settled(page);
-    await page.getByRole('button', { name: 'Actions for synthetic-phone' }).click();
+    await deviceSettingsRow(page, 'synthetic-phone').click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Renew Certificate' })).toBeVisible();
     await settled(page);
     await capture(page, `${scheme}-menu`);

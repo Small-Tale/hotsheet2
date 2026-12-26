@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { RemoteDevices } from '../features/remote-devices';
 import { type CommandSettingsEditorBindings, wireCommandSettingsEditor } from './command-settings-editor-interactions';
-import { wireRemoteDevicesSettings } from './remote-devices-settings-interactions';
 
 /**
- * HS2-JJQNTW: command settings rows and App Settings → Devices open their
+ * HS2-JJQNTW: command settings rows open their
  * trailing "…" PopupMenu from Shift+F10 and the context-menu key, as WebKit sends no keyboard
  * `contextmenu`. The menu anchors to the focused row control, which Kerf returns focus to on Escape,
  * and Chromium's own keyboard `contextmenu` echo opens nothing more.
@@ -120,30 +118,18 @@ describe('settings row keyboard menus (HS2-JJQNTW)', () => {
     dispose();
   });
 
-  it('opens an App Settings → Devices row’s menu from Shift+F10 and the context-menu key', () => {
-    const dispose = wireRemoteDevicesSettings(root, { list: { value: undefined } } as unknown as RemoteDevices);
-    root.innerHTML = `
-      <div data-remote-device="01SYNTHETICLAPTOP">
-        <button type="button" data-action="open-remote-device-actions">Synthetic laptop</button>
-        <div data-component="popup-menu"><button type="button" aria-haspopup="menu">Actions for Synthetic laptop</button></div>
-      </div>`;
-    const row = root.querySelector<HTMLElement>('[data-remote-device]')!;
-    expectKeyboardMenu(
-      row.querySelector<HTMLElement>('button')!,
-      row.querySelector<HTMLElement>('[data-component="popup-menu"]')!,
-      row.querySelector<HTMLElement>('[aria-haspopup="menu"]')!,
-    );
-    dispose();
-  });
-
   it('leaves a row without a menu, and a text field in a row, to the browser', () => {
-    const dispose = wireRemoteDevicesSettings(root, { list: { value: undefined } } as unknown as RemoteDevices);
+    const dispose = wireCommandSettingsEditor(root, {
+      ownsCommand: () => true,
+      selection: () => [],
+      orderedIds: () => [],
+    } as unknown as CommandSettingsEditorBindings);
     root.innerHTML = `
-      <div data-remote-device="bare"><button type="button">bare</button></div>
-      <div data-remote-device="field"><input aria-label="Alias" />
+      <div class="command-settings-editor__row" data-command-id="bare"><button type="button">bare</button></div>
+      <div class="command-settings-editor__row" data-command-id="field"><input aria-label="Alias" />
         <div data-component="popup-menu"><button type="button">Actions</button></div></div>`;
     expect(
-      press(root.querySelector<HTMLElement>('[data-remote-device="bare"] button')!, {
+      press(root.querySelector<HTMLElement>('[data-command-id="bare"] button')!, {
         key: 'F10',
         shiftKey: true,
       }).defaultPrevented,
@@ -154,7 +140,7 @@ describe('settings row keyboard menus (HS2-JJQNTW)', () => {
     expect(popup.at).toEqual([]);
     dispose();
     // Disposed: the key is left alone.
-    root.innerHTML = `<div data-remote-device="x"><button type="button">x</button>
+    root.innerHTML = `<div class="command-settings-editor__row" data-command-id="x"><button type="button">x</button>
       <div data-component="popup-menu"></div></div>`;
     expect(press(root.querySelector<HTMLElement>('button')!, { key: 'F10', shiftKey: true }).defaultPrevented).toBe(
       false,

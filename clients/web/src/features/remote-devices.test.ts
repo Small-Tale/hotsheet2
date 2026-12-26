@@ -794,3 +794,107 @@ describe('HS2-KQ8NEP one-time device enrollment', () => {
     devices.stop();
   });
 });
+
+describe('HS2-6348BN batch commands for selected Devices rows', () => {
+  /** A host that answers the first list read, holds the long poll, and refuses the paths in `refuse`. */
+  function batchHost(refuse: readonly string[] = []) {
+    const writes: { method: string; path: string; body?: unknown }[] = [];
+    let reads = 0;
+    const request = vi.fn<typeof fetch>((input, init) => {
+      const path = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? 'GET';
+      if (method === 'GET') {
+        reads += 1;
+        return reads === 1
+          ? Promise.resolve(
+              Response.json(
+                list(1, {
+                  pending: [
+                    { id: 'P1', label: 'Request one', origin: 'o', created_at: 1, expires_at: 2, approved: false },
+                    { id: 'P2', label: 'Request two', origin: 'o', created_at: 1, expires_at: 2, approved: false },
+                  ],
+                }),
+              ),
+            )
+          : new Promise<Response>(() => undefined);
+      }
+      writes.push({ method, path, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
+      return Promise.resolve(
+        refuse.includes(path) ? Response.json({ error: 'refused by host' }, { status: 409 }) : new Response(null),
+      );
+    });
+    return { request, writes, reads: () => reads };
+  }
+
+  it('sends one change per row, marks every row busy, and needs no toast when all succeed', async () => {
+    const host = batchHost(),
+      showToast = vi.fn();
+    const devices = createRemoteDevices({ request: host.request, canManage: () => true, showToast });
+    devices.start();
+    await settle();
+    const done = devices.approveMany(['P1', 'P2', 'P1'], 'read_only');
+    expect(devices.busy.value).toEqual(['P1', 'P2']);
+    expect(await done).toBe(2);
+    expect(devices.busy.value).toEqual([]);
+    expect(host.writes).toEqual([
+      { method: 'POST', path: `${REMOTE_DEVICES_PATH}/approve`, body: { id: 'P1', role: 'read_only' } },
+      { method: 'POST', path: `${REMOTE_DEVICES_PATH}/approve`, body: { id: 'P2', role: 'read_only' } },
+    ]);
+    expect(showToast).not.toHaveBeenCalled();
+    // The long poll reports the new list; the batch reads nothing more itself.
+    expect(host.reads()).toBe(2);
+
+    host.writes.length = 0;
+    expect(await devices.rejectMany(['P1', 'P2'])).toBe(2);
+    expect(await devices.renewMany(['D1', 'D2'])).toBe(2);
+    expect(await devices.revokeMany(['D1', 'D2'])).toBe(2);
+    expect(await devices.renewCertificates(['a b', 'c'])).toBe(2);
+    expect(await devices.revokeCertificates(['a b', 'c'])).toBe(2);
+    expect(host.writes.map((write) => `${write.method} ${write.path}`)).toEqual([
+      `POST ${REMOTE_DEVICES_PATH}/reject`,
+      `POST ${REMOTE_DEVICES_PATH}/reject`,
+      `POST ${REMOTE_DEVICES_PATH}/devices/D1/renew`,
+      `POST ${REMOTE_DEVICES_PATH}/devices/D2/renew`,
+      `DELETE ${REMOTE_DEVICES_PATH}/devices/D1`,
+      `DELETE ${REMOTE_DEVICES_PATH}/devices/D2`,
+      `POST ${REMOTE_DEVICES_PATH}/certificates/a%20b/renew`,
+      `POST ${REMOTE_DEVICES_PATH}/certificates/c/renew`,
+      `DELETE ${REMOTE_DEVICES_PATH}/certificates/a%20b`,
+      `DELETE ${REMOTE_DEVICES_PATH}/certificates/c`,
+    ]);
+    devices.stop();
+  });
+
+  it('keeps going past a refusal, then shows one toast naming it and keeps it in place', async () => {
+    const host = batchHost([`${REMOTE_DEVICES_PATH}/reject`]),
+      showToast = vi.fn();
+    const devices = createRemoteDevices({ request: host.request, canManage: () => true, showToast });
+    devices.start();
+    await settle();
+    expect(await devices.rejectMany(['P1', 'P2'])).toBe(0);
+    expect(host.writes).toHaveLength(2);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(
+      'Could not reject every pairing request. 2 of 2 refused. Request one: refused by host · Request two: refused by host',
+    );
+    expect(devices.writeError.value).toBe('Request one: refused by host · Request two: refused by host');
+    devices.stop();
+  });
+
+  it('runs one row as the single command and skips rows already busy', async () => {
+    const host = batchHost([`${REMOTE_DEVICES_PATH}/devices/D1/renew`]),
+      showToast = vi.fn();
+    const devices = createRemoteDevices({ request: host.request, canManage: () => true, showToast });
+    expect(await devices.renewMany(['D1'])).toBe(0);
+    // The single command's own toast.
+    expect(showToast).toHaveBeenCalledWith('Could not renew the device. refused by host');
+    expect(await devices.renewMany([])).toBe(0);
+    const held = devices.revoke('D3');
+    expect(await devices.revokeMany(['D3'])).toBe(0);
+    await held;
+    expect(host.writes.map((write) => write.path)).toEqual([
+      `${REMOTE_DEVICES_PATH}/devices/D1/renew`,
+      `${REMOTE_DEVICES_PATH}/devices/D3`,
+    ]);
+  });
+});

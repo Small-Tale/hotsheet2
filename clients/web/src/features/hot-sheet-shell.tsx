@@ -236,6 +236,8 @@ export interface HotSheetShellDependencies {
   settingsInspector?: (current: Project) => SidebarPanelParts | undefined;
   /** Whether a project's command settings have loaded (HS2-A6K8D5). */
   commandSettingsReady: (projectId: string) => boolean;
+  /** Why App Settings › Devices' "+ Device…" pill is disabled, or undefined when it may enroll (HS2-6348BN). */
+  deviceEnrollmentDisabledReason?: () => string | undefined;
   shellMode: Signal<ProjectStripMode>;
   /** The Systems screen's machines and readings (HS2-DR0ZSQ). */
   systems?: Pick<SystemsController, 'view'>;
@@ -369,6 +371,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     settingsCategory,
     settingsInspector,
     commandSettingsReady,
+    deviceEnrollmentDisabledReason,
     shellMode,
     systems,
     statsProjectId,
@@ -873,7 +876,14 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                             size: viewportMobile.value ? 'compact' : 'default',
                             ready: commandSettingsReady(current.id),
                           }
-                        : undefined;
+                        : settingsCategory() === 'devices' && deviceEnrollmentDisabledReason
+                          ? // App Settings › Devices' Add Device… (HS2-6348BN), compact like New Rule….
+                            {
+                              kind: 'add-device',
+                              size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
+                              disabledReason: deviceEnrollmentDisabledReason(),
+                            }
+                          : undefined;
     const headingAction: TicketViewActionSpec | undefined = ![
       'settings',
       'notifications',

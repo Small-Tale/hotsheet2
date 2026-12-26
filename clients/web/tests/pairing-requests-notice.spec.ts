@@ -3,6 +3,13 @@ import { expect, type Page, type Route, test } from '@playwright/test';
 import { openDemoProject } from './mobile-project-fixture';
 import { waitForSettledMotion } from './settled-motion';
 
+/** HS2-6348BN: a Devices row by its exact label; right-clicking it selects it and opens the selection menu. */
+const deviceSettingsRow = (page: Page, label: string) =>
+  page
+    .locator('[data-settings-page="devices"]')
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .first();
+
 /** One pending request in the server's `RemoteDeviceList.pending` shape, made now by the page's (installed)
  * clock with the server's ten-minute pairing window; synthetic content only. */
 async function request(page: Page, id: string, label: string) {
@@ -170,7 +177,7 @@ test('a new pairing request badges Settings and Devices and announces itself, wi
   await expect(settings.locator('[data-remote-pending]')).toHaveCount(2);
 
   // Rejecting one from Devices: the held list poll answers, and the server's event updates the badges.
-  await page.getByRole('button', { name: 'Actions for Synthetic tablet' }).click();
+  await deviceSettingsRow(page, 'Synthetic tablet').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Reject' }).click();
   await expect.poll(() => host.rejects).toEqual(['01SYNTHETICTABLET']);
   host.wake();
@@ -209,7 +216,7 @@ test('HS2-KT2ZKK announces a refused pairing request rejection and lets it be re
   const detail = settings.getByText(reason, { exact: true });
   const toast = page.locator('[data-app-toast]', { hasText: reason });
   async function reject() {
-    await page.getByRole('button', { name: `Actions for ${name}` }).click();
+    await deviceSettingsRow(page, name).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Reject' }).click();
   }
 

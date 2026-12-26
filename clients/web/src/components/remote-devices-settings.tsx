@@ -1,30 +1,14 @@
 import { Badge } from '@kerfjs/ui/badge';
-import { rem } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { List } from '@kerfjs/ui/list';
-import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListHeader } from '@kerfjs/ui/list-header';
+import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { RadioGroup } from '@kerfjs/ui/radio-group';
 import { Text } from '@kerfjs/ui/text';
-import {
-  Ban,
-  Check,
-  Clock,
-  Download,
-  Eye,
-  House,
-  KeyRound,
-  MonitorSmartphone,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Server,
-  ShieldCheck,
-  X,
-} from 'lucide';
+import { Clock, KeyRound, MonitorSmartphone, Server, ShieldCheck } from 'lucide';
 
+import type { ContextMenuPosition } from '../context-menu-position';
 import {
   DEVICE_ENROLLMENT_ID,
   type EnrollmentDialog,
@@ -37,6 +21,7 @@ import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
 } from '../interaction-attrs/notifications-and-links';
+import { SETTINGS_SELECTION_ACTIONS } from '../interaction-attrs/settings-selection';
 import {
   type CertificateState,
   certificateSummary,
@@ -50,8 +35,11 @@ import {
   type RemoteDeviceList,
   remoteDeviceSummary,
 } from '../remote-devices-model';
+import { certificateItemId, REMOTE_DEVICES_SETTINGS_PAGE, remoteDevicesSelected } from '../remote-devices-selection';
 import { CertificatePackageDialog } from './certificate-package-dialog';
 import { DeviceEnrollmentDialog } from './device-enrollment-dialog';
+import { RemoteDevicesSettingsMenu } from './remote-devices-settings-menu';
+import { SettingsItemList } from './settings-item-list';
 
 export interface RemoteDevicesSettingsProps {
   state?: RemoteDevicesState;
@@ -68,11 +56,13 @@ export interface RemoteDevicesSettingsProps {
   /** HS2-KQ8NEP: the open Download Renewal… dialog, with a `.p12` passphrase once downloaded. */
   renewalDownload?: RenewalDownloadDialog;
   enrollment?: EnrollmentDialog;
+  /** The selected rows' ids (HS2-6348BN). */
+  selectedIds?: readonly string[];
+  /** The open selection menu's anchor; absent while it is closed. */
+  menu?: ContextMenuPosition;
 }
 
 const ACTIONS = NOTIFICATIONS_AND_LINKS_ACTIONS;
-
-const menuIcon = <LucideIcon icon={MoreHorizontal} name="more-horizontal" />;
 
 /** A paired device row's status (HS2-4B0KSD): this device, then its lifetime state. */
 function deviceStatus(device: RemoteDevice, self: boolean) {
@@ -141,29 +131,31 @@ function certificateStatus(state: CertificateState) {
   }
 }
 
-function hostCertificateRow(certificate: HostCertificate, busy: readonly string[], formatTime: (s: number) => string) {
+/** The selection attributes every Devices row carries (HS2-6348BN). */
+const selectable = (id: string) => ({
+  'data-settings-selectable': 'true',
+  'data-settings-page': REMOTE_DEVICES_SETTINGS_PAGE,
+  'data-settings-item-id': id,
+});
+
+function hostCertificateRow(
+  certificate: HostCertificate,
+  busy: readonly string[],
+  selected: ReadonlySet<string>,
+  formatTime: (s: number) => string,
+) {
   return (
-    <ListActionRow
+    <ListItem
+      action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+      itemId={HOST_CERTIFICATE_ID}
       label="Host Certificate"
       description={hostCertificateSummary(certificate, formatTime)}
       status={certificateStatus(certificate.state)}
       icon={<LucideIcon icon={Server} name="server" />}
       iconTile="neutral"
-      action={ACTIONS.openRemoteDeviceActions.value}
-      itemId={HOST_CERTIFICATE_ID}
+      pressed={selected.has(HOST_CERTIFICATE_ID)}
       busy={busy.includes(HOST_CERTIFICATE_ID)}
-      rootAttributes={{ 'data-host-certificate': '' }}
-      trailingMenu={{
-        label: 'Actions for Host Certificate',
-        icon: menuIcon,
-        items: [
-          {
-            label: 'Renew Certificate',
-            action: ACTIONS.renewHostCertificate.value,
-            icon: <LucideIcon icon={RefreshCw} name="refresh-cw" />,
-          },
-        ],
-      }}
+      rootAttributes={{ 'data-host-certificate': '', ...selectable(HOST_CERTIFICATE_ID) }}
     />
   );
 }
@@ -171,66 +163,23 @@ function hostCertificateRow(certificate: HostCertificate, busy: readonly string[
 function clientCertificateRow(
   certificate: ClientCertificate,
   busy: readonly string[],
+  selected: ReadonlySet<string>,
   formatTime: (s: number) => string,
   local: boolean,
 ) {
-  const attributes = { 'data-certificate-name': certificate.name },
-    writable = certificate.role !== 'read_only' && certificate.role !== 'deny',
-    id = `certificate:${certificate.name}`;
-  // HS2-6GZ1XX: only an Export Needed row offers its renewal, once; a row the device collects itself
-  // never hands its key out here. A manager without host access sees it disabled, and the row says why.
-  const download =
-    certificate.state === 'export_needed'
-      ? [
-          {
-            label: 'Download Renewal…',
-            action: ACTIONS.downloadClientCertificateRenewal.value,
-            icon: <LucideIcon icon={Download} name="download" />,
-            attributes,
-            disabled: !local,
-          },
-          { kind: 'divider' as const },
-        ]
-      : [];
+  const id = certificateItemId(certificate.name);
   return (
-    <ListActionRow
+    <ListItem
+      action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+      itemId={id}
       label={certificate.name}
       description={certificateSummary(certificate, formatTime, local)}
       status={certificateStatus(certificate.state)}
       icon={<LucideIcon icon={KeyRound} name="key-round" />}
       iconTile="neutral"
-      action={ACTIONS.openRemoteDeviceActions.value}
-      itemId={id}
+      pressed={selected.has(id)}
       busy={busy.includes(id)}
-      rootAttributes={{ 'data-client-certificate': certificate.name }}
-      trailingMenu={{
-        label: `Actions for ${certificate.name}`,
-        icon: menuIcon,
-        items: [
-          ...download,
-          {
-            label: 'Renew Certificate',
-            action: ACTIONS.renewClientCertificate.value,
-            icon: <LucideIcon icon={RefreshCw} name="refresh-cw" />,
-            attributes,
-          },
-          { kind: 'divider' as const },
-          {
-            label: writable ? 'Make Read-Only' : 'Allow Changes',
-            action: ACTIONS.setClientCertificateRole.value,
-            icon: writable ? <LucideIcon icon={Eye} name="eye" /> : <LucideIcon icon={Pencil} name="pencil" />,
-            attributes: { ...attributes, 'data-role': writable ? 'read_only' : 'read_write' },
-          },
-          { kind: 'divider' as const },
-          {
-            label: 'Revoke',
-            action: ACTIONS.revokeClientCertificate.value,
-            tone: 'danger' as const,
-            icon: <LucideIcon icon={Ban} name="ban" />,
-            attributes,
-          },
-        ],
-      }}
+      rootAttributes={{ 'data-client-certificate': certificate.name, ...selectable(id) }}
     />
   );
 }
@@ -299,13 +248,15 @@ function renewalDownloadDialog(dialog: RenewalDownloadDialog, busy: readonly str
 
 /**
  * App Settings → Devices (HS2-DXM0YN, docs/08 §8.2.2): pairing requests and paired browsers for the
- * trusted host and admin sessions. Every row action sits in its "…" menu, which the row itself and a
- * right-click also open; the delegated handlers live in `remote-devices-settings-interactions.ts`. A
- * session without the admin grant sees the category with the reason instead of the list. Every
- * administrator may change Host Access, including its own (HS2-KTHQE5). On a host serving mTLS, a
- * Certificates section lists the host's own certificate and every device certificate with its expiry
- * and renewal state (HS2-MSXYJN); an Export Needed row's Download Renewal… opens the format choice
- * (HS2-KQ8NEP).
+ * trusted host and admin sessions. Rows are the shared selectable settings list (HS2-6348BN,
+ * HS2-JK2XD0): click, Cmd/Ctrl-click and Shift-click select across the sections, and no row has its own
+ * "…". Right-click, the keyboard menu key and the workspace toolbar's "…" open one selection menu
+ * (`remote-devices-settings-menu.tsx`); the workspace toolbar's "+ Device…" pill opens Add Device. The
+ * delegated handlers live in `remote-devices-settings-interactions.ts`. A session without the admin
+ * grant sees the category with the reason instead of the list. Every administrator may change Host
+ * Access, including its own (HS2-KTHQE5). On a host serving mTLS, a Certificates section lists the
+ * host's own certificate and every device certificate with its expiry and renewal state (HS2-MSXYJN);
+ * an Export Needed row's Download Renewal… opens the format choice (HS2-KQ8NEP).
  */
 export function RemoteDevicesSettings({
   state = 'idle',
@@ -316,11 +267,15 @@ export function RemoteDevicesSettings({
   formatTime = deviceTime,
   renewalDownload,
   enrollment,
+  selectedIds = [],
+  menu,
 }: RemoteDevicesSettingsProps) {
   const loading = !list && state !== 'forbidden',
     pending = list?.pending ?? [],
     devices = list?.devices ?? [],
-    minutes = Math.round((list?.pair_ttl_seconds ?? 900) / 60);
+    minutes = Math.round((list?.pair_ttl_seconds ?? 900) / 60),
+    selected = new Set(selectedIds),
+    selection = remoteDevicesSelected(list, selectedIds);
   return (
     <div data-component="remote-devices-settings">
       <List gap="l">
@@ -349,70 +304,35 @@ export function RemoteDevicesSettings({
             <List gap="xs">
               <ListHeader label="Pairing Requests" />
               {loading ? (
-                <List gap={rem(0.125)}>
-                  <ListActionRow
-                    label="Loading"
-                    action={ACTIONS.openRemoteDeviceActions.value}
-                    placeholder
-                    trailingMenu={{ label: 'Request Actions', icon: menuIcon, items: [] }}
-                  />
-                </List>
+                <SettingsItemList>
+                  <ListItem label="Loading" placeholder />
+                </SettingsItemList>
               ) : pending.length === 0 ? (
                 <EmptyState
                   title="No pairing requests."
                   detail="A browser that opens Hot Sheet from another device asks to pair here."
                 />
               ) : (
-                <List gap={rem(0.125)}>
-                  {pending.map((request) => {
-                    const attributes = { 'data-device-id': request.id };
-                    return (
-                      <ListActionRow
-                        label={request.label}
-                        description={pendingDeviceSummary(request, formatTime)}
-                        status={
-                          <Badge tone={request.approved ? 'success' : 'warning'} appearance="quiet" size="compact">
-                            {request.approved ? 'Approved' : 'Waiting'}
-                          </Badge>
-                        }
-                        icon={<LucideIcon icon={Clock} name="clock" />}
-                        iconTile="neutral"
-                        action={ACTIONS.openRemoteDeviceActions.value}
-                        itemId={request.id}
-                        busy={busy.includes(request.id)}
-                        rootAttributes={{ 'data-remote-pending': request.id }}
-                        trailingMenu={{
-                          label: `Actions for ${request.label}`,
-                          icon: menuIcon,
-                          items: [
-                            {
-                              label: 'Approve Read-Write',
-                              action: ACTIONS.approveRemoteDevice.value,
-                              icon: <LucideIcon icon={Check} name="check" />,
-                              attributes: { ...attributes, 'data-role': 'read_write' },
-                              disabled: request.approved,
-                            },
-                            {
-                              label: 'Approve Read-Only',
-                              action: ACTIONS.approveRemoteDevice.value,
-                              icon: <LucideIcon icon={Eye} name="eye" />,
-                              attributes: { ...attributes, 'data-role': 'read_only' },
-                              disabled: request.approved,
-                            },
-                            { kind: 'divider' as const },
-                            {
-                              label: 'Reject',
-                              action: ACTIONS.rejectRemoteDevice.value,
-                              tone: 'danger' as const,
-                              icon: <LucideIcon icon={X} name="x" />,
-                              attributes,
-                            },
-                          ],
-                        }}
-                      />
-                    );
-                  })}
-                </List>
+                <SettingsItemList rootAttributes={{ 'data-remote-pending-list': '' }}>
+                  {pending.map((request) => (
+                    <ListItem
+                      action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+                      itemId={request.id}
+                      label={request.label}
+                      description={pendingDeviceSummary(request, formatTime)}
+                      status={
+                        <Badge tone={request.approved ? 'success' : 'warning'} appearance="quiet" size="compact">
+                          {request.approved ? 'Approved' : 'Waiting'}
+                        </Badge>
+                      }
+                      icon={<LucideIcon icon={Clock} name="clock" />}
+                      iconTile="neutral"
+                      pressed={selected.has(request.id)}
+                      busy={busy.includes(request.id)}
+                      rootAttributes={{ 'data-remote-pending': request.id, ...selectable(request.id) }}
+                    />
+                  ))}
+                </SettingsItemList>
               )}
             </List>
             <List gap="xs">
@@ -420,102 +340,56 @@ export function RemoteDevicesSettings({
               {loading ? null : devices.length === 0 ? (
                 <EmptyState title="No paired devices." detail="Approved browsers appear here until they are revoked." />
               ) : (
-                <List gap={rem(0.125)}>
-                  {devices.map((device) => {
-                    const attributes = { 'data-device-id': device.id },
-                      self = device.id === list?.manager.device_id,
-                      writable = device.role === 'read_write';
-                    return (
-                      <ListActionRow
-                        label={device.label}
-                        description={remoteDeviceSummary(device, formatTime)}
-                        status={deviceStatus(device, self)}
-                        icon={<LucideIcon icon={MonitorSmartphone} name="monitor-smartphone" />}
-                        iconTile="neutral"
-                        action={ACTIONS.openRemoteDeviceActions.value}
-                        itemId={device.id}
-                        busy={busy.includes(device.id)}
-                        rootAttributes={{ 'data-remote-device': device.id }}
-                        trailingMenu={{
-                          label: `Actions for ${device.label}`,
-                          icon: menuIcon,
-                          items: [
-                            {
-                              label: 'Renew',
-                              action: ACTIONS.renewRemoteDevice.value,
-                              icon: <LucideIcon icon={RefreshCw} name="refresh-cw" />,
-                              attributes,
-                            },
-                            { kind: 'divider' as const },
-                            {
-                              label: writable ? 'Make Read-Only' : 'Allow Changes',
-                              action: ACTIONS.setRemoteDeviceRole.value,
-                              icon: writable ? (
-                                <LucideIcon icon={Eye} name="eye" />
-                              ) : (
-                                <LucideIcon icon={Pencil} name="pencil" />
-                              ),
-                              attributes: { ...attributes, 'data-role': writable ? 'read_only' : 'read_write' },
-                            },
-                            {
-                              label: 'Administrator',
-                              action: ACTIONS.toggleRemoteDeviceAdmin.value,
-                              icon: <LucideIcon icon={ShieldCheck} name="shield-check" />,
-                              checked: device.admin,
-                              attributes,
-                            },
-                            {
-                              label: 'Host Access',
-                              action: ACTIONS.toggleRemoteDeviceHostAccess.value,
-                              icon: <LucideIcon icon={House} name="house" />,
-                              checked: device.local,
-                              attributes,
-                            },
-                            { kind: 'divider' as const },
-                            {
-                              label: self ? 'Revoke This Device' : 'Revoke',
-                              action: ACTIONS.revokeRemoteDevice.value,
-                              tone: 'danger' as const,
-                              icon: <LucideIcon icon={Ban} name="ban" />,
-                              attributes,
-                            },
-                          ],
-                        }}
-                      />
-                    );
-                  })}
-                </List>
+                <SettingsItemList rootAttributes={{ 'data-remote-device-list': '' }}>
+                  {devices.map((device) => (
+                    <ListItem
+                      action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+                      itemId={device.id}
+                      label={device.label}
+                      description={remoteDeviceSummary(device, formatTime)}
+                      status={deviceStatus(device, device.id === list?.manager.device_id)}
+                      icon={<LucideIcon icon={MonitorSmartphone} name="monitor-smartphone" />}
+                      iconTile="neutral"
+                      pressed={selected.has(device.id)}
+                      busy={busy.includes(device.id)}
+                      rootAttributes={{ 'data-remote-device': device.id, ...selectable(device.id) }}
+                    />
+                  ))}
+                </SettingsItemList>
               )}
             </List>
             {list?.host_certificate || list?.certificates ? (
               <List gap="xs">
-                {list.manager.local && list.enrollment_hosts?.length ? (
-                  <ListHeader
-                    label="Certificates"
-                    action={ACTIONS.openDeviceEnrollment.value}
-                    actionLabel="Add Device…"
-                    actionIcon={<LucideIcon icon={Plus} name="plus" />}
-                    status={
-                      list.enrollment?.phase === 'ready' || list.enrollment?.phase === 'redeeming'
-                        ? 'Enrollment Active'
-                        : undefined
-                    }
-                    actionDisabled={busy.includes(DEVICE_ENROLLMENT_ID)}
-                  />
-                ) : (
-                  <ListHeader label="Certificates" />
-                )}
-                <List gap={rem(0.125)}>
-                  {list.host_certificate ? hostCertificateRow(list.host_certificate, busy, formatTime) : null}
+                <ListHeader
+                  label="Certificates"
+                  status={
+                    list.enrollment?.phase === 'ready' || list.enrollment?.phase === 'redeeming'
+                      ? 'Enrollment Active'
+                      : undefined
+                  }
+                />
+                <SettingsItemList rootAttributes={{ 'data-certificate-list': '' }}>
+                  {list.host_certificate ? hostCertificateRow(list.host_certificate, busy, selected, formatTime) : null}
                   {(list.certificates ?? []).map((certificate) =>
-                    clientCertificateRow(certificate, busy, formatTime, list.manager.local),
+                    clientCertificateRow(certificate, busy, selected, formatTime, list.manager.local),
                   )}
-                </List>
+                </SettingsItemList>
               </List>
             ) : null}
           </>
         )}
       </List>
+      {menu && selection.count > 0 && list ? (
+        <RemoteDevicesSettingsMenu
+          x={menu.x}
+          y={menu.y}
+          selected={selection}
+          selfId={list.manager.device_id}
+          local={list.manager.local}
+        />
+      ) : (
+        <></>
+      )}
       {renewalDownload ? renewalDownloadDialog(renewalDownload, busy, writeError) : null}
       {enrollment ? (
         <DeviceEnrollmentDialog

@@ -7,6 +7,7 @@ import { AUTOMATION_ACTIONS } from '../interaction-attrs/automation';
 import { CLAIM_BACKEND_ACTIONS } from '../interaction-attrs/claim-backends';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
+import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { REMOTE_CHANGE_ACTIONS } from '../interaction-attrs/remote-change';
 import { TICKET_GROUP_SETTINGS_ACTIONS } from '../interaction-attrs/ticket-groups';
 import { TICKET_GUIDANCE_ACTIONS } from '../interaction-attrs/ticket-guidance';
@@ -36,6 +37,9 @@ export type TicketViewActionSpec =
   /** Settings › Automation: add a rule (HS2-Q60S9A); `compact` shortens the label to "Rule…". */
   | { kind: 'new-automation-rule'; size?: 'default' | 'compact' }
   | { kind: 'add-tag-guidance'; size?: 'default' | 'compact' }
+  /** App Settings › Devices: open Add Device (HS2-6348BN); `compact` shortens it to "Device…". It stays
+   * disabled, with `disabledReason` as its tooltip, while this session cannot enroll a device. */
+  | { kind: 'add-device'; size?: 'default' | 'compact'; disabledReason?: string }
   /** Settings › Claim backends: add a configuration (HS2-VXGJTD); `compact` shortens it to "Backend…". */
   | { kind: 'add-claim-backend'; size?: 'default' | 'compact' }
   /** Settings › Remote changes: add a connection (HS2-9DHKTF); `compact` shortens it to "Connection…". */
@@ -119,6 +123,20 @@ export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
           icon={<LucideIcon size="s" icon={Plus} name="plus" />}
         >
           {action.size === 'compact' ? 'Connection…' : 'Add Connection…'}
+        </Button>
+      );
+    case 'add-device':
+      return (
+        <Button
+          tone="brand"
+          shape="pill"
+          size={action.size}
+          disabled={Boolean(action.disabledReason)}
+          title={action.disabledReason ?? 'Add a device with a one-time enrollment link'}
+          action={NOTIFICATIONS_AND_LINKS_ACTIONS.openDeviceEnrollment.value}
+          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+        >
+          {action.size === 'compact' ? 'Device…' : 'Add Device…'}
         </Button>
       );
     case 'add-tag-guidance':

@@ -474,9 +474,10 @@ menu opens below the focused control at its leading edge (for the saved view, un
 More Actions button; HS2-7JYX6T), and Escape returns focus to it. In a live terminal, confirm
 Shift+F10 still reaches the terminal and opens no menu.
 
-Then focus the primary control of a command settings row, an App Settings → Projects row, an App
-Settings → Devices row and a repository status file row, and press Shift+F10 on each. Confirm the
-row's "…" menu opens once below the focused control and Escape returns focus to it (HS2-JJQNTW).
+Then focus the primary control of a command settings row and a repository status file row, and press
+Shift+F10 on each. Confirm the row's "…" menu opens once below the focused control and Escape returns
+focus to it (HS2-JJQNTW). On an App Settings → Projects or Devices row, Shift+F10 opens the page's
+selection menu instead (HS2-622N6C, HS2-6348BN).
 
 In the Mac app, open Project Settings → Ticket groups. Select a group with a trackpad click,
 add one with Cmd-click and a range with Shift-click, then open the selection menu with a
@@ -2083,14 +2084,14 @@ On two real machines with a certificate binding (see Remote registry foundation)
 
 ### Download Renewal from App Settings → Devices (HS2-6GZ1XX)
 
-With an Export Needed row (an expired test certificate renewed as above), in the desktop app and in a local browser: open App Settings → Devices, choose Download Renewal… from the row's "…" menu (and once from a right-click), keep Pairing Bundle (.json) and choose Download (HS2-KQ8NEP), and confirm one `<device>-renewal.json` lands in Downloads (the desktop app saves there without a dialog), a toast names it, and the row turns to Waiting for Device with "Renewal downloaded". Confirm the menu no longer offers Download Renewal and `cert export <device> --bundle -` now refuses with "already exported". Import the file on the device (`remote review ... --credentials-file`, or the desktop's Import Pairing Bundle), confirm it connects and the row leaves Waiting for Device, then delete the file. Choose Renew Certificate on another Export Needed row after downloading it and confirm a fresh download works and the first file no longer connects. From a paired administrator browser without Host Access, confirm the entry is disabled and the row says to download it on the host. Automated coverage: `crates/hotsheet-server/tests/remote_auth.rs` (authorization, one-time, headers) and `clients/web/tests/certificate-renewal-download.spec.ts` (real server, Chromium and WebKit); the desktop webview's save to Downloads and the device import remain manual.
+With an Export Needed row (an expired test certificate renewed as above), in the desktop app and in a local browser: open App Settings → Devices, choose Download Renewal… from the row's selection menu (right-click, and once from the workspace toolbar's "…", HS2-6348BN), keep Pairing Bundle (.json) and choose Download (HS2-KQ8NEP), and confirm one `<device>-renewal.json` lands in Downloads (the desktop app saves there without a dialog), a toast names it, and the row turns to Waiting for Device with "Renewal downloaded". Confirm the menu no longer offers Download Renewal and `cert export <device> --bundle -` now refuses with "already exported". Import the file on the device (`remote review ... --credentials-file`, or the desktop's Import Pairing Bundle), confirm it connects and the row leaves Waiting for Device, then delete the file. Choose Renew Certificate on another Export Needed row after downloading it and confirm a fresh download works and the first file no longer connects. From a paired administrator browser without Host Access, confirm the entry is disabled and the row says to download it on the host. Automated coverage: `crates/hotsheet-server/tests/remote_auth.rs` (authorization, one-time, headers) and `clients/web/tests/certificate-renewal-download.spec.ts` (real server, Chromium and WebKit); the desktop webview's save to Downloads and the device import remain manual.
 
 ### QR initial device enrollment (HS2-KQ8NEP)
 
 On an isolated test host with a reachable signed LAN name or IP, establish trust in its CA on a real phone
 using a separate trusted channel. Compare the CA SHA-256 fingerprint before trusting it. Then:
 
-1. In App Settings → Devices → Certificates, choose Add Device…, enter a synthetic name, role and reachable address. Create Link. Confirm the QR and visible fingerprint, one-time link and host-only passphrase.
+1. In App Settings → Devices, choose the workspace toolbar's Add Device… pill (HS2-6348BN), enter a synthetic name, role and reachable address. Create Link. Confirm the QR and visible fingerprint, one-time link and host-only passphrase.
 2. Scan on the phone, confirm the verified HTTPS origin, download the `.p12`, and enter the passphrase from the host screen in the phone's certificate importer. Confirm the main server accepts the new client certificate with its exact chosen role. Repeat with the other role.
 3. Confirm the host dialog removes the QR when the link is redeemed, retains the passphrase until Done, and the device certificate row appears. A second use of the QR fails. Cancel another unused enrollment and confirm no row appears. Repeat through `cert enroll <name> --role read-only --ttl 10m --host <name-or-IP>` and `cert cancel-enrollment <id>`. Let a short CLI enrollment expire and confirm no certificate is issued.
 4. Confirm a fresh device without the CA installed cannot silently bypass certificate validation. Verify actual iPhone profile install and trust prompts, and the normal renewal/revocation flow below. Record the physical outcome in HS2-TBEP3N without screenshots of live enrollment secrets.

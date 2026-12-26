@@ -1,8 +1,15 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
+import { List } from '@kerfjs/ui/list';
+import { signal } from 'kerfjs';
+import { createScope } from 'kerfjs/scope';
 
+import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import { RemoteDevicesSettings, type RemoteDevicesSettingsProps } from '../components/remote-devices-settings';
 import { wireRemoteDevicesSettings } from '../components/remote-devices-settings-interactions';
-import { createRemoteDevices } from '../features/remote-devices';
+import { wireSettingsSelection } from '../components/settings-selection-interactions';
+import { TicketViewAction } from '../components/ticket-view-action';
+import { revealContextPopupMenu, type TriggeredMenuState } from '../context-menu-position';
+import { createRemoteDevices, DEVICE_ENROLLMENT_ID } from '../features/remote-devices';
 import type {
   CertificateState,
   ClientCertificate,
@@ -11,6 +18,13 @@ import type {
   RemoteDeviceList,
   RemoteDeviceRole,
 } from '../remote-devices-model';
+import {
+  deviceEnrollmentDisabledReason,
+  REMOTE_DEVICES_SETTINGS_PAGE,
+  remoteDevicesItemIds,
+} from '../remote-devices-selection';
+import { EMPTY_SETTINGS_SELECTION, pruneSettingsSelection, type SettingsSelection } from '../settings-selection';
+import { SETTINGS_SELECTION_MENU_SURFACE } from '../settings-selection-state';
 import type { DemoModule } from './demo-module';
 
 /** A fixed clock so the catalog renders the same times everywhere. */
@@ -397,21 +411,39 @@ function createDemoHost() {
 
 export const remoteDevicesDemoHost = createDemoHost();
 const host = remoteDevicesDemoHost;
+/** The Interactive example's selection and open menu (HS2-6348BN), over the production wiring. */
+const selection = signal<SettingsSelection>(EMPTY_SETTINGS_SELECTION),
+  menu = signal<TriggeredMenuState | undefined>(undefined);
+const listedIds = () => remoteDevicesItemIds(host.devices.list.value);
 
 export function RemoteDevicesSettingsDemo() {
   return (
     <>
       <CatalogExample label="Interactive">
-        <RemoteDevicesSettings
-          state={host.devices.state.value}
-          list={host.devices.list.value}
-          readError={host.devices.readError.value}
-          writeError={host.devices.writeError.value}
-          busy={host.devices.busy.value}
-          formatTime={time}
-          renewalDownload={host.devices.renewalDownload.value}
-          enrollment={host.devices.enrollment.value}
-        />
+        <List gap="m">
+          {/* The workspace toolbar's "+ Device…" pill (HS2-6348BN), here above the page it acts on. */}
+          <TicketViewAction
+            action={{
+              kind: 'add-device',
+              disabledReason: deviceEnrollmentDisabledReason(
+                host.devices.list.value,
+                host.devices.busy.value.includes(DEVICE_ENROLLMENT_ID),
+              ),
+            }}
+          />
+          <RemoteDevicesSettings
+            state={host.devices.state.value}
+            list={host.devices.list.value}
+            readError={host.devices.readError.value}
+            writeError={host.devices.writeError.value}
+            busy={host.devices.busy.value}
+            formatTime={time}
+            renewalDownload={host.devices.renewalDownload.value}
+            enrollment={host.devices.enrollment.value}
+            selectedIds={pruneSettingsSelection(selection.value, listedIds()).ids}
+            menu={menu.value}
+          />
+        </List>
       </CatalogExample>
       <CatalogExample label="Seen From an Administrator Device">
         <RemoteDevicesSettings
@@ -428,6 +460,14 @@ export function RemoteDevicesSettingsDemo() {
       </CatalogExample>
       <CatalogExample label="Administrator Required">
         <RemoteDevicesSettings state="forbidden" />
+      </CatalogExample>
+      <CatalogExample label="Several Selected">
+        <RemoteDevicesSettings
+          state="ready"
+          list={fixtureList()}
+          formatTime={time}
+          selectedIds={['01SYNTHETICREQUEST0000001', '01SYNTHETICDEVICE00000002']}
+        />
       </CatalogExample>
       <CatalogExample label="List and Action Failures">
         <RemoteDevicesSettings
@@ -452,15 +492,48 @@ export const demoModule: DemoModule = {
         host.reset();
         host.devices.closeRenewalDownload();
         host.devices.closeEnrollment(false);
+        selection.value = EMPTY_SETTINGS_SELECTION;
+        menu.value = undefined;
       },
     },
   },
   wire: (root) => {
+    const scope = createScope();
     host.devices.start();
-    const unwire = wireRemoteDevicesSettings(root, host.devices);
-    return () => {
-      unwire();
+    scope.add(wireRemoteDevicesSettings(root, host.devices));
+    // The production selection wiring over the demo's own selection and menu signals (HS2-6348BN).
+    scope.add(
+      wireSettingsSelection(root, {
+        items: listedIds,
+        selection: () => pruneSettingsSelection(selection.value, listedIds()),
+        select: (_page, next) => {
+          selection.value = next;
+        },
+        openMenu: (_page, at) => {
+          menu.value = at;
+          revealContextPopupMenu(SETTINGS_SELECTION_MENU_SURFACE, at, root);
+        },
+        currentPage: () => REMOTE_DEVICES_SETTINGS_PAGE,
+      }),
+    );
+    scope.add(
+      wireContextMenuDismissal(root, [
+        {
+          surface: SETTINGS_SELECTION_MENU_SURFACE,
+          isOpen: () => Boolean(menu.value),
+          stateToken: () => menu.value,
+          close: () => {
+            menu.value = undefined;
+          },
+          hide: true,
+        },
+      ]),
+    );
+    scope.add(() => {
       host.devices.stop();
+    });
+    return () => {
+      scope.dispose();
     };
   },
 };

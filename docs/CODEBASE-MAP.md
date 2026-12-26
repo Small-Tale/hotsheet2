@@ -1722,7 +1722,8 @@ decides same-device from the local grant on a remote-mode host;
 local grant and device management on the admin grant;
 `{dev-server,project-bridge,terminal-ws-bridge,local-host}.ts` enforce remote
 mode before proxying or local bearer injection. App Settings → Devices is
-`components/remote-devices-settings.tsx`, `components/remote-devices-settings-interactions.ts`, `features/remote-devices.ts`
+`components/remote-devices-settings.tsx`, its selection menu `components/remote-devices-settings-menu.tsx` and
+selection model `remote-devices-selection.ts` (HS2-6348BN), `components/remote-devices-settings-interactions.ts`, `features/remote-devices.ts`
 and `remote-devices-model.ts`; the Download Renewal… format dialog lives in the same files (HS2-KQ8NEP) and
 composes the shared once-shown `.p12` passphrase dialog `components/certificate-package-dialog.tsx`. `components/device-enrollment-dialog.tsx` uses the same cursor-backed controller for Add Device, the one-time QR and cancellation. This browser's own
 mTLS certificate banner and its Download Renewed Certificate… dialog (HS2-9RNVS5) are

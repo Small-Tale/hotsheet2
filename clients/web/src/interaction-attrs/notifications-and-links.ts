@@ -87,7 +87,6 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   removeNotificationRule: action('remove-notification-rule'),
   refreshNotificationDeliveries: action('refresh-notification-deliveries'),
   // App Settings → Devices (HS2-DXM0YN).
-  openRemoteDeviceActions: action('open-remote-device-actions'),
   approveRemoteDevice: action('approve-remote-device'),
   rejectRemoteDevice: action('reject-remote-device'),
   setRemoteDeviceRole: action('set-remote-device-role'),

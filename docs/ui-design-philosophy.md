@@ -51,7 +51,7 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   from the keyboard context-menu key. A page joins through `settings-selection.ts`,
   `settings-selection-state.ts` (`SELECTABLE_SETTINGS_PAGES`) and `wireSettingsSelection`,
   and renders its rows in the shared `SettingsItemList`. Ticket groups is the first page;
-  App Settings › Projects follows (HS2-622N6C). Pages that list this computer's things rather
+  App Settings › Projects and Devices follow (HS2-622N6C, HS2-6348BN). Pages that list this computer's things rather
   than one project's join `APP_SCOPED_SETTINGS_PAGES`, so their selection is kept once for the
   app. HS2-JK2XD0 tracks the remaining pages.
 - Correcting a note's metadata (timeline summary, type, confidence, response link)
