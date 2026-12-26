@@ -3584,3 +3584,29 @@ describe('legacy-answer discard confirmation across list refreshes (HS2-JRBFSN)'
     owner.dispose();
   });
 });
+
+describe('HS2-ZXPBRX Backup AI Providers batch removal', () => {
+  it('removes several selected backups in one save and explains when nothing is left to add', async () => {
+    const { ai } = chatOwners();
+    const descriptor = defined(ai.aiTools.value[0]);
+    ai.aiTools.value = ['codex', 'claude', 'gemini', 'qwen'].map((id) => ({ ...descriptor, id, display_name: id }));
+    ai.aiDefaults.value = { tool: 'codex', fallback_tools: ['claude', 'gemini', 'qwen'] };
+    expect(ai.backupProviderAddDisabledReason()).toBe(
+      'Every installed AI provider is already the default or a backup.',
+    );
+    fetchMock.mockImplementation((_input, init) =>
+      Promise.resolve(json(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'))),
+    );
+    ai.removeBackupProviders(['claude', 'qwen', 'unknown']);
+    await vi.waitFor(() => {
+      expect(ai.aiDefaults.value.fallback_tools).toEqual(['gemini']);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(ai.backupProviderAddDisabledReason()).toBeUndefined();
+    // Nothing listed changes nothing.
+    ai.removeBackupProviders(['unknown']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    ai.aiTools.value = [];
+    expect(ai.backupProviderAddDisabledReason()).toBe('No AI tools are installed.');
+  });
+});

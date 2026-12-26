@@ -282,6 +282,8 @@ export interface CommandAndAiInteractionsDependencies {
   readonly selectDefaultPermissionMode: (mode: string, tool?: string) => Promise<boolean>;
   readonly selectDefaultProvider: (tool: string) => void;
   readonly removeBackupProvider: (tool: string) => void;
+  /** Remove several selected backups in one save (HS2-ZXPBRX). */
+  readonly removeBackupProviders: (tools: readonly string[]) => void;
   /** Project Settings › AI tools › Backup AI Providers (HS2-83KTJF, HS2-CKEHAW). */
   readonly placeBackupProvider: (sourceIds: readonly string[], target: ListReorderTarget) => void;
   readonly openAddBackupDialog: () => void;
@@ -470,6 +472,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     selectDefaultPermissionMode,
     selectDefaultProvider,
     removeBackupProvider,
+    removeBackupProviders,
     placeBackupProvider,
     openAddBackupDialog,
     chooseAddBackup,
@@ -1702,6 +1705,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       add: confirmAddBackup,
       closeAddDialog: closeAddBackupDialog,
       remove: removeBackupProvider,
+      removeMany: removeBackupProviders,
       place: placeBackupProvider,
     }),
   );

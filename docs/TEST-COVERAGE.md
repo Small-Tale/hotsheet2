@@ -8180,7 +8180,13 @@ mapping, settings rendering, and the shipped parent interaction are covered in
 `clients/web/src/components/ai-tool-settings.test.ts`, and
 `clients/web/tests/providers.spec.ts`. The live quota case remains in
 `docs/manual-test-plan.md` because a real subscription limit is not a
-deterministic fixture. The Backup AI Providers list rows and Add Backup Provider
+deterministic fixture. HS2-ZXPBRX selectable backups are covered by
+`clients/web/src/components/ai-tool-settings.test.ts` (selection attributes, no row "…",
+one-row and batch menus), `clients/web/src/components/ai-backup-providers-interactions.dom.test.ts`
+(one or several removals, the toolbar pill), `clients/web/src/features/controllers.test.ts # HS2-ZXPBRX`
+(one save for several, pill reasons) and `clients/web/tests/ai-backup-providers-selection.spec.ts`
+(Chromium and WebKit: selection gestures, Shift+F10, Alt+Shift+Arrow, toolbar "…" removing two in one
+save, removed rows pruned, the pill, wide to narrow to wide, catalog demo). The Backup AI Providers list rows and Add Backup Provider
 dialog (HS2-83KTJF, HS2-CKEHAW) are covered by:
 
 - the reorder function in `clients/web/src/ai-provider-defaults.test.ts`;

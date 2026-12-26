@@ -91,6 +91,7 @@ import {
 import { createServerProtocolNotices, noteHostClientBuild } from '../client-update-notice';
 import { createLocalRunStarts, mergeRefreshedCommandRuns } from '../command-run-refresh';
 import { commandSettingsDraftJson } from '../command-settings-workflow';
+import { AI_BACKUP_SETTINGS_PAGE } from '../components/ai-backup-providers-menu';
 import { type AiFeedbackDialogState } from '../components/ai-feedback-dialog';
 import { APP_WORKBENCH_ID } from '../components/app-shell';
 import { AttachmentRepairDialog } from '../components/attachment-repair-dialog';
@@ -1749,6 +1750,8 @@ export async function startHotSheetWebClient(
     selectDefaultPermissionMode,
     selectDefaultProvider,
     removeBackupProvider,
+    removeBackupProviders,
+    backupProviderAddDisabledReason,
     placeBackupProvider,
     addBackupDialog,
     openAddBackupDialog,
@@ -1768,6 +1771,15 @@ export async function startHotSheetWebClient(
     saveAiDefaults,
     conversationAiSelection,
   } = aiConfigurationController;
+  // HS2-ZXPBRX: the backups the AI tools page lists, in the order tried (as `AiToolSettings` derives them).
+  const backupProviderIds = (): readonly string[] => {
+    const defaults = aiDefaults.value,
+      installed = aiTools.value,
+      active = installed.find((tool) => tool.id === defaults.tool) ?? installed.at(0);
+    return (defaults.fallback_tools ?? []).filter(
+      (id) => id !== active?.id && installed.some((tool) => tool.id === id),
+    );
+  };
   const {
     conversationExportDialog,
     conversationSelectedMessages,
@@ -2632,6 +2644,17 @@ export async function startHotSheetWebClient(
   effect(() => {
     if (selectedSettingsCategory.value === 'devices' && Boolean(project())) remoteDevices.start();
     else remoteDevices.stop();
+  });
+  // HS2-ZXPBRX: backups that leave the project's list leave the Backup AI Providers selection.
+  effect(() => {
+    const current = project(),
+      ids = backupProviderIds();
+    if (!current) return;
+    setSettingsSelection(
+      current.id,
+      AI_BACKUP_SETTINGS_PAGE,
+      pruneSettingsSelection(settingsSelectionOf(current.id, AI_BACKUP_SETTINGS_PAGE), ids),
+    );
   });
   // HS2-8VAEM7: commands that leave the project's list (a reload, another window's save) leave the selection.
   effect(() => {
@@ -9121,6 +9144,8 @@ export async function startHotSheetWebClient(
         remoteDevices.state.value === 'forbidden',
       ),
     // HS2-Q10YY2: App Settings › Notifications' Add Channel… and Add Rule… pills.
+    // HS2-ZXPBRX: Project Settings › AI tools' Add Backup Provider… pill.
+    backupProviderAddDisabledReason,
     notificationSettingsAdd: () => ({
       ready: Boolean(notificationSettings.config.value && notificationSettings.notifiers.value),
       hasChannels: Boolean(notificationSettings.config.value?.channels.length),
@@ -9676,6 +9701,8 @@ export async function startHotSheetWebClient(
         return (registeredProjects.list.value ?? []).map((item) => item.id);
       if (page === REMOTE_DEVICES_SETTINGS_PAGE) return remoteDevicesItemIds(remoteDevices.list.value);
       if (page === NOTIFICATION_SETTINGS_PAGE) return notificationItemIds(notificationSettings.config.value);
+      // HS2-ZXPBRX: the project's backup AI providers, in the order tried.
+      if (current && page === AI_BACKUP_SETTINGS_PAGE) return backupProviderIds();
       // HS2-8VAEM7: the project's commands, in display order.
       if (current && page === COMMAND_SETTINGS_PAGE)
         return commandSettingsDefinitions(current.id).map((command) => command.id);
@@ -10570,6 +10597,7 @@ export async function startHotSheetWebClient(
     selectDefaultPermissionMode,
     selectDefaultProvider,
     removeBackupProvider,
+    removeBackupProviders,
     placeBackupProvider,
     openAddBackupDialog,
     chooseAddBackup,

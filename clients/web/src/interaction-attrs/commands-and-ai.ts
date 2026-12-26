@@ -9,7 +9,6 @@ import { action } from 'kerfjs/actions';
 export const COMMANDS_AND_AI_ACTIONS = {
   /** Project Settings › AI tools: a backup row's "…" Remove, and the header "+" and dialog (HS2-83KTJF, HS2-CKEHAW). */
   removeAiBackup: action('remove-ai-backup'),
-  openAiBackupMenu: action('open-ai-backup-menu'),
   openAiBackupDialog: action('open-ai-backup-dialog'),
   addAiBackup: action('add-ai-backup'),
   closeAiBackupDialog: action('close-ai-backup-dialog'),

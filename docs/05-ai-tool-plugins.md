@@ -5156,20 +5156,26 @@ In Project Settings → AI tools the **Backup AI Providers** section lists
 the backups as list rows in the order tried (HS2-83KTJF):
 
 - Each row reorders by drag or Option/Alt+Shift+Arrow.
-- Each row's "…" menu, also opened by activating the row, has **Remove**.
+- Rows are a selectable settings list (HS2-ZXPBRX, HS2-JK2XD0): click,
+  Cmd/Ctrl-click and Shift-click select, and no row has its own "…". Right-click,
+  Shift+F10 or the context-menu key, and the workspace toolbar's "…" ("More
+  Actions for Selected Backup Providers"), open one selection menu with
+  **Remove**, or **Remove N Backup Providers** for several, saved in one write.
+  Removed backups leave the selection.
 - There are no Up or Down buttons. The Default AI Provider select changes the
   default.
 
-The section header's "+" (**Add Backup Provider…**) opens a dialog listing the
-installed providers that are neither the default nor a backup, one chosen at a
-time (HS2-CKEHAW):
+The workspace toolbar's **Add Backup Provider…** pill ("Backup Provider…" when
+compact, HS2-ZXPBRX) opens a dialog listing the installed providers that are
+neither the default nor a backup, one chosen at a time (HS2-CKEHAW):
 
 - **Add Provider** appends the chosen provider to the end of the order.
 - Cancel and Escape save nothing.
-- Focus returns to the "+", or to the first row when nothing is left to add.
-- The "+" is absent while every installed provider is already used.
-- The header is an inline `ListHeader`, its title aligned with the section's text, and its
-  "+" stays inside the settings scroller at every width (HS2-Z9X9YQ, KF-D9Q0QY).
+- Focus returns to the pill, or to the first row when nothing is left to add.
+- The pill stays, disabled with the reason as its tooltip, while every installed
+  provider is already used.
+- The section header is an inline `ListHeader`, its title aligned with the
+  section's text (HS2-Z9X9YQ, KF-D9Q0QY).
 
 Each provider also keeps **its own default model and effort** (HS2-EK24KF). The saved value's
 optional `providers` map (`{ "<tool>": { "model": …, "effort": … } }`) records one entry per

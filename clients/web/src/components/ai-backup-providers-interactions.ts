@@ -12,6 +12,8 @@ export interface AiBackupProvidersBindings {
   readonly add: (tool: string) => void;
   readonly closeAddDialog: () => void;
   readonly remove: (tool: string) => void;
+  /** Remove several selected backups in one save (HS2-ZXPBRX). */
+  readonly removeMany: (tools: readonly string[]) => void;
   readonly place: (sourceIds: readonly string[], target: ListReorderTarget) => void;
 }
 
@@ -19,19 +21,34 @@ const dialogSelector = '[data-ai-backup-dialog]';
 const listSelector = `[data-list-id="${AI_BACKUP_LIST_ID}"]`;
 const toolOf = (target: Element) => target.closest<HTMLElement>('[data-tool]')?.dataset.tool ?? '';
 
+/** The backup tool ids a selection menu Remove entry carries in its `data-tools` JSON list (HS2-ZXPBRX). */
+export function backupToolsOf(target: Element): readonly string[] {
+  const raw = target.closest<HTMLElement>('[data-tools]')?.dataset.tools;
+  if (!raw) return [];
+  try {
+    const tools: unknown = JSON.parse(raw);
+    return Array.isArray(tools)
+      ? tools.filter((tool): tool is string => typeof tool === 'string' && tool.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Project Settings › AI tools › Backup AI Providers. The header "+" opens Add Backup Provider, whose
- * radios choose one provider and whose Add appends it; Cancel or the dialog's own close request (Escape,
- * the close button) clears the state in the same turn, as the controlled-open pass requires
- * (HS2-KMDJRH). A row's activation opens its "…" menu, whose Remove drops the backup. Rows reorder by
+ * Project Settings › AI tools › Backup AI Providers. The workspace toolbar's Add Backup Provider… pill
+ * (HS2-ZXPBRX) opens the add dialog, whose radios choose one provider and whose Add appends it; Cancel or
+ * the dialog's own close request (Escape, the close button) clears the state in the same turn, as the
+ * controlled-open pass requires (HS2-KMDJRH). Rows select through the shared `wireSettingsSelection`,
+ * whose selection menu's Remove drops one backup or several (HS2-ZXPBRX). Rows reorder by
  * drag and Alt+Shift+Arrow through Kerf's wireListReorder, armed on the first drag or key so the
  * on-demand settings pane needs no render hook (as Milestone settings does).
  */
 export function wireAiBackupProviders(root: HTMLElement, bindings: AiBackupProvidersBindings): () => void {
   const lifetime = createScope();
-  // The dialog returns focus to the "+" that opened it. WebKit does not focus a clicked button, so the
-  // native dialog has nothing to restore; when the "+" is gone (nothing left to add), the first row's
-  // own button takes focus instead.
+  // The dialog returns focus to the pill that opened it. WebKit does not focus a clicked button, so the
+  // native dialog has nothing to restore; when the pill is gone or disabled (nothing left to add), the
+  // first row takes focus instead.
   let returnFocus: HTMLElement | undefined;
   let restorePending = false;
   const restoreFocus = () => {
@@ -45,11 +62,10 @@ export function wireAiBackupProviders(root: HTMLElement, bindings: AiBackupProvi
       restorePending = false;
       const trigger = returnFocus;
       returnFocus = undefined;
-      const target = trigger?.isConnected
-        ? trigger
-        : root.querySelector<HTMLElement>(
-            `${listSelector} [data-action="${COMMANDS_AND_AI_ACTIONS.openAiBackupMenu.value}"]`,
-          );
+      const target =
+        trigger?.isConnected && !(trigger as HTMLButtonElement).disabled
+          ? trigger
+          : root.querySelector<HTMLElement>(`${listSelector} [data-ai-backup]`);
       target?.focus();
     }),
   );
@@ -87,17 +103,10 @@ export function wireAiBackupProviders(root: HTMLElement, bindings: AiBackupProvi
   );
   lifetime.add(
     delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.removeAiBackup.selector, (_event, target) => {
-      const tool = toolOf(target);
-      if (tool) bindings.remove(tool);
-    }),
-  );
-  lifetime.add(
-    delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.openAiBackupMenu.selector, (_event, target) => {
-      // The row's own activation opens its trailing "…" menu, the row's only commands.
-      target
-        .closest('[data-ai-backup]')
-        ?.querySelector<HTMLElement>('[data-component="popup-menu"] > button, [aria-haspopup="menu"]')
-        ?.click();
+      const tools = backupToolsOf(target),
+        [only] = tools;
+      if (tools.length > 1) bindings.removeMany(tools);
+      else if (only) bindings.remove(only);
     }),
   );
   let armed: HTMLElement | null = null;

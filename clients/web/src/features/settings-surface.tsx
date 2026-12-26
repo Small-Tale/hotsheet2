@@ -1,4 +1,5 @@
 import type { ProviderConnection } from '../api';
+import { AI_BACKUP_SETTINGS_PAGE } from '../components/ai-backup-providers-menu';
 import { COMMAND_SETTINGS_PAGE } from '../components/command-settings-menu';
 import type { SettingsCategory } from '../components/settings-navigation';
 import { SettingsWorkspace, type SettingsWorkspaceProps } from '../components/settings-workspace';
@@ -239,6 +240,9 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
           message: aiSettingsMessage.value,
           saveError: aiSettingsSaveError(current.id),
           addBackupDialog: addBackupDialog?.value,
+          // HS2-ZXPBRX: the Backup AI Providers selection and its open menu.
+          selectedIds: settingsSelectionOf(current.id, AI_BACKUP_SETTINGS_PAGE).ids,
+          menu: settingsSelectionMenuOf(current.id, AI_BACKUP_SETTINGS_PAGE),
         }}
         guidance={guidance()}
         groups={{

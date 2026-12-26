@@ -263,6 +263,27 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     );
   }
 
+  /** HS2-ZXPBRX: drop several selected backups in one save; one tool is `removeBackupProvider`. */
+  function removeBackupProviders(tools: readonly string[]) {
+    const current = aiDefaults.value.fallback_tools ?? [],
+      removed = new Set(tools.filter((tool) => current.includes(tool)));
+    if (removed.size === 0) return;
+    void saveAiDefaults(
+      withToolOrder(aiDefaults.value, aiTools.value, [
+        aiDefaults.value.tool,
+        ...current.filter((id) => !removed.has(id)),
+      ]),
+    );
+  }
+
+  /** HS2-ZXPBRX: why the toolbar's Add Backup Provider… pill is disabled, or undefined while a provider is left. */
+  function backupProviderAddDisabledReason(): string | undefined {
+    if (!aiTools.value.length) return 'No AI tools are installed.';
+    return unusedBackupProviders().length === 0
+      ? 'Every installed AI provider is already the default or a backup.'
+      : undefined;
+  }
+
   function selectConversationModel(model: string) {
     const current = project(),
       connectionId = conversationConnectionId.value;
@@ -683,6 +704,8 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     addBackupProvider,
     placeBackupProvider,
     removeBackupProvider,
+    removeBackupProviders,
+    backupProviderAddDisabledReason,
     addBackupDialog,
     openAddBackupDialog,
     chooseAddBackup,

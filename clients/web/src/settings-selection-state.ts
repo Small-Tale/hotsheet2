@@ -58,6 +58,7 @@ export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>
   devices: 'Devices',
   notifications: 'Channels and Rules',
   commands: 'Commands',
+  ai: 'Backup Providers',
 };
 
 /** The toolbar's view of the shown settings page's selection, or undefined for a page without one. */

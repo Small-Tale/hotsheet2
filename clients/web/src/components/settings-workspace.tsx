@@ -9,6 +9,7 @@ import { Text } from '@kerfjs/ui/text';
 import type { SafeHtml } from 'kerfjs';
 
 import type { AiToolDefaults, AiToolDescriptor, SettingProvenance } from '../api';
+import type { ContextMenuPosition } from '../context-menu-position';
 import { featureOn } from '../feature-areas';
 import type { ProjectSwitchFeedback } from '../features/project-switch-setting';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
@@ -110,6 +111,9 @@ export interface SettingsWorkspaceProps {
     saveError?: string;
     /** The open Add Backup Provider dialog (HS2-CKEHAW). */
     addBackupDialog?: AiBackupDialogState;
+    /** The selected backups and the open selection menu (HS2-ZXPBRX). */
+    selectedIds?: readonly string[];
+    menu?: ContextMenuPosition;
   };
   guidance?: GuidanceSettingsProps;
   /** Project Settings › Ticket guidance (HS2-6HNKGA): the rows and the Edit/Add Guidance dialog. */
@@ -282,6 +286,8 @@ export function SettingsWorkspace({
               readError={ai.message}
               saveError={ai.saveError}
               addBackupDialog={ai.addBackupDialog}
+              selectedIds={ai.selectedIds}
+              menu={ai.menu}
             />
           )}
           {category === 'commands' && <CommandSettingsEditor {...commands} />}

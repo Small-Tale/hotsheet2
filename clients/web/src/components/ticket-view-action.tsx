@@ -40,6 +40,9 @@ export type TicketViewActionSpec =
   /** App Settings › Devices: open Add Device (HS2-6348BN); `compact` shortens it to "Device…". It stays
    * disabled, with `disabledReason` as its tooltip, while this session cannot enroll a device. */
   | { kind: 'add-device'; size?: 'default' | 'compact'; disabledReason?: string }
+  /** Project Settings › AI tools: open Add Backup Provider (HS2-ZXPBRX); `compact` shortens it to
+   * "Backup Provider…". Disabled with `disabledReason` when no installed provider is left to add. */
+  | { kind: 'add-backup-provider'; size?: 'default' | 'compact'; disabledReason?: string }
   /** App Settings › Notifications: add a channel or a rule (HS2-Q10YY2). Two pills until Kerf offers a
    * pill-shaped menu trigger (KF-MN8PV8), as Settings › Commands has; Add Rule… waits for a channel. */
   | { kind: 'notification-settings'; size?: 'default' | 'compact'; ready?: boolean; hasChannels?: boolean }
@@ -140,6 +143,20 @@ export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
           icon={<LucideIcon size="s" icon={Plus} name="plus" />}
         >
           {action.size === 'compact' ? 'Device…' : 'Add Device…'}
+        </Button>
+      );
+    case 'add-backup-provider':
+      return (
+        <Button
+          tone="brand"
+          shape="pill"
+          size={action.size}
+          disabled={Boolean(action.disabledReason)}
+          title={action.disabledReason ?? 'Add a backup AI provider'}
+          action={COMMANDS_AND_AI_ACTIONS.openAiBackupDialog.value}
+          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+        >
+          {action.size === 'compact' ? 'Backup Provider…' : 'Add Backup Provider…'}
         </Button>
       );
     case 'notification-settings':

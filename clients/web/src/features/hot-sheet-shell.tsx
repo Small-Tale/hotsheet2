@@ -240,6 +240,8 @@ export interface HotSheetShellDependencies {
   deviceEnrollmentDisabledReason?: () => string | undefined;
   /** App Settings › Notifications' add pills: loaded, and whether a channel exists for Add Rule… (HS2-Q10YY2). */
   notificationSettingsAdd?: () => { ready: boolean; hasChannels: boolean };
+  /** Why Project Settings › AI tools' Add Backup Provider… pill is disabled, or undefined (HS2-ZXPBRX). */
+  backupProviderAddDisabledReason?: () => string | undefined;
   shellMode: Signal<ProjectStripMode>;
   /** The Systems screen's machines and readings (HS2-DR0ZSQ). */
   systems?: Pick<SystemsController, 'view'>;
@@ -375,6 +377,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     commandSettingsReady,
     deviceEnrollmentDisabledReason,
     notificationSettingsAdd,
+    backupProviderAddDisabledReason,
     shellMode,
     systems,
     statsProjectId,
@@ -893,7 +896,14 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                                 size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
                                 ...notificationSettingsAdd(),
                               }
-                            : undefined;
+                            : settingsCategory() === 'ai' && backupProviderAddDisabledReason
+                              ? // Project Settings › AI tools' Add Backup Provider… (HS2-ZXPBRX).
+                                {
+                                  kind: 'add-backup-provider',
+                                  size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
+                                  disabledReason: backupProviderAddDisabledReason(),
+                                }
+                              : undefined;
     const headingAction: TicketViewActionSpec | undefined = ![
       'settings',
       'notifications',

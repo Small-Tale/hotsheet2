@@ -44,7 +44,7 @@ describe('AiToolSettings (HS2-SW5S13, HS2-EK24KF)', () => {
     expect(refusedSave).not.toContain('role="status"');
   });
 
-  it('HS2-83KTJF renders backups as ordered list rows with a "…" Remove and no Up, Down or inline add', () => {
+  it('HS2-83KTJF renders backups as ordered, selectable list rows with no "…", Up, Down or inline add (HS2-ZXPBRX)', () => {
     const three = [...tools, { ...defined(tools[1]), id: 'gemini', display_name: 'Gemini' }];
     const markup = String(
       AiToolSettings({ tools: three, selection: { tool: 'claude', fallback_tools: ['gemini', 'codex'] } }),
@@ -52,24 +52,36 @@ describe('AiToolSettings (HS2-SW5S13, HS2-EK24KF)', () => {
     expect(markup).toContain('data-list-id="ai-backup-providers"');
     // The order shown is the order tried, and each row is a draggable Kerf list action row.
     expect(markup.indexOf('data-ai-backup="gemini"')).toBeLessThan(markup.indexOf('data-ai-backup="codex"'));
-    expect(markup.match(/data-component="list-action-row"[^>]*draggable="true"/g)?.length ?? 0).toBe(2);
-    expect(markup).toContain('Actions for Gemini');
-    expect(markup).toMatch(
-      /data-action="remove-ai-backup"[^>]*data-tool="codex"|data-tool="codex"[^>]*data-action="remove-ai-backup"/,
+    expect(
+      markup.match(/data-component="list-item"[^>]*draggable="true"|draggable="true"[^>]*data-component="list-item"/g)
+        ?.length ?? 0,
+    ).toBe(2);
+    expect(markup.match(/data-settings-page="ai"/g)).toHaveLength(2);
+    expect(markup).not.toContain('Actions for Gemini');
+    expect(markup).not.toContain('data-action="remove-ai-backup"');
+    // HS2-ZXPBRX: the selection menu removes one backup, or several.
+    const props = { tools: three, selection: { tool: 'claude', fallback_tools: ['gemini', 'codex'] } };
+    const one = String(AiToolSettings({ ...props, selectedIds: ['codex'], menu: { x: 0, y: 0 } }));
+    expect(one).toContain('Actions for Codex');
+    expect(one).toContain('data-tools="[&quot;codex&quot;]"');
+    expect(one.match(/aria-pressed="true"/g)).toHaveLength(1);
+    const both = String(AiToolSettings({ ...props, selectedIds: ['codex', 'gemini'], menu: { x: 0, y: 0 } }));
+    expect(both).toContain('Remove 2 Backup Providers');
+    expect(both).toContain('data-tools="[&quot;gemini&quot;,&quot;codex&quot;]"');
+    expect(String(AiToolSettings({ ...props, selectedIds: ['gone'], menu: { x: 0, y: 0 } }))).not.toContain(
+      'data-ai-backup-menu',
     );
-    expect(markup).toContain('data-action="open-ai-backup-menu"');
     for (const gone of ['move-ai-backup-up', 'move-ai-backup-down', 'name="ai-add-backup-tool"']) {
       expect(markup).not.toContain(gone);
     }
     // One backup cannot be reordered.
     const single = String(AiToolSettings({ tools, selection: { tool: 'claude', fallback_tools: ['codex'] } }));
-    expect(single).not.toMatch(/data-component="list-action-row"[^>]*draggable="true"/);
+    expect(single).not.toMatch(/draggable="true"/);
   });
 
-  it('HS2-CKEHAW offers the header "+" only while a provider is left to add, and its dialog when open', () => {
+  it("HS2-CKEHAW renders the add dialog while a provider is left to add; the pill is the toolbar's (HS2-ZXPBRX)", () => {
     const none = String(AiToolSettings({ tools, selection: { tool: 'claude' } }));
-    expect(none).toContain('data-action="open-ai-backup-dialog"');
-    expect(none).toContain('Add Backup Provider…');
+    expect(none).not.toContain('data-action="open-ai-backup-dialog"');
     expect(none).not.toContain('data-list-id="ai-backup-providers"');
     // The dialog is rendered closed until opened, then lists the unused providers with one chosen.
     expect(none).toMatch(
@@ -86,12 +98,11 @@ describe('AiToolSettings (HS2-SW5S13, HS2-EK24KF)', () => {
     expect(stale).toMatch(
       /data-action="add-ai-backup"[^>]*data-tool="codex"|data-tool="codex"[^>]*data-action="add-ai-backup"/,
     );
-    // Every installed provider already used: no "+" and no dialog.
+    // Every installed provider already used: no dialog.
     const full = String(AiToolSettings({ tools, selection: { tool: 'claude', fallback_tools: ['codex'] } }));
     expect(full).toContain('Backup AI Providers');
-    expect(full).not.toContain('data-action="open-ai-backup-dialog"');
     expect(full).not.toContain('data-ai-backup-dialog');
-    // Both headers are inline ListHeaders, with or without the "+" (HS2-Z9X9YQ, KF-D9Q0QY).
+    // The header is an inline ListHeader (HS2-Z9X9YQ, KF-D9Q0QY).
     for (const markup of [none, full])
       expect(markup).toMatch(
         /<section aria-label="Backup AI Providers">[\s\S]*?data-component="list-header"[^>]*data-inline="true"|<section aria-label="Backup AI Providers">[\s\S]*?data-inline="true"[^>]*data-component="list-header"/,

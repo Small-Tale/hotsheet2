@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { type AiBackupProvidersBindings, wireAiBackupProviders } from './ai-backup-providers-interactions';
+import {
+  type AiBackupProvidersBindings,
+  backupToolsOf,
+  wireAiBackupProviders,
+} from './ai-backup-providers-interactions';
 import { AiToolSettings } from './ai-tool-settings';
+import { TicketViewAction } from './ticket-view-action';
 
 const tool = (id: string, display_name: string) => ({
   id,
@@ -12,9 +17,20 @@ const tool = (id: string, display_name: string) => ({
 });
 const tools = [tool('claude', 'Claude'), tool('codex', 'Codex'), tool('gemini', 'Gemini'), tool('qwen', 'Qwen')];
 
-function mount(fallback_tools: string[], addBackupDialog?: { choice: string }) {
+function mount(fallback_tools: string[], addBackupDialog?: { choice: string }, menuIds?: string[]) {
   const root = document.createElement('div');
-  root.innerHTML = String(AiToolSettings({ tools, selection: { tool: 'claude', fallback_tools }, addBackupDialog }));
+  // HS2-ZXPBRX: the workspace toolbar's Add Backup Provider… pill, beside the page it opens the dialog of.
+  root.innerHTML =
+    String(TicketViewAction({ action: { kind: 'add-backup-provider' } })) +
+    String(
+      AiToolSettings({
+        tools,
+        selection: { tool: 'claude', fallback_tools },
+        addBackupDialog,
+        selectedIds: menuIds,
+        menu: menuIds ? { x: 0, y: 0 } : undefined,
+      }),
+    );
   document.body.replaceChildren(root);
   const bindings = {
     openAddDialog: vi.fn(),
@@ -22,6 +38,7 @@ function mount(fallback_tools: string[], addBackupDialog?: { choice: string }) {
     add: vi.fn(),
     closeAddDialog: vi.fn(),
     remove: vi.fn(),
+    removeMany: vi.fn(),
     place: vi.fn(),
   } satisfies AiBackupProvidersBindings;
   const dispose = wireAiBackupProviders(root, bindings);
@@ -37,7 +54,7 @@ afterEach(() => {
 });
 
 describe('Backup AI Providers wiring (HS2-83KTJF, HS2-CKEHAW)', () => {
-  it('opens Add Backup Provider from the header "+", chooses, adds, and cancels', () => {
+  it('opens Add Backup Provider from the toolbar pill, chooses, adds, and cancels', () => {
     const { root, bindings, dispose } = mount(['codex'], { choice: 'gemini' });
     click(root.querySelector('[data-action="open-ai-backup-dialog"]'));
     expect(bindings.openAddDialog).toHaveBeenCalledOnce();
@@ -55,18 +72,25 @@ describe('Backup AI Providers wiring (HS2-83KTJF, HS2-CKEHAW)', () => {
     expect(bindings.openAddDialog).toHaveBeenCalledOnce();
   });
 
-  it('removes a backup through its row menu, and the row activation opens that menu', () => {
-    const { root, bindings, dispose } = mount(['codex', 'gemini']);
-    click(root.querySelector('[data-action="remove-ai-backup"][data-tool="gemini"]'));
-    expect(bindings.remove).toHaveBeenCalledWith('gemini');
-    const row = root.querySelector('[data-ai-backup="codex"]')!,
-      trigger = row.querySelector<HTMLElement>('[aria-haspopup="menu"]');
-    expect(trigger).not.toBeNull();
-    const opened = vi.fn();
-    trigger!.addEventListener('click', opened);
-    click(row.querySelector('[data-action="open-ai-backup-menu"]'));
-    expect(opened).toHaveBeenCalledOnce();
-    dispose();
+  it('HS2-ZXPBRX removes one selected backup or several from the selection menu', () => {
+    const one = mount(['codex', 'gemini'], undefined, ['gemini']);
+    click(one.root.querySelector('[data-action="remove-ai-backup"]'));
+    expect(one.bindings.remove).toHaveBeenCalledWith('gemini');
+    expect(one.bindings.removeMany).not.toHaveBeenCalled();
+    one.dispose();
+    const two = mount(['codex', 'gemini'], undefined, ['codex', 'gemini']);
+    click(two.root.querySelector('[data-action="remove-ai-backup"]'));
+    expect(two.bindings.removeMany).toHaveBeenCalledWith(['codex', 'gemini']);
+    expect(two.bindings.remove).not.toHaveBeenCalled();
+    two.dispose();
+  });
+
+  it('HS2-ZXPBRX reads only non-empty string tool ids', () => {
+    const entry = document.createElement('button');
+    entry.dataset.tools = JSON.stringify(['a', 2, '', 'b']);
+    expect(backupToolsOf(entry)).toEqual(['a', 'b']);
+    entry.dataset.tools = 'nope';
+    expect(backupToolsOf(entry)).toEqual([]);
   });
 
   it('reorders with Alt+Shift+Arrow through the list, again after another move', () => {

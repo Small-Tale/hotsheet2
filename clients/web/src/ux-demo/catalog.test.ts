@@ -528,6 +528,8 @@ describe('UX demo catalog', () => {
     const EXEMPT: Record<string, string> = {
       'settings-item-list':
         'White framed list with separators that frames the cataloged TicketGroupSettings rows (HS2-MM4VN2, demoed in every list state).',
+      'ai-backup-providers-menu':
+        'Selection menu of the cataloged AiToolSettings Backup AI Providers (HS2-ZXPBRX), demoed by right-clicking its Ordered Backups rows.',
       'command-settings-menu':
         'Selection menu of the cataloged CommandSettingsEditor (HS2-8VAEM7), demoed by right-clicking its Interactive rows.',
       'notification-settings-menu':

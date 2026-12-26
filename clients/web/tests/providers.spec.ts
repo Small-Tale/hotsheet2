@@ -30887,7 +30887,8 @@ test('HS2-83KTJF HS2-CKEHAW adds, drags, keyboard-moves, and removes backup prov
   const section = settings.getByRole('region', { name: 'Backup AI Providers' });
   const rows = section.locator('[data-ai-backup]');
   const order = () => rows.evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.aiBackup));
-  const addButton = section.getByRole('button', { name: 'Add Backup Provider…' });
+  // HS2-ZXPBRX: the workspace toolbar's pill ("Backup Provider…" when compact) opens Add Backup Provider.
+  const addButton = page.getByRole('button', { name: /^(Add )?Backup Provider…$/ });
   const dialog = page.locator('[data-ai-backup-dialog]');
   // No inline add select and no Up or Down buttons remain.
   await expect(settings.locator('kui-select[name="ai-add-backup-tool"]')).toHaveCount(0);
@@ -30899,14 +30900,13 @@ test('HS2-83KTJF HS2-CKEHAW adds, drags, keyboard-moves, and removes backup prov
     await dialog.getByRole('button', { name: 'Add Provider' }).click();
     await expect(dialog).toBeHidden();
   };
-  // The inline header's "+" stays inside the settings scroller at every width: its action hit layer
-  // overflowed it by 4px until Kerf bounded it (KF-D9Q0QY, HS2-Z9X9YQ).
+  // The settings stay inside their scroller at every width (KF-D9Q0QY, HS2-Z9X9YQ), with the pill shown.
   for (const width of [1280, 390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(addButton).toBeVisible();
     expect(await settings.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
   }
-  // Cancel and Escape close without saving; focus returns to the "+".
+  // Cancel and Escape close without saving; focus returns to the pill.
   await addButton.click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -30922,8 +30922,8 @@ test('HS2-83KTJF HS2-CKEHAW adds, drags, keyboard-moves, and removes backup prov
   await add('Gemini');
   await expect.poll(() => saves.at(-1)).toMatchObject({ tool: 'codex', fallback_tools: ['claude', 'qwen', 'gemini'] });
   await expect.poll(order).toEqual(['claude', 'qwen', 'gemini']);
-  // Every installed provider is now used: the "+" is gone.
-  await expect(addButton).toHaveCount(0);
+  // Every installed provider is now used: the pill stays, disabled.
+  await expect(addButton).toBeDisabled();
   const leftContent = page.locator('.kui-workbench__rail--left .kui-workbench__panel-content');
   const settled = () => waitForSettledMotion(page);
   for (const [label, width, height] of [
@@ -30947,7 +30947,8 @@ test('HS2-83KTJF HS2-CKEHAW adds, drags, keyboard-moves, and removes backup prov
   });
   await expect.poll(() => saves.at(-1)?.fallback_tools).toEqual(['gemini', 'claude', 'qwen']);
   // Alt+Shift+ArrowDown moves Claude below Qwen.
-  await rows.filter({ hasText: 'Claude' }).getByRole('button', { name: 'Claude', exact: true }).focus();
+  // The row is the ListItem's own button (HS2-ZXPBRX).
+  await rows.filter({ hasText: 'Claude' }).focus();
   await page.keyboard.press('Alt+Shift+ArrowDown');
   await expect.poll(() => saves.at(-1)?.fallback_tools).toEqual(['gemini', 'qwen', 'claude']);
   // The order survives a reload.
@@ -30956,12 +30957,12 @@ test('HS2-83KTJF HS2-CKEHAW adds, drags, keyboard-moves, and removes backup prov
   await page.getByRole('button', { name: /AI tools/ }).click();
   await expect(settings).toBeVisible();
   await expect.poll(order).toEqual(['gemini', 'qwen', 'claude']);
-  // Remove Qwen through its "…" menu; the "+" returns with Qwen to add.
-  await section.getByRole('button', { name: 'Actions for Qwen' }).click();
-  await page.getByRole('menuitem', { name: 'Remove' }).click();
+  // Remove Qwen through the selection menu (right-click, HS2-ZXPBRX); the pill is enabled again.
+  await rows.filter({ hasText: 'Qwen' }).click({ button: 'right' });
+  await page.getByRole('menu', { name: 'Actions for Qwen' }).getByRole('menuitem', { name: 'Remove' }).click();
   await expect.poll(() => saves.at(-1)?.fallback_tools).toEqual(['gemini', 'claude']);
   await expect.poll(order).toEqual(['gemini', 'claude']);
-  await expect(addButton).toBeVisible();
+  await expect(addButton).toBeEnabled();
   await page.emulateMedia({ colorScheme: 'dark' });
   await addButton.click();
   await expect(dialog.getByRole('radio', { name: 'Qwen' })).toBeChecked();

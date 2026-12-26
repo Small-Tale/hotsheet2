@@ -3,19 +3,22 @@ import { remify } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
-import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListHeader } from '@kerfjs/ui/list-header';
+import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { RadioGroup } from '@kerfjs/ui/radio-group';
 import { Row } from '@kerfjs/ui/row';
 import { Select } from '@kerfjs/ui/select';
 import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
-import { Bot, Brain, MoreHorizontal, Pencil, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide';
+import { Bot, Brain, Pencil, ShieldAlert, ShieldCheck } from 'lucide';
 
 import { providerSelection } from '../ai-provider-defaults';
 import type { AiToolDefaults } from '../api';
+import type { ContextMenuPosition } from '../context-menu-position';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { SETTINGS_SELECTION_ACTIONS } from '../interaction-attrs/settings-selection';
+import { AI_BACKUP_SETTINGS_PAGE, AiBackupProvidersMenu } from './ai-backup-providers-menu';
 import type { AiToolDescriptor } from './drive-options-menu';
 import { effortGaugeIcon } from './effort-gauge-icon';
 
@@ -120,6 +123,8 @@ export function AiToolSettings({
   readError = '',
   saveError = '',
   addBackupDialog,
+  selectedIds = [],
+  menu,
 }: {
   tools: readonly AiToolDescriptor[];
   selection: AiToolDefaults;
@@ -128,6 +133,10 @@ export function AiToolSettings({
   saveError?: string;
   /** The open Add Backup Provider dialog, if any (HS2-CKEHAW). */
   addBackupDialog?: AiBackupDialogState;
+  /** The selected backups' tool ids (HS2-ZXPBRX). */
+  selectedIds?: readonly string[];
+  /** The open selection menu's anchor; absent while it is closed. */
+  menu?: ContextMenuPosition;
 }) {
   const feedback = (
     <>
@@ -156,6 +165,9 @@ export function AiToolSettings({
   const active = tools.find((tool) => tool.id === selection.tool) ?? tools.at(0)!,
     backups = (selection.fallback_tools ?? []).filter((id) => id !== active.id && tools.some((tool) => tool.id === id)),
     unused = tools.filter((tool) => tool.id !== active.id && !backups.includes(tool.id)),
+    toolLabel = (id: string) => tools.find((tool) => tool.id === id)?.display_name ?? id,
+    chosen = new Set(selectedIds),
+    selectedBackups = backups.filter((id) => chosen.has(id)).map((id) => ({ id, label: toolLabel(id) })),
     // A default provider that is no longer installed contributes neither its model nor its effort.
     base: AiToolDefaults =
       active.id === selection.tool ? selection : { tool: active.id, providers: selection.providers };
@@ -177,63 +189,44 @@ export function AiToolSettings({
         </Grid>
         <section aria-label="Backup AI Providers">
           <List gap="xs">
-            {/* HS2-CKEHAW: a ListHeader whose logical-end "+" opens the add dialog, as Commands' group
-                headers carry their action; it is absent when no installed provider is left to add. Kerf
-                keeps an inline header's action hit layer inside the settings scroller (KF-D9Q0QY,
-                HS2-Z9X9YQ). */}
-            {unused.length > 0 ? (
-              <ListHeader
-                label="Backup AI Providers"
-                headingLevel={3}
-                inline
-                action={COMMANDS_AND_AI_ACTIONS.openAiBackupDialog.value}
-                actionLabel="Add Backup Provider…"
-                actionIcon={<LucideIcon icon={Plus} name="plus" />}
-              />
-            ) : (
-              <ListHeader label="Backup AI Providers" headingLevel={3} inline />
-            )}
+            {/* HS2-ZXPBRX: Add Backup Provider… is the workspace toolbar's pill, so the header only names the list. */}
+            <ListHeader label="Backup AI Providers" headingLevel={3} inline />
             <Text tone="quiet">Automatic grouping tries these in order if an earlier provider cannot finish.</Text>
             {backups.length > 0 && (
-              // HS2-83KTJF: the Commands list's rows (ListActionRow with a trailing "…" menu), dragged or
-              // moved with Alt+Shift+Arrow through Kerf's wireListReorder; the order shown is the order tried.
+              // HS2-83KTJF: rows dragged or moved with Alt+Shift+Arrow through Kerf's wireListReorder; the order
+              // shown is the order tried. HS2-ZXPBRX: rows are the shared selectable settings list, with no row
+              // "…"; right-click, the keyboard menu key and the toolbar's "…" open the selection menu.
               <List
                 frame
                 surface="base"
                 ariaLabel="Backup AI Providers"
                 rootAttributes={{ 'data-list-id': AI_BACKUP_LIST_ID }}
               >
-                {backups.map((id) => {
-                  const label = tools.find((tool) => tool.id === id)?.display_name ?? id;
-                  return (
-                    <ListActionRow
-                      label={label}
-                      icon={<LucideIcon icon={Bot} name="bot" />}
-                      // The row's own activation opens the same "…" menu: Remove is its only command.
-                      action={COMMANDS_AND_AI_ACTIONS.openAiBackupMenu.value}
-                      itemId={id}
-                      draggable={backups.length > 1}
-                      rootAttributes={{ 'data-ai-backup': id }}
-                      trailingMenu={{
-                        label: `Actions for ${label}`,
-                        icon: <LucideIcon icon={MoreHorizontal} name="more-horizontal" />,
-                        items: [
-                          {
-                            label: 'Remove',
-                            action: COMMANDS_AND_AI_ACTIONS.removeAiBackup.value,
-                            tone: 'danger',
-                            icon: <LucideIcon icon={Trash2} name="trash-2" />,
-                            attributes: { 'data-tool': id },
-                          },
-                        ],
-                      }}
-                    />
-                  );
-                })}
+                {backups.map((id) => (
+                  <ListItem
+                    label={toolLabel(id)}
+                    icon={<LucideIcon icon={Bot} name="bot" />}
+                    action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+                    itemId={id}
+                    pressed={chosen.has(id)}
+                    draggable={backups.length > 1}
+                    rootAttributes={{
+                      'data-ai-backup': id,
+                      'data-settings-selectable': 'true',
+                      'data-settings-page': AI_BACKUP_SETTINGS_PAGE,
+                      'data-settings-item-id': id,
+                    }}
+                  />
+                ))}
               </List>
             )}
           </List>
         </section>
+        {menu && selectedBackups.length > 0 ? (
+          <AiBackupProvidersMenu x={menu.x} y={menu.y} selected={selectedBackups} />
+        ) : (
+          <></>
+        )}
         {unused.length > 0 && <AddBackupDialog unused={unused} state={addBackupDialog} />}
         {tools.map((tool) => (
           <ProviderDefaults
