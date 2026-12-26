@@ -8,6 +8,7 @@ import { CLAIM_BACKEND_ACTIONS } from '../interaction-attrs/claim-backends';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
+import { ORCHESTRATION_SETTINGS_ACTIONS } from '../interaction-attrs/orchestration-settings';
 import { REMOTE_CHANGE_ACTIONS } from '../interaction-attrs/remote-change';
 import { TICKET_GROUP_SETTINGS_ACTIONS } from '../interaction-attrs/ticket-groups';
 import { TICKET_GUIDANCE_ACTIONS } from '../interaction-attrs/ticket-guidance';
@@ -43,6 +44,9 @@ export type TicketViewActionSpec =
   /** Project Settings › AI tools: open Add Backup Provider (HS2-ZXPBRX); `compact` shortens it to
    * "Backup Provider…". Disabled with `disabledReason` when no installed provider is left to add. */
   | { kind: 'add-backup-provider'; size?: 'default' | 'compact'; disabledReason?: string }
+  /** Settings › Orchestration: open a blank template in the editor (HS2-0HST1D); `compact` shortens it
+   * to "Template…". Disabled with `disabledReason` while the templates are still loading. */
+  | { kind: 'new-orchestration-template'; size?: 'default' | 'compact'; disabledReason?: string }
   /** App Settings › Notifications: add a channel or a rule (HS2-Q10YY2). Two pills until Kerf offers a
    * pill-shaped menu trigger (KF-MN8PV8), as Settings › Commands has; Add Rule… waits for a channel. */
   | { kind: 'notification-settings'; size?: 'default' | 'compact'; ready?: boolean; hasChannels?: boolean }
@@ -157,6 +161,20 @@ export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
           icon={<LucideIcon size="s" icon={Plus} name="plus" />}
         >
           {action.size === 'compact' ? 'Backup Provider…' : 'Add Backup Provider…'}
+        </Button>
+      );
+    case 'new-orchestration-template':
+      return (
+        <Button
+          tone="brand"
+          shape="pill"
+          size={action.size}
+          disabled={Boolean(action.disabledReason)}
+          title={action.disabledReason ?? 'Open a blank orchestration template'}
+          action={ORCHESTRATION_SETTINGS_ACTIONS.newTemplate.value}
+          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+        >
+          {action.size === 'compact' ? 'Template…' : 'New Template…'}
         </Button>
       );
     case 'notification-settings':

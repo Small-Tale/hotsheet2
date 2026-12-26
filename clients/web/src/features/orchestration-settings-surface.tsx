@@ -6,6 +6,7 @@ import { orchestrationProjectPanel } from '../components/orchestration-project-d
 import type { OrchestrationSettingsProps } from '../components/orchestration-settings';
 import type { OrchestrationTemplateEditorProps } from '../components/orchestration-template-editor';
 import { templateSettingsRows } from '../components/orchestration-template-settings';
+import { ORCHESTRATION_TEMPLATES_SETTINGS_PAGE } from '../components/orchestration-template-settings-menu';
 import type { ProjectGeneralSettingsProps } from '../components/project-general-settings';
 import type { SettingsCategory } from '../components/settings-navigation';
 import type { SidebarPanelParts } from '../components/sidebar-panel';
@@ -22,6 +23,7 @@ import {
   usablePolicyTools,
 } from '../orchestration-settings-model';
 import { isRemoteProjectId } from '../remote-projects/identity';
+import { settingsSelectionMenuOf, settingsSelectionOf } from '../settings-selection-state';
 import { systemsMachineForDestination } from '../systems-model';
 import { createOrchestrationSettings } from './orchestration-settings';
 import { createOrchestrationTemplateEditing } from './orchestration-template-editing';
@@ -268,6 +270,9 @@ export function createOrchestrationSettingsSurface(dependencies: OrchestrationSe
           loading: list?.loading ?? true,
           error: list?.error,
           busy: list?.busy,
+          // HS2-0HST1D: the Templates selection and its open menu.
+          selectedIds: settingsSelectionOf(current.id, ORCHESTRATION_TEMPLATES_SETTINGS_PAGE).ids,
+          menu: settingsSelectionMenuOf(current.id, ORCHESTRATION_TEMPLATES_SETTINGS_PAGE),
         };
       })(),
     };

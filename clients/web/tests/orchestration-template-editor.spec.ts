@@ -253,7 +253,8 @@ test('HS2-1XCW6N builds a new template part by part, shows its problems in place
     await openProject(page, server);
     const section = await showTemplatesSettings(page);
     await expect(section).toContainText('No templates yet.');
-    await section.getByRole('button', { name: 'New Template' }).click();
+    // HS2-0HST1D: the toolbar's New Template… pill adds a template.
+    await page.getByRole('button', { name: 'New Template…', exact: true }).click();
     const editor = editorOf(page);
     await expect(editor.getByRole('heading', { name: 'Template', exact: true })).toBeVisible();
     // The first step starts in the one declared project.
@@ -356,7 +357,7 @@ test('HS2-1XCW6N edits a template with compare-and-set, reloads after a change e
     const section = await showTemplatesSettings(page);
     const row = section.locator(`[data-orchestration-template="${templateId}"]`);
     await expect(row).toContainText('2 inputs · 2 steps · version 1');
-    await row.locator('button[data-item-id]').click();
+    await row.dblclick();
     const editor = editorOf(page);
     await expect(fieldOf(editor, 'name').locator('input')).toHaveValue('Feature in Self');
     // Unchanged: nothing to save.
@@ -391,7 +392,7 @@ test('HS2-1XCW6N edits a template with compare-and-set, reloads after a change e
     });
 
     // Cancel with changes asks first; Keep Editing keeps the draft, Discard Changes drops it.
-    await row.locator('button[data-item-id]').click();
+    await row.dblclick();
     await fill(fieldOf(editor, 'name'), 'Not kept');
     await editor.getByRole('button', { name: 'Cancel' }).click();
     const confirm = page.getByRole('alertdialog');
@@ -401,7 +402,8 @@ test('HS2-1XCW6N edits a template with compare-and-set, reloads after a change e
     expect((await list(server)).templates[0]?.name).toBe('Feature in Self, renamed');
 
     // Retire asks first, then the row says Retired and the template opens read-only.
-    await row.getByRole('button', { name: /Actions for Feature in Self/ }).click();
+    // HS2-0HST1D: the row's selection menu, opened by a right-click, carries Retire Template….
+    await row.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Retire Template…' }).click();
     await expect(confirm).toContainText('Retire Feature in Self, renamed?');
     await capture(page, 'retire-1440-light');
@@ -409,7 +411,7 @@ test('HS2-1XCW6N edits a template with compare-and-set, reloads after a change e
     await expect(toast(page, 'Retired Feature in Self, renamed.')).toBeVisible();
     await expect(row).toContainText('Retired');
     expect((await list(server)).templates[0]?.state).toBe('retired');
-    await row.locator('button[data-item-id]').click();
+    await row.dblclick();
     await expect(editor).toContainText('A retired template can no longer be applied');
     await expect(fieldOf(editor, 'name').locator('input')).toBeDisabled();
     await expect(editor.getByRole('button', { name: 'Save Template' })).toHaveCount(0);
@@ -468,7 +470,7 @@ test('HS2-1XCW6N the Templates section and editor fit at wide, medium and phone 
         await row.scrollIntoViewIfNeeded();
         await expect(row).toBeVisible();
         await capture(page, `settings-${suffix}`);
-        await row.locator('button[data-item-id]').click();
+        await row.dblclick();
         const editor = editorOf(page);
         await expect(editor).toBeVisible();
         if (size.width === 390) {
@@ -511,8 +513,8 @@ test('HS2-1XCW6N the catalog demo runs the production editor and shows each edit
   const rows = interactive.locator('[data-orchestration-template]');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(1)).toContainText('Retired');
-  // New Template opens the production editor (modal); a new template saves and is listed.
-  await interactive.getByRole('button', { name: 'New Template' }).click();
+  // The New Template… pill opens the production editor (modal); a new template saves and is listed.
+  await interactive.getByRole('button', { name: 'New Template…', exact: true }).click();
   const modal = page.locator(
     'dialog[data-dialog-component="orchestration-template-editor"][data-presentation="modal"]',
   );
@@ -559,8 +561,9 @@ test('HS2-4EBCNH an open select in a step stays open while a validation answer r
     await orchestrateSelf(server);
     await resizeTo(page, { width: 1440, height: 900 });
     await openProject(page, server);
-    const section = await showTemplatesSettings(page);
-    await section.getByRole('button', { name: 'New Template' }).click();
+    await showTemplatesSettings(page);
+    // HS2-0HST1D: the toolbar's New Template… pill adds a template.
+    await page.getByRole('button', { name: 'New Template…', exact: true }).click();
     const editor = editorOf(page);
     await partOf(editor, '1 · step-1').click();
     // Validation answers carry a problem for the step's project (shown in the part's banner) until `problem` is
@@ -683,7 +686,7 @@ test('HS2-324VN2 step and input select problems sit under their selects at every
         const suffix = `${String(size.width)}${index === 3 ? '-after-390' : ''}-${scheme}`;
         const row = section.locator('[data-orchestration-template]').first();
         await row.scrollIntoViewIfNeeded();
-        await row.locator('button[data-item-id]').click();
+        await row.dblclick();
         const editor = editorOf(page);
         await expect(editor).toBeVisible();
         await partOf(editor, '2 · Document').click();
@@ -716,6 +719,109 @@ test('HS2-324VN2 step and input select problems sit under their selects at every
       }
     }
     await page.unroute('**/orchestration/templates/validate');
+  } finally {
+    await server.stop(page);
+  }
+});
+
+// HS2-0HST1D: template rows select like any settings list (HS2-JK2XD0). No row has its own "…"; right-click,
+// Shift+F10 and the workspace toolbar's "…" open one selection menu, several selected templates see its
+// one-template verbs disabled, double-click opens the editor, and the toolbar pill adds.
+test('HS2-0HST1D selects templates and acts from the selection menu and the toolbar @ci-webkit', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  try {
+    await orchestrateSelf(server);
+    const step = (title: string) => [{ key: 'build', target: TARGET, title }];
+    await send(server, 'POST', `/checkouts/${server.checkoutId}/orchestration/templates/set`, {
+      actor: person,
+      templates: [
+        { name: 'Feature in Self', goal: { title: 'Feature' }, steps: step('Build the feature') },
+        { name: 'Release checklist', goal: { title: 'Release' }, steps: step('Check the release') },
+      ],
+    });
+    await resizeTo(page, { width: 1280, height: 860 });
+    await openProject(page, server);
+    const section = await showTemplatesSettings(page);
+    const rows = section.locator('[data-settings-page="orchestration"]');
+    const row = (name: string) => section.getByRole('button', { name, exact: true });
+    const more = page.getByRole('button', { name: 'More Actions for Selected Templates' });
+    const editor = editorOf(page);
+    const cancel = () => editor.locator('[data-dialog-close]').filter({ hasText: 'Cancel' }).click();
+    const shot = (name: string) =>
+      page.screenshot({ path: testInfo.outputPath(`hs2-0hst1d-${browserName}-${name}.png`) });
+    await expect(rows).toHaveCount(2);
+    await waitForSettledMotion(page);
+
+    // No per-row menu and no in-page add; the toolbar pill adds, and "…" waits for a selection.
+    await expect(section.getByRole('button', { name: /Actions for/u })).toHaveCount(0);
+    await expect(section.getByRole('button', { name: /New Template/u })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'New Template…', exact: true })).toBeEnabled();
+    await expect(more).toBeDisabled();
+
+    // A click selects without opening the editor; Shift extends.
+    await row('Feature in Self').click();
+    await expect(row('Feature in Self')).toHaveAttribute('aria-pressed', 'true');
+    await expect(editor).toBeHidden();
+    await row('Release checklist').click({ modifiers: ['Shift'] });
+    await expect(section.locator('[data-settings-page="orchestration"][aria-pressed="true"]')).toHaveCount(2);
+    await expect(more).toBeEnabled();
+
+    // The toolbar "…" opens the menu; both one-template verbs are disabled for two.
+    await more.click();
+    const several = page.getByRole('menu', { name: 'Actions for 2 Selected Templates' });
+    await expect(several.getByRole('menuitem', { name: 'Edit Template…' })).toBeDisabled();
+    await expect(several.getByRole('menuitem', { name: 'Retire Template…' })).toBeDisabled();
+    await waitForSettledMotion(page);
+    await shot('toolbar-menu-wide');
+    await page.keyboard.press('Escape');
+    await expect(several).toBeHidden();
+
+    // One selected: Shift+F10 opens its menu, whose Edit Template… opens the editor.
+    await row('Release checklist').click();
+    await row('Release checklist').focus();
+    await page.keyboard.press('Shift+F10');
+    const release = page.getByRole('menu', { name: 'Actions for Release checklist' });
+    await release.getByRole('menuitem', { name: 'Edit Template…' }).click();
+    await expect(fieldOf(editor, 'name').locator('input')).toHaveValue('Release checklist');
+    await cancel();
+    await expect(editor).toBeHidden();
+
+    // Double-click opens the editor too.
+    await row('Feature in Self').dblclick();
+    await expect(fieldOf(editor, 'name').locator('input')).toHaveValue('Feature in Self');
+    await cancel();
+    await expect(editor).toBeHidden();
+
+    // The pill opens a blank template.
+    await page.getByRole('button', { name: 'New Template…', exact: true }).click();
+    await expect(editor.getByRole('heading', { name: 'Template', exact: true })).toBeVisible();
+    await expect(fieldOf(editor, 'name').locator('input')).toHaveValue('');
+    await cancel();
+    await expect(editor).toBeHidden();
+
+    // Wide to narrow to wide: the list fits; narrow widths reach the menu from the overflow entry.
+    await row('Feature in Self').click();
+    for (const width of [820, 390, 1280]) {
+      await resizeTo(page, { width, height: 860 });
+      await waitForSettledMotion(page);
+      const fits = await section.evaluate((node) => node.scrollWidth <= node.clientWidth + 1);
+      expect(fits, `templates fit at ${String(width)}px`).toBe(true);
+      if (await more.isVisible()) await more.click();
+      else {
+        await page.getByRole('button', { name: 'More Workspace Controls' }).click();
+        await page.getByRole('menuitem', { name: 'Show Selected Templates Actions…' }).click();
+      }
+      const feature = page.getByRole('menu', { name: 'Actions for Feature in Self' });
+      await expect(feature.getByRole('menuitem', { name: 'Retire Template…' })).toBeEnabled();
+      await waitForSettledMotion(page);
+      await shot(`selected-${String(width)}`);
+      await page.keyboard.press('Escape');
+      await expect(feature).toBeHidden();
+    }
   } finally {
     await server.stop(page);
   }

@@ -1,10 +1,18 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
+import { List } from '@kerfjs/ui/list';
+import { signal } from 'kerfjs';
+import { createScope } from 'kerfjs/scope';
 
+import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import { OrchestrationSettings, type OrchestrationSettingsProps } from '../components/orchestration-settings';
 import { wireOrchestrationSettings } from '../components/orchestration-settings-interactions';
 import { OrchestrationTemplateEditor } from '../components/orchestration-template-editor';
 import { wireOrchestrationTemplateEditor } from '../components/orchestration-template-editor-interactions';
 import { templateSettingsRows } from '../components/orchestration-template-settings';
+import { ORCHESTRATION_TEMPLATES_SETTINGS_PAGE } from '../components/orchestration-template-settings-menu';
+import { wireSettingsSelection } from '../components/settings-selection-interactions';
+import { TicketViewAction } from '../components/ticket-view-action';
+import { revealContextPopupMenu, type TriggeredMenuState } from '../context-menu-position';
 import type { TemplateEditorState } from '../features/orchestration-template-editing';
 import { projectCollapseKey } from '../orchestration-project-tree';
 import { addChoices, policyDraftFrom, projectRows, siteChoicesByProject } from '../orchestration-settings-model';
@@ -16,6 +24,8 @@ import {
   type EditorPart,
   newTemplateDraft,
 } from '../orchestration-template-editor';
+import { EMPTY_SETTINGS_SELECTION, type SettingsSelection } from '../settings-selection';
+import { SETTINGS_SELECTION_MENU_SURFACE } from '../settings-selection-state';
 import type { DemoModule } from './demo-module';
 import {
   createDemoOrchestrationSettings,
@@ -167,6 +177,12 @@ export function orchestrationSettingsWorkspaceFixture(): OrchestrationSettingsPr
   };
 }
 
+/** The Interactive example's Templates selection and open menu (HS2-0HST1D), over the production wiring. */
+const templateSelection = signal<SettingsSelection>(EMPTY_SETTINGS_SELECTION),
+  templateMenu = signal<TriggeredMenuState | undefined>(undefined);
+const demoTemplateIds = () =>
+  templateSettingsRows(templateDemo.editing.lists.value[DEMO_OWNER]?.templates ?? []).map((row) => row.templateId);
+
 export function OrchestrationSettingsDemo() {
   const state = demo.settings.settings.value[DEMO_OWNER],
     labels = demo.settings.remoteLabels.value,
@@ -175,35 +191,41 @@ export function OrchestrationSettingsDemo() {
   return (
     <>
       <CatalogExample label="Interactive" viewport={{ width: 'full' }}>
-        {/* HS2-E9VVQF: API's Add a Site offers Mobile, a clone of the same ticket store. */}
-        <OrchestrationSettings
-          rows={rows}
-          choices={choices}
-          siteChoices={siteChoicesByProject(
-            rows,
-            choices,
-            state?.stores ?? {},
-            state?.manifest,
-            state?.bindings ?? {},
-            Boolean(state?.showAllSites),
-          )}
-          showAllSites={Boolean(state?.showAllSites)}
-          openTabs={DEMO_OPEN_PROJECTS.map((project) => project.id)}
-          selectedTarget={demo.settings.selected.value[DEMO_OWNER]}
-          selectedNode={demo.settings.selectedNodes.value[DEMO_OWNER]}
-          ownerId={DEMO_OWNER}
-          collapsedGroups={demo.settings.collapsedGroups.value}
-          loading={state?.loading ?? true}
-          busy={state?.busy}
-          message={state?.message}
-          policy={{ draft: state?.draft, toolLabel: demoToolLabel }}
-          templates={{
-            rows: templateSettingsRows(templateDemo.editing.lists.value[DEMO_OWNER]?.templates ?? []),
-            loading: templateDemo.editing.lists.value[DEMO_OWNER]?.loading ?? true,
-            busy: templateDemo.editing.lists.value[DEMO_OWNER]?.busy,
-          }}
-        />
-        {/* HS2-1XCW6N: New Template and a row open the production editor over the in-memory templates. */}
+        <List gap="m">
+          {/* The workspace toolbar's New Template… pill (HS2-0HST1D), above the page whose editor it opens. */}
+          <TicketViewAction action={{ kind: 'new-orchestration-template' }} />
+          {/* HS2-E9VVQF: API's Add a Site offers Mobile, a clone of the same ticket store. */}
+          <OrchestrationSettings
+            rows={rows}
+            choices={choices}
+            siteChoices={siteChoicesByProject(
+              rows,
+              choices,
+              state?.stores ?? {},
+              state?.manifest,
+              state?.bindings ?? {},
+              Boolean(state?.showAllSites),
+            )}
+            showAllSites={Boolean(state?.showAllSites)}
+            openTabs={DEMO_OPEN_PROJECTS.map((project) => project.id)}
+            selectedTarget={demo.settings.selected.value[DEMO_OWNER]}
+            selectedNode={demo.settings.selectedNodes.value[DEMO_OWNER]}
+            ownerId={DEMO_OWNER}
+            collapsedGroups={demo.settings.collapsedGroups.value}
+            loading={state?.loading ?? true}
+            busy={state?.busy}
+            message={state?.message}
+            policy={{ draft: state?.draft, toolLabel: demoToolLabel }}
+            templates={{
+              rows: templateSettingsRows(templateDemo.editing.lists.value[DEMO_OWNER]?.templates ?? []),
+              loading: templateDemo.editing.lists.value[DEMO_OWNER]?.loading ?? true,
+              busy: templateDemo.editing.lists.value[DEMO_OWNER]?.busy,
+              selectedIds: templateSelection.value.ids,
+              menu: templateMenu.value,
+            }}
+          />
+        </List>
+        {/* HS2-1XCW6N: New Template… and a row's Edit Template… open the production editor over the in-memory templates. */}
         <OrchestrationTemplateEditor
           state={templateDemo.editing.editor.value}
           projects={DEMO_PROJECTS}
@@ -303,6 +325,8 @@ export const demoModule: DemoModule = {
       reset: () => {
         void resetProjectActionsDemo();
         void templateDemo.reset();
+        templateSelection.value = EMPTY_SETTINGS_SELECTION;
+        templateMenu.value = undefined;
       },
     },
   },
@@ -317,7 +341,40 @@ export const demoModule: DemoModule = {
       projectId: () => DEMO_OWNER,
       firstProject: () => DEMO_TARGETS.api,
     });
+    const scope = createScope();
+    // HS2-0HST1D: the production selection wiring over the Interactive example's templates.
+    scope.add(
+      wireSettingsSelection(root, {
+        items: demoTemplateIds,
+        selection: () => templateSelection.value,
+        select: (_page, next) => {
+          templateSelection.value = next;
+        },
+        openMenu: (_page, at) => {
+          templateMenu.value = at;
+          revealContextPopupMenu(SETTINGS_SELECTION_MENU_SURFACE, at, root);
+        },
+        currentPage: () => ORCHESTRATION_TEMPLATES_SETTINGS_PAGE,
+        open: (_page, id) => {
+          templateDemo.editing.openEdit(DEMO_OWNER, id);
+        },
+      }),
+    );
+    scope.add(
+      wireContextMenuDismissal(root, [
+        {
+          surface: SETTINGS_SELECTION_MENU_SURFACE,
+          isOpen: () => Boolean(templateMenu.value),
+          stateToken: () => templateMenu.value,
+          close: () => {
+            templateMenu.value = undefined;
+          },
+          hide: true,
+        },
+      ]),
+    );
     return () => {
+      scope.dispose();
       settings();
       templates();
     };

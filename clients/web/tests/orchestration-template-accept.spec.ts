@@ -67,7 +67,7 @@ test('HS2-36XDDX the editor turns Wait for Accept off and on, and saves it', asy
       .click();
     const section = page.locator('[data-component="orchestration-template-settings"]');
     const row = section.locator(`[data-orchestration-template="${templateId}"]`);
-    await row.locator('button[data-item-id]').click();
+    await row.dblclick();
     const editor = editorOf(page);
     const toggle = fieldOf(editor, 'wait_for_accept').getByRole('checkbox', { name: 'Wait for Accept' });
     await expect(toggle).toBeChecked();
@@ -86,7 +86,7 @@ test('HS2-36XDDX the editor turns Wait for Accept off and on, and saves it', asy
     expect((await listed(server)).templates[0]).toMatchObject({ version: 2, wait_for_accept: false });
 
     // Reopened, it reads off; on again leaves the field out once more.
-    await row.locator('button[data-item-id]').click();
+    await row.dblclick();
     await expect(toggle).not.toBeChecked();
     await toggle.check();
     await expect(toggle).toBeChecked();
@@ -100,7 +100,7 @@ test('HS2-36XDDX the editor turns Wait for Accept off and on, and saves it', asy
     expect(saved).not.toHaveProperty('wait_for_accept');
 
     // Phone and dark: the setting stays readable in the compact drill-down.
-    await row.locator('button[data-item-id]').click();
+    await row.dblclick();
     await resizeTo(page, { width: 390, height: 844 });
     await expect(editor).toBeVisible();
     // The compact drill-down lists the parts first; the Template part holds the setting.
