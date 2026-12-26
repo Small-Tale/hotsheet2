@@ -4,7 +4,7 @@ description: Keep a local worker session receiving exact dispatcher or legacy as
 allowed-tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-<!-- hotsheet-skill-version: 55 -->
+<!-- hotsheet-skill-version: 56 -->
 
 Work one assigned ticket at a time. In three-role mode, the dispatcher owns queue
 selection and exact reservations; the integrator owns `main`, review, integration,
@@ -284,6 +284,19 @@ handoff` with the branch name, its `merge-pending/<SLUG>` remote branch, full co
    reclaims the ticket and owns integration, push, CI confirmation, completion, and worktree removal for code;
    for findings it verifies the note and completes without code integration or CI. Do not
    mark the ticket Completed or Verified from a worker worktree.
+5. **Managed batch admission (opt-in, HS2-H1CBM8).** Only when the store's canonical
+   ticket branch opts into `managedCompletion: cooperativeGit` and the assignment
+   joins a batch: while the exact claim is still live, run `hotsheet-cli
+   managed-admission --ticket @project/connection:ULID --ticket-branch
+   refs/heads/main --operation <ulid> admit --worker <id> --claim-attempt <ulid>`
+   with a new stable operation ULID and the claim attempt from the claim history.
+   A replay returns the same admission. Then release the claim and record the code
+   handoff with `coordination worker --phase handoff --commit <full-sha>
+   --completion-operation <ulid>` (the preflight `--publish` path carries no
+   operation). The first admitted handoff in an older pool needs
+   `--all-participants-upgraded` once, after every machine runs a build that reads
+   pool schema ten. Name the operation in the handoff note. Never abandon your own
+   admission; the integrator decides.
 
 ## Resource claims for your work (HS2-7YSKXE)
 

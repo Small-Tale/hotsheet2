@@ -480,8 +480,8 @@ fn hs2_5egbth_workers_record_working_and_initial_testing_even_for_t0_work() {
             "../../../.agents/skills/hotsheet-integrator/SKILL.md"
         ))
     );
-    assert!(worker.contains("<!-- hotsheet-skill-version: 55 -->")); // HS2-2SJPCH, HS2-7YSKXE, HS2-K3W691, HS2-5P112Z
-    assert!(integrator.contains("<!-- hotsheet-skill-version: 35 -->")); // HS2-2SJPCH, HS2-K3W691, HS2-5P112Z / HS2-FRTJ8K, HS2-RCKZSE, HS2-SHA5NM
+    assert!(worker.contains("<!-- hotsheet-skill-version: 56 -->")); // HS2-2SJPCH, HS2-7YSKXE, HS2-K3W691, HS2-5P112Z, HS2-3QHWBN
+    assert!(integrator.contains("<!-- hotsheet-skill-version: 36 -->")); // HS2-2SJPCH, HS2-K3W691, HS2-5P112Z / HS2-FRTJ8K, HS2-RCKZSE, HS2-SHA5NM, HS2-3QHWBN
     // HS2-RCKZSE: under a release train a green tip waits for a departure, and the tip
     // gets one full local gate before promotion.
     for phrase in [
@@ -542,6 +542,37 @@ fn hs2_5egbth_workers_record_working_and_initial_testing_even_for_t0_work() {
         "phase history records the worker's `working` and `initial_testing` transitions",
         "Never backfill a transition",
         "HS2-5EGBTH",
+    ] {
+        assert!(integrator.contains(phrase), "integrator missing {phrase}");
+    }
+}
+
+#[test]
+fn hs2_3qhwbn_role_skills_teach_the_opt_in_managed_batch_admission() {
+    // HS2-H1CBM8 shipped the headless admission; the worker admits while its exact claim is
+    // live and hands off with the operation, and the integrator finalizes with `--admitted`.
+    let flatten = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let worker = flatten(include_str!(
+        "../../../plugins/shared/role-skills/hotsheet-worker.md"
+    ));
+    let integrator = flatten(include_str!(
+        "../../../plugins/shared/role-skills/hotsheet-integrator.md"
+    ));
+    for phrase in [
+        "`managedCompletion: cooperativeGit`",
+        "while the exact claim is still live, run `hotsheet-cli managed-admission",
+        "admit --worker <id> --claim-attempt <ulid>`",
+        "Then release the claim and record the code handoff with `coordination worker --phase handoff --commit <full-sha> --completion-operation <ulid>`",
+        "`--all-participants-upgraded` once",
+    ] {
+        assert!(worker.contains(phrase), "worker missing {phrase}");
+    }
+    for phrase in [
+        "`hotsheet-cli managed-complete --admitted`",
+        "An abort keeps admissions",
+        "abandon` until HS2-K3D6CP automates it",
+        "waits on HS2-133KP1",
+        "admitted members as in Batch integration step 8",
     ] {
         assert!(integrator.contains(phrase), "integrator missing {phrase}");
     }

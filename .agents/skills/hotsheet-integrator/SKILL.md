@@ -3,7 +3,7 @@ name: hotsheet-integrator
 description: Keep a local main-branch integrator reviewing, shipping and completing dispatcher or legacy worker handoffs.
 ---
 
-<!-- hotsheet-skill-version: 35 -->
+<!-- hotsheet-skill-version: 36 -->
 
 Stay in the shipping `main` checkout. In three-role mode, `$hotsheet-dispatcher`
 owns queue review, safe-base selection and exact worker reservations; this session
@@ -131,6 +131,17 @@ Batch changes only the gate, push and CI steps.
    - Then run `node scripts/integration-batch.mjs recover ...` (or `coordination
      batch-recover --run <id> --main-commit <sha>`). It needs a green main run that
      contains the last red batch push.
+8. **Managed admissions (opt-in, HS2-H1CBM8).** A member handed off with
+   `--completion-operation` carries an admission, and `batch-open` copies it into
+   the ledger. At green (or promotion) finalize each admitted member in turn with
+   `hotsheet-cli managed-complete --admitted` and its verified publication; the
+   admitted claim attempt stands in for the released claim, and a replay returns
+   the receipt. Only one member of a multi-member batch push has verified
+   publication evidence today, so automatic multi-member finalization waits on
+   HS2-133KP1. An abort keeps admissions, because members return to handoff and
+   re-batch. When a member leaves batch integration (review return, recovery), run
+   `managed-admission --ticket <ticket> --ticket-branch <branch> --operation <ulid>
+   abandon` until HS2-K3D6CP automates it; `show` reports an admission.
 
 ## CI-staged integration (HS2-GT57BQ)
 
@@ -164,7 +175,7 @@ steps 3 to 6; `main` moves only by fast-forward to an exact SHA whose CI run pas
    fast-forwards `main` to exactly the green staged SHA through `scripts/push.sh
    --promote <sha>` and records `coordination batch-promote`. Only then does it record
    each ticket's integration against `main`. Then reclaim and complete every promoted
-   ticket and mark each mailbox `done`; `mark --phase done` refuses a staged member
+   ticket (admitted members as in Batch integration step 8) and mark each mailbox `done`; `mark --phase done` refuses a staged member
    until its batch is promoted. Run the promote push as a background command and wait
    for its completion notice, never under a foreground tool timeout (HS2-K3W691).
    **Release train (HS2-RCKZSE).** When `coordination train-status` reports a
