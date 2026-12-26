@@ -1,7 +1,12 @@
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { contextMenuAnchor, menuTriggerAnchor, type TriggeredMenuState } from '../context-menu-position';
+import {
+  contextMenuAnchor,
+  menuTriggerAnchor,
+  popupMenuTrigger,
+  type TriggeredMenuState,
+} from '../context-menu-position';
 import { SETTINGS_SELECTION_ACTIONS, SETTINGS_SELECTION_TARGETS } from '../interaction-attrs/settings-selection';
 import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import {
@@ -177,9 +182,12 @@ export function wireSettingsSelection(root: HTMLElement, bindings: SettingsSelec
     }),
   );
   lifetime.add(
-    delegate(root, 'kui-menu-select', '[data-workspace-overflow]', (event) => {
+    delegate(root, 'kui-menu-select', '[data-workspace-overflow]', (event, overflow) => {
       const item = (event as CustomEvent<{ item?: HTMLElement }>).detail.item;
-      if (item?.dataset.workspaceOverflowAction === 'open-settings-selection-actions') openFromToolbar(item);
+      // The chosen entry closes with its menu, so the selection menu anchors to the More Workspace
+      // Controls button instead of the entry's empty box at the window's corner (HS2-2EHATQ).
+      if (item?.dataset.workspaceOverflowAction === 'open-settings-selection-actions')
+        openFromToolbar(popupMenuTrigger(overflow) ?? item);
     }),
   );
   return () => {

@@ -2669,6 +2669,12 @@ inline, duplicates, one id as `remove`), `components/registered-projects-setting
 (remove entry ids, shared selection gestures, app-scoped selection and menu), and
 `tests/registered-projects-settings.spec.ts # HS2-622N6C` (plain, Shift and Cmd/Ctrl selection,
 Shift+F10 menu, toolbar "…" removing two, selection pruned, wide to narrow to wide).
+HS2-2EHATQ anchors a selection menu opened from the narrow More Workspace Controls entry to that
+button, on every selectable settings page and for selected tickets:
+`components/settings-selection-interactions.dom.test.ts` and
+`components/workspace-header-interactions.test.ts` (the overflow's trigger, the entry as fallback),
+and `tests/registered-projects-settings.spec.ts # HS2-2EHATQ` (menu top at the trigger's bottom,
+trailing edges aligned, at 390 and 820 px in Chromium and WebKit).
 
 HS2-VJPVCG covers Monitor and Ignore in `host-disk-choices.test.ts` and the HS2-NHK8V8
 Stats and HS2-KBVZV1 Settings cases in `providers.spec.ts`. Both parents announce the

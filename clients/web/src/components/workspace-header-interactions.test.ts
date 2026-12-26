@@ -17,10 +17,11 @@ vi.mock('kerfjs', async (original) => ({
   },
 }));
 const handler = (event: string) => registrations.find((item) => item.event === event)!.handle;
-const overflow = (dataset: Record<string, string>) => {
+const overflow = (dataset: Record<string, string>, trigger: unknown = null) => {
   const item = { dataset };
   const dispatchEvent = vi.fn();
-  handler('kui-menu-select')({ target: { dispatchEvent }, detail: { item } }, {});
+  const menu = { querySelector: (selector: string) => (selector.includes('aria-haspopup') ? trigger : null) };
+  handler('kui-menu-select')({ target: { dispatchEvent }, detail: { item } }, menu);
   // HS2-2055AY: close before a synchronous host update can replace the selected menu.
   expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'kui-popup-menu-close-request' }));
   return item;
@@ -77,6 +78,10 @@ describe('wireWorkspaceHeaderActions (HS2-AAX2B5)', () => {
     overflow({ workspaceOverflowAction: 'unknown' });
     expect(bindings.toggleSelectedUpNext).toHaveBeenCalledTimes(1);
     expect(bindings.openSelectedTicketActions).toHaveBeenCalledWith(anchor);
+    // HS2-2EHATQ: with the overflow's trigger rendered, the menu anchors to it, not the closed entry.
+    const trigger = { dataset: {} };
+    overflow({ workspaceOverflowAction: 'open-selected-ticket-actions' }, trigger);
+    expect(bindings.openSelectedTicketActions).toHaveBeenLastCalledWith(trigger);
     expect(bindings.openSearch).toHaveBeenCalledTimes(1);
     expect(bindings.openGuidanceRecommendations).toHaveBeenCalledTimes(1);
     expect(bindings.openGuidanceUpdates).toHaveBeenCalledTimes(1);

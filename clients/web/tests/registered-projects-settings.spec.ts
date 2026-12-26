@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import type { RegisteredProject } from '../src/registered-projects-model';
+import { settingsSelectionModifier } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { waitForSettledMotion } from './settled-motion';
 import { installTerminalFixture } from './terminal-feedback-fixture';
@@ -170,9 +171,9 @@ test('HS2-622N6C selects projects and removes several from the toolbar "…"', a
   await expect(more).toBeEnabled();
   // Shift-click extends to archive; Cmd/Ctrl-click toggles web in and back out.
   await control('archive').click({ modifiers: ['Shift'] });
-  await control('web').click({ modifiers: ['ControlOrMeta'] });
+  await control('web').click({ modifiers: [await settingsSelectionModifier(page)] });
   await expect(settings.locator('[data-registered-project][aria-pressed="true"]')).toHaveCount(3);
-  await control('web').click({ modifiers: ['ControlOrMeta'] });
+  await control('web').click({ modifiers: [await settingsSelectionModifier(page)] });
   await expect(control('web')).toHaveAttribute('aria-pressed', 'false');
   await settled(page);
   await page.screenshot({ path: test.info().outputPath('hs2-622n6c-two-selected-wide.png') });
@@ -241,4 +242,53 @@ test('HS2-SWDSPZ keeps list errors inline before and after a removal', async ({ 
   await expect(rows).toHaveCount(3);
   await settled(page);
   await page.screenshot({ path: test.info().outputPath('hs2-swdspz-removed-with-read-error-medium.png') });
+});
+
+// HS2-2EHATQ: at narrow widths the toolbar "…" folds into More Workspace Controls, whose Show Selected
+// Projects Actions… entry opens the selection menu anchored below that button, not at the window's
+// top-left corner (the entry it was chosen from has closed by then). On the shipped parent.
+test('HS2-2EHATQ anchors the selection menu opened from the narrow overflow to its trigger @ci-webkit', async ({
+  page,
+  browserName,
+}) => {
+  // Open the page wide, where its category button shows, then narrow to fold the toolbar "…".
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await installTerminalFixture(page);
+  await routeRegisteredProjects(page);
+  const settings = await openProjectsSettings(page);
+  const rows = settings.locator('[data-registered-project]');
+  await expect(rows).toHaveCount(3);
+  await rows.filter({ hasText: 'api' }).first().click();
+  await rows
+    .filter({ hasText: 'archive' })
+    .first()
+    .click({ modifiers: ['Shift'] });
+  await expect(settings.locator('[data-registered-project][aria-pressed="true"]')).toHaveCount(2);
+  const overflow = page.getByRole('button', { name: 'More Workspace Controls' }),
+    more = page.getByRole('button', { name: 'More Actions for Selected Projects' }),
+    menu = page.getByRole('menu', { name: 'Actions for 2 Selected Projects' });
+  // 390 px folds the toolbar "…" into the overflow; 820 px shows it, and its menu stays anchored after
+  // narrowing and widening again.
+  for (const width of [390, 820, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await settled(page);
+    const opener = width === 390 ? overflow : more;
+    await opener.click();
+    if (width === 390) await page.getByRole('menuitem', { name: 'Show Selected Projects Actions…' }).click();
+    await expect(menu.getByRole('menuitem', { name: 'Remove 2 Projects from Hot Sheet' })).toBeVisible();
+    await settled(page);
+    const trigger = await opener.boundingBox(),
+      box = await menu.boundingBox();
+    if (!trigger || !box) throw new Error('the menu button and the selection menu both render');
+    // Below the trigger (it fits there): the menu's top meets the trigger's bottom, trailing edges aligned.
+    expect(Math.abs(box.y - (trigger.y + trigger.height)), `menu top at ${String(width)}px`).toBeLessThan(12);
+    expect(Math.abs(box.x + box.width - (trigger.x + trigger.width)), `menu end at ${String(width)}px`).toBeLessThan(
+      12,
+    );
+    await page.screenshot({
+      path: test.info().outputPath(`hs2-2ehatq-${browserName}-overflow-menu-${String(width)}.png`),
+    });
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+  }
 });

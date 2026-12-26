@@ -38,6 +38,17 @@ export function menuTriggerAnchor(
   };
 }
 
+/**
+ * The button that opens a button-triggered Kerf PopupMenu, from the menu's root: its native trigger,
+ * which Kerf renders as the root's own `button[aria-haspopup="menu"]`. A command chosen from an
+ * overflow menu that opens another menu anchors to this button, because the item it was chosen from
+ * closes with its menu and leaves an empty box at the window's corner (HS2-2EHATQ). Interim until
+ * Kerf names the trigger itself (KF-RD0MQA).
+ */
+export function popupMenuTrigger(menuRoot: Element): HTMLElement | undefined {
+  return menuRoot.querySelector<HTMLElement>(':scope > button[aria-haspopup="menu"]') ?? undefined;
+}
+
 function triggerOf(state: unknown): (ContextMenuPosition & { trigger: MenuTrigger }) | undefined {
   if (typeof state !== 'object' || state === null || !('trigger' in state)) return undefined;
   const candidate = state as TriggeredMenuState;

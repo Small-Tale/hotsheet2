@@ -31,7 +31,7 @@ beforeEach(() => {
       )
       .join('')}
     <button type="button" data-action="open-settings-selection-actions" id="toolbar-more"></button>
-    <div data-workspace-overflow="true"><div role="menuitem" data-workspace-overflow-action="open-settings-selection-actions" id="overflow-item"></div></div>`;
+    <div data-workspace-overflow="true"><button type="button" aria-haspopup="menu" id="overflow-trigger"></button><div role="menuitem" data-workspace-overflow-action="open-settings-selection-actions" id="overflow-item"></div></div>`;
   document.body.append(root);
   selection = EMPTY_SETTINGS_SELECTION;
   menus = [];
@@ -124,13 +124,22 @@ describe('wireSettingsSelection', () => {
     click(more);
     expect(menus.at(-1)).toMatchObject({ page: 'groups', at: { trigger: { element: more, placement: 'bottom-end' } } });
     overflow();
+    // HS2-2EHATQ: the entry closes with its menu, so the menu anchors to the overflow's own trigger.
+    const trigger = root.querySelector<HTMLElement>('#overflow-trigger')!;
+    expect(menus.at(-1)).toMatchObject({
+      page: 'groups',
+      at: { trigger: { element: trigger, placement: 'bottom-end' } },
+    });
+    // Without a rendered trigger the entry is the only box left to anchor to.
+    trigger.remove();
+    overflow();
     expect(menus.at(-1)).toMatchObject({ page: 'groups', at: { trigger: { element: item } } });
     // Another overflow choice, or a page without a selectable list, opens nothing.
     item.dataset.workspaceOverflowAction = 'open-workspace-search';
     overflow();
     page = undefined;
     click(more);
-    expect(menus).toHaveLength(2);
+    expect(menus).toHaveLength(3);
   });
 
   it('opens a modal surface\'s own "…" for the page it names, whatever page is shown (HS2-KEMJYW)', () => {

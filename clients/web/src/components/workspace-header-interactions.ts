@@ -2,6 +2,7 @@ import { closePopupMenu, type PopupMenuElement } from '@kerfjs/ui/popup-menu';
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import { popupMenuTrigger } from '../context-menu-position';
 import {
   nextWorkspaceSort,
   type WorkspaceSort,
@@ -38,14 +39,16 @@ export function wireWorkspaceHeaderActions(root: HTMLElement, bindings: Workspac
     // One public `kui-menu-select` command for the toolbar/rail sort menu and the narrow More menu
     // (HS2-BV9PCH). Their sort rows are radio items, which report the checked row too, so choosing
     // the current sort again reverses its direction.
-    delegate(root, 'kui-menu-select', '[data-workspace-sort-menu], [data-workspace-overflow]', (event) => {
+    delegate(root, 'kui-menu-select', '[data-workspace-sort-menu], [data-workspace-overflow]', (event, menu) => {
       const item = (event as CustomEvent<{ item: HTMLElement }>).detail.item,
         { workspaceOverflowAction: action, viewMode, workspaceSort } = item.dataset;
       // A host update can replace the menu before Kerf's post-event close runs (HS2-2055AY).
       closePopupMenu(event.target as PopupMenuElement);
       if (workspaceSort) sortBy(workspaceSort as WorkspaceSort);
       else if (action === 'toggle-selected-up-next') bindings.toggleSelectedUpNext();
-      else if (action === 'open-selected-ticket-actions') bindings.openSelectedTicketActions(item);
+      // The chosen entry closes with its menu; anchor to the More Workspace Controls button (HS2-2EHATQ).
+      else if (action === 'open-selected-ticket-actions')
+        bindings.openSelectedTicketActions(popupMenuTrigger(menu) ?? item);
       else if (action === 'open-workspace-search') bindings.openSearch();
       else if (action === 'open-guidance-recommendations') bindings.openGuidanceRecommendations?.();
       else if (action === 'open-guidance-updates') bindings.openGuidanceUpdates?.();
