@@ -440,8 +440,9 @@ async function auditPopulatedSurfaces(page: Page, label: 'phone' | 'tablet') {
     if (category === 'Commands') {
       await expect(page.getByRole('list', { name: 'Custom commands' })).toContainText('Run tests');
       const row = page.locator('[data-component="command-settings-editor"] .command-settings-editor__row').first();
-      await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-      await row.locator('[data-action="edit-command-setting"]').dispatchEvent('click');
+      // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+      await row.click({ button: 'right' });
+      await page.locator('[data-command-settings-menu] [data-action="edit-command-setting"]').click();
       await expect(page.locator('#command-editor-dialog').getByLabel('Button Label')).toHaveValue('Run tests');
       await audit('command editor');
       await page.screenshot({ path: test.info().outputPath(`hs2-nygr2q-command-editor-${label}.png`) });

@@ -98,6 +98,7 @@ import { wireAutomationSettings } from '../components/automation-settings-intera
 import { type BulkTicketDialogState } from '../components/bulk-ticket-dialog';
 import { DEFAULT_TICKET_CATEGORIES } from '../components/category-presentation';
 import { wireClaimBackendSettings } from '../components/claim-backend-settings-interactions';
+import { COMMAND_SETTINGS_PAGE } from '../components/command-settings-menu';
 import type { ConfidenceCalibrationState } from '../components/confidence-calibration';
 import {
   allowanceReason,
@@ -1630,7 +1631,6 @@ export async function startHotSheetWebClient(
     commandSettingsEditingId,
     commandSettingsDraftsByProject,
     commandSettingsMessagesByProject,
-    commandSettingsSelectedByProject,
     commandSettingsExtraGroupsByProject,
     commandIconSearch,
     commandSettingsMessage,
@@ -1639,11 +1639,11 @@ export async function startHotSheetWebClient(
     commandSettingsDefinitions,
     commandSelection,
     selectCommandSetting,
-    selectCommandRow,
     updateCommandSetting,
     updateCommandAiSelection,
     addCommandSetting,
     deleteCommandSetting,
+    deleteCommandSettings,
     commandSettingsExtraGroups,
     loadCommandGroups,
     loadCommandRevisions,
@@ -2632,6 +2632,19 @@ export async function startHotSheetWebClient(
   effect(() => {
     if (selectedSettingsCategory.value === 'devices' && Boolean(project())) remoteDevices.start();
     else remoteDevices.stop();
+  });
+  // HS2-8VAEM7: commands that leave the project's list (a reload, another window's save) leave the selection.
+  effect(() => {
+    const current = project();
+    if (!current || !commandSettingsReady(current.id)) return;
+    setSettingsSelection(
+      current.id,
+      COMMAND_SETTINGS_PAGE,
+      pruneSettingsSelection(
+        settingsSelectionOf(current.id, COMMAND_SETTINGS_PAGE),
+        commandSettingsDefinitions(current.id).map((command) => command.id),
+      ),
+    );
   });
   // HS2-6348BN: a list update that drops a request, device or certificate drops it from the selection too.
   effect(() => {
@@ -7229,7 +7242,6 @@ export async function startHotSheetWebClient(
       terminalDrawerClosingByProject,
       commandSettingsDraftsByProject,
       commandSettingsMessagesByProject,
-      commandSettingsSelectedByProject,
       commandSettingsExtraGroupsByProject,
     ],
     connectionRecords: [defaultProviders, driveConnectionsByProject, drivePendingByProject],
@@ -9664,6 +9676,9 @@ export async function startHotSheetWebClient(
         return (registeredProjects.list.value ?? []).map((item) => item.id);
       if (page === REMOTE_DEVICES_SETTINGS_PAGE) return remoteDevicesItemIds(remoteDevices.list.value);
       if (page === NOTIFICATION_SETTINGS_PAGE) return notificationItemIds(notificationSettings.config.value);
+      // HS2-8VAEM7: the project's commands, in display order.
+      if (current && page === COMMAND_SETTINGS_PAGE)
+        return commandSettingsDefinitions(current.id).map((command) => command.id);
       return current && page === 'groups' ? ticketGroupSettings.listedIds(current.id) : [];
     },
     selection: (page) => {
@@ -10493,6 +10508,7 @@ export async function startHotSheetWebClient(
     manualModelDialog,
     aiLaunchDialog,
     deleteCommandSetting,
+    deleteCommandSettings,
     addCommandGroup,
     commandGroupDialog,
     deleteCommandGroup,
@@ -10501,7 +10517,6 @@ export async function startHotSheetWebClient(
       const current = project();
       if (current?.id === projectId) void refreshCommands(current);
     },
-    selectCommandRow,
     commandSelection,
     commandSettingsDefinitions,
     selectCommandSetting,

@@ -1,11 +1,12 @@
 import type { ProviderConnection } from '../api';
+import { COMMAND_SETTINGS_PAGE } from '../components/command-settings-menu';
 import type { SettingsCategory } from '../components/settings-navigation';
 import { SettingsWorkspace, type SettingsWorkspaceProps } from '../components/settings-workspace';
 import type { TrashRetentionDraft, TrashRetentionFeedback } from '../components/trash-settings';
 import type { Project } from '../interactions/types';
 import { isNativeStoreSource, type ProjectTicketSources } from '../new-ticket-source';
 import { PERMISSION_DELAYS } from '../permission-notifications';
-import { settingsSelectionMenu, settingsSelectionOf } from '../settings-selection-state';
+import { settingsSelectionMenu, settingsSelectionMenuOf, settingsSelectionOf } from '../settings-selection-state';
 import type { ThemePreference } from '../theme-preference';
 import { ticketGroupBusyReason, ticketGroupOperation, ticketGroupSettingsByProject } from '../ticket-group-state';
 
@@ -258,6 +259,8 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
           extraGroups: commandSettingsExtraGroups(current.id),
           editingId: commandSettingsEditingId.value,
           selectedIds: commandSelection(current.id),
+          // HS2-8VAEM7: the Commands selection menu, while it is open for this project.
+          menu: settingsSelectionMenuOf(current.id, COMMAND_SETTINGS_PAGE),
           iconSearch: commandIconSearch.value,
           message: commandSettingsMessage(current.id),
           loadState: commandSettingsLoadState(current.id),

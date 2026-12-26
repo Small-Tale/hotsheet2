@@ -19770,8 +19770,9 @@ test('runs grouped local commands, confirms stop, exposes history, and saves set
   await page.getByRole('button', { name: 'Commands', exact: true }).click();
   const editor = page.locator('[data-component="command-settings-editor"]');
   const firstRow = editor.locator('.command-settings-editor__row').first();
-  await firstRow.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-  await firstRow.locator('[data-action="edit-command-setting"]').dispatchEvent('click');
+  // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+  await firstRow.click({ button: 'right' });
+  await page.locator('[data-command-settings-menu] [data-action="edit-command-setting"]').click();
   const commandDialog = page.locator('#command-editor-dialog');
   await commandDialog.getByLabel('Button Label').fill('Review');
   await commandDialog.getByRole('textbox', { name: 'Program' }).fill('/usr/bin/true');
@@ -20365,8 +20366,9 @@ test('creates, edits, reorders, deletes, and saves typed custom commands', async
   await lintRow.dispatchEvent('drop', { dataTransfer, clientX: lintBox.x + 24, clientY: lintBox.y + 3 });
   await reviewRow.dispatchEvent('dragend', { dataTransfer });
   const runChecksRow = editor.locator('.command-settings-editor__row', { hasText: 'Run checks' });
-  await runChecksRow.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-  await runChecksRow.locator('[data-action="delete-command-setting"]').dispatchEvent('click');
+  // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+  await runChecksRow.click({ button: 'right' });
+  await page.locator('[data-command-settings-menu] [data-action="delete-command-setting"]').click();
   await expect(editor.locator('.command-settings-editor__row', { hasText: 'Run checks' })).toHaveCount(0);
   // Autosave persists the final set (Review then Lint) with no explicit Save button; identifiers are auto-generated, so assert by title/kind.
   await expect.poll(() => writes.at(-1)?.map((command) => command.title)).toEqual(['Review changes', 'Lint']);
@@ -20506,11 +20508,12 @@ test('keeps an empty command group across reloads, populating, and emptying it (
   await expect(editor.locator('[data-command-group="Quality"] .command-settings-editor__group-empty')).toBeVisible();
   await expect.poll(() => groupWrites.at(-1)).toEqual(['Ideas', 'Quality']);
   // 4. Remove the command: the group stays, empty again, and survives another reload.
-  await runChecks.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
+  // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+  await runChecks.click({ button: 'right' });
   const commandsSaved2 = page.waitForResponse(
     (response) => response.url().endsWith('/commands') && response.request().method() === 'PUT',
   );
-  await runChecks.locator('[data-action="delete-command-setting"]').dispatchEvent('click');
+  await page.locator('[data-command-settings-menu] [data-action="delete-command-setting"]').click();
   await expect(editor.locator('.command-settings-editor__row')).toHaveCount(0);
   await expect(ideas.locator('.command-settings-editor__group-empty')).toBeVisible();
   // The command list itself autosaves on its debounce; let it land before reloading.
@@ -20616,10 +20619,12 @@ test('schedules an AI command through Settings and the real server (HS2-17663F)'
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
     const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
     await expect(row).toBeVisible();
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
+    // HS2-8VAEM7: right-click opens the Commands selection menu.
+    await row.click({ button: 'right' });
+    const scheduleEntry = page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]');
     // Schedule… carries a Lucide calendar-clock icon like its Edit and Delete siblings (HS2-W3ZXHK).
-    await expect(row.locator('[data-action="open-command-schedule"] [data-lucide="calendar-clock"]')).toBeVisible();
-    await row.locator('[data-action="open-command-schedule"]').click();
+    await expect(scheduleEntry.locator('[data-lucide="calendar-clock"]')).toBeVisible();
+    await scheduleEntry.click();
     const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
     await expect(dialog).toBeVisible();
     await page.screenshot({
@@ -20640,8 +20645,8 @@ test('schedules an AI command through Settings and the real server (HS2-17663F)'
       >(`/checkouts/${server.checkoutId}/command-schedules`);
     await expect.poll(async () => (await saved())[0]?.schedule.recurrence.date).toBe(future);
     await expect(row).toContainText(`${future} at 09:00`);
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-    await row.locator('[data-action="open-command-schedule"]').click();
+    await row.click({ button: 'right' });
+    await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
     await expect(manage).toBeVisible();
     await page.setViewportSize({ width: 900, height: 800 });
@@ -20662,8 +20667,8 @@ test('schedules an AI command through Settings and the real server (HS2-17663F)'
     await manage.getByRole('button', { name: 'Pause Schedule' }).click();
     await expect.poll(async () => (await saved())[0]?.schedule.paused).toBe(true);
     await expect(row).toContainText('Paused');
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-    await row.locator('[data-action="open-command-schedule"]').click();
+    await row.click({ button: 'right' });
+    await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     await manage.getByRole('button', { name: 'Resume Schedule' }).click();
     await expect.poll(async () => (await saved())[0]?.schedule.paused).toBe(false);
     await page.screenshot({ path: testInfo.outputPath('hs2-17663f-schedule-wide-light.png'), animations: 'disabled' });
@@ -20678,8 +20683,9 @@ test('schedules an AI command through Settings and the real server (HS2-17663F)'
     await page.screenshot({ path: testInfo.outputPath('hs2-17663f-schedule-phone-light.png'), animations: 'disabled' });
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(row).toBeVisible();
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-    await row.locator('[data-action="open-command-schedule"]').click();
+    // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+    await row.click({ button: 'right' });
+    await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     await expect(manage).toBeVisible();
     await manage.getByRole('radio', { name: 'Repeating' }).check();
     await manage.getByRole('combobox', { name: 'Repeats' }).click();
@@ -20754,8 +20760,9 @@ test('schedules a weekly AI command on several weekday checkboxes and reads them
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
     const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
     const openSchedule = async () => {
-      await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-      await row.locator('[data-action="open-command-schedule"]').click();
+      // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+      await row.click({ button: 'right' });
+      await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     };
     await openSchedule();
     const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
@@ -20890,8 +20897,9 @@ test('starts a repeating schedule now and never ends it, with a collapsed Time R
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
     const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
     const openSchedule = async () => {
-      await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-      await row.locator('[data-action="open-command-schedule"]').click();
+      // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+      await row.click({ button: 'right' });
+      await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     };
     await openSchedule();
     const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
@@ -21091,8 +21099,9 @@ test('an empty optional schedule date never reads as a set date (HS2-Z44YBT) @ci
     await page.getByLabel('Settings View').click();
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
     const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-    await row.locator('[data-action="open-command-schedule"]').click();
+    // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+    await row.click({ button: 'right' });
+    await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
     await dialog.getByRole('radio', { name: 'Repeating' }).check();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -21161,8 +21170,9 @@ test('schedules selected date ranges and excludes a date range from a daily sche
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
     const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
     const openSchedule = async () => {
-      await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-      await row.locator('[data-action="open-command-schedule"]').click();
+      // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+      await row.click({ button: 'right' });
+      await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     };
     const saved = async () =>
       (
@@ -21286,8 +21296,9 @@ test('runs monthly and yearly schedules (HS2-GRZ1MD, HS2-ECNDXG)', async ({ brow
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
     const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
     const openSchedule = async () => {
-      await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-      await row.locator('[data-action="open-command-schedule"]').click();
+      // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+      await row.click({ button: 'right' });
+      await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     };
     const saved = async () =>
       (
@@ -21431,8 +21442,9 @@ test('keeps the include dates of a schedule saved with them and saves them uncha
     await page.getByLabel('Settings View').click();
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
     const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-    await row.locator('[data-action="open-command-schedule"]').click();
+    // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+    await row.click({ button: 'right' });
+    await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
     // A saved schedule's include dates are named in the collapsed Time Range's summary and kept inside it.
     await expect(manage.locator('[data-schedule-time-range] summary')).toContainText('1 included date');
@@ -21504,8 +21516,9 @@ test('schedules an hourly AI command, previews it, edits it to minutes, and relo
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
     const row = page.locator('[data-component="command-settings-editor"] [data-command-id="cleanup"]');
     const openSchedule = async () => {
-      await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-      await row.locator('[data-action="open-command-schedule"]').click();
+      // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+      await row.click({ button: 'right' });
+      await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     };
     await expect(row).toBeVisible();
     await openSchedule();
@@ -21809,8 +21822,9 @@ test('runs an AI command action chosen in its editor from the sidebar, and sched
       );
     await page.getByLabel('Settings View').click();
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-    await row.locator('[data-action="open-command-schedule"]').click();
+    // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+    await row.click({ button: 'right' });
+    await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
     const scheduleAction = dialog.locator('kui-select[name="action"]');
     await expect(scheduleAction).toHaveJSProperty('value', 'command_default');
@@ -21823,8 +21837,11 @@ test('runs an AI command action chosen in its editor from the sidebar, and sched
     await expect.poll(async () => (await savedSchedule())[0]?.effective_action).toBe('new_ai_session');
     expect((await savedSchedule())[0]?.schedule.action).toBeUndefined();
 
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-    await row.locator('[data-action="open-command-schedule"]').click();
+    // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+
+    await row.click({ button: 'right' });
+
+    await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
     const manageAction = manage.locator('kui-select[name="action"]');
     await expect(manageAction).toHaveJSProperty('value', 'command_default');
@@ -21909,8 +21926,9 @@ test('hides a scheduled AI command from the sidebar until kept, and a kept one r
         await expect(row).toBeVisible();
       },
       openSchedule = async (name: 'Schedule Command' | 'Manage Schedule') => {
-        await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-        await row.locator('[data-action="open-command-schedule"]').click();
+        // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+        await row.click({ button: 'right' });
+        await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
         const dialog = page.getByRole('dialog', { name });
         await expect(dialog).toBeVisible();
         return dialog;
@@ -22179,8 +22197,9 @@ test('shows a skipped scheduled command with its outstanding ticket link (HS2-17
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
     const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
     await expect(row).toBeVisible();
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-    await row.locator('[data-action="open-command-schedule"]').click();
+    // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+    await row.click({ button: 'right' });
+    await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
     const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
     const linkedTicket = manage.getByRole('link', { name: ticketSlug });
     await expect(linkedTicket).toHaveAttribute('href', `#ticket-${ticketSlug}`);
@@ -22354,7 +22373,8 @@ test('multi-selects command rows and drags the whole selection to reorder (HS2-V
   await rowFor('Alpha').click();
   await rowFor('Gamma').click({ modifiers: [await appCommandModifier(page)] });
   // Each selected Kerf ListActionRow is pressed (HS2-7BBRJT).
-  const pressedRow = (title: string) => rowFor(title).locator('[data-action="select-command-setting"]');
+  // Each selected row (a Kerf ListItem in the shared settings selection, HS2-8VAEM7) is pressed.
+  const pressedRow = (title: string) => rowFor(title);
   await expect(pressedRow('Alpha')).toHaveAttribute('aria-pressed', 'true');
   await expect(pressedRow('Gamma')).toHaveAttribute('aria-pressed', 'true');
   await expect(pressedRow('Beta')).toHaveAttribute('aria-pressed', 'false');
@@ -42606,8 +42626,9 @@ test('shares the settings category across projects but scopes command drafts to 
   const openFirstCommand = async (title: string) => {
     const row = page.locator('[data-component="command-settings-editor"] .command-settings-editor__row').first();
     await expect(row).toContainText(title);
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-    await row.locator('[data-action="edit-command-setting"]').dispatchEvent('click');
+    // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+    await row.click({ button: 'right' });
+    await page.locator('[data-command-settings-menu] [data-action="edit-command-setting"]').click();
   };
   await openFirstCommand('Demo checks');
   await expect(commandDialog.getByLabel('Button Label')).toHaveValue('Demo checks');
@@ -44226,8 +44247,9 @@ test('applies a saved command color and icon to the sidebar command button (HS2-
   const editor = page.locator('[data-component="command-settings-editor"]');
   await expect(editor).toBeVisible();
   const runChecksRow = editor.locator('.command-settings-editor__row', { hasText: 'Run checks' });
-  await runChecksRow.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-  await runChecksRow.locator('[data-action="edit-command-setting"]').dispatchEvent('click');
+  // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+  await runChecksRow.click({ button: 'right' });
+  await page.locator('[data-command-settings-menu] [data-action="edit-command-setting"]').click();
   const commandDialog = page.locator('#command-editor-dialog');
   await commandDialog.getByRole('radio', { name: 'Green', exact: true }).check();
   await commandDialog.getByTitle('circle-check-big', { exact: true }).click();
@@ -44260,8 +44282,9 @@ test('searches the full Lucide catalog to assign an arbitrary command icon (HS2-
   const editor = page.locator('[data-component="command-settings-editor"]');
   await expect(editor).toBeVisible();
   const runChecksRow = editor.locator('.command-settings-editor__row', { hasText: 'Run checks' });
-  await runChecksRow.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-  await runChecksRow.locator('[data-action="edit-command-setting"]').dispatchEvent('click');
+  // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+  await runChecksRow.click({ button: 'right' });
+  await page.locator('[data-command-settings-menu] [data-action="edit-command-setting"]').click();
   const commandDialog = page.locator('#command-editor-dialog'),
     picker = commandDialog.locator('[data-component="lucide-icon-picker"]');
   await expect(picker).toBeVisible();
@@ -45883,8 +45906,9 @@ test('preserves feature-controller command editing and run-dialog parity across 
   const editor = page.locator('[data-component="command-settings-editor"]');
   const openEditor = async () => {
     const row = editor.locator('.command-settings-editor__row').first();
-    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-    await row.locator('[data-action="edit-command-setting"]').click();
+    // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+    await row.click({ button: 'right' });
+    await page.locator('[data-command-settings-menu] [data-action="edit-command-setting"]').click();
   };
   const dialog = page.locator('#command-editor-dialog');
   await openEditor();

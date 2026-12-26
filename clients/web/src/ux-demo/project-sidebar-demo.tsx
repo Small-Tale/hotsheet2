@@ -14,15 +14,21 @@ import { addCommandGroupName, editCommandDefinition } from '../command-settings-
 import { type CommandNavigationItem } from '../components/command-navigation';
 import { COMMAND_EDITOR_DIALOG_ID } from '../components/command-settings-editor';
 import { wireCommandSettingsEditor } from '../components/command-settings-editor-interactions';
+import { COMMAND_SETTINGS_PAGE } from '../components/command-settings-menu';
+import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import { type AiToolDescriptor } from '../components/drive-options-menu';
 import { PROJECT_SIDEBAR_PAGED_VIEW_ID, ProjectSidebar, type ProjectSidebarPage } from '../components/project-sidebar';
+import { wireSettingsSelection } from '../components/settings-selection-interactions';
 import { type ViewNavigationItem } from '../components/view-navigation';
+import { revealContextPopupMenu, type TriggeredMenuState } from '../context-menu-position';
 import { hostGaugeReadings } from '../host-gauges';
 import { wireInputDialogs } from '../input-dialog-interactions';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { loadLucideCatalog } from '../lucide-catalog';
 import { type HostCallout, projectLiveSummary } from '../project-live-summary';
 import { requireData } from '../required-data';
+import { pruneSettingsSelection, selectSettingsItem, type SettingsSelection } from '../settings-selection';
+import { SETTINGS_SELECTION_MENU_SURFACE } from '../settings-selection-state';
 import { DemoEvent } from './components/demo-event';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
@@ -235,6 +241,13 @@ export const commandEditorCommands = signal<CommandDefinition[]>([
 export const commandEditorEditingId = signal<string | undefined>(undefined);
 export const commandEditorSelection = signal<string[]>([]);
 let commandEditorSelectionAnchor: string | undefined;
+/** The Commands selection menu's anchor in the demo (HS2-8VAEM7), over the production wiring. */
+export const commandEditorMenu = signal<TriggeredMenuState | undefined>(undefined);
+const commandEditorSettingsSelection = (): SettingsSelection =>
+  pruneSettingsSelection(
+    { ids: commandEditorSelection.value, anchor: commandEditorSelectionAnchor },
+    commandEditorCommands.value.map((command) => command.id),
+  );
 export const commandEditorExtraGroups = signal<string[]>([]);
 export const commandEditorMessage = signal('');
 export const commandEditorIconSearch = signal('');
@@ -263,25 +276,17 @@ export function reorderCommandEditorSettings(sourceIds: readonly string[], targe
   commandEditorCommands.value = next;
   commandEditorExtraGroups.value = keptCommandGroups(before, next, commandEditorExtraGroups.value);
 }
+/** A click with Cmd/Ctrl (toggle) or Shift (range) intent, through the shared selection model (HS2-8VAEM7). */
 export function selectCommandEditorRow(id: string, intent: { toggle?: boolean; range?: boolean }) {
-  const ordered = commandEditorCommands.value.map((command) => command.id),
-    current = commandEditorSelection.value;
-  if (intent.range && commandEditorSelectionAnchor) {
-    const from = ordered.indexOf(commandEditorSelectionAnchor),
-      to = ordered.indexOf(id);
-    if (from >= 0 && to >= 0) {
-      const [lo, hi] = from < to ? [from, to] : [to, from];
-      commandEditorSelection.value = ordered.slice(lo, hi + 1);
-      return;
-    }
-  }
-  if (intent.toggle) {
-    commandEditorSelection.value = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
-    commandEditorSelectionAnchor = id;
-    return;
-  }
-  commandEditorSelection.value = [id];
-  commandEditorSelectionAnchor = id;
+  const next = selectSettingsItem(
+    commandEditorSettingsSelection(),
+    commandEditorCommands.value.map((command) => command.id),
+    id,
+    { metaKey: Boolean(intent.toggle), ctrlKey: false, shiftKey: Boolean(intent.range) },
+    true,
+  );
+  commandEditorSelection.value = [...next.ids];
+  commandEditorSelectionAnchor = next.anchor;
 }
 /** The production New Command Group dialog over the fixture commands (HS2-6S1346; no window.prompt). */
 export const commandEditorGroupDialog = createCommandGroupDialog((_project, name) => {
@@ -295,6 +300,15 @@ export function addCommandEditorGroup() {
 export function deleteCommandEditorGroup(group: string) {
   commandEditorExtraGroups.value = commandEditorExtraGroups.value.filter((item) => item !== group);
 }
+/** HS2-8VAEM7: the selection menu's Delete N Commands. */
+export function deleteCommandEditorSettings(ids: readonly string[]) {
+  for (const id of ids) deleteCommandEditorSetting(id);
+}
+/** A delete from the selection menu closes it, as the app's binding does (HS2-8VAEM7). */
+function deleteFromCommandEditorMenu(ids: readonly string[]) {
+  commandEditorMenu.value = undefined;
+  deleteCommandEditorSettings(ids);
+}
 export function deleteCommandEditorSetting(id: string) {
   const before = commandEditorCommands.value;
   commandEditorCommands.value = before.filter((command) => command.id !== id);
@@ -303,6 +317,7 @@ export function deleteCommandEditorSetting(id: string) {
     commandEditorCommands.value,
     commandEditorExtraGroups.value,
   );
+  commandEditorSelection.value = commandEditorSelection.value.filter((item) => item !== id);
   if (commandEditorEditingId.value === id) closeCommandEditorDemo();
 }
 export function addCommandEditorSetting() {
@@ -389,6 +404,35 @@ function wireProjectSidebarDemo(root: HTMLElement): () => void {
     }),
   );
   demoListeners.add(wireInputDialogs(root, { group: commandEditorGroupDialog }));
+  // The production settings selection over the demo's command selection and menu (HS2-8VAEM7).
+  demoListeners.add(
+    wireSettingsSelection(root, {
+      items: () => commandEditorCommands.value.map((command) => command.id),
+      selection: commandEditorSettingsSelection,
+      select: (_page, next) => {
+        commandEditorSelection.value = [...next.ids];
+        commandEditorSelectionAnchor = next.anchor;
+      },
+      openMenu: (_page, at) => {
+        commandEditorMenu.value = at;
+        revealContextPopupMenu(SETTINGS_SELECTION_MENU_SURFACE, at, root);
+      },
+      currentPage: () => COMMAND_SETTINGS_PAGE,
+    }),
+  );
+  demoListeners.add(
+    wireContextMenuDismissal(root, [
+      {
+        surface: SETTINGS_SELECTION_MENU_SURFACE,
+        isOpen: () => Boolean(commandEditorMenu.value),
+        stateToken: () => commandEditorMenu.value,
+        close: () => {
+          commandEditorMenu.value = undefined;
+        },
+        hide: true,
+      },
+    ]),
+  );
   // The production CommandSettingsEditor handlers over the fixture command list (HS2-RWY78R).
   demoListeners.add(
     wireCommandSettingsEditor(root, {
@@ -400,7 +444,10 @@ function wireProjectSidebarDemo(root: HTMLElement): () => void {
         commandEditorIconSearch.value = '';
       },
       addCommand: addCommandEditorSetting,
-      deleteCommand: deleteCommandEditorSetting,
+      deleteCommand: (id) => {
+        deleteFromCommandEditorMenu([id]);
+      },
+      deleteCommands: deleteFromCommandEditorMenu,
       addGroup: addCommandEditorGroup,
       deleteGroup: deleteCommandEditorGroup,
       retryLoad: () => {
@@ -408,7 +455,6 @@ function wireProjectSidebarDemo(root: HTMLElement): () => void {
       },
       selection: () => commandEditorSelection.value,
       orderedIds: () => commandEditorCommands.value.map((command) => command.id),
-      selectRow: selectCommandEditorRow,
       selectOnly: (id) => {
         selectCommandEditorRow(id, {});
       },

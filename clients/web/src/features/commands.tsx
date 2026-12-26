@@ -20,11 +20,14 @@ import { CommandDialogSurface } from '../components/command-dialog-surface';
 import { CommandGroupDialog } from '../components/command-group-dialog';
 import { commandIconNeedsCatalog } from '../components/command-icon';
 import { COMMAND_EDITOR_DIALOG_ID, type CommandSettingsLoadState } from '../components/command-settings-editor';
+import { COMMAND_SETTINGS_PAGE } from '../components/command-settings-menu';
 import type { TicketStatus } from '../components/status-badge';
 import type { Control, Project } from '../interactions/types';
 import { loadLucideCatalog } from '../lucide-catalog';
 import { commandJobKey } from '../project-command-jobs';
 import { projectSettingsValue, updateProjectSettingsValue } from '../project-settings-state';
+import { EMPTY_SETTINGS_SELECTION, selectSettingsItem } from '../settings-selection';
+import { setSettingsSelection, settingsSelectionOf } from '../settings-selection-state';
 import type { WorkspacePreferences } from '../workspace-preferences';
 
 export interface CommandsDependencies {
@@ -89,14 +92,12 @@ export function createCommandsController({
     commandSettingsEditingId = signal<string | undefined>(undefined),
     commandSettingsDraftsByProject = signal<Record<string, string>>({}),
     commandSettingsMessagesByProject = signal<Record<string, string>>({}),
-    commandSettingsSelectedByProject = signal<Record<string, string[]>>({}),
     commandSettingsExtraGroupsByProject = signal<Record<string, string[]>>({}),
     /** Projects whose command settings have loaded the revisions a write must name (HS2-A6K8D5). */
     commandSettingsReadyByProject = signal<Partial<Record<string, true>>>({}),
     /** Why a project's first command settings read failed, until a retry or a later read succeeds (HS2-BZKTDC). */
     commandSettingsLoadErrorsByProject = signal<Partial<Record<string, string>>>({}),
     commandIconSearch = signal('');
-  let commandSelectionAnchor: string | undefined;
   const messageRevisions = new Map<string, number>();
   const groupFailureRevisions = new Map<string, number>();
   // Lazily load the full Lucide catalog once a project's commands reference an icon outside the
@@ -143,36 +144,30 @@ export function createCommandsController({
     setCommandSettingsDraft(projectId, commandSettingsDraftJson(definitions));
     setCommandSettingsMessage(projectId, '');
   }
+  /**
+   * The selected commands (HS2-8VAEM7): the shared settings selection of the project's `commands` page,
+   * which `wireSettingsSelection` changes on click, Cmd/Ctrl-click and Shift-click like every settings list.
+   */
   function commandSelection(projectId = selectedProjectId.value): string[] {
-    return commandSettingsSelectedByProject.value[projectId] ?? [];
+    return [...settingsSelectionOf(projectId, COMMAND_SETTINGS_PAGE).ids];
   }
-  function setCommandSelection(projectId: string, ids: readonly string[]) {
-    commandSettingsSelectedByProject.value = { ...commandSettingsSelectedByProject.value, [projectId]: [...ids] };
-  }
+  /** Select just `id` (or nothing), as adding, deleting or a single-row drag does. */
   function selectCommandSetting(projectId: string, id: string | undefined) {
-    setCommandSelection(projectId, id ? [id] : []);
-    commandSelectionAnchor = id;
+    setSettingsSelection(projectId, COMMAND_SETTINGS_PAGE, id ? { ids: [id], anchor: id } : EMPTY_SETTINGS_SELECTION);
   }
-  /** Apply a click on a command row to the multi-selection, honoring toggle (Cmd/Ctrl) and range (Shift) intent. */
+  /** Apply a click with Cmd/Ctrl (toggle) or Shift (range) intent, through the shared selection model. */
   function selectCommandRow(projectId: string, id: string, intent: { toggle?: boolean; range?: boolean }) {
-    const ordered = commandSettingsDefinitions(projectId).map((command) => command.id),
-      current = commandSelection(projectId);
-    if (intent.range && commandSelectionAnchor) {
-      const from = ordered.indexOf(commandSelectionAnchor),
-        to = ordered.indexOf(id);
-      if (from >= 0 && to >= 0) {
-        const [lo, hi] = from < to ? [from, to] : [to, from];
-        setCommandSelection(projectId, ordered.slice(lo, hi + 1));
-        return;
-      }
-    }
-    if (intent.toggle) {
-      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
-      setCommandSelection(projectId, next);
-      commandSelectionAnchor = id;
-      return;
-    }
-    selectCommandSetting(projectId, id);
+    setSettingsSelection(
+      projectId,
+      COMMAND_SETTINGS_PAGE,
+      selectSettingsItem(
+        settingsSelectionOf(projectId, COMMAND_SETTINGS_PAGE),
+        commandSettingsDefinitions(projectId).map((command) => command.id),
+        id,
+        { metaKey: Boolean(intent.toggle), ctrlKey: false, shiftKey: Boolean(intent.range) },
+        true,
+      ),
+    );
   }
   function updateCommandSetting(projectId: string, id: string, field: string, value: string) {
     setCommandSettingsDefinitions(
@@ -204,6 +199,33 @@ export function createCommandsController({
     selectCommandSetting(projectId, id);
     scheduleCommandAutosave(projectId);
     return id;
+  }
+  /**
+   * Delete the selected commands (HS2-8VAEM7) in one definitions write and one autosave; one id is the
+   * single `deleteCommandSetting`. The next remaining command after the first deleted becomes the selection.
+   */
+  function deleteCommandSettings(projectId: string, ids: readonly string[]) {
+    const [only] = ids;
+    if (only === undefined) return;
+    if (ids.length === 1) {
+      deleteCommandSetting(projectId, only);
+      return;
+    }
+    const removed = new Set(ids),
+      definitions = commandSettingsDefinitions(projectId),
+      index = definitions.findIndex((command) => removed.has(command.id)),
+      next = definitions.filter((command) => !removed.has(command.id));
+    if (next.length === definitions.length) return;
+    setCommandSettingsDefinitions(projectId, next);
+    keepEmptiedCommandGroups(projectId, definitions, next);
+    selectCommandSetting(projectId, next[Math.min(Math.max(index, 0), next.length - 1)]?.id);
+    scheduleCommandAutosave(projectId);
+    const editing = commandSettingsEditingId.value;
+    if (editing && removed.has(editing)) {
+      commandSettingsEditingId.value = undefined;
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+      (document.querySelector(`#${COMMAND_EDITOR_DIALOG_ID}`) as Control).hidePopover?.();
+    }
   }
   function deleteCommandSetting(projectId: string, id: string) {
     const definitions = commandSettingsDefinitions(projectId),
@@ -418,7 +440,6 @@ export function createCommandsController({
     commandSettingsEditingId,
     commandSettingsDraftsByProject,
     commandSettingsMessagesByProject,
-    commandSettingsSelectedByProject,
     commandSettingsExtraGroupsByProject,
     commandIconSearch,
     commandSettingsMessage,
@@ -432,6 +453,7 @@ export function createCommandsController({
     updateCommandAiSelection,
     addCommandSetting,
     deleteCommandSetting,
+    deleteCommandSettings,
     commandSettingsExtraGroups,
     loadCommandGroups,
     loadCommandRevisions,

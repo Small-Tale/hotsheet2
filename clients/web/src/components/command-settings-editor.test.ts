@@ -59,7 +59,7 @@ describe('CommandSettingsEditor', () => {
     expect(css).toContainSource('gap:var(--kui-space-l)');
     expect(css).toContainSource('gap:var(--kui-space-none)');
   });
-  it('renders draggable grouped rows with an overflow menu and no arrows or Save button (HS2-D9JBXT)', () => {
+  it('renders draggable grouped rows, selectable with no row "…", arrows or Save button (HS2-D9JBXT, HS2-8VAEM7)', () => {
     const markup = String(
       CommandSettingsEditor({
         commands: [
@@ -71,16 +71,18 @@ describe('CommandSettingsEditor', () => {
     expect(markup).toContain('data-component="command-settings-editor"');
     // Rows are draggable and carry their id; the group header renders once.
     expect(markup).toMatch(
-      /data-component="list-action-row"[^>]*data-command-id="a"|data-command-id="a"[^>]*data-component="list-action-row"/,
+      /data-component="list-item"[^>]*data-command-id="a"|data-command-id="a"[^>]*data-component="list-item"/,
     );
     expect(markup).toMatch(
       /class="[^"]*command-settings-editor__row[^"]*"[^>]*draggable="true"|draggable="true"[^>]*class="[^"]*command-settings-editor__row/,
     );
     expect(markup).toMatch(/data-component="list-header"[^]*Quality/);
-    // Actions live in a per-row overflow menu (edit/delete), not inline arrow/delete icons.
-    expect(markup).toContain('Actions for Run tests');
-    expect(markup).toContain('data-action="edit-command-setting"');
-    expect(markup).toContain('data-action="delete-command-setting"');
+    // HS2-8VAEM7: rows join the shared settings selection; the actions live in its selection menu, not in a
+    // per-row "…" or inline arrow/delete icons.
+    expect(markup).not.toContain('Actions for Run tests');
+    expect(markup).not.toContain('data-action="edit-command-setting"');
+    expect(markup.match(/data-settings-page="commands"/g)).toHaveLength(2);
+    expect(markup.match(/data-action="select-settings-item"/g)).toHaveLength(2);
     expect(markup).not.toContain('data-action="move-command-setting"');
     // Add group… / Add command… live in the workspace toolbar (HS2-YKB7HS); the list autosaves
     // (no explicit Save button).
@@ -107,9 +109,9 @@ describe('CommandSettingsEditor', () => {
         selectedIds: ['a', 'c'],
       }),
     );
-    // Each selected Kerf ListActionRow is pressed (HS2-7BBRJT).
-    const pressed = (id: string) =>
-      new RegExp(`data-command-id="${id}"[^>]*>\\s*<button[^>]*aria-pressed="true"`).test(markup);
+    // Each selected row, a Kerf ListItem button, is pressed (HS2-7BBRJT, HS2-8VAEM7).
+    const row = (id: string) => new RegExp(`<button[^>]*data-command-id="${id}"[^>]*>`).exec(markup)?.[0] ?? '';
+    const pressed = (id: string) => row(id).includes('aria-pressed="true"');
     expect(pressed('a')).toBe(true);
     expect(pressed('c')).toBe(true);
     expect(pressed('b')).toBe(false);
@@ -384,6 +386,8 @@ describe('CommandSettingsEditor', () => {
       CommandSettingsEditor({
         commands: [{ id: 'r', title: 'Review', kind: 'ai', prompt: 'Review it' }],
         scheduleDialog: {},
+        selectedIds: ['r'],
+        menu: { x: 0, y: 0 },
       }),
     );
     const item = markup.match(/<[^>]*data-action="open-command-schedule"[^]*?Schedule…/)?.[0] ?? '';
@@ -439,5 +443,41 @@ describe('CommandSettingsEditor', () => {
       }),
     );
     expect(shell).not.toContain('name="cleanup"');
+  });
+});
+
+describe('HS2-8VAEM7 Commands selection menu', () => {
+  const commands = [
+    { id: 'a', title: 'Run tests', kind: 'shell' as const, command: 'npm test' },
+    { id: 'b', title: 'Review', kind: 'ai' as const, prompt: 'Review it' },
+    { id: 'c', title: '', kind: 'shell' as const, command: 'x' },
+  ];
+  const render = (props: Partial<Parameters<typeof CommandSettingsEditor>[0]>) =>
+    String(CommandSettingsEditor({ commands, ...props }));
+
+  it('opens only while a listed command is selected', () => {
+    expect(render({ selectedIds: ['a'] })).not.toContain('data-command-settings-menu');
+    expect(render({ selectedIds: ['gone'], menu: { x: 0, y: 0 } })).not.toContain('data-command-settings-menu');
+    expect(render({ selectedIds: ['a'], menu: { x: 0, y: 0 } })).toContain('data-command-settings-menu');
+  });
+
+  it('holds Edit and Delete for one command, and Schedule… only for an AI command with scheduling', () => {
+    const shell = render({ selectedIds: ['a'], menu: { x: 0, y: 0 }, scheduleDialog: {} });
+    expect(shell).toContain('Actions for Run tests');
+    expect(shell).toContain('data-action="edit-command-setting"');
+    expect(shell).toContain('data-command-ids="[&quot;a&quot;]"');
+    expect(shell).not.toContain('data-action="open-command-schedule"');
+    const ai = render({ selectedIds: ['b'], menu: { x: 0, y: 0 } });
+    expect(ai).not.toContain('data-action="open-command-schedule"');
+    expect(render({ selectedIds: ['b'], menu: { x: 0, y: 0 }, scheduleDialog: {} })).toContain('Schedule…');
+    expect(render({ selectedIds: ['c'], menu: { x: 0, y: 0 } })).toContain('Actions for Untitled command');
+  });
+
+  it('holds Delete N Commands for several', () => {
+    const several = render({ selectedIds: ['a', 'c'], menu: { x: 0, y: 0 } });
+    expect(several).toContain('Actions for 2 Selected Commands');
+    expect(several).toContain('Delete 2 Commands');
+    expect(several).toContain('data-command-ids="[&quot;a&quot;,&quot;c&quot;]"');
+    expect(several).not.toContain('data-action="edit-command-setting"');
   });
 });

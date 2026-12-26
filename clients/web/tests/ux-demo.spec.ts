@@ -10468,7 +10468,7 @@ test('edits custom command color and icon in the command settings editor', async
   const editor = page.locator('[data-component="command-settings-editor"][data-load-state="ready"]').first();
   await editor.scrollIntoViewIfNeeded();
   await expect(editor).toBeVisible();
-  // The WYSIWYG list groups draggable rows; each row exposes an overflow menu (HS2-D9JBXT).
+  // The WYSIWYG list groups draggable, selectable rows with no row "…" (HS2-D9JBXT, HS2-8VAEM7).
   await expect(editor.locator('.command-settings-editor__row')).toHaveCount(3);
   await expect(editor.locator('.command-settings-editor__row[draggable="true"]')).toHaveCount(3);
   await expect(editor.locator('[data-command-group] [data-component="list-header"]')).toHaveText([
@@ -10478,10 +10478,11 @@ test('edits custom command color and icon in the command settings editor', async
   await page.screenshot({ path: 'target/visual-captures/hs2-656xj2-command-list.png' });
   // Add group… and the brand Add command… moved to the workspace toolbar (HS2-YKB7HS); providers.spec
   // exercises them in the real app.
-  // Details, including the color and icon pickers, live in the Edit command dialog opened from the row menu.
+  // Details, including the color and icon pickers, live in the Edit command dialog opened from the selection menu.
   const verifyRow = editor.locator('.command-settings-editor__row', { hasText: 'Verify project' });
-  await verifyRow.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-  await verifyRow.locator('[data-action="edit-command-setting"]').dispatchEvent('click');
+  // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+  await verifyRow.click({ button: 'right' });
+  await page.locator('[data-command-settings-menu] [data-action="edit-command-setting"]').click();
   // The id is unique on the page now that each demo editor names its own dialog (HS2-CP5F46).
   const dialog = page.locator('#command-editor-dialog');
   await expect(dialog).toBeVisible();
@@ -11842,8 +11843,9 @@ test('stacks the AI command configuration label above its menu at phone width', 
   await page.goto('/ux-demo?component=command-settings-editor');
   const editor = page.locator('[data-component="command-settings-editor"][data-load-state="ready"]');
   const publishRow = editor.locator('.command-settings-editor__row', { hasText: 'Publish preview' });
-  await publishRow.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
-  await publishRow.locator('[data-action="edit-command-setting"]').dispatchEvent('click');
+  // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
+  await publishRow.click({ button: 'right' });
+  await page.locator('[data-command-settings-menu] [data-action="edit-command-setting"]').click();
   const dialog = page.locator('#command-editor-dialog');
   const label = dialog.getByRole('heading', { name: 'AI Configuration', exact: true });
   await expect(label).toBeVisible();

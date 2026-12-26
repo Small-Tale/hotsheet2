@@ -21,6 +21,12 @@ import { INACTIVE_MOBILE_TERMINAL_FOCUS } from '../mobile-terminal-focus';
 import { type PermissionRule, permissionRuleKey } from '../permission-notifications';
 import type { DrawerAIChat } from '../project-drive';
 import { serverInFlightCount } from '../server-busy';
+import {
+  resetSettingsSelections,
+  setSettingsSelection,
+  settingsPageSelection,
+  settingsSelectionOf,
+} from '../settings-selection-state';
 import { initialTerminalVisibilityState } from '../terminal-visibility';
 import { defined } from '../test-defined';
 import { DEFAULT_WORKSPACE_PREFERENCES } from '../workspace-preferences';
@@ -165,6 +171,36 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     await vi.advanceTimersByTimeAsync(600);
     expect(owner.commandDefinitions.value[0]?.title).toBe('After replacement');
     expect(owner.commandSettingsMessage('b')).toBe('');
+  });
+
+  it('HS2-8VAEM7 keeps the command selection in the shared settings selection and deletes several at once', () => {
+    resetSettingsSelections();
+    const owner = createCommandsController({
+      projects: signal([project('a'), project('b')]),
+      selectedProjectId: signal('a'),
+      storedWorkspacePreferences: DEFAULT_WORKSPACE_PREFERENCES,
+    });
+    owner.commandDefinitions.value = [command('one'), command('two'), command('three'), command('four')];
+    owner.setCommandSettingsDraft('a', JSON.stringify(owner.commandDefinitions.value));
+    // The shared selection drives the controller, and the controller writes it back.
+    setSettingsSelection('a', 'commands', { ids: ['two', 'three'], anchor: 'two' });
+    expect(owner.commandSelection('a')).toEqual(['two', 'three']);
+    expect(settingsPageSelection('a', 'commands')).toEqual({ noun: 'Commands', count: 2 });
+    expect(owner.commandSelection('b')).toEqual([]);
+    owner.selectCommandSetting('a', 'one');
+    expect(settingsSelectionOf('a', 'commands')).toEqual({ ids: ['one'], anchor: 'one' });
+
+    owner.deleteCommandSettings('a', ['two', 'three']);
+    expect(owner.commandSettingsDefinitions('a').map((item) => item.id)).toEqual(['one', 'four']);
+    // The command after the first deleted one becomes the selection.
+    expect(owner.commandSelection('a')).toEqual(['four']);
+    // One id is the single delete; nothing listed changes nothing.
+    owner.deleteCommandSettings('a', ['gone', 'also-gone']);
+    owner.deleteCommandSettings('a', []);
+    expect(owner.commandSettingsDefinitions('a').map((item) => item.id)).toEqual(['one', 'four']);
+    owner.deleteCommandSettings('a', ['one']);
+    expect(owner.commandSettingsDefinitions('a').map((item) => item.id)).toEqual(['four']);
+    resetSettingsSelections();
   });
 
   it('keeps a pending command save per project and flushes every one on page hide (HS2-25HAK3)', async () => {

@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defined } from '../test-defined';
-import { type CommandSettingsEditorBindings, wireCommandSettingsEditor } from './command-settings-editor-interactions';
+import {
+  commandIdsOf,
+  type CommandSettingsEditorBindings,
+  wireCommandSettingsEditor,
+} from './command-settings-editor-interactions';
 
 interface Registration {
   event: string;
@@ -44,12 +48,12 @@ function bindings(selected: string[] = []): CommandSettingsEditorBindings & Reco
     onEditorClosed: vi.fn(),
     addCommand: vi.fn(),
     deleteCommand: vi.fn(),
+    deleteCommands: vi.fn(),
     addGroup: vi.fn(),
     deleteGroup: vi.fn(),
     retryLoad: vi.fn(),
     selection: () => selected,
     orderedIds: () => ['a', 'b', 'c'],
-    selectRow: vi.fn(),
     selectOnly: vi.fn(),
     reorder: vi.fn(),
     updateField: vi.fn(),
@@ -137,5 +141,38 @@ describe('wireCommandSettingsEditor (HS2-RWY78R)', () => {
     expect(handler('dragenter', '.command-settings-editor__list')).toBe(
       handler('dragover', '.command-settings-editor__list'),
     );
+  });
+
+  it('HS2-8VAEM7 deletes the one or several commands a selection menu entry names, never a stale one', () => {
+    const state = bindings();
+    wireCommandSettingsEditor(root, state);
+    const remove = handler('click', '[data-action="delete-command-setting"]');
+    const entry = (ids: string) =>
+      ({
+        closest: (selector: string) => (selector === '[data-command-ids]' ? { dataset: { commandIds: ids } } : null),
+      }) as unknown as Element;
+    remove(plainEvent(), entry('["b"]'));
+    remove(plainEvent(), entry('["a","stale","c"]'));
+    remove(plainEvent(), entry('["stale"]'));
+    remove(plainEvent(), entry('not json'));
+    expect(vi.mocked(state.deleteCommand).mock.calls).toEqual([['b']]);
+    expect(vi.mocked(state.deleteCommands).mock.calls).toEqual([[['a', 'c']]]);
+  });
+
+  it('HS2-8VAEM7 reads only non-empty string ids', () => {
+    const element = {
+      closest: () => ({ dataset: { commandIds: JSON.stringify(['a', 1, '', 'b']) } }),
+    } as unknown as Element;
+    expect(commandIdsOf(element)).toEqual(['a', 'b']);
+  });
+
+  it('HS2-8VAEM7 leaves row clicks and menus to the shared settings selection; double-click edits', () => {
+    const state = bindings();
+    wireCommandSettingsEditor(root, state);
+    expect(registrations.some((item) => item.event === 'click' && item.selector === rowSelector)).toBe(false);
+    expect(registrations.some((item) => item.event === 'contextmenu')).toBe(false);
+    handler('dblclick', rowSelector)(plainEvent(), row('stale'));
+    handler('dblclick', rowSelector)(plainEvent(), row('a'));
+    expect(vi.mocked(state.openEditor).mock.calls).toEqual([['a']]);
   });
 });

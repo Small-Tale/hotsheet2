@@ -8,8 +8,8 @@ import { fillColor, foregroundColor, foregroundColorVar, px, uiColor } from '@ke
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
-import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListHeader } from '@kerfjs/ui/list-header';
+import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu } from '@kerfjs/ui/popup-menu';
 import { Select } from '@kerfjs/ui/select';
@@ -21,7 +21,7 @@ import { TextField } from '@kerfjs/ui/text-field';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { ToolbarText } from '@kerfjs/ui/toolbar-text';
-import { Bot, CalendarClock, MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide';
+import { Bot, RotateCcw, Trash2 } from 'lucide';
 
 import type { AiToolDefaults, AiToolDescriptor, CommandDefinition } from '../api';
 import { commandGroupSections } from '../command-order';
@@ -32,10 +32,13 @@ import {
   SCHEDULE_ACTIONS,
   type ScheduleView,
 } from '../command-schedules';
+import type { ContextMenuPosition } from '../context-menu-position';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { SETTINGS_SELECTION_ACTIONS } from '../interaction-attrs/settings-selection';
 import { lucideCatalogVersion } from '../lucide-catalog';
 import { resolveCommandIcon } from './command-icon';
 import { CommandScheduleDialog, type CommandScheduleDialogProps } from './command-schedule-dialog';
+import { COMMAND_SETTINGS_PAGE, CommandSettingsMenu } from './command-settings-menu';
 import {
   COMMAND_CUSTOMIZATION_COLORS,
   customizationContrastColor,
@@ -44,6 +47,7 @@ import {
 } from './customization-palette';
 import { LucideIconPicker } from './lucide-icon-picker';
 import { providerModelEffortEntries } from './provider-model-effort-menu';
+import { SettingsItemList } from './settings-item-list';
 
 /** DOM id of the native "Edit command" popover dialog, opened imperatively from a row's edit action. */
 export const COMMAND_EDITOR_DIALOG_ID = 'command-editor-dialog';
@@ -66,6 +70,8 @@ export interface CommandSettingsEditorProps {
   editingId?: string;
   /** Ids of the rows in the current multi-selection (highlighted; dragged together). */
   selectedIds?: readonly string[];
+  /** The open selection menu's anchor (HS2-8VAEM7); absent while it is closed. */
+  menu?: ContextMenuPosition;
   /** The current icon-picker search query for the open dialog. */
   iconSearch?: string;
   message?: string;
@@ -103,25 +109,25 @@ function CommandRow({
   editing,
   selected,
   schedule,
-  schedulingAvailable,
 }: {
   command: CommandDefinition;
   editing: boolean;
   selected: boolean;
   schedule?: ScheduleView;
-  schedulingAvailable: boolean;
 }) {
   const icon = resolveCommandIcon(command.icon),
     transparent = resolveCommandColor(command.color) === TRANSPARENT_CUSTOMIZATION_COLOR,
     label = command.title || 'Untitled command';
-  // A draggable Kerf ListActionRow with a trailing overflow PopupMenu (KF-HWYE11, KF-VWTCYB, HS2-7BBRJT):
-  // Kerf owns the row geometry, hover/selected states, and the dragging and drop-position marks the
-  // reorder wiring paints. The leading icon repeats the sidebar button's filled color tile through
-  // Kerf's `iconTile` (KF-77AVAJ, HS2-RDX8ZY); a transparent command uses the quiet neutral tile.
+  // A draggable Kerf ListItem (KF-HWYE11, HS2-7BBRJT) in the shared selectable settings list
+  // (HS2-8VAEM7, HS2-JK2XD0): no row "…"; right-click, the keyboard menu key and the workspace toolbar's
+  // "…" open the Commands selection menu. Kerf owns the row geometry, hover/selected states, and the
+  // dragging and drop-position marks the reorder wiring paints. The leading icon repeats the sidebar
+  // button's filled color tile through Kerf's `iconTile` (KF-77AVAJ, HS2-RDX8ZY); a transparent command
+  // uses the quiet neutral tile.
   const color = resolveCommandColor(command.color),
     nextRun = schedule ? scheduleNextRun(schedule) : undefined;
   return (
-    <ListActionRow
+    <ListItem
       label={label}
       description={
         schedule
@@ -134,36 +140,19 @@ function CommandRow({
           ? 'neutral'
           : { color: fillColor(color), foreground: foregroundColor(customizationContrastColor(color)) }
       }
-      action={COMMANDS_AND_AI_ACTIONS.selectCommandSetting.value}
+      action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
       itemId={command.id}
       className="command-settings-editor__row"
-      // Multi-selection is a pressed toggle per row; the command open in the editor is the current row.
+      // The shared selection marks selected rows pressed; the command open in the editor is the current row.
       pressed={selected}
       selected={editing}
       draggable
-      rootAttributes={{ 'data-command-id': command.id, 'data-editing': editing ? 'true' : undefined }}
-      trailingMenu={{
-        label: `Actions for ${label}`,
-        icon: <LucideIcon icon={MoreHorizontal} name="more-horizontal" />,
-        items: [
-          { label: 'Edit', action: 'edit-command-setting', icon: <LucideIcon icon={Pencil} name="pencil" /> },
-          ...(kind(command) === 'ai' && schedulingAvailable
-            ? [
-                {
-                  label: schedule ? 'Manage Schedule…' : 'Schedule…',
-                  action: COMMANDS_AND_AI_ACTIONS.openCommandSchedule.value,
-                  // A time on a calendar: the schedule runs at a local time on chosen dates (HS2-W3ZXHK).
-                  icon: <LucideIcon icon={CalendarClock} name="calendar-clock" />,
-                },
-              ]
-            : []),
-          {
-            label: 'Delete',
-            action: 'delete-command-setting',
-            tone: 'danger',
-            icon: <LucideIcon icon={Trash2} name="trash-2" />,
-          },
-        ],
+      rootAttributes={{
+        'data-command-id': command.id,
+        'data-editing': editing ? 'true' : undefined,
+        'data-settings-selectable': 'true',
+        'data-settings-page': COMMAND_SETTINGS_PAGE,
+        'data-settings-item-id': command.id,
       }}
     />
   );
@@ -416,14 +405,12 @@ function CommandGroup({
   editingId,
   selectedIds,
   schedules,
-  schedulingAvailable,
 }: {
   group: string;
   commands: CommandDefinition[];
   editingId?: string;
   selectedIds: ReadonlySet<string>;
   schedules: readonly ScheduleView[];
-  schedulingAvailable: boolean;
 }) {
   const empty = commands.length === 0;
   return (
@@ -454,17 +441,17 @@ function CommandGroup({
             Drag commands here
           </div>
         ) : (
-          <List selectionMode="multiple" ariaLabel={group ? `${group} commands` : 'Commands'}>
+          // HS2-8VAEM7: each group's rows sit in the shared settings list card (HS2-JK2XD0).
+          <SettingsItemList rootAttributes={{ 'data-command-group-list': group }}>
             {commands.map((command) => (
               <CommandRow
                 command={command}
                 editing={command.id === editingId}
                 selected={selectedIds.has(command.id)}
                 schedule={schedules.find((item) => item.schedule.command_id === command.id)}
-                schedulingAvailable={schedulingAvailable}
               />
             ))}
-          </List>
+          </SettingsItemList>
         )}
       </div>
     </li>
@@ -501,6 +488,7 @@ export function CommandSettingsEditor({
   extraGroups = [],
   editingId,
   selectedIds = [],
+  menu,
   iconSearch = '',
   message = '',
   aiTools = [],
@@ -510,7 +498,9 @@ export function CommandSettingsEditor({
   scheduleDialog,
 }: CommandSettingsEditorProps) {
   const editing = editingId ? commands.find((command) => command.id === editingId) : undefined;
-  const selection = new Set(selectedIds);
+  const selection = new Set(selectedIds),
+    selectedCommands = commands.filter((command) => selection.has(command.id)),
+    [onlySelected] = selectedCommands;
   const sections = commandGroupSections(commands, extraGroups);
   const editingIcon = editing ? resolveCommandIcon(editing.icon) : undefined;
   return (
@@ -539,7 +529,6 @@ export function CommandSettingsEditor({
               editingId={editingId}
               selectedIds={selection}
               schedules={schedules}
-              schedulingAvailable={Boolean(scheduleDialog)}
             />
           ))}
         </ul>
@@ -611,6 +600,17 @@ export function CommandSettingsEditor({
           </div>
         ) : null}
       </PopoverDialogSurface>
+      {menu && selectedCommands.length > 0 ? (
+        <CommandSettingsMenu
+          x={menu.x}
+          y={menu.y}
+          selected={selectedCommands}
+          scheduled={schedules.some((item) => item.schedule.command_id === onlySelected?.id)}
+          schedulable={Boolean(scheduleDialog) && onlySelected !== undefined && kind(onlySelected) === 'ai'}
+        />
+      ) : (
+        <></>
+      )}
       {scheduleDialog ? <CommandScheduleDialog {...scheduleDialog} /> : null}
     </div>
   );

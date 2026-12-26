@@ -1,15 +1,12 @@
-import { isPopupMenuOpen, openPopupMenu } from '@kerfjs/ui/popup-menu';
 import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import type { CommandDropTarget } from '../command-order';
-import { openContextPopupMenu } from '../context-menu-position';
 import {
   COMMAND_FIELD_SELECTOR,
   COMMANDS_AND_AI_ACTIONS,
   COMMANDS_AND_AI_TARGETS,
 } from '../interaction-attrs/commands-and-ai';
-import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { COMMAND_EDITOR_DIALOG_ID } from './command-settings-editor';
 
 /** A command's AI menu choice: inherit the default, or pick a tool, model, or effort. */
@@ -29,6 +26,8 @@ export interface CommandSettingsEditorBindings {
   readonly onEditorClosed: () => void;
   readonly addCommand: () => void;
   readonly deleteCommand: (id: string) => void;
+  /** Delete several selected commands at once (HS2-8VAEM7). */
+  readonly deleteCommands: (ids: readonly string[]) => void;
   readonly addGroup: () => void;
   readonly deleteGroup: (group: string) => void;
   /** Retry the failed first command settings read (HS2-BZKTDC). */
@@ -37,7 +36,6 @@ export interface CommandSettingsEditorBindings {
   readonly selection: () => readonly string[];
   /** Every command id in display order. */
   readonly orderedIds: () => readonly string[];
-  readonly selectRow: (id: string, intent: { toggle?: boolean; range?: boolean }) => void;
   /** Make `id` the only selected command, as a single-row drag does. */
   readonly selectOnly: (id: string) => void;
   readonly reorder: (sourceIds: readonly string[], target: CommandDropTarget) => void;
@@ -47,11 +45,21 @@ export interface CommandSettingsEditorBindings {
   readonly openManualModel: (id: string) => void;
 }
 
-// Each command row is a Kerf ListActionRow with this hook class and its command id (HS2-7BBRJT).
+// Each command row is a Kerf ListItem with this hook class and its command id (HS2-7BBRJT, HS2-8VAEM7).
 const rowSelector = '.command-settings-editor__row';
-/** The row's trailing overflow PopupMenu, which owns its own clicks. */
-const rowMenuSelector = '[data-component="popup-menu"]';
 const commandIdOf = (target: Element) => target.closest<HTMLElement>('[data-command-id]')?.dataset.commandId;
+
+/** The command ids a Commands selection menu Delete entry carries in its `data-command-ids` JSON list. */
+export function commandIdsOf(target: Element): readonly string[] {
+  const raw = target.closest<HTMLElement>('[data-command-ids]')?.dataset.commandIds;
+  if (!raw) return [];
+  try {
+    const ids: unknown = JSON.parse(raw);
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
 
 /** Wire the CommandSettingsEditor under `root`; drag state is private to this registration. */
 export function wireCommandSettingsEditor(root: HTMLElement, bindings: CommandSettingsEditorBindings): () => void {
@@ -125,8 +133,11 @@ export function wireCommandSettingsEditor(root: HTMLElement, bindings: CommandSe
   );
   lifetime.add(
     delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.deleteCommandSetting.selector, (_event, target) => {
-      const id = commandIdOf(target);
-      if (id) bindings.deleteCommand(id);
+      // HS2-8VAEM7: the selection menu's Delete names one command or several.
+      const ids = commandIdsOf(target).filter((id) => bindings.ownsCommand(id)),
+        [only] = ids;
+      if (ids.length > 1) bindings.deleteCommands(ids);
+      else if (only) bindings.deleteCommand(only);
     }),
   );
   lifetime.add(
@@ -146,40 +157,13 @@ export function wireCommandSettingsEditor(root: HTMLElement, bindings: CommandSe
     }),
   );
   lifetime.add(
-    delegate(root, 'dblclick', rowSelector, (event, target) => {
-      if ((event.target as Element).closest(rowMenuSelector)) return;
+    delegate(root, 'dblclick', rowSelector, (_event, target) => {
       const id = (target as HTMLElement).dataset.commandId;
-      if (id) bindings.openEditor(id);
+      if (id && bindings.ownsCommand(id)) bindings.openEditor(id);
     }),
   );
-  lifetime.add(
-    delegate(root, 'contextmenu', rowSelector, (event, target) => {
-      // Right-click opens the row's PopupMenu in place of a separate context menu.
-      const menu = target.querySelector<HTMLElement>(rowMenuSelector);
-      if (!menu) return;
-      event.preventDefault();
-      openPopupMenu(menu);
-    }),
-  );
-  // HS2-JJQNTW: Shift+F10 or the context-menu key opens the same menu below the focused row control,
-  // which gets focus back on dismissal. WebKit sends no keyboard `contextmenu` to the path above.
-  lifetime.add(
-    wireKeyboardContextMenu(root, rowSelector, (row, keyboard) => {
-      const menu = row.querySelector<HTMLElement>(rowMenuSelector);
-      if (!menu || isPopupMenuOpen(menu)) return false;
-      openContextPopupMenu(menu, keyboardMenuTrigger(row, keyboard));
-      return true;
-    }),
-  );
-  lifetime.add(
-    delegate(root, 'click', rowSelector, (event, target) => {
-      if ((event.target as Element).closest(rowMenuSelector)) return;
-      const id = (target as HTMLElement).dataset.commandId;
-      if (!id) return;
-      const mouse = event as MouseEvent;
-      bindings.selectRow(id, { toggle: mouse.metaKey || mouse.ctrlKey, range: mouse.shiftKey });
-    }),
-  );
+  // HS2-8VAEM7: row selection and the selection menu (right-click, Shift+F10 or the context-menu key,
+  // and the workspace toolbar's "…") are the shared `wireSettingsSelection`.
   lifetime.add(
     delegate(root, 'dragstart', rowSelector, (event, target) => {
       const id = (target as HTMLElement).dataset.commandId;

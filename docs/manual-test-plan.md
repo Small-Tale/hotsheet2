@@ -474,10 +474,10 @@ menu opens below the focused control at its leading edge (for the saved view, un
 More Actions button; HS2-7JYX6T), and Escape returns focus to it. In a live terminal, confirm
 Shift+F10 still reaches the terminal and opens no menu.
 
-Then focus the primary control of a command settings row and a repository status file row, and press
-Shift+F10 on each. Confirm the row's "…" menu opens once below the focused control and Escape returns
-focus to it (HS2-JJQNTW). On an App Settings → Projects or Devices row, Shift+F10 opens the page's
-selection menu instead (HS2-622N6C, HS2-6348BN).
+Then focus the primary control of a repository status file row and press Shift+F10. Confirm the row's
+"…" menu opens once below the focused control and Escape returns focus to it (HS2-JJQNTW). On a
+Settings › Commands, App Settings → Projects or Devices row, Shift+F10 opens the page's selection menu
+instead (HS2-8VAEM7, HS2-622N6C, HS2-6348BN).
 
 In the Mac app, open Project Settings → Ticket groups. Select a group with a trackpad click,
 add one with Cmd-click and a range with Shift-click, then open the selection menu with a

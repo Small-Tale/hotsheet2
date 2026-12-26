@@ -11,6 +11,7 @@ import {
   commandEditorExtraGroups,
   commandEditorGroupDialog,
   commandEditorIconSearch,
+  commandEditorMenu,
   commandEditorMessage,
   commandEditorSelection,
 } from './project-sidebar-demo';
@@ -46,6 +47,7 @@ export function CommandSettingsEditorDemo() {
           extraGroups={commandEditorExtraGroups.value}
           editingId={commandEditorEditingId.value}
           selectedIds={commandEditorSelection.value}
+          menu={commandEditorMenu.value}
           iconSearch={commandEditorIconSearch.value}
           message={commandEditorMessage.value}
         />
@@ -53,11 +55,13 @@ export function CommandSettingsEditorDemo() {
       </CatalogExample>
       {/* Before the project's first command settings read answers, and after it fails (HS2-BZKTDC). Each
           extra editor names its own dialog so the page keeps unique ids (HS2-CP5F46). */}
-      {/* A scheduled AI command: its … menu offers Manage Schedule… with the calendar-clock icon (HS2-W3ZXHK). */}
+      {/* A scheduled AI command, selected: its selection menu offers Manage Schedule… with the calendar-clock
+          icon (HS2-W3ZXHK, HS2-8VAEM7). */}
       <CatalogExample label="Scheduled AI Command" viewport={{ width: 'full' }}>
         <CommandSettingsEditor
           commands={[SCHEDULED_DEMO_COMMAND]}
           schedules={[SCHEDULED_DEMO_VIEW]}
+          selectedIds={[SCHEDULED_DEMO_COMMAND.id]}
           scheduleDialog={{ commandTitle: SCHEDULED_DEMO_COMMAND.title }}
           dialogId="command-editor-dialog-scheduled"
         />
@@ -84,6 +88,13 @@ export function CommandSettingsEditorDemo() {
  */
 export const demoModule: DemoModule = {
   entries: {
-    'command-settings-editor': { catalogExamples: true, Demo: CommandSettingsEditorDemo },
+    'command-settings-editor': {
+      catalogExamples: true,
+      Demo: CommandSettingsEditorDemo,
+      reset: () => {
+        commandEditorSelection.value = [];
+        commandEditorMenu.value = undefined;
+      },
+    },
   },
 };

@@ -724,6 +724,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/components/theme-picker.tsx # App Settings → General → Theme: Auto/Light/Dark as Kerf RadioGroup preview tiles (HS2-EFTHS6, HS2-VW7JVV)
     src/components/notification-settings.tsx # App Settings → Notifications: delivery options, selectable channel and rule ListItems (HS2-Q10YY2), recent deliveries ValueTable (HS2-DPBJJA)
     src/components/notification-settings-menu.tsx # Notifications selection menu: one row's commands or batch verbs per kind (HS2-Q10YY2)
+    src/components/command-settings-menu.tsx # Settings › Commands selection menu: Edit, Schedule… and Delete for one command, Delete N Commands for several; `COMMAND_SETTINGS_PAGE` (HS2-8VAEM7)
     src/components/notification-channel-dialog.tsx # Add/edit channel DialogSurface with fields generated from the notifier settings schema; write-only credentials (HS2-DPBJJA)
     src/components/notification-rule-dialog.tsx # Add/edit rule DialogSurface: events, channels, filters, severity, cooldown (HS2-DPBJJA)
     src/components/notification-settings-interactions.ts # wireNotificationSettings: the delegated handlers the app and the catalog demo share (HS2-DPBJJA)

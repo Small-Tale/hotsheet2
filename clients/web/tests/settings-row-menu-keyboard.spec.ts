@@ -7,11 +7,11 @@ import { openDemoProject } from './mobile-project-fixture';
 import { waitForSettledMotion } from './settled-motion';
 
 /**
- * HS2-GN5VBP: two row menus open from a visible trailing "…" button rather than a keyboard
- * context-menu route: command settings rows and the repository status file rows. App Settings →
- * Projects (HS2-622N6C) and App Settings → Devices (HS2-6348BN) left this list when their rows became
- * selectable; their keyboard menu routes are pinned in `registered-projects-settings.spec.ts` and
- * `remote-devices-selection.spec.ts`. Kerf's PopupMenu contract (accessibility.md, PopupMenu and
+ * HS2-GN5VBP: the repository status file rows open their menu from a visible trailing "…" button
+ * rather than a keyboard context-menu route. Command settings rows (HS2-8VAEM7), App Settings →
+ * Projects (HS2-622N6C) and App Settings → Devices (HS2-6348BN) left this file when their rows became
+ * selectable; their keyboard menu routes are pinned in `command-settings-selection.spec.ts`,
+ * `registered-projects-settings.spec.ts` and `remote-devices-selection.spec.ts`. Kerf's PopupMenu contract (accessibility.md, PopupMenu and
  * ListActionRow) is the menu-button pattern: the button follows the row's primary control in Tab
  * order with a focus ring, Enter or Space opens on the first command, the arrow keys move, Enter
  * chooses, and Escape returns focus to the button. This pins that contract on the shipped parents
@@ -147,43 +147,6 @@ async function chooseNext(page: Page, surface: Surface) {
   await page.keyboard.press('Enter');
   await expect(menu).toBeHidden();
 }
-
-test('HS2-GN5VBP command row menus open and close from the keyboard @ci-webkit', async ({ page, browserName }) => {
-  await page.setViewportSize({ width: 1280, height: 860 });
-  await openDemoProject(page, false, 1, undefined, undefined, {
-    commands: [
-      { id: 'lint', title: 'Lint project', kind: 'shell', command: 'npm run lint', cwd: '/work/demo' },
-      { id: 'test', title: 'Test project', kind: 'shell', command: 'npm test', cwd: '/work/demo' },
-    ],
-  });
-  await page.getByLabel('Settings View').click();
-
-  // Command settings: Edit, then Delete; choosing Edit opens the command's editor.
-  await page.getByRole('button', { name: 'Commands', exact: true }).click();
-  const editor = page.locator('[data-component="command-settings-editor"]');
-  const commandRow = editor.locator('.command-settings-editor__row', { hasText: 'Lint project' });
-  await expect(commandRow).toBeVisible();
-  await settled(page);
-  const commands: Surface = {
-    primary: commandRow.locator('button').first(),
-    trigger: commandRow.getByRole('button', { name: 'Actions for Lint project' }),
-    menu: page.getByRole('menu', { name: 'Actions for Lint project' }),
-    first: 'Edit',
-    next: 'Delete',
-  };
-  await openFromContextKeys(page, commands.primary, commands.menu, commands.first, 'commands');
-  await openAndDismiss(page, commands, 'commands', browserName);
-  await page.keyboard.press('Enter');
-  await expect(commands.menu.getByRole('menuitem', { name: 'Edit' })).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(commands.menu.getByRole('menuitem', { name: 'Delete' })).toBeFocused();
-  await page.keyboard.press('ArrowUp');
-  await expect(commands.menu.getByRole('menuitem', { name: 'Edit' })).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(commands.menu).toBeHidden();
-  await expect(editor.locator('[data-editing="true"]')).toHaveAttribute('data-command-id', 'lint');
-  await page.keyboard.press('Escape');
-});
 
 test('HS2-GN5VBP repository status file menus open and close from the keyboard @ci-webkit', async ({
   page,

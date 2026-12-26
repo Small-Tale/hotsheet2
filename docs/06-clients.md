@@ -98,9 +98,10 @@ to the row. Chromium's own keyboard `contextmenu` for the same key never opens a
 attachment row, chip or Markdown reference, a ticket group header control, a milestone inspector card,
 a saved view, a terminal visibility group tab and a terminal dashboard preview tile, below the focused
 control at its leading edge with focus returned to it on dismissal (HS2-PR3HXJ). They also open the "…" menu
-of a command settings row and a repository status file row from its focused row control, below that
-control, with Escape returning focus to it (HS2-JJQNTW). App Settings → Projects and Devices rows open
-their page's selection menu from the same keys instead (HS2-622N6C, HS2-6348BN). A saved view's sidebar
+of a repository status file row from its focused row control, below that control, with Escape returning
+focus to it (HS2-JJQNTW). Settings › Commands, App Settings → Projects, Devices and Notifications rows
+open their page's selection menu from the same keys instead (HS2-8VAEM7, HS2-622N6C, HS2-6348BN,
+HS2-Q10YY2). A saved view's sidebar
 row starts inside Kerf's popup viewport padding; its keyboard menu stays anchored to the row and Kerf
 shifts it the few pixels rather than flipping it to the row's trailing edge (HS2-7JYX6T, HS2-QN9PAV;
 Kerf KF-449TPE). Surfaces that also show a menu button
@@ -1642,6 +1643,14 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   primary editing interface. Add group opens an in-app New Command Group dialog with a blank
   controlled name, explicit Create Group submission, Cancel/Escape, and retained empty/duplicate
   validation (HS2-WMZ6Z5). Creation keeps the opening project as its destination.
+  Command rows are a selectable settings list (HS2-8VAEM7, HS2-JK2XD0): click, Cmd/Ctrl-click
+  and Shift-click select through the shared settings selection, kept per project; dragging a
+  selected row moves the whole selection, and dragging an unselected row selects just it. No
+  row has its own "…". Right-click, Shift+F10 or the context-menu key, and the workspace
+  toolbar's "…" ("More Actions for Selected Commands") open one selection menu: Edit, Schedule…
+  or Manage Schedule… (an AI command where scheduling is available) and Delete for one command,
+  or Delete N Commands for several, which removes them in one draft change and one autosave and
+  selects the next command. Double-click edits. Rows a reload drops leave the selection.
   Each project keeps its own pending save, and hiding or unloading
   the page flushes every pending one with a `keepalive` write to preserve an edit made just
   before a reload or tab close (HS2-25HAK3). The browser keeps an increasing command write

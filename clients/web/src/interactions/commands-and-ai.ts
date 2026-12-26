@@ -78,6 +78,7 @@ import {
   TERMINALS_SCOPED_KEYS,
   TRASH_CLEANUP_DAYS_KEY,
 } from '../setting-scopes';
+import { settingsSelectionMenu } from '../settings-selection-state';
 import {
   applyThemePreference,
   parseThemePreference,
@@ -206,11 +207,12 @@ export interface CommandAndAiInteractionsDependencies {
   readonly commandGroupDialog: ReturnType<typeof createCommandGroupDialog>;
   readonly manualModelDialog: Signal<ManualModelDialogState | undefined>;
   readonly deleteCommandSetting: (projectId: string, id: string) => void;
+  /** Delete several selected commands in one write (HS2-8VAEM7). */
+  readonly deleteCommandSettings: (projectId: string, ids: readonly string[]) => void;
   readonly addCommandGroup: (projectId: string) => void;
   readonly deleteCommandGroup: (projectId: string, group: string) => void;
   /** Retry a project's failed first command settings read (HS2-BZKTDC). */
   readonly retryCommandSettingsLoad: (projectId: string) => void;
-  readonly selectCommandRow: (projectId: string, id: string, intent: { toggle?: boolean; range?: boolean }) => void;
   readonly commandSelection: (projectId?: string) => string[];
   readonly commandSettingsDefinitions: (projectId?: string) => CommandDefinition[];
   readonly selectCommandSetting: (projectId: string, id: string | undefined) => void;
@@ -413,10 +415,10 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     addCommandSetting,
     manualModelDialog,
     deleteCommandSetting,
+    deleteCommandSettings,
     addCommandGroup,
     deleteCommandGroup,
     retryCommandSettingsLoad,
-    selectCommandRow,
     commandSelection,
     commandSettingsDefinitions,
     selectCommandSetting,
@@ -925,9 +927,17 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
         const current = projectId();
         if (current) openCommandEditor(addCommandSetting(current));
       },
+      // HS2-8VAEM7: a delete re-selects the next command, which would re-render the selection menu open
+      // for it; the menu the delete came from closes with it.
       deleteCommand: (id) => {
         const current = projectId();
+        settingsSelectionMenu.value = undefined;
         if (current) deleteCommandSetting(current, id);
+      },
+      deleteCommands: (ids) => {
+        const current = projectId();
+        settingsSelectionMenu.value = undefined;
+        if (current) deleteCommandSettings(current, ids);
       },
       addGroup: () => {
         const current = projectId();
@@ -948,10 +958,6 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       orderedIds: () => {
         const current = projectId();
         return current ? commandSettingsDefinitions(current).map((command) => command.id) : [];
-      },
-      selectRow: (id, intent) => {
-        const current = projectId();
-        if (current) selectCommandRow(current, id, intent);
       },
       selectOnly: (id) => {
         const current = projectId();

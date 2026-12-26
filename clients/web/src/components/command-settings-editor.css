@@ -1,5 +1,5 @@
-/* CommandSettingsEditor composes Kerf: command rows are draggable ListActionRows with a trailing
-   PopupMenu (KF-HWYE11, KF-VWTCYB, HS2-7BBRJT), the color picker is ChoiceChips (KF-EJPYWD,
+/* CommandSettingsEditor composes Kerf: command rows are draggable, selectable ListItems in the shared
+   settings list card (KF-HWYE11, HS2-7BBRJT, HS2-8VAEM7), the color picker is ChoiceChips (KF-EJPYWD,
    HS2-EBY4E3), group headers
    are Kerf ListHeaders (HS2-7BBRJT), the heading is a Kerf Toolbar (HS2-EBY4E3), the empty list is
    EmptyState (HS2-F9ECMZ), and the edit dialog's fields are Web Awesome controls (HS2-WNXRG3). */
