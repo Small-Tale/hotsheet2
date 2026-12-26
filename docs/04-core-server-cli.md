@@ -3240,6 +3240,7 @@ hotsheet commands schedule delete web review
 - **Idempotency.** Repeating a `set` changes nothing; pass `--start` so a rerun on a later day is identical. A changed rule starts from now and never backfills. Deleting a missing schedule changes nothing.
 - **With a server.** With a server running for `-C`, each command goes through `/checkouts/{reference}/command-schedules`, so the scheduler wakes and open windows update.
 - **Without a server.** `set` and `delete` write the checkout's local `command_schedules` setting directly, and `list` and `preview` compute from the same engine. stderr says so, and a server started later picks the schedules up. Both paths share `command_schedules::saving` for validation and cursors.
+- **Shared commands (HS2-SAFSHN).** A command committed in the project's shared settings can be scheduled like a machine-local one. The schedule stays in this machine's Local scope on every path. `settings set command_schedules` refuses the shared and global scopes ("command schedules must be project-local"). The scheduler never reads a `command_schedules` value committed to the shared file, so a pull never schedules anything on another machine.
 
 The sibling machine-local `command_groups` key is an ordered list of group names the
 command settings editor keeps even while no command is in them (HS2-EZ5KMC), so an empty

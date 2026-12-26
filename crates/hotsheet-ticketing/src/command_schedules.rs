@@ -1806,4 +1806,58 @@ mod tests {
             "hs2-occurrence:cleanup:2026-11-25t1000"
         );
     }
+
+    /// HS2-SAFSHN: sharing a command shares the command only. Its schedule never leaves this
+    /// machine's Local scope: writers refuse the committed and machine-wide scopes, and a
+    /// schedule someone committed by hand is never read, so a teammate's pull cannot make
+    /// this machine run it.
+    #[test]
+    fn hs2_safshn_schedules_are_never_shared_with_the_project() {
+        let project = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let settings = crate::Settings::for_project_with_global_home(project.path(), home.path());
+        let record = serde_json::json!([{
+            "schedule": {
+                "command_id": "review", "time_zone": "UTC", "local_time": "09:00",
+                "recurrence": {"kind": "daily", "start_date": "2031-01-01", "every": 1}
+            }
+        }]);
+        for scope in [crate::Scope::Shared, crate::Scope::Global] {
+            let error = settings
+                .set(SETTING, record.clone(), scope)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains("command schedules must be project-local"),
+                "{error}"
+            );
+        }
+        assert!(!project.path().join(".hotsheet2/settings.json").exists());
+        assert!(from_settings(&settings).unwrap().is_empty());
+
+        // A shared command plus a schedule committed straight into the shared file, as a
+        // teammate's pull would deliver it: the command resolves, the schedule does not.
+        std::fs::create_dir_all(project.path().join(".hotsheet2")).unwrap();
+        std::fs::write(
+            project.path().join(".hotsheet2/settings.json"),
+            serde_json::json!({
+                "$hotsheetSchema": 1,
+                "commands": [{"id": "review", "kind": "ai", "title": "Review", "prompt": "Review."}],
+                (SETTING): record.clone(),
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let commands = crate::commands::from_settings(&settings).unwrap();
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].id, "review");
+        assert!(from_settings(&settings).unwrap().is_empty());
+
+        // Opting in on this machine writes Local only and leaves the shared file alone.
+        let shared_path = project.path().join(".hotsheet2/settings.json");
+        let shared = std::fs::read(&shared_path).unwrap();
+        settings.set(SETTING, record, crate::Scope::Local).unwrap();
+        assert_eq!(from_settings(&settings).unwrap().len(), 1);
+        assert_eq!(std::fs::read(&shared_path).unwrap(), shared);
+    }
 }

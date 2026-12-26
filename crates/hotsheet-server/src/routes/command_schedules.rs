@@ -5504,4 +5504,141 @@ mod tests {
         assert_eq!(ticket.native_id, "5");
         assert_eq!(gitlab.bodies.lock().unwrap().len(), 1);
     }
+
+    /// HS2-SAFSHN: a command shared with the project shares the command only. Two clones
+    /// ("machines") commit the same command against one ticket store. Each machine opts into
+    /// its own schedule: scheduling on one never writes the committed file or appears on the
+    /// other, and a second machine that opts into the same occurrence reuses its ticket
+    /// instead of running the command again.
+    #[tokio::test]
+    async fn hs2_safshn_shared_command_schedules_stay_on_the_machine_that_opted_in() {
+        let (root, state, first, first_settings, store) = fixture();
+        let backend = ScheduledFakeDrive::default();
+        let state = with_scheduled_backend(state, backend.clone());
+        // Commit the fixture's command to the project instead of keeping it machine-local.
+        let command = first_settings
+            .get("commands", Scope::Local)
+            .unwrap()
+            .unwrap();
+        assert!(first_settings.unset("commands", Scope::Local).unwrap());
+        first_settings
+            .set("commands", command, Scope::Shared)
+            .unwrap();
+        let first_shared = root.path().join("project/.hotsheet2/settings.json");
+        let committed = std::fs::read(&first_shared).unwrap();
+        // The teammate's clone has the same committed file and nothing machine-local.
+        let clone = root.path().join("clone");
+        std::fs::create_dir_all(clone.join(".hotsheet2")).unwrap();
+        assert!(
+            hotsheet_ticketing::git::launch("git")
+                .args(["init", "-q"])
+                .arg(&clone)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let second_shared = clone.join(".hotsheet2/settings.json");
+        std::fs::write(&second_shared, &committed).unwrap();
+        let second_checkout = state
+            .checkout_registry
+            .register(
+                &clone,
+                Some("clone"),
+                None,
+                vec![root.path().join("tickets")],
+            )
+            .unwrap();
+        let (second, second_settings) = (second_checkout.id.clone(), second_checkout.settings());
+        assert_eq!(commands::from_settings(&second_settings).unwrap().len(), 1);
+
+        // Opting in on the first machine writes only its own Local scope.
+        let router = crate::app(state.clone());
+        let (status, saved) = send_json(
+            &router,
+            "PUT",
+            &format!("/checkouts/{first}/command-schedules/daily-summary"),
+            Some(json!({
+                "time_zone": "UTC", "local_time": "09:00", "action": "create_ticket",
+                "recurrence": {"kind": "daily", "start_date": "2031-01-01", "every": 1}
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(records(&first_settings).unwrap().len(), 1);
+        assert_eq!(std::fs::read(&first_shared).unwrap(), committed);
+        assert_eq!(std::fs::read(&second_shared).unwrap(), committed);
+        let (status, listed) = send_json(
+            &router,
+            "GET",
+            &format!("/checkouts/{second}/command-schedules"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(listed, json!([]));
+
+        // A due occurrence runs on the machine that opted in and nowhere else.
+        let due = Timestamp::from_second(1_772_980_200).unwrap();
+        let (ticket_id, _) = due_ticket(
+            &state,
+            &first,
+            &first_settings,
+            ScheduleAction::CreateTicket,
+        );
+        assert_eq!(process_checkout(&state, &second, due).unwrap(), None);
+        assert!(records(&second_settings).unwrap().is_empty());
+        let tickets = ops::query(&store, &TicketQuery::default()).unwrap();
+        assert_eq!(tickets.len(), 1);
+
+        // The teammate finishes that ticket. The second machine then opts into the same
+        // cadence with an auto-start action and evaluates the same occurrence, for example
+        // on returning from offline: it reuses the occurrence ticket, starts no session, and
+        // writes nothing to the finished ticket.
+        ops::update(
+            &store,
+            &tickets[0].id,
+            crate::now(),
+            ops::TicketPatch {
+                status: Some(hotsheet_model::Status::Completed),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let notes_before = store.read_ticket(&tickets[0].id).unwrap().notes.len();
+        second_settings
+            .set(
+                command_schedules::SETTING,
+                json!([sample_record("2026-03-07", ScheduleAction::NewAiSession)]),
+                Scope::Local,
+            )
+            .unwrap();
+        process_checkout(&state, &second, due).unwrap();
+        deliver_pending(&state, &second).await.unwrap();
+        let reused = records(&second_settings).unwrap()[0].history[0].clone();
+        assert_eq!(reused.ticket_id.as_deref(), Some(ticket_id.as_str()));
+        assert_eq!(reused.outcome, OccurrenceOutcome::DeliveryFailed);
+        assert_eq!(reused.delivery_failure.unwrap().reason, "ticket_inactive");
+        assert!(backend.preparations.lock().unwrap().is_empty());
+        let finished = store.read_ticket(&tickets[0].id).unwrap();
+        assert_eq!(finished.status, hotsheet_model::Status::Completed);
+        assert_eq!(finished.notes.len(), notes_before);
+        assert_eq!(
+            ops::query(&store, &TicketQuery::default()).unwrap().len(),
+            1
+        );
+
+        // Turning the schedule off on one machine leaves the other's and the project's alone.
+        let (status, _) = send_json(
+            &router,
+            "DELETE",
+            &format!("/checkouts/{first}/command-schedules/daily-summary"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(records(&first_settings).unwrap().is_empty());
+        assert_eq!(records(&second_settings).unwrap().len(), 1);
+        assert_eq!(std::fs::read(&first_shared).unwrap(), committed);
+        assert_eq!(std::fs::read(&second_shared).unwrap(), committed);
+    }
 }

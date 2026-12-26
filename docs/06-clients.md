@@ -1849,6 +1849,21 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   immediately with only the `hs2-command` tag, and leaves the schedule, its next runs,
   and its history unchanged. The schedule's action override and open-ticket skip apply
   only to scheduled occurrences.
+  **Shared commands keep per-machine schedules (HS2-SAFSHN).** The maintainer decided on
+  2026-12-22 that sharing a scheduled command shares **the command only; each machine
+  opts into its own schedule**. A command in the project's committed
+  `.hotsheet2/settings.json` can be scheduled from the dialog, the HTTP API or
+  `hotsheet-cli commands schedule`, and the schedule is written only to this machine's
+  `settings.local.json`. Another machine that pulls the command sees it unscheduled until
+  someone there schedules it. Pausing or deleting a schedule changes only that machine.
+  Each machine evaluates missed runs and time zones for its own schedule under the rules
+  above, so a teammate's machine being offline changes nothing elsewhere, and no
+  single-runner rule exists. When two machines opt into the same shared command against
+  one ticket store, the occurrence tag and the open-ticket guard give one ticket per
+  occurrence. A machine that evaluates an occurrence another machine already finished
+  reuses that ticket. It starts no session (`ticket_inactive`) and writes nothing to the
+  ticket. This replaces the 2026-11-25 rule that a scheduled command cannot be shared.
+  The **Share with project** action itself is HS2-8SNGHH.
   **Auto-cleanup of command tickets (HS2-27C161).** Each AI command has an
   **Auto-Cleanup** choice in its editor, stored as `cleanup`: **None** (the default,
   stored as an absent field), **Archive**, or **Delete**. It applies to every ticket

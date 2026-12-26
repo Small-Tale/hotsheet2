@@ -93,6 +93,8 @@ fn hs2_zywcks_cli_sets_previews_lists_and_deletes_schedules_with_and_without_a_s
         .to_string(),
     )
     .unwrap();
+    // HS2-SAFSHN: these commands are shared with the project; their schedules are not.
+    let committed = std::fs::read(project.join(".hotsheet2/settings.json")).unwrap();
     hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
         .register(&project, Some("demo"), None, vec![store.clone()])
         .unwrap();
@@ -319,6 +321,12 @@ fn hs2_zywcks_cli_sets_previews_lists_and_deletes_schedules_with_and_without_a_s
     assert_eq!(ok(schedule(&home, &store, &["list", "demo"])).0, json!([]));
     // Deleting again changes nothing.
     ok(schedule(&home, &store, &["delete", "demo", "review"]));
+    // HS2-SAFSHN: every set and delete above, with and without the server, stayed on this
+    // machine; the committed project settings are byte-for-byte unchanged.
+    assert_eq!(
+        std::fs::read(project.join(".hotsheet2/settings.json")).unwrap(),
+        committed
+    );
 
     // The configured Create Ticket Only action uses the same server receipt as the
     // application. No automated AI process should start in this fixture.
