@@ -108,10 +108,10 @@ function cardMenu(milestone: MilestoneSummary, pinned: boolean, { before, after 
  * publishes an intermediate unrestricted selection. Controls remain part of the existing pane. */
 function workFocusSection(view: WorkFocusView) {
   const invalid = view.malformed || view.unavailable.length > 0;
-  const draftUnavailable = view.choices.some((choice) => choice.disabled && view.draft.includes(choice.value));
+  const { draftUnavailable } = view;
   const disabled = view.saving || view.conflict || view.registryUnavailable || Boolean(view.readError);
   return (
-    <List gap="s" rootAttributes={{ 'data-key': 'ai-work-focus', 'data-milestone-work-focus': '' }}>
+    <List gap="xs" rootAttributes={{ 'data-key': 'ai-work-focus', 'data-milestone-work-focus': '' }}>
       <ListHeader label="AI Work Focus" />
       {view.loading ? (
         <Text tone="quiet" role="status">
@@ -141,7 +141,7 @@ function workFocusSection(view: WorkFocusView) {
               detail={
                 view.malformed
                   ? 'The shared setting contains invalid milestone values. AI work cannot start until it is repaired.'
-                  : `Unavailable milestones: ${view.unavailable.join(', ')}. AI work cannot start until the selection is repaired.`
+                  : `Unavailable milestones: ${view.unavailableNames.join(', ')}. AI work cannot start until the selection is repaired.`
               }
               action={
                 !disabled && (!view.dirty || draftUnavailable) ? (

@@ -77,15 +77,16 @@ describe('HS2-6HP49D shared milestone work focus', () => {
     expect(t.view()).toMatchObject({
       applied: [beta, closed, missing],
       unavailable: [closed, missing],
+      unavailableNames: ['Closed', `Milestone ${missing}`],
+      draftUnavailable: true,
       canApply: false,
     });
-    expect(t.view().choices).toContainEqual({ value: closed, label: 'Closed (unavailable)', disabled: true });
-    expect(t.view().choices).toContainEqual({
-      value: missing,
-      label: `Milestone ${missing} (unavailable)`,
-      disabled: true,
-    });
+    // HS2-6HP49D: retained IDs stay enabled chosen choices, so the closed Select summarizes them.
+    expect(t.view().choices).toContainEqual({ value: closed, label: 'Closed (unavailable)' });
+    expect(t.view().choices).toContainEqual({ value: missing, label: `Milestone ${missing} (unavailable)` });
     t.controller.edit(target, [beta, missing]);
+    // A removed unavailable ID leaves the choices, so it cannot be chosen again.
+    expect(t.view().choices.map((choice) => choice.value)).not.toContain(closed);
     await t.controller.apply(target, milestones);
     expect(t.save).not.toHaveBeenCalled();
     t.controller.repair(target, milestones);

@@ -28,13 +28,20 @@ type Server = Awaited<ReturnType<typeof realTicketServer>>;
 async function routeTicketsChannel(page: Page, apiPath: string, server: Server) {
   const open = new Set<WebSocket>();
   let opened = 0;
-  const target = new URL('/rt/tickets/ws', server.url);
-  target.protocol = 'ws:';
-  target.searchParams.set('secret', server.secret);
-  target.searchParams.set('checkout', server.checkoutId);
   await page.routeWebSocket(
     (url) => url.pathname === `${apiPath}/rt/tickets/ws`,
     (route) => {
+      const target = new URL('/rt/tickets/ws', server.url);
+      target.protocol = 'ws:';
+      target.searchParams.set('secret', server.secret);
+      target.searchParams.set('checkout', server.checkoutId);
+      // HS2-6HP49D: like the bridge, a tab's client id selects the checkout scope, which also
+      // carries the checkout's change events (milestones_changed and the shared settings it covers).
+      const clients = new URL(route.url()).searchParams.getAll('client');
+      if (clients.length === 1) {
+        target.searchParams.set('scope', 'checkout');
+        target.searchParams.set('client', clients[0]!);
+      }
       const upstream = openUpstreamSocket(route, target);
       if (!upstream) return;
       opened += 1;
@@ -379,6 +386,9 @@ test('HS2-6HP49D shared milestone work focus applies atomically and updates Work
     const soonClosed = await seedMilestone('Temporary Milestone');
     const inside = await seedTicket('Finish beta', beta.id);
     const outside = await seedTicket('Future release work', future.id);
+    // The Workers view lists only Started tickets (HS2-D5KXBA), so the planned outside ticket is
+    // Started, unclaimed, for its readable plan reason to render.
+    await server.request(`${checkout}/tickets/${outside.id}`, 'PATCH', { status: 'started' });
     await seedTicket('Unassigned work');
     await server.request(`${checkout}/milestone-settings/${future.id}/pin`, 'PUT', { pinned: true });
     await register('integrator');
@@ -524,7 +534,9 @@ test('HS2-6HP49D shared milestone work focus applies atomically and updates Work
     await expect.poll(selected).toEqual([soonClosed.id]);
     await server.request(`${checkout}/milestones/${soonClosed.id}/close`, 'POST', { reason: 'completed' });
     await expect(focus).toContainText('AI Work Focus Needs Attention');
-    await expect(focus).toContainText(soonClosed.id);
+    await expect(focus).toContainText(`Unavailable milestones: ${soonClosed.title}`);
+    // The retained closed milestone stays the chosen value in the closed control, never Unrestricted.
+    await expect(picker).toContainText(`${soonClosed.title} (unavailable)`);
     expect(await readFocus()).toEqual([soonClosed.id]);
     await resizeToLayout(page, { width: 390, height: 900 });
     await focus.scrollIntoViewIfNeeded();

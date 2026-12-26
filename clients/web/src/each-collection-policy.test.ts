@@ -193,7 +193,8 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/worker-git-status-dialog.tsx#WorkerGitStatusDialog': [1, 'dialog'],
   // HS2-15VJSS adds the Release Train blocks, one per linked Git source.
   // HS2-JXQJKR adds one starvation warning per linked source.
-  'components/worker-columns.tsx#WorkerColumns': [9, 'bounded'],
+  // HS2-6HP49D adds one AI Work Focus status per linked source.
+  'components/worker-columns.tsx#WorkerColumns': [10, 'bounded'],
   'components/worker-columns.tsx#WorkerCoverageSummary': [1, 'bounded'],
   // HS2-CATASJ: at most one MCP launch notice per installed AI tool.
   'features/hot-sheet-shell.tsx#HotSheetShell': [1, 'bounded'],

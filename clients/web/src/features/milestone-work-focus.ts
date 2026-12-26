@@ -49,9 +49,13 @@ function selection(entry: SettingProvenance | undefined): Selection {
 export interface WorkFocusView {
   applied?: readonly string[];
   draft: readonly string[];
-  choices: readonly { value: string; label: string; disabled?: boolean }[];
+  choices: readonly { value: string; label: string }[];
   appliedNames: readonly string[];
   unavailable: readonly string[];
+  /** Titles of `unavailable`, with an ID fallback for a milestone the registry does not list. */
+  unavailableNames: readonly string[];
+  /** The staged set still holds a milestone that is not open. */
+  draftUnavailable: boolean;
   malformed: boolean;
   loading: boolean;
   registryUnavailable: boolean;
@@ -79,6 +83,7 @@ export function workFocusView(
     (id) => !isTicketGroupId(id) || (milestones !== undefined && !open.has(id)),
   );
   const missing = draftIds.filter((id) => !open.has(id));
+  const name = (id: string) => byId.get(id)?.title ?? `Milestone ${id}`;
   const dirty = Boolean(draft && confirmed && (confirmed.malformed || !sameIds(draft.ids, confirmed.ids)));
   const conflict = Boolean(draft && confirmed && draft.base !== confirmed.revision);
   return {
@@ -86,14 +91,15 @@ export function workFocusView(
     draft: draftIds,
     choices: [
       ...(milestones ?? []).filter((row) => open.has(row.id)).map(({ id, title }) => ({ value: id, label: title })),
-      ...missing.map((id) => ({
-        value: id,
-        label: `${byId.get(id)?.title ?? `Milestone ${id}`} (unavailable)`,
-        disabled: true,
-      })),
+      // HS2-6HP49D: a retained unavailable ID stays an enabled, chosen choice. Kerf never shows a
+      // disabled choice as chosen, so the closed control would read as Unrestricted. Once removed
+      // from the staged set it leaves the choices, so it cannot be chosen again.
+      ...missing.map((id) => ({ value: id, label: `${name(id)} (unavailable)` })),
     ],
-    appliedNames: (confirmed?.ids ?? []).map((id) => byId.get(id)?.title ?? `Milestone ${id}`),
+    appliedNames: (confirmed?.ids ?? []).map(name),
     unavailable,
+    unavailableNames: unavailable.map(name),
+    draftUnavailable: missing.length > 0,
     malformed: confirmed?.malformed ?? false,
     loading: confirmed === undefined && !readError,
     registryUnavailable: milestones === undefined,
@@ -208,9 +214,9 @@ export function createMilestoneWorkFocus(client: (target: Target) => Client, sav
       const view = workFocusView(current(keyOf(target)), milestones);
       edit(
         target,
-        view.choices
-          .filter((choice) => !choice.disabled && view.draft.includes(choice.value))
-          .map((choice) => choice.value),
+        view.draft.filter((id) =>
+          milestones.some((row) => row.id === id && row.state === 'open' && isTicketGroupId(id)),
+        ),
       );
     },
     discard(target: Target) {
