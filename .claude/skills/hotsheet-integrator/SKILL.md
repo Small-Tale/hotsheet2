@@ -140,9 +140,10 @@ Batch changes only the gate, push and CI steps.
    the receipt. Only one member of a multi-member batch push has verified
    publication evidence today, so automatic multi-member finalization waits on
    HS2-133KP1. An abort keeps admissions, because members return to handoff and
-   re-batch. When a member leaves batch integration (review return, recovery), run
-   `managed-admission --ticket <ticket> --ticket-branch <branch> --operation <ulid>
-   abandon` until HS2-K3D6CP automates it; `show` reports an admission.
+   re-batch. A review return abandons the member's admission automatically
+   (HS2-K3D6CP). When a member leaves batch integration another way (recovery),
+   run the strict manual form `managed-admission --ticket <ticket> --ticket-branch
+   <branch> --operation <ulid> abandon`; `show` reports an admission.
 
 ## CI-staged integration (HS2-GT57BQ)
 

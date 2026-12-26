@@ -570,7 +570,8 @@ fn hs2_3qhwbn_role_skills_teach_the_opt_in_managed_batch_admission() {
     for phrase in [
         "`hotsheet-cli managed-complete --admitted`",
         "An abort keeps admissions",
-        "abandon` until HS2-K3D6CP automates it",
+        "A review return abandons the member's admission automatically",
+        "run the strict manual form `managed-admission",
         "waits on HS2-133KP1",
         "admitted members as in Batch integration step 8",
     ] {
