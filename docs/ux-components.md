@@ -2683,7 +2683,9 @@ synthetic data.
   General → Host health disks. A static `ListItem` per disk in a Kerf grouped `List`
   (HS2-5F2DF7): the disk's name leads with its mount, size, and state as the description, and a
   Forget `Button` (for a disconnected or added disk) and then a Monitor `Switch` with a hidden label
-  (the store's disk on and disabled) trail. **Add Disk…** opens `AddHostDiskDialog`.
+  (the store's disk on and disabled) trail. The workspace toolbar's **Add Disk…** pill (compact
+  **Disk…**, `TicketViewAction` kind `add-host-disk`) opens `AddHostDiskDialog`; the section has no
+  add button of its own (HS2-3QWC22, the HS2-JK2XD0 add-pill decision).
 - `AddHostDiskDialog` — **production + demo built** (HS2-KBVZV1). A Kerf
   `DialogSurface` with one path `TextField`; a refused path keeps the dialog and shows the reason in a
   danger `StateBanner`. Cancel, Escape, and the close button clear its state.

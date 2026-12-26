@@ -923,7 +923,14 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
                                     projectAddDisabledReason: orchestrationProjectAddDisabledReason?.(current.id),
                                     templateAddDisabledReason: orchestrationTemplateAddDisabledReason(current.id),
                                   }
-                                : undefined;
+                                : settingsCategory() === 'general'
+                                  ? // App Settings › General › Host health disks' Add Disk… (HS2-3QWC22).
+                                    {
+                                      kind: 'add-host-disk',
+                                      size:
+                                        viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
+                                    }
+                                  : undefined;
     const headingAction: TicketViewActionSpec | undefined = ![
       'settings',
       'notifications',

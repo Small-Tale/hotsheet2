@@ -10,6 +10,7 @@ import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { ORCHESTRATION_SETTINGS_ACTIONS } from '../interaction-attrs/orchestration-settings';
 import { REMOTE_CHANGE_ACTIONS } from '../interaction-attrs/remote-change';
+import { SHELL_AND_GLOBAL_ACTIONS } from '../interaction-attrs/shell-and-global';
 import { TICKET_GROUP_SETTINGS_ACTIONS } from '../interaction-attrs/ticket-groups';
 import { TICKET_GUIDANCE_ACTIONS } from '../interaction-attrs/ticket-guidance';
 import { EmptyTrashAction } from './empty-trash-action';
@@ -41,6 +42,9 @@ export type TicketViewActionSpec =
   /** App Settings › Devices: open Add Device (HS2-6348BN); `compact` shortens it to "Device…". It stays
    * disabled, with `disabledReason` as its tooltip, while this session cannot enroll a device. */
   | { kind: 'add-device'; size?: 'default' | 'compact'; disabledReason?: string }
+  /** App Settings › General › Host health disks: open Add Disk (HS2-3QWC22); `compact` shortens it to
+   * "Disk…". */
+  | { kind: 'add-host-disk'; size?: 'default' | 'compact' }
   /** Project Settings › AI tools: open Add Backup Provider (HS2-ZXPBRX); `compact` shortens it to
    * "Backup Provider…". Disabled with `disabledReason` when no installed provider is left to add. */
   | { kind: 'add-backup-provider'; size?: 'default' | 'compact'; disabledReason?: string }
@@ -154,6 +158,19 @@ export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
           icon={<LucideIcon size="s" icon={Plus} name="plus" />}
         >
           {action.size === 'compact' ? 'Device…' : 'Add Device…'}
+        </Button>
+      );
+    case 'add-host-disk':
+      return (
+        <Button
+          tone="brand"
+          shape="pill"
+          size={action.size}
+          title="Add a disk by a path on the server's machine"
+          action={SHELL_AND_GLOBAL_ACTIONS.openAddHostDisk.value}
+          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+        >
+          {action.size === 'compact' ? 'Disk…' : 'Add Disk…'}
         </Button>
       );
     case 'add-backup-provider':

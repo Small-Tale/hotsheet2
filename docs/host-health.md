@@ -208,7 +208,8 @@ When a disk's latest choice is refused, its switch returns to the last confirmed
 different disk has since saved (HS2-SCD68P). The latest action determines the toast and inline refusal.
 **Forget** appears on a disconnected disk or one added by path; it calls
 `DELETE /host-health/disks?id=` and drops the saved choice, so a still-connected detected disk asks
-again. **Add Disk…** opens a dialog for a path on the server's machine. `POST /host-health/disks`
+again. **Add Disk…**, the workspace toolbar pill while App Settings › General shows (HS2-3QWC22),
+opens a dialog for a path on the server's machine. `POST /host-health/disks`
 with `{ "path" }` monitors the volume holding that path, which covers mounts detection skips, such
 as a network share:
 

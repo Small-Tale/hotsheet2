@@ -1,8 +1,10 @@
 import { CatalogExample, CatalogExampleStack } from '@kerfjs/ui/catalog';
+import { List } from '@kerfjs/ui/list';
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { HostDiskSettings } from '../components/host-disk-settings';
+import { TicketViewAction } from '../components/ticket-view-action';
 import { createHostDiskChoices } from '../host-disk-choices';
 import { SHELL_AND_GLOBAL_ACTIONS, SHELL_AND_GLOBAL_TARGETS } from '../interaction-attrs/shell-and-global';
 import type { DemoModule } from './demo-module';
@@ -26,14 +28,18 @@ export function HostDiskSettingsDemo() {
     <CatalogExampleStack>
       <CatalogExample
         label="Detected, Ignored, and Absent Disks"
-        note="The store's disk is always monitored; a disconnected or added disk can be forgotten. Add Disk… opens the dialog; /nowhere shows a failure."
+        note="The store's disk is always monitored; a disconnected or added disk can be forgotten. The toolbar's Add Disk… pill opens the dialog; /nowhere shows a failure."
       >
-        <HostDiskSettings
-          disks={hostHealthDisksFixture()}
-          hostName="studio"
-          message={choices.message.value ?? ''}
-          {...(dialog === undefined ? {} : { dialog })}
-        />
+        <List gap="m">
+          {/* The workspace toolbar's Add Disk… pill (HS2-3QWC22), above the section whose dialog it opens. */}
+          <TicketViewAction action={{ kind: 'add-host-disk' }} />
+          <HostDiskSettings
+            disks={hostHealthDisksFixture()}
+            hostName="studio"
+            message={choices.message.value ?? ''}
+            {...(dialog === undefined ? {} : { dialog })}
+          />
+        </List>
       </CatalogExample>
       <CatalogExample label="Store Only" note="A machine with no other disks lists only the store's.">
         <HostDiskSettings disks={hostHealthDisksFixture().slice(0, 1)} hostName="studio" />

@@ -1,7 +1,6 @@
 import { Button } from '@kerfjs/ui/button';
 import { List } from '@kerfjs/ui/list';
 import { ListItem } from '@kerfjs/ui/list-item';
-import { Row } from '@kerfjs/ui/row';
 import { Switch } from '@kerfjs/ui/switch';
 import { Text } from '@kerfjs/ui/text';
 
@@ -39,7 +38,8 @@ export function hostDiskDetail(disk: HostHealthDiskVolume): string {
  * App Settings → General → Host Health Disks (HS2-KBVZV1): every volume host health knows about on the
  * server's machine, with a Monitor switch for each. The ticket store's disk is always monitored. A
  * disk that is not connected keeps its choice and can be forgotten; any path adds its volume, which
- * covers mounts detection skips, such as a network share; Add Disk… asks for it in a dialog. `hotsheet-cli host-disks` makes the same
+ * covers mounts detection skips, such as a network share. The workspace toolbar's Add Disk… pill asks for it
+ * in a dialog (HS2-3QWC22); this section renders only that dialog. `hotsheet-cli host-disks` makes the same
  * choices headlessly.
  */
 export function HostDiskSettings({ disks, hostName, dialog, message = '' }: HostDiskSettingsProps) {
@@ -95,13 +95,6 @@ export function HostDiskSettings({ disks, hostName, dialog, message = '' }: Host
             })}
           </List>
         )}
-        {/* The control inset puts the button's edge on the grouped card's edge, as Bind Namespace… does
-            under Claim backends (HS2-HYFS7V, HS2-BSJZZE). */}
-        <Row gap="xs" vAlign="middle" controlInsets="rl">
-          <Button type="button" action={SHELL_AND_GLOBAL_ACTIONS.openAddHostDisk.value}>
-            Add Disk…
-          </Button>
-        </Row>
         {/* Block copy keeps the item inset, so the message starts on the heading's text edge; it renders only
             while there is a failure to record (HS2-R9EDXN). */}
         {message ? (

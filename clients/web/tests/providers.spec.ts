@@ -32548,22 +32548,72 @@ test('Stats This Mac asks once about a newly detected disk and shows each monito
   ]);
 });
 
-/**
- * HS2-BSJZZE: the Add Disk… button lines up with the Host Health Disks card. The grouped card takes Kerf's
- * 8px layout inline margin, and the button's Row takes the matching control inset, so both bordered edges
- * share one column at every width (the HS2-HYFS7V composition).
- */
-async function expectAddDiskOnCardEdge(section: Locator) {
-  // Retried until the resized layout settles: Chromium can report the card's box mid-reflow.
-  await expect(async () => {
-    const card = await section.getByRole('group', { name: 'Host Health Disks' }).boundingBox();
-    const add = await section.getByRole('button', { name: 'Add Disk…' }).boundingBox();
-    expect(card && add).toBeTruthy();
-    if (!card || !add) return;
-    expect(Math.abs(add.x - card.x)).toBeLessThanOrEqual(0.5);
-    expect(add.x + add.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
-  }).toPass({ timeout: 5_000 });
-}
+/** HS2-3QWC22: App Settings › General's add action, Add Disk… (compact Disk…), is the workspace toolbar pill. */
+const addDiskPill = (page: Page) => page.getByRole('button', { name: /^(?:Add )?Disk…$/u });
+
+test('HS2-3QWC22 Add Disk… is the General page toolbar pill, not an in-page button @ci-webkit', async ({
+  page,
+  browserName,
+}) => {
+  await mockProject(page);
+  await page.route('**/host-health', (route) => route.fulfill({ json: hostHealthFixture('disks') }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  await expect(page.locator('[data-project-dialog]')).toBeHidden();
+  await page.getByLabel('Settings View').click();
+  const appSettings = page.getByRole('navigation', { name: 'App Settings' });
+  await appSettings.getByRole('button', { name: 'General', exact: true }).click();
+  const section = page.locator('[data-component="host-disk-settings"]'),
+    dialog = page.locator('[data-add-host-disk-dialog]');
+  await expect(section.getByRole('group', { name: 'Host Health Disks' })).toBeVisible();
+  // The section keeps its list and dialog but no add button of its own.
+  await expect(section.locator('[data-action="open-add-host-disk"]')).toHaveCount(0);
+  for (const [label, width] of [
+    ['wide', 1280],
+    ['820', 820],
+    ['390', 390],
+    ['wide-return', 1280],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const pill = addDiskPill(page);
+    await expect(pill).toHaveCount(1);
+    await expect(pill).toBeVisible();
+    await expect(pill).toBeInViewport();
+    await expect(pill).toHaveText(width < 900 ? /^(?:Add )?Disk…$/u : 'Add Disk…');
+    await expect(section.locator('[data-action="open-add-host-disk"]')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({
+      path: `target/visual-captures/hs2-3qwc22-${browserName}-${label}.png`,
+      animations: 'disabled',
+    });
+    await section.screenshot({
+      path: `target/visual-captures/hs2-3qwc22-${browserName}-section-${label}.png`,
+      animations: 'disabled',
+    });
+    // The pill opens the same Add Disk dialog, which focuses its path; Escape closes it without a write.
+    await pill.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'Path on the Disk' })).toBeFocused();
+    if (label === '390')
+      await page.screenshot({
+        path: `target/visual-captures/hs2-3qwc22-${browserName}-dialog-390.png`,
+        animations: 'disabled',
+      });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  }
+  // Other settings pages, App or Project, never show it.
+  await appSettings.getByRole('button', { name: 'Keyboard', exact: true }).click();
+  await expect(page.locator('[data-action="open-add-host-disk"]')).toHaveCount(0);
+  await page
+    .getByRole('navigation', { name: 'Project Settings' })
+    .getByRole('button', { name: 'General', exact: true })
+    .click();
+  await expect(page.locator('[data-action="open-add-host-disk"]')).toHaveCount(0);
+  await appSettings.getByRole('button', { name: 'General', exact: true }).click();
+  await expect(addDiskPill(page)).toBeVisible();
+});
 
 test('App Settings manages the disks host health monitors, by switch, path, and forget (HS2-KBVZV1)', async ({
   page,
@@ -32641,23 +32691,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   await expect(store).toBeChecked();
   await expect(store).toBeDisabled();
   await expect(section.locator(`[data-host-disk="${archive}"]`)).toContainText('not connected');
-  await test.step('HS2-BSJZZE Add Disk… sits on the Host Health Disks card edge, wide → narrow → wide', async () => {
-    for (const scheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: scheme });
-      for (const [label, width] of [
-        ['1440', 1440],
-        ['900', 900],
-        ['390', 390],
-        ['1440-return', 1440],
-      ] as const) {
-        await page.setViewportSize({ width, height: 900 });
-        await expectAddDiskOnCardEdge(section);
-        await section.getByRole('button', { name: 'Add Disk…' }).scrollIntoViewIfNeeded();
-        await page.screenshot({ path: test.info().outputPath(`hs2-bsjzze-after-${scheme}-${label}.png`) });
-      }
-    }
-    await page.emulateMedia({ colorScheme: 'light' });
-  });
+  // HS2-3QWC22 retired the HS2-BSJZZE card-edge check: Add Disk… left the section for the toolbar pill.
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const [label, width] of [
@@ -32732,10 +32766,10 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
     animations: 'disabled',
   });
 
-  // Add Disk… asks for a path in a dialog: a path on no volume keeps the dialog and the typed path and
+  // The toolbar's Add Disk… (HS2-3QWC22) asks for a path in a dialog: a path on no volume keeps the dialog and the typed path and
   // says why; a valid path adds its volume and closes. HS2-EMB33D announces both writes.
   await page.setViewportSize({ width: 820, height: 900 });
-  await section.getByRole('button', { name: 'Add Disk…' }).click();
+  await addDiskPill(page).click();
   const dialog = page.locator('[data-add-host-disk-dialog]');
   await expect(dialog).toBeVisible();
   const path = dialog.getByRole('textbox', { name: 'Path on the Disk' });
@@ -32776,7 +32810,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
     'POST {"path":"/Volumes/Share"}',
   ]);
   // Escape closes the dialog without adding anything.
-  await section.getByRole('button', { name: 'Add Disk…' }).click();
+  await addDiskPill(page).click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();

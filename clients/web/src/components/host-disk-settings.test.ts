@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { defined } from '../test-defined';
 import { hostHealthDisksFixture } from '../ux-demo/host-health-fixtures';
 import { hostDiskDetail, HostDiskSettings } from './host-disk-settings';
+import { TicketViewAction } from './ticket-view-action';
 
 const row = (html: string, id: string) => {
   const start = html.indexOf(`data-host-disk="${id}"`);
@@ -36,9 +37,24 @@ describe('HS2-KBVZV1 HostDiskSettings', () => {
     expect(row(html, defined(disks[1]).id)).not.toContain('Forget');
     expect(row(html, defined(disks[3]).id)).not.toMatch(/\schecked/u);
     expect(row(html, defined(disks[4]).id)).toContain('Forget');
-    // Adding is a dialog, not an inline form (Kerf interaction conventions).
-    expect(html).toContain('data-action="open-add-host-disk"');
+    // Adding is a dialog, not an inline form (Kerf interaction conventions), and it opens from the
+    // workspace toolbar's pill, not an in-page button (HS2-3QWC22).
+    expect(html).not.toContain('data-action="open-add-host-disk"');
+    expect(html).not.toContain('Add Disk…');
     expect(html).not.toContain('name="host-disk-path"');
+  });
+
+  it('HS2-3QWC22 the toolbar Add Disk… pill opens the dialog, shortened to Disk… when compact', () => {
+    const wide = String(TicketViewAction({ action: { kind: 'add-host-disk' } })),
+      compact = String(TicketViewAction({ action: { kind: 'add-host-disk', size: 'compact' } }));
+    for (const html of [wide, compact]) {
+      expect(html).toContain('data-action="open-add-host-disk"');
+      expect(html).toMatch(/shape="pill"/u);
+      expect(html).toContain('data-lucide="plus"');
+    }
+    expect(wide).toContain('Add Disk…');
+    expect(compact).toContain('Disk…');
+    expect(compact).not.toContain('Add Disk…');
   });
 
   it('says it is loading, and shows a failure in the status line', () => {

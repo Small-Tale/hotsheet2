@@ -567,7 +567,11 @@ describe('web ESLint policy', () => {
     ).toHaveLength(1);
     // HS2-AP142N: the sheet's Kerf companion sizing and gap press run in the required WebKit route too.
     expect(spec.match(/sheet's Kerf companion at \$\{viewport\.width\}px @ci-webkit`/g)).toHaveLength(1);
-    expect(spec.match(/@ci-webkit/g)).toHaveLength(8);
+    // HS2-3QWC22: App Settings › General's Add Disk… toolbar pill across widths runs in WebKit too.
+    expect(
+      spec.match(/'HS2-3QWC22 Add Disk… is the General page toolbar pill, not an in-page button @ci-webkit'/g),
+    ).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(9);
   });
 
   it('HS2-6MSJ4Q runs the terminal tab status-icon alignment regression in the required WebKit route', () => {
