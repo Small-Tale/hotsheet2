@@ -524,7 +524,10 @@ Hot Sheet can push a message into an _interactive_ AI session that one of its te
 launched (Connect / `POST /terminals {connect}`), so an attached agent hears about a new note or
 an answered question without a human typing it. Each tool reaches its live session differently,
 so the host keeps one small trait, `hotsheet_aitools::session_push::SessionPush`, with one
-adapter per **mechanism**. The push route stays mechanism-neutral. OpenCode terminal launch probes
+adapter per **mechanism**. The push route stays mechanism-neutral. A mechanism is a
+`PushMechanism` that a plugin crate registers with the host (`hotsheet_ai_drive::install()`
+registers the first-party ones, HS2-1EWG1G), so the server selects, restores and replaces
+adapters without naming a tool. OpenCode terminal launch probes
 its CLI major version before selecting the v1 manifest launch or the v2 supervised launch
 (HS2-W42KWS).
 

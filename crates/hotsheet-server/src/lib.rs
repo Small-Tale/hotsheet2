@@ -1941,7 +1941,7 @@ impl AppState {
         self.default_codex_home
             .as_deref()
             .cloned()
-            .unwrap_or_else(hotsheet_ai_drive::codex_home::default_codex_home)
+            .unwrap_or_else(hotsheet_sync::env_path::default_codex_home)
     }
 
     /// Observe a project open's background setup refresh and worklist regeneration

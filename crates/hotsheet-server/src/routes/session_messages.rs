@@ -1,9 +1,10 @@
 //! The **message session** operation (HS2-PEJ962, `docs/13` §13.12): push a prompt or a
 //! UI command into a live AI terminal session through that tool's session-push adapter.
 //!
-//! The per-tool protocol lives behind `hotsheet_ai_drive::session_push::SessionPush`; this
-//! module only keeps the per-terminal adapters, wires a supported tool's launch so its
-//! session is reachable, and maps the operation onto HTTP.
+//! The per-tool protocol lives behind the host's tool-neutral
+//! `hotsheet_aitools::session_push` contract, whose mechanisms a plugin crate registers
+//! (HS2-1EWG1G); this module only keeps the per-terminal adapters, wires a supported tool's
+//! launch so its session is reachable, and maps the operation onto HTTP.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -11,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use hotsheet_ai_drive::session_push::{
-    self, PushError, PushLaunch, PushMessage, PushReceipt, SessionPush, UreqHttp,
+use hotsheet_aitools::session_push::{
+    self, PushError, PushLaunch, PushMessage, PushReceipt, SessionPush,
 };
 use hotsheet_sync::LockExt;
 use serde::{Deserialize, Serialize};
@@ -254,8 +255,11 @@ impl SessionPush for AlreadyDelivered {
     fn session_id(&self) -> Option<String> {
         self.inner.session_id()
     }
-    fn codex_queue_home(&self) -> Option<std::path::PathBuf> {
-        self.inner.codex_queue_home()
+    fn queue_home(&self) -> Option<std::path::PathBuf> {
+        self.inner.queue_home()
+    }
+    fn question_reply(&self, item_id: &str, answers: &[(&str, &str)]) -> Option<String> {
+        self.inner.question_reply(item_id, answers)
     }
     fn message(&self, message: &PushMessage) -> Result<PushReceipt, PushError> {
         if let PushMessage::Prompt { text, .. } = message {
@@ -463,8 +467,7 @@ pub(crate) fn prepare_session_push(
         model: launch.model.clone(),
         session_id: None,
     };
-    let Some(adapter) = session_push::adapter_for(spec, launch, Arc::new(UreqHttp::default()))
-    else {
+    let Some(adapter) = session_push::adapter_for(spec, launch) else {
         return Ok(None);
     };
     Ok(Some(PreparedSessionPush {
@@ -480,14 +483,15 @@ pub(crate) fn prepare_session_push(
 pub(crate) fn prepare_opencode_v2(push: &mut PreparedSessionPush) -> String {
     let session_id = format!("ses_{}", hotsheet_model::Ulid::new());
     push.args.clear(); // The v1 manifest's `--port` belongs to the wrapper's server child.
-    push.broker_state.mechanism = session_push::OPENCODE_V2_HTTP.into();
+    push.broker_state.mechanism = hotsheet_ai_drive::session_push::OPENCODE_V2_HTTP.into();
     push.broker_state.session_id = Some(session_id.clone());
-    push.adapter = Arc::new(session_push::OpenCodeV2Push::new(
-        push.broker_state.port,
-        push.broker_state.password.expose(),
-        session_id.clone(),
-        Arc::new(UreqHttp::default()),
-    ));
+    if let Some(adapter) = session_push::restore(
+        &push.broker_state.mechanism,
+        launch_of(&push.broker_state),
+        Some(session_id.clone()),
+    ) {
+        push.adapter = adapter;
+    }
     session_id
 }
 
@@ -497,38 +501,23 @@ pub(crate) fn restore_broker_push(
     id: &str,
     push: hotsheet_terminals::BrokerPushState,
 ) {
-    if push.mechanism == session_push::OPENCODE_V2_HTTP {
-        let Some(session_id) = push.session_id else {
-            return;
-        };
-        register(
-            state,
-            id,
-            Arc::new(session_push::OpenCodeV2Push::new(
-                push.port,
-                push.password.expose(),
-                session_id,
-                Arc::new(UreqHttp::default()),
-            )),
-        );
-        return;
+    // HS2-1EWG1G: the registered mechanism rebuilds its own adapter; a mechanism that keeps
+    // no launch state (a reported one) restores nothing.
+    if let Some(adapter) = session_push::restore(&push.mechanism, launch_of(&push), push.session_id)
+    {
+        register(state, id, adapter);
     }
-    if push.mechanism != session_push::OPENCODE_HTTP {
-        return;
-    }
-    let launch = PushLaunch {
+}
+
+/// The launch an adapter was built for, from the state kept beside its broker PTY.
+fn launch_of(push: &hotsheet_terminals::BrokerPushState) -> PushLaunch {
+    PushLaunch {
         port: push.port,
-        password: push.password,
-        directory: push.directory,
-        model: push.model,
+        password: push.password.clone(),
+        directory: push.directory.clone(),
+        model: push.model.clone(),
         launched_at_ms: push.launched_at_ms,
-    };
-    let adapter = hotsheet_ai_drive::session_push::OpenCodeHttpPush::restored(
-        launch,
-        push.session_id,
-        Arc::new(UreqHttp::default()),
-    );
-    register(state, id, Arc::new(adapter));
+    }
 }
 
 /// Register a spawned terminal's adapter.
@@ -708,7 +697,7 @@ pub(crate) async fn message_connection(
                 .with_code("connection_not_found"),
         });
     };
-    let launch_wired = adapter.mechanism() == session_push::OPENCODE_HTTP;
+    let launch_wired = session_push::learns_session_id(adapter.mechanism());
     let receipt = tokio::task::spawn_blocking(move || adapter.message(&message))
         .await
         .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?

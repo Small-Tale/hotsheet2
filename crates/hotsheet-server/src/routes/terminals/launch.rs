@@ -308,7 +308,7 @@ struct PreparedTerminalLaunch {
     args: Vec<String>,
     env: Vec<(String, String)>,
     /// The session-push adapter for a push-capable AI launch (HS2-PEJ962).
-    push: Option<std::sync::Arc<dyn hotsheet_ai_drive::session_push::SessionPush>>,
+    push: Option<std::sync::Arc<dyn hotsheet_aitools::session_push::SessionPush>>,
     broker_push: Option<hotsheet_terminals::BrokerPushState>,
     codex_bootstrap: bool,
 }

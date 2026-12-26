@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 /** `[crate, test target]` pairs, each compiled with rustc alone and run in full. */
 export const WORKSPACE_SOURCE_POLICIES = [
+  ['hotsheet-aitools', 'host_source_boundary'],
   ['hotsheet-cli', 'unix_program_policy'],
   ['hotsheet-server', 'ai_probe_home_policy'],
   ['hotsheet-sync', 'lock_poison_policy'],

@@ -12,7 +12,7 @@ use crate::{AppState, terminal_names};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use hotsheet_ai_drive::session_push::PushMessage;
+use hotsheet_aitools::session_push::{PushMessage, SessionPush};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::Settings;
 use serde::{Deserialize, Serialize};
@@ -242,9 +242,9 @@ pub(crate) async fn answer_terminal_question(
     Path(id): Path<String>,
     Json(body): Json<TerminalQuestionAnswerReq>,
 ) -> Result<StatusCode, ApiError> {
-    use hotsheet_ai_drive::session_push::PushError;
+    use hotsheet_aitools::session_push::PushError;
     // HS2-D0QTGB: a Codex answer still has to be queued to its session after the lock is gone.
-    let Some((text, identity)) = record_question_answer(&state, &id, body)? else {
+    let Some((answer, identity)) = record_question_answer(&state, &id, body)? else {
         return Ok(StatusCode::NO_CONTENT);
     };
     let adapter = crate::routes::session_messages::adapter(&state, &id);
@@ -260,12 +260,13 @@ pub(crate) async fn answer_terminal_question(
             tokio::task::spawn_blocking(move || {
                 if let Some(expected_home) = &codex_home {
                     let queue_home = adapter
-                        .codex_queue_home()
+                        .queue_home()
                         .and_then(|path| hotsheet_sync::paths::canonicalize(path).ok());
                     if queue_home.as_ref() != Some(expected_home) {
                         return Err(ReplyAttemptError::QueueHomeMismatch);
                     }
                 }
+                let text = answer.text(&*adapter, &item);
                 send_once(&home, codex_home.as_deref(), &session, &item, &at, || {
                     adapter.message(&PushMessage::Prompt { text, banner: None })
                 })
@@ -363,7 +364,7 @@ fn record_question_answer(
     state: &AppState,
     id: &str,
     body: TerminalQuestionAnswerReq,
-) -> Result<Option<(String, CodexAnswerIdentity)>, ApiError> {
+) -> Result<Option<(QueuedAnswer, CodexAnswerIdentity)>, ApiError> {
     let mut questions = state.terminal_questions.lock_or_recover();
     let current = questions
         .get_mut(id)
@@ -426,7 +427,7 @@ fn record_question_answer(
     // from queueing it twice.
     let queued = current.agent.is_some().then(|| {
         (
-            codex_answer_text(current, expected, &ordered),
+            QueuedAnswer::new(current, expected, &ordered),
             CodexAnswerIdentity {
                 session_id: current.session_id.clone(),
                 codex_home: current.codex_home.clone(),
@@ -454,34 +455,53 @@ fn record_question_answer(
     Ok(queued)
 }
 
-/// The user input that answers a Codex question (HS2-D0QTGB): each question with its answer,
-/// in the order asked. `answers` holds one trimmed answer per question by position
+/// The answers to queue for a Codex question (HS2-D0QTGB): each question's title with its
+/// answer, in the order asked. `answers` holds one trimmed answer per question by position
 /// (HS2-56T9X6), so a repeated title keeps its own answer.
-fn codex_answer_text(
-    current: &TerminalQuestion,
-    expected: &[serde_json::Value],
-    answers: &[String],
-) -> String {
-    let replies = expected.iter().zip(answers).map(|(question, answer)| {
-        let title = question
-            .get("question")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default();
-        (title, answer.as_str())
-    });
-    if current.structured_codex_reply
-        && let Some(reply) = hotsheet_ai_drive::session_push::codex_question_reply(
-            &current.tool_use_id,
-            replies.clone(),
-        )
-    {
-        return reply;
+struct QueuedAnswer {
+    replies: Vec<(String, String)>,
+    /// The session takes the tool's structured reply rather than prose.
+    structured: bool,
+}
+
+impl QueuedAnswer {
+    fn new(current: &TerminalQuestion, expected: &[serde_json::Value], answers: &[String]) -> Self {
+        let replies = expected
+            .iter()
+            .zip(answers)
+            .map(|(question, answer)| {
+                let title = question
+                    .get("question")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
+                (title.to_owned(), answer.clone())
+            })
+            .collect();
+        Self {
+            replies,
+            structured: current.structured_codex_reply,
+        }
     }
-    let mut text = String::from("Answer from Hot Sheet to your question:");
-    for (title, answer) in replies {
-        text.push_str(&format!("\n- {title}: {answer}"));
+
+    /// The user input for `item_id`: the adapter's structured reply when the session takes
+    /// one (HS2-1EWG1G: the adapter formats it, so the host names no tool), else prose.
+    fn text(&self, adapter: &dyn SessionPush, item_id: &str) -> String {
+        let pairs: Vec<(&str, &str)> = self
+            .replies
+            .iter()
+            .map(|(title, answer)| (title.as_str(), answer.as_str()))
+            .collect();
+        if self.structured
+            && let Some(reply) = adapter.question_reply(item_id, &pairs)
+        {
+            return reply;
+        }
+        let mut text = String::from("Answer from Hot Sheet to your question:");
+        for (title, answer) in pairs {
+            text.push_str(&format!("\n- {title}: {answer}"));
+        }
+        text
     }
-    text
 }
 
 /// A question a Codex session asked through `request_user_input_async`, read from its rollout
@@ -2248,7 +2268,7 @@ mod codex_question_tests {
     //! HS2-D0QTGB: Codex questions read from a rollout, answered in the app or the terminal.
     use super::*;
     use hotsheet_ai_drive::codex_rollout_watch::{AskedPrompt, AskedQuestion};
-    use hotsheet_ai_drive::session_push::{PushError, PushMessage, PushReceipt, SessionPush};
+    use hotsheet_aitools::session_push::{PushError, PushMessage, PushReceipt, SessionPush};
     use std::sync::{Arc, Mutex};
 
     struct FakePush {
@@ -2265,8 +2285,12 @@ mod codex_question_tests {
         fn session_id(&self) -> Option<String> {
             self.session.clone()
         }
-        fn codex_queue_home(&self) -> Option<std::path::PathBuf> {
+        fn queue_home(&self) -> Option<std::path::PathBuf> {
             self.home.clone()
+        }
+        fn question_reply(&self, item_id: &str, answers: &[(&str, &str)]) -> Option<String> {
+            // The real Codex queue's format (HS2-1EWG1G: the adapter now owns it).
+            hotsheet_ai_drive::session_push::codex_question_reply(item_id, answers.iter().copied())
         }
         fn message(&self, message: &PushMessage) -> Result<PushReceipt, PushError> {
             if self.fail {

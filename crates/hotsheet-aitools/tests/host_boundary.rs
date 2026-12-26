@@ -9,6 +9,7 @@
 //!   behind plugins.
 //! - No module, file or binary of `hotsheet-aitools` is named for a tool or provider, and
 //!   items named for one are capped per file until HS2-HSPDJM moves them.
+//! - The server and CLI side of the boundary is `host_source_boundary.rs` (HS2-1EWG1G).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -38,8 +39,9 @@ const TOOL_CRATES: &[&str] = &[
 /// The crates that may link `hotsheet-ai-drive` directly. A new edge must be added here
 /// deliberately, with its reason.
 const AI_DRIVE_DEPENDENTS: &[&str] = &[
-    // The CLI and the server register its transports (the FDNC72 native fallback) and
-    // still use its session push, readers and billing clients in process (HS2-1EWG1G).
+    // The CLI and the server register its transports and session-push mechanisms (the
+    // FDNC72 native fallback) and still use its readers and billing clients in process
+    // (HS2-RR7J5R, HS2-THVXSE).
     "hotsheet-cli",
     "hotsheet-server",
 ];

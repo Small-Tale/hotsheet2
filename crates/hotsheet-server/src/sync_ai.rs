@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use hotsheet_ai_drive::session_push::PushMessage;
+use hotsheet_aitools::session_push::PushMessage;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::Settings;
 use hotsheet_ticketing::sync_ai::{

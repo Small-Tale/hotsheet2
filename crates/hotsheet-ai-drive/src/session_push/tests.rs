@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+use hotsheet_sync::secret::SecretString;
 use serde_json::json;
 
 use super::*;
@@ -161,6 +162,125 @@ fn an_unknown_mechanism_has_no_wiring_and_no_adapter() {
         Arc::new(FakeHttp::default()),
     );
     assert_eq!(known.unwrap().mechanism(), OPENCODE_HTTP);
+}
+
+/// HS2-1EWG1G: the host's tool-neutral registry answers exactly as this crate's direct
+/// selection does for every mechanism `install()` registers, so routing the server and
+/// CLI through it changes nothing a user sees.
+#[test]
+fn hs2_1ewg1g_the_host_registry_selects_exactly_what_this_crate_does() {
+    use hotsheet_aitools::session_push as host;
+    crate::install();
+    for name in [OPENCODE_HTTP, OPENCODE_V2_HTTP, CODEX_QUEUE, CLAUDE_INBOX] {
+        assert!(host::registered().contains(&name), "{name} is registered");
+    }
+    let reported = ReportedSession {
+        session_id: Some("thread-1".into()),
+        fields: [
+            (
+                CODEX_HOME_FIELD.to_owned(),
+                "/tmp/hs2-1ewg1g-home".to_owned(),
+            ),
+            (
+                CLAUDE_SOCKET_FIELD.to_owned(),
+                "/tmp/hs2-1ewg1g.sock".to_owned(),
+            ),
+            (
+                CLAUDE_VERSION_FIELD.to_owned(),
+                CLAUDE_VERIFIED_INBOX_VERSION.to_owned(),
+            ),
+        ]
+        .into(),
+        token: Some("token-1".to_string().into()),
+    };
+    let program = std::path::Path::new("hs2-1ewg1g-tool");
+    for name in [
+        OPENCODE_HTTP,
+        OPENCODE_V2_HTTP,
+        CODEX_QUEUE,
+        CLAUDE_INBOX,
+        "carrier-pigeon",
+    ] {
+        let declared = spec(name);
+        assert_eq!(
+            host::is_supported(&declared),
+            is_supported(&declared),
+            "{name}"
+        );
+        assert_eq!(
+            host::is_reported(&declared),
+            is_reported(&declared),
+            "{name}"
+        );
+        assert_eq!(
+            host::is_reported_mechanism(name),
+            is_reported_mechanism(name),
+            "{name}"
+        );
+        assert_eq!(
+            host::reported_needs_program(name),
+            reported_needs_program(name),
+            "{name}"
+        );
+        assert_eq!(
+            host::launch_wiring(&declared, &launch(None)),
+            launch_wiring(&declared, &launch(None)),
+            "{name}"
+        );
+        let direct = adapter_for(&declared, launch(None), Arc::new(FakeHttp::default()));
+        let routed = host::adapter_for(&declared, launch(None));
+        assert_eq!(
+            routed.map(|adapter| adapter.mechanism()),
+            direct.map(|adapter| adapter.mechanism()),
+            "{name}"
+        );
+        let direct = adapter_for_reported(&declared, &reported, program);
+        let routed = host::adapter_for_reported(&declared, &reported, program);
+        assert_eq!(
+            routed
+                .as_ref()
+                .map(|adapter| (adapter.mechanism(), adapter.session_id())),
+            direct
+                .as_ref()
+                .map(|adapter| (adapter.mechanism(), adapter.session_id())),
+            "{name}"
+        );
+        assert_eq!(
+            routed.as_ref().and_then(|adapter| adapter.queue_home()),
+            direct.as_ref().and_then(|adapter| adapter.queue_home()),
+            "{name}"
+        );
+    }
+    // Only the OpenCode HTTP adapter learns its session on first delivery (the host then
+    // records it beside the detached terminal).
+    assert!(host::learns_session_id(OPENCODE_HTTP));
+    for name in [OPENCODE_V2_HTTP, CODEX_QUEUE, CLAUDE_INBOX] {
+        assert!(!host::learns_session_id(name), "{name}");
+    }
+    // A detached terminal's state restores both OpenCode adapters; v2 needs its session id.
+    let restored = host::restore(OPENCODE_HTTP, launch(None), Some("ses_1".into())).unwrap();
+    assert_eq!(
+        (restored.mechanism(), restored.session_id()),
+        (OPENCODE_HTTP, Some("ses_1".into()))
+    );
+    let restored = host::restore(OPENCODE_V2_HTTP, launch(None), Some("ses_2".into())).unwrap();
+    assert_eq!(
+        (restored.mechanism(), restored.session_id()),
+        (OPENCODE_V2_HTTP, Some("ses_2".into()))
+    );
+    assert!(host::restore(OPENCODE_V2_HTTP, launch(None), None).is_none());
+    assert!(host::restore(CODEX_QUEUE, launch(None), Some("thread-1".into())).is_none());
+    // The Codex queue formats a structured question reply; other adapters take prose.
+    let codex = host::adapter_for_reported(&spec(CODEX_QUEUE), &reported, program).unwrap();
+    assert_eq!(
+        codex.question_reply("item_1", &[("Question", "Answer")]),
+        codex_question_reply("item_1", [("Question", "Answer")])
+    );
+    let claude = host::adapter_for_reported(&spec(CLAUDE_INBOX), &reported, program).unwrap();
+    assert_eq!(
+        claude.question_reply("item_1", &[("Question", "Answer")]),
+        None
+    );
 }
 
 #[test]

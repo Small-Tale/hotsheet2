@@ -273,7 +273,7 @@ fn observe(state: &AppState, plugin: &Plugin, source: SubscriptionAllowanceSourc
     };
     match source {
         SubscriptionAllowanceSource::CodexAppServer => {
-            let profile = hotsheet_ai_drive::codex_home::default_codex_home();
+            let profile = hotsheet_sync::env_path::default_codex_home();
             drop(observe_codex(
                 state,
                 plugin.id(),

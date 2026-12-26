@@ -32,9 +32,9 @@ use super::{PushError, PushMessage, PushReceipt, ReportedSession, SessionPush};
 /// The manifest mechanism name.
 pub const MECHANISM: &str = "claude-inbox";
 /// The reported address field naming the inbox socket (`CLAUDE_CODE_MESSAGING_SOCKET`).
-pub const SOCKET_FIELD: &str = "messaging_socket";
+pub const SOCKET_FIELD: &str = hotsheet_aitools::session_push::SOCKET_FIELD;
 /// The reported field carrying the Claude Code version, for the version check.
-pub const VERSION_FIELD: &str = "tool_version";
+pub const VERSION_FIELD: &str = hotsheet_aitools::session_push::TOOL_VERSION_FIELD;
 /// First Claude Code release with the inbox socket on macOS and Linux.
 pub const MIN_INBOX_VERSION: (u32, u32, u32) = (2, 1, 224);
 /// The release whose line shape this adapter was verified against live.

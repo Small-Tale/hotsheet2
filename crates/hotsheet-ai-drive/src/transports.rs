@@ -22,10 +22,12 @@ use crate::codex::{
 };
 use crate::codex_home::IsolatedCodexHome;
 
-/// Register this crate's transports so the host can drive them. Idempotent.
+/// Register this crate's transports and session-push mechanisms (HS2-1EWG1G) so the host
+/// can drive and message them. Idempotent.
 pub fn install() {
     hotsheet_aitools::tool_transport::register(&ClaudeChannelTransport);
     hotsheet_aitools::tool_transport::register(&AppServerTransport);
+    crate::session_push::register_mechanisms();
 }
 
 /// Persistent channel: a turn injected into a running `claude` stream-json session.

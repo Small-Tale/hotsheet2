@@ -48,6 +48,7 @@ pub mod procio;
 pub mod provider_usage;
 pub mod registry;
 pub mod safe_trigger;
+pub mod session_push;
 pub mod spawn;
 pub mod structured_failure;
 pub mod system;

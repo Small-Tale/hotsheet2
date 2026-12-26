@@ -28,7 +28,7 @@ use super::{PushError, PushMessage, PushReceipt, SessionPush};
 pub const MECHANISM: &str = "codex-queue";
 
 /// The reported address field naming the session's `CODEX_HOME` (absent = the default home).
-pub const CODEX_HOME_FIELD: &str = "codex_home";
+pub const CODEX_HOME_FIELD: &str = hotsheet_aitools::session_push::TOOL_HOME_FIELD;
 
 /// The longest prompt accepted, in bytes; far below the platform's argument limit.
 pub const MAX_MESSAGE_BYTES: usize = 32 * 1024;
@@ -135,10 +135,14 @@ impl SessionPush for CodexQueuePush {
         Some(self.thread_id.clone())
     }
 
-    fn codex_queue_home(&self) -> Option<PathBuf> {
+    fn queue_home(&self) -> Option<PathBuf> {
         self.codex_home
             .clone()
             .or_else(|| std::env::home_dir().map(|home| home.join(".codex")))
+    }
+
+    fn question_reply(&self, item_id: &str, answers: &[(&str, &str)]) -> Option<String> {
+        codex_question_reply(item_id, answers.iter().copied())
     }
 
     fn message(&self, message: &PushMessage) -> Result<PushReceipt, PushError> {
