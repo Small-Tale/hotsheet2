@@ -1770,10 +1770,17 @@ fn run_folder_milestone_settings_monitor_with(
         move |delivery| {
             delivery_probe.delivered.fetch_add(1, Ordering::Relaxed);
             if incoming.touches(&delivery) {
+                #[cfg(test)]
+                delivery_probe.folder_wakes.enqueue("delivery");
                 let _ = wake.send(()); // the receiver may be gone; nothing to tell
             }
         },
         move |watch_status| {
+            #[cfg(test)]
+            status_probe.folder_wakes.enqueue(match watch_status {
+                WatchStatus::Live => "live",
+                WatchStatus::Refused => "refused",
+            });
             if watch_status == WatchStatus::Live {
                 status_probe.streams.fetch_add(1, Ordering::SeqCst);
             }
@@ -1784,7 +1791,8 @@ fn run_folder_milestone_settings_monitor_with(
     // While the platform watcher is starting or recovering, recheck local settings at the
     // same bounded cadence used by other filesystem observers. A live idle stream does no reads.
     while stop.try_recv() == Err(TryRecvError::Empty) {
-        match events.recv_timeout(Duration::from_secs(1)) {
+        let received = events.recv_timeout(Duration::from_secs(1));
+        match received {
             Ok(()) => {}
             Err(RecvTimeoutError::Timeout) if !watcher.is_live() => {}
             Err(RecvTimeoutError::Timeout) => continue,
@@ -1792,6 +1800,10 @@ fn run_folder_milestone_settings_monitor_with(
         }
         let next = identity();
         if next != watched {
+            #[cfg(test)]
+            probe
+                .folder_wakes
+                .record(format!("identity {watched:?} -> {next:?}"));
             let removed = watched.map(|_| directory.as_path());
             let added = next.map(|_| (directory.as_path(), NonRecursive));
             watcher.change(removed.as_slice(), added.as_slice());
@@ -1802,6 +1814,10 @@ fn run_folder_milestone_settings_monitor_with(
             probe.reads.fetch_add(1, Ordering::SeqCst);
         } else {
             probe.bridge_reads.fetch_add(1, Ordering::SeqCst);
+        }
+        #[cfg(test)]
+        if received.is_ok() {
+            probe.folder_wakes.finish();
         }
     }
 }
@@ -2097,11 +2113,48 @@ pub(crate) struct RepositoryMonitorProbe {
     /// or folder settings).
     bridge_reads: AtomicU64,
     reads: AtomicU64,
+    /// HS2-0BAN5Y: bounded, test-only trace of the folder monitor's actual wake/registration order.
+    #[cfg(test)]
+    folder_wakes: FolderWakeDiagnostics,
     /// The directories the live stream leaves out.
     excluded: Mutex<Vec<std::path::PathBuf>>,
     /// HS2-BN9MMJ: an in-process stream that replaces the platform's, so a test does not
     /// depend on `fseventsd` timing. It applies no exclusions.
     stream: Option<hotsheet_jobs::watch::InProcessStream>,
+}
+
+#[cfg(test)]
+#[derive(Debug, Default)]
+struct FolderWakeDiagnostics {
+    queued: AtomicU64,
+    completed: AtomicU64,
+    history: Mutex<std::collections::VecDeque<String>>,
+}
+
+#[cfg(test)]
+impl FolderWakeDiagnostics {
+    fn enqueue(&self, cause: &str) {
+        // Record the status wake before exposing the Live registration count to the test.
+        let count = self.queued.fetch_add(1, Ordering::SeqCst) + 1;
+        self.record(format!("queued #{count} {cause}"));
+    }
+
+    fn finish(&self) {
+        let count = self.completed.fetch_add(1, Ordering::SeqCst) + 1;
+        self.record(format!("completed wake #{count}"));
+    }
+
+    fn record(&self, entry: String) {
+        let mut history = self.history.lock_or_recover();
+        if history.len() == 64 {
+            history.pop_front();
+        }
+        history.push_back(entry);
+    }
+
+    fn drained(&self) -> bool {
+        self.queued.load(Ordering::SeqCst) == self.completed.load(Ordering::SeqCst)
+    }
 }
 
 impl RepositoryMonitorProbe {
@@ -3469,9 +3522,24 @@ mod watcher_tests {
             folder_settings_transitions(
                 recursive_root,
                 Some(hotsheet_jobs::watch::InProcessStream::default()),
+                false,
             )
             .await;
         }
+    }
+
+    /// HS2-0BAN5Y: an earlier queued relevant delivery can observe the real interval
+    /// between the two non-atomic directory replacement operations. Both identity
+    /// transitions are legitimate registrations; the eventual paths and idle filter
+    /// must still be correct.
+    #[tokio::test]
+    async fn hs2_0ban5y_folder_settings_late_delivery_observes_missing_directory() {
+        folder_settings_transitions(
+            false,
+            Some(hotsheet_jobs::watch::InProcessStream::default()),
+            true,
+        )
+        .await;
     }
 
     /// The actual Windows folder monitor must observe settings through one root handle
@@ -3479,7 +3547,7 @@ mod watcher_tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn hs2_x7gsrs_native_folder_settings_watch_permits_relocation() {
-        folder_settings_transitions(true, None).await;
+        folder_settings_transitions(true, None, false).await;
     }
 
     struct FolderSettingsObservations {
@@ -3491,6 +3559,12 @@ mod watcher_tests {
     impl FolderSettingsObservations {
         fn reads(&self) -> u64 {
             self.probe.reads() + self.probe.bridge_reads()
+        }
+
+        fn drain_folder_wakes(&self) {
+            wait_for_monitor("the queued folder settings observations to finish", || {
+                self.probe.folder_wakes.drained()
+            });
         }
 
         async fn expect_threshold(&mut self, expected: u32, before: u64) {
@@ -3544,6 +3618,7 @@ mod watcher_tests {
     async fn folder_settings_transitions(
         recursive_root: bool,
         stream: Option<hotsheet_jobs::watch::InProcessStream>,
+        late_equivalent_delivery: bool,
     ) {
         use hotsheet_jobs::watch::{Event as WatchEvent, EventKind as WatchEventKind, event};
         use std::{fs, path::Path};
@@ -3700,23 +3775,43 @@ mod watcher_tests {
         replace_threshold(13);
         observations.expect_threshold(13, before).await;
         let before = observations.reads();
+        if late_equivalent_delivery {
+            // Make the prior equivalent write's normal delivery arrive during the
+            // rename-away interval, without adding an artificial path or wake.
+            observations.drain_folder_wakes();
+            stream.as_ref().unwrap().hold();
+        }
         replace_threshold(13);
-        wait_for_monitor("the equivalent settings replacement observation", || {
-            observations.reads() > before
-        });
-        assert!(
-            observations.receiver.try_recv().is_err(),
-            "equivalent settings must stay quiet"
-        );
+        if !late_equivalent_delivery {
+            wait_for_monitor("the equivalent settings replacement observation", || {
+                observations.reads() > before
+            });
+            if stream.is_some() {
+                // HS2-0BAN5Y: a read may have consumed an earlier Live wake. All
+                // relevant in-process reports have been delivered synchronously;
+                // wait for their own observations before replacing the directory.
+                observations.drain_folder_wakes();
+            }
+            assert!(
+                observations.receiver.try_recv().is_err(),
+                "equivalent settings must stay quiet"
+            );
+        }
 
         // Directory replacement, removal, and recreation. Nonrecursive watches
         // follow its new identity; the recursive plan keeps the original root handle.
         if stream.is_none() {
             observations.idle().await;
         }
-        let before = observations.reads();
+        let mut before = observations.reads();
         let away = root.join("old-settings");
         fs::rename(&settings_dir, &away).unwrap();
+        if late_equivalent_delivery {
+            stream.as_ref().unwrap().release();
+            observations.expect_threshold(48, before).await;
+            rearm(false);
+            before = observations.reads();
+        }
         fs::create_dir(&settings_dir).unwrap();
         write(&settings_file, 14);
         report(rename_event, &[&settings_dir, &away]);
@@ -3809,8 +3904,32 @@ mod watcher_tests {
             before,
             "live idle must not read unrelated settings"
         );
-        if stream.is_some() {
-            assert_eq!(probe.streams(), registrations);
+        if let Some(stream) = &stream {
+            let expected = if recursive_root {
+                1
+            } else if late_equivalent_delivery {
+                6
+            } else {
+                5
+            };
+            assert_eq!(registrations, expected);
+            assert_eq!(
+                probe.streams(),
+                registrations,
+                "folder watcher trace: {:?}",
+                probe.folder_wakes.history.lock().unwrap()
+            );
+            assert_eq!(
+                stream.starts() as u64,
+                registrations,
+                "actual stream starts"
+            );
+            if late_equivalent_delivery {
+                eprintln!(
+                    "HS2-0BAN5Y six legitimate registrations: {:?}",
+                    probe.folder_wakes.history.lock().unwrap()
+                );
+            }
         }
 
         if stream.is_none() {
