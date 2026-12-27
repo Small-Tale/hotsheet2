@@ -1,7 +1,8 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { type AddressInfo, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -162,31 +163,26 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
   let localId = '';
   let feedbackDriveHome = '';
   // A stand-in `codex` on the hosting server's PATH: `codex queue` records its arguments under
-  // the session's CODEX_HOME and confirms like codex-cli does (HS2-FKM97G).
+  // the session's CODEX_HOME and confirms like codex-cli does (HS2-FKM97G). HS2-86W6R9: it is
+  // the cross-platform hs-fake-agent in its Codex mode, copied as `codex[.exe]` and prepended with
+  // the platform's PATH delimiter under the inherited PATH key, so it also runs on Windows.
   let fakeCodexBin = '';
 
   beforeAll(async () => {
     previousProbes = process.env.HOTSHEET_AI_TOOL_PROBES;
     process.env.HOTSHEET_AI_TOOL_PROBES = 'off';
+    const suffix = process.platform === 'win32' ? '.exe' : '',
+      repo = fileURLToPath(new URL('../../../', import.meta.url)),
+      fixture = resolve(repo, process.env.CARGO_TARGET_DIR ?? 'target', `debug/hs-fake-agent${suffix}`);
     fakeCodexBin = await mkdtemp(join(tmpdir(), 'hs2-remote-parity-codex-'));
-    await writeFile(
-      join(fakeCodexBin, 'codex'),
-      [
-        '#!/bin/sh',
-        'case "$1" in',
-        '  queue) printf \'%s\\n\' "$@" > "$CODEX_HOME/queued.txt"; echo "Queued message m-1 for thread $2." ;;',
-        '  --version) echo "codex-cli 0.171.0" ;;',
-        '  *) exec cat ;;',
-        'esac',
-        '',
-      ].join('\n'),
-    );
-    await chmod(join(fakeCodexBin, 'codex'), 0o755);
+    await copyFile(fixture, join(fakeCodexBin, `codex${suffix}`));
     host = await realTicketServer({
       canonicalRoot: true,
       terminalBroker: true,
-      env: { PATH: `${fakeCodexBin}:${process.env.PATH ?? ''}` },
       seed: async ({ env, root, store }) => {
+        const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'PATH';
+        env[pathKey] = `${fakeCodexBin}${delimiter}${env[pathKey] ?? ''}`;
+        env.HS_FAKE_AGENT_CODEX = '1';
         feedbackDriveHome = env.HOTSHEET_HOME!;
         await seedFeedbackDrives(feedbackDriveHome);
         await writeFile(

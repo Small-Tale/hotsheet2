@@ -17,7 +17,8 @@ import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabiliti
 // build if every binary is newer than every Rust build input.
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-export const TEST_BINARIES = ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate'];
+// HS2-86W6R9: hs-fake-agent is the cross-platform stand-in `codex` of the remote parity suite.
+export const TEST_BINARIES = ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate', 'hs-fake-agent'];
 
 /** Everything whose change can change the binaries: sources, manifests, and embedded assets. */
 export const BUILD_INPUTS = [
@@ -111,6 +112,8 @@ export default function buildTestBinaries() {
       'hotsheet-cli',
       '-p',
       'hotsheet-server',
+      '-p',
+      'hotsheet-terminals',
       '--bins',
       '--features',
       'hotsheet-aitools/test-permission-vault',

@@ -511,7 +511,9 @@ blocked hook. The Codex case connects the terminal as a Codex session with a tem
 `CODEX_HOME`, lets a hand-run permission ask name another session, appends a synthetic
 `request_user_input_async` record in the codex-cli 0.171.0 rollout shape, and checks the
 tab's snapshot, `terminal_question` event, a same-session permission ask leaving the question
-open, and the answer queued through a stand-in `codex queue`. HS2-35G9QN replies to
+open, and the answer queued through a stand-in `codex queue` (HS2-86W6R9: `hs-fake-agent`
+in its `HS_FAKE_AGENT_CODEX=1` mode, copied as `codex[.exe]` so it also runs on Windows;
+`crates/hotsheet-terminals/tests/fake_agent.rs # hs2_86w6r9_*` pins that mode). HS2-35G9QN replies to
 FEEDBACK NEEDED through each tab's checkout API and proves delivery to the claiming
 broker session while the primary stays quiet. HS2-2RVHHX uses two synthetic client
 drives on the real host to verify queued replies wait for an idle claimant, a chooser

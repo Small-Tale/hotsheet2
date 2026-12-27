@@ -324,3 +324,73 @@ fn hs2_cs791h_a_held_fixture_ends_after_its_bound() {
     assert_eq!(held.ended(30), Some(125), "it held past its bound");
     assert!(!dir.path().join("go").exists());
 }
+
+/// HS2-86W6R9: with `HS_FAKE_AGENT_CODEX=1` the fixture stands in for codex-cli, so a test that
+/// copies it as `codex[.exe]` onto a server's `PATH` runs on every platform: `queue` records
+/// its arguments under `CODEX_HOME` and confirms, `--version` names a codex-cli release, and
+/// any other launch echoes its input until end of input.
+#[test]
+fn hs2_86w6r9_codex_mode_queues_reports_its_version_and_echoes_otherwise() {
+    let home = tempfile::tempdir().unwrap();
+    let codex = |args: &[&str]| {
+        std::process::Command::new(fake_agent())
+            .args(args)
+            .env("HS_FAKE_AGENT_CODEX", "1")
+            .env("CODEX_HOME", home.path())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn the codex stand-in")
+    };
+
+    let version = codex(&["--version"]).wait_with_output().unwrap();
+    assert!(version.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&version.stdout),
+        "codex-cli 0.171.0\n"
+    );
+
+    let message = "--message=line one\nline two";
+    let queued = codex(&["queue", "--thread=t-1", message])
+        .wait_with_output()
+        .unwrap();
+    assert!(queued.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&queued.stdout),
+        "Queued message m-1 for thread t-1.\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.path().join("queued.txt")).unwrap(),
+        format!("queue\n--thread=t-1\n{message}\n")
+    );
+
+    let mut tui = codex(&["--some-tui-flag"]);
+    tui.stdin.take().unwrap().write_all(b"typed\n").unwrap();
+    let echoed = tui.wait_with_output().unwrap();
+    assert!(echoed.status.success());
+    assert_eq!(String::from_utf8_lossy(&echoed.stdout), "typed\n");
+
+    // Without CODEX_HOME a queue fails, as codex-cli fails without a home it can use.
+    let homeless = std::process::Command::new(fake_agent())
+        .args(["queue", "--thread=t-1", "--message=m"])
+        .env("HS_FAKE_AGENT_CODEX", "1")
+        .env_remove("CODEX_HOME")
+        .output()
+        .unwrap();
+    assert_eq!(homeless.status.code(), Some(1));
+    assert!(homeless.stdout.is_empty());
+}
+
+/// HS2-86W6R9: without the variable the fixture keeps its script mode, so the HS2-M6VHW4 spec
+/// that copies it as `codex` still sees a queue that never confirms.
+#[test]
+fn hs2_86w6r9_script_mode_is_unchanged_without_the_codex_variable() {
+    let output = std::process::Command::new(fake_agent())
+        .args(["queue", "--thread=t-1", "--message=m"])
+        .env_remove("HS_FAKE_AGENT_CODEX")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("Queued message"));
+}

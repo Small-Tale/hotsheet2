@@ -57,6 +57,10 @@
 //! print mode instead of a script (see [`agy_print`]), so a spawn drive's real command line
 //! meets that CLI's parser.
 //!
+//! HS2-86W6R9: when `HS_FAKE_AGENT_CODEX` is `1`, the program is a stand-in `codex` CLI
+//! instead of a script (see [`codex_cli`]), so a test that copies it as `codex[.exe]` onto
+//! a server's `PATH` runs unchanged on Windows.
+//!
 //! HS2-8Q4K4S: when `HS_FAKE_AGENT_SCRIPT` is set, its whitespace-separated flags are the
 //! whole script and the command line is ignored. A host that launches a tool with a fixed
 //! argument list (the Claude stream-json channel) can then script this program as that
@@ -97,6 +101,9 @@ const WAIT_FILE_LIMIT: Duration = Duration::from_secs(10 * 60);
 
 /// HS2-8Q4K4S: a script that replaces the command line (see the module docs).
 const SCRIPT_VARIABLE: &str = "HS_FAKE_AGENT_SCRIPT";
+
+/// HS2-86W6R9: `1` makes the program a stand-in `codex` CLI (see [`codex_cli`]).
+const CODEX_VARIABLE: &str = "HS_FAKE_AGENT_CODEX";
 
 /// HS2-CS791H: a test may shorten [`WAIT_FILE_LIMIT`] (milliseconds) to prove the bound.
 const WAIT_FILE_LIMIT_VARIABLE: &str = "HS_FAKE_AGENT_WAIT_LIMIT_MS";
@@ -264,8 +271,50 @@ fn agy_print(args: &[String]) -> i32 {
     0
 }
 
+/// HS2-86W6R9: the part of codex-cli's command line Hot Sheet runs, for a stand-in `codex`.
+/// `codex queue --thread=<id> --message=<text>` writes each argument as one line to
+/// `$CODEX_HOME/queued.txt` and confirms the way codex-cli does; `--version` reports a
+/// codex-cli release; any other launch (the Codex TUI in a terminal) echoes its input until
+/// end of input, as `cat` does.
+fn codex_cli(args: &[String]) -> i32 {
+    match args.first().map(String::as_str) {
+        Some("--version") => {
+            println!("codex-cli 0.171.0");
+            0
+        }
+        Some("queue") => {
+            let Some(home) = std::env::var_os("CODEX_HOME") else {
+                eprintln!("Error: CODEX_HOME is not set");
+                return 1;
+            };
+            let mut recorded = String::new();
+            for arg in args {
+                recorded.push_str(arg);
+                recorded.push('\n');
+            }
+            if let Err(e) = std::fs::write(PathBuf::from(home).join("queued.txt"), recorded) {
+                eprintln!("Error: could not record the queued message: {e}");
+                return 1;
+            }
+            let thread = args
+                .iter()
+                .find_map(|arg| arg.strip_prefix("--thread="))
+                .unwrap_or_default();
+            println!("Queued message m-1 for thread {thread}.");
+            0
+        }
+        _ => match std::io::copy(&mut std::io::stdin(), &mut std::io::stdout()) {
+            Ok(_) => 0,
+            Err(_) => 1,
+        },
+    }
+}
+
 fn main() {
     let command_line: Vec<String> = std::env::args().skip(1).collect();
+    if std::env::var(CODEX_VARIABLE).as_deref() == Ok("1") {
+        std::process::exit(codex_cli(&command_line));
+    }
     if command_line.first().map(String::as_str) == Some("--agy") {
         std::process::exit(agy_print(&command_line[1..]));
     }

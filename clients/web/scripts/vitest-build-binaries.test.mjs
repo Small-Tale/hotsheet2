@@ -240,7 +240,7 @@ fn main() {
     const { calls, target } = vitestCargoCalls('scripts/real-ticket-server-owner.e2e.test.mjs');
     expect(calls).toEqual([
       expect.stringMatching(
-        /^build --manifest-path .*Cargo\.toml -p hotsheet-cli -p hotsheet-server --bins --features hotsheet-aitools\/test-permission-vault$/,
+        /^build --manifest-path .*Cargo\.toml -p hotsheet-cli -p hotsheet-server -p hotsheet-terminals --bins --features hotsheet-aitools\/test-permission-vault$/,
       ),
       target,
     ]);
