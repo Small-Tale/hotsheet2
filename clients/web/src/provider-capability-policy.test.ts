@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { extname, join, relative, resolve } from 'node:path';
+import { extname, join, relative, resolve, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -39,7 +39,7 @@ function providerIdComparisons(text: string): number[] {
 describe('HS2-Y8GQEW provider capabilities, not provider ids', () => {
   it('finds no git or jira provider-id comparison outside the legacy normalization', () => {
     const violations = sources(SRC).flatMap((file) => {
-      const name = relative(SRC, file);
+      const name = relative(SRC, file).split(sep).join('/');
       if (Object.hasOwn(ALLOWED, name)) return [];
       return providerIdComparisons(readFileSync(file, 'utf8')).map((line) => `${name}:${line}`);
     });

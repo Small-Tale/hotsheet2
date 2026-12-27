@@ -100,7 +100,7 @@ function nodeOnlyImportChains(root: string, entries: readonly string[]): string[
 
 describe('browser modules never reach Node-only imports (HS2-Y9QYFC)', () => {
   it('hs2_y9qyfc_browser_graph_reaches_no_node_only_import', () => {
-    const root = resolve(new URL('..', import.meta.url).pathname);
+    const root = resolve(import.meta.dirname, '..');
     // No allowlist: a browser module that needs Node work calls the bridge instead.
     expect(nodeOnlyImportChains(root, BROWSER_ENTRIES)).toEqual([]);
   });

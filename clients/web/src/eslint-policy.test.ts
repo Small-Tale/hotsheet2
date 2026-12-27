@@ -301,7 +301,7 @@ describe('web ESLint policy', () => {
     // A surface that checks the context-menu key or Shift+F10 itself skips the shared Chromium echo guard and
     // text-field rule (HS2-PR3HXJ), so it may open twice or take an editor's or terminal's own key. Wire
     // `wireKeyboardContextMenu`, or call `isContextMenuKey`, from `src/keyboard-context-menu.ts` instead.
-    const src = new URL('.', import.meta.url).pathname;
+    const src = import.meta.dirname;
     // The helper owns the one key definition. Add an entry only with the ticket that needs it.
     const allowed = new Set(['keyboard-context-menu.ts']);
     const offenders: string[] = [];
@@ -326,6 +326,29 @@ describe('web ESLint policy', () => {
     const helper = readFileSync(join(src, 'keyboard-context-menu.ts'), 'utf8');
     expect(helper).toMatch(/event\.key === 'ContextMenu'/);
     expect(helper).toMatch(/event\.key === 'F10'/);
+  });
+
+  it('HS2-AW6B2D converts module URLs to paths only through fileURLToPath or import.meta.dirname', () => {
+    // On Windows a file URL's `.pathname` is `/D:/a/...`, which `resolve()` turns into `D:\D:\a\...`, and
+    // `import()` refuses a bare `C:\...` path. Use `import.meta.dirname`, `fileURLToPath(url)` or
+    // `pathToFileURL(path).href` instead.
+    const webRoot = join(import.meta.dirname, '..');
+    const offenders: string[] = [];
+    const visit = (directory: string) => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) visit(path);
+        else if (/\.(?:[cm]?[jt]s|tsx)$/.test(entry.name))
+          readFileSync(path, 'utf8')
+            .split('\n')
+            .forEach((line, index) => {
+              if (/import\.meta\.url\)\.pathname/.test(line))
+                offenders.push(`${relative(webRoot, path).split(sep).join('/')}:${index + 1}`);
+            });
+      }
+    };
+    for (const directory of ['src', 'tests', 'scripts']) visit(join(webRoot, directory));
+    expect(offenders).toEqual([]);
   });
 
   describe('HS2-RY22P6 shares configuration setup across actual Node lint proofs', { timeout: 30_000 }, () => {
@@ -1114,7 +1137,7 @@ describe('web ESLint policy', () => {
       return violations;
     }
 
-    const srcRoot = new URL('.', import.meta.url).pathname;
+    const srcRoot = import.meta.dirname;
 
     it('flags a third renderer and passes a composing parent', () => {
       const third = [
@@ -1197,7 +1220,7 @@ describe('web ESLint policy', () => {
      * instead (HS2-X1083M, below): a `DemoModule` (HS2-HMVBZW) exports its Demo and Settings.
      */
     const allowlist: Readonly<Record<string, number>> = {};
-    const srcRoot = new URL('.', import.meta.url).pathname;
+    const srcRoot = import.meta.dirname;
     function componentCounts(): Record<string, number> {
       const counts: Record<string, number> = {};
       const visit = (directory: string) => {

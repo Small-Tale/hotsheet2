@@ -323,7 +323,7 @@ function stylesheetChain(start: string): string[] | undefined {
 
 describe('Playwright specs load in Node (HS2-YCYXQ3)', () => {
   it('hs2_ycyxq3_no_playwright_file_reaches_a_stylesheet', () => {
-    const tests = resolve(new URL('../tests/', import.meta.url).pathname);
+    const tests = resolve(import.meta.dirname, '../tests');
     const root = resolve(tests, '..');
     const chains = readdirSync(tests)
       .filter((name) => /\.(?:ts|mjs)$/u.test(name))
@@ -335,7 +335,7 @@ describe('Playwright specs load in Node (HS2-YCYXQ3)', () => {
   });
 
   it('detects a stylesheet behind a pure module', () => {
-    const chain = stylesheetChain(resolve(new URL('./components/workspace-controls.tsx', import.meta.url).pathname));
+    const chain = stylesheetChain(resolve(import.meta.dirname, 'components/workspace-controls.tsx'));
     expect(chain?.[0]).toMatch(/workspace-controls\.css$/u);
   });
 });

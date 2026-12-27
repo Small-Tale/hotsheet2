@@ -23,6 +23,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
 
 const [bundle, directory, role] = process.argv.slice(2);
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
@@ -90,7 +91,7 @@ if (role === 'legacy') {
   bridge.on('error', () => process.exit(1));
   setInterval(() => undefined, 1 << 30);
 } else {
-  const { createDesktopDraftOwnership, desktopRecordName, desktopStorageBridge, desktopTemporaryName, DESKTOP_DRAFT_FILES_DIRECTORY } = await import(bundle);
+  const { createDesktopDraftOwnership, desktopRecordName, desktopStorageBridge, desktopTemporaryName, DESKTOP_DRAFT_FILES_DIRECTORY } = await import(pathToFileURL(bundle).href);
   const ownership = createDesktopDraftOwnership(directory, {
       onBusy: () => send({ event: 'busy' }),
       sweepDelayMs: process.env.SYNTHETIC_SWEEP_DELAY_MS ? Number(process.env.SYNTHETIC_SWEEP_DELAY_MS) : undefined,
