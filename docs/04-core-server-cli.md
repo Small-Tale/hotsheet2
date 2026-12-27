@@ -918,8 +918,12 @@ The watched pipe is never handed to the server's children (HS2-ME31D0). On Windo
 reader keeps a synchronous read pending on it, and a child that inherited it (every `git`
 the server runs) blocked in its runtime start-up until the owner exited. The reader therefore
 owns the original handle, made non-inheritable, and the process's standard input becomes
-`NUL` before any child is spawned. `crates/hotsheet-server/tests/stdin_eof_git_children.rs`
-asks for repository status while the owner holds stdin.
+`NUL` before any child is spawned: the server takes it right after parsing its arguments,
+before the terminal broker, sync, automation or any configured command can start
+(HS2-JS6WAG). `crates/hotsheet-server/tests/stdin_eof_git_children.rs` asks for repository
+status while the owner holds stdin, and the Windows-only `lifeline_tests` in
+`crates/hotsheet-server/src/main.rs` check that no child holds the pipe's read end and
+that a child started while a read is pending finishes.
 
 Detached bootstrap servers launched by tests cannot use stdin ownership because the
 short-lived CLI launcher closes stdin first. Those fixtures set

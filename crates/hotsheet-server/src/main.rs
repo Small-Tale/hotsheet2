@@ -185,6 +185,9 @@ async fn main() -> Result<()> {
         return supervised;
     }
     let cli = Cli::parse();
+    // HS2-JS6WAG: take the stdin lifeline before anything can start a child, so no child
+    // (the terminal broker, sync, automation, configured commands, `git`) ever inherits it.
+    let lifeline = cli.exit_on_stdin_eof.then(take_stdin_lifeline);
     // HS2-PT5ZYX: list and deliver the first-party notifiers, in process when no approved
     // `notifiers` package takes the delivery (the docs/32 §32.6.1 native fallback).
     hotsheet_notifiers::install();
@@ -701,8 +704,8 @@ async fn main() -> Result<()> {
     // Install stop-signal handling before any instance file exists, so a stop that lands
     // during startup still runs the cleanup below instead of the default kill (HS2-W1KJR4).
     let force = spawn_signal_listener(state.clone());
-    if cli.exit_on_stdin_eof {
-        stop_on_stdin_eof(state.clone());
+    if let Some(lifeline) = lifeline {
+        stop_on_stdin_eof(state.clone(), lifeline);
     }
     if let Some(owner_pid) = test_owner {
         stop_when_test_owner_exits(state.clone(), owner_pid);
@@ -951,8 +954,7 @@ fn spawn_signal_listener(state: AppState) -> tokio::sync::mpsc::Receiver<()> {
 
 /// Begin the bounded shutdown once stdin closes: the owning process exited (HS2-VQ8ZWT).
 /// Input is discarded; only EOF (or a read error) matters. A blocking thread, not a timer.
-fn stop_on_stdin_eof(state: AppState) {
-    let mut stdin = watched_stdin();
+fn stop_on_stdin_eof(state: AppState, mut stdin: Lifeline) {
     std::thread::spawn(move || {
         let mut buf = [0_u8; 1024];
         loop {
@@ -969,9 +971,12 @@ fn stop_on_stdin_eof(state: AppState) {
     });
 }
 
+/// The owner's stdin pipe, read only by the EOF watcher.
+type Lifeline = Box<dyn std::io::Read + Send>;
+
 /// The stdin the EOF watcher reads. On Unix that is the process stdin itself.
 #[cfg(not(windows))]
-fn watched_stdin() -> Box<dyn std::io::Read + Send> {
+fn take_stdin_lifeline() -> Lifeline {
     Box::new(std::io::stdin())
 }
 
@@ -983,9 +988,10 @@ fn watched_stdin() -> Box<dyn std::io::Read + Send> {
 /// querying the handle until the owner exited: Code Review stayed at "Finding ticket commits…"
 /// and repository status never answered. The watcher now owns the original handle, made
 /// non-inheritable, and the process stdin becomes `NUL`, which children inherit instead. If the
-/// swap fails, the watcher reads stdin as before.
+/// swap fails, the watcher reads stdin as before. HS2-JS6WAG: `main` takes it right after
+/// parsing the arguments, before the server can start any child.
 #[cfg(windows)]
-fn watched_stdin() -> Box<dyn std::io::Read + Send> {
+fn take_stdin_lifeline() -> Lifeline {
     use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, IntoRawHandle as _};
     use windows_sys::Win32::Foundation::{
         HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
@@ -1205,6 +1211,115 @@ fn prune_abandoned_checkouts(store_root: &std::path::Path) {
         Err(error) => {
             tracing::warn!(%error, "checkouts: could not prune abandoned temporary checkouts")
         }
+    }
+}
+
+/// HS2-JS6WAG: no Windows child of an owned-stdin server holds its lifeline. Each test
+/// replaces this process's standard input, so each runs in its own nextest process; the
+/// handle inheritance they pin exists only on Windows.
+#[cfg(all(test, windows))]
+mod lifeline_tests {
+    use std::io::{Read as _, Write as _};
+    use std::os::windows::io::IntoRawHandle as _;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE, SetStdHandle};
+
+    use super::take_stdin_lifeline;
+
+    /// An owner's pipe as a server receives it: the read end is this process's inheritable
+    /// standard input, owned from here on by the standard handle (the swap takes it). Returns
+    /// the owner's write end.
+    fn owned_stdin() -> std::io::PipeWriter {
+        let (read, write) = std::io::pipe().unwrap();
+        let read = read.into_raw_handle();
+        // SAFETY: both calls take the live read handle just released from its owner.
+        unsafe {
+            assert_ne!(
+                SetHandleInformation(read, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT),
+                0
+            );
+            assert_ne!(SetStdHandle(STD_INPUT_HANDLE, read), 0);
+        }
+        write
+    }
+
+    /// A child that runs well past the test, spawned with the default (inherited) stdio.
+    fn long_lived_child() -> std::process::Child {
+        std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn hs2_js6wag_no_child_holds_the_lifeline() {
+        let mut write = owned_stdin();
+        let lifeline = take_stdin_lifeline();
+        // SAFETY: querying a standard handle has no preconditions.
+        let stdin = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+        assert!(!stdin.is_null(), "the process keeps a standard input");
+
+        let mut child = long_lived_child();
+        // Closing the lifeline closes the last read handle unless the child inherited one.
+        drop(lifeline);
+        let error = write
+            .write_all(b"x")
+            .expect_err("a child still holds the lifeline's read end");
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn hs2_js6wag_children_start_while_a_lifeline_read_is_pending() {
+        let mut write = owned_stdin();
+        let mut lifeline = take_stdin_lifeline();
+        let (eof_tx, eof) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = [0_u8; 64];
+            let mut total = 0;
+            loop {
+                match lifeline.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(read) => total += read,
+                }
+            }
+            let _ = eof_tx.send(total);
+        });
+
+        // A read is pending on the owner's pipe. Before HS2-ME31D0 a child that inherited it
+        // (Git, MSYS `sh`) blocked in its runtime start-up for as long as the owner lived.
+        let mut child = hotsheet_ticketing::git::command()
+            .arg("--version")
+            .stdin(std::process::Stdio::inherit())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let (exited_tx, exited) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = exited_tx.send(child.wait().map(|status| status.success()).ok());
+        });
+        let exited = exited.recv_timeout(Duration::from_secs(30));
+        if exited.is_err() {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/PID", &pid.to_string()])
+                .status();
+        }
+        assert_eq!(
+            exited,
+            Ok(Some(true)),
+            "a child started while the lifeline read was pending did not finish"
+        );
+
+        // The watcher still sees the owner's bytes and then its exit.
+        write.write_all(b"ping").unwrap();
+        drop(write);
+        assert_eq!(eof.recv_timeout(Duration::from_secs(30)), Ok(4));
     }
 }
 
