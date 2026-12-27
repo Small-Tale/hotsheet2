@@ -372,6 +372,12 @@ the reminder days (pinned to the Rust list), dismissal, local timers that never 
 the bridge's 401 codes and 503 for a silent host, the placeholder's expired, revoked and
 error states, and that an expired credential is never retried; `tests/project-startup.spec.ts`
 covers the Renew, Pair Again and reminder flows in the real app.
+HS2-K0T4GR: `hs2_k0t4gr_a_stop_retires_only_an_exited_servers_own_registration` in
+`crates/hotsheet-server/src/lifecycle.rs` shows a stop removing the instance file and writer
+lock an exited server left behind (a terminated Windows server), while keeping a successor's
+registration and lock and a still-live server's files.
+`clients/web/scripts/local-host.e2e.test.mjs` checks on every platform, Windows included,
+that `serve --stop` leaves no registration for the stopped machine server.
 HS2-HFEZ96: the live `src/remote-auth-lifecycle-integration.test.ts` (`HOTSHEET_LIVE_SERVER=1`,
 local and in CI's `live-server-suites` job (HS2-2ZE24K), like its sibling) drives a remote-mode host (`HOTSHEET_BROWSER_AUTH_MODE=remote`) in
 Chromium with a synthetic paired session. It ages the approval in the host's machine catalog to

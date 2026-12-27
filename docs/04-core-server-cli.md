@@ -830,7 +830,9 @@ guard on **graceful shutdown**: SIGTERM/Ctrl-C), and if a live server already se
 the store it **prints how to attach and exits** instead of duplicating. E2E-verified.
 On native Windows (HS2-AMAQSV), liveness opens the process and polls its exit state, the
 registry mutex is a `LockFileEx` lock, and stop terminates the process, because a
-windowless server has no SIGTERM. The terminated server's instance file then reads as stale.
+windowless server has no SIGTERM. Stop waits (bounded) for the terminated process to exit,
+then removes the instance file and writer lock it could not remove itself, only while they
+still name that server, so a reused pid never reads as the stopped server (HS2-K0T4GR).
 The CLI and the server share this probe (`hotsheet_cli::process_liveness::pid_alive`,
 HS2-W7E2MJ). The CLI once had copies that called every Windows server dead, so
 `checkout remove` skipped the running server and its open-project refusal.

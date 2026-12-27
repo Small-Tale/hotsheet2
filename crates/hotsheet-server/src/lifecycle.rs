@@ -260,7 +260,13 @@ impl InstanceRegistry {
     /// goes through [`InstanceRegistry::request_stop`], which protects pinned servers.
     pub fn stop_instance(&self, store_path: &Path) -> bool {
         match self.find_instance(store_path) {
-            Some(info) => signal(info.pid, "TERM"),
+            Some(info) => {
+                let signalled = signal(info.pid, "TERM");
+                if signalled {
+                    self.retire_exited(store_path, &info);
+                }
+                signalled
+            }
             None => false,
         }
     }
@@ -274,12 +280,33 @@ impl InstanceRegistry {
             force,
             self.pinned_host_live(),
         );
-        if let StopDecision::Stop(info) = &decision
-            && !signal(info.pid, "TERM")
-        {
-            return StopDecision::NotRunning;
+        if let StopDecision::Stop(info) = &decision {
+            if !signal(info.pid, "TERM") {
+                return StopDecision::NotRunning;
+            }
+            self.retire_exited(store_path, info);
         }
         decision
+    }
+
+    /// Remove what a stopped server could not remove itself (HS2-K0T4GR). A Windows stop
+    /// terminates the process, so its [`InstanceGuard`] and [`WriterLock`] never drop: the
+    /// instance file and the writer lock stayed behind naming a dead pid, and Windows soon
+    /// reuses that pid for an unrelated process, which then read as this store's live
+    /// server. Only an exited server is retired, and only a registration that still names
+    /// it, under the same rules as those guards' drops, so a successor's is kept. A server
+    /// that is still shutting down (SIGTERM on Unix) removes its own on exit.
+    fn retire_exited(&self, store_path: &Path, stopped: &InstanceInfo) {
+        if pid_alive(stopped.pid) {
+            return;
+        }
+        remove_registration_if_current(&self.instance_path(store_path), stopped);
+        if let Ok(_mutex) = self.lock_mutex(store_path) {
+            let lock = self.lock_path(store_path);
+            if read_lock_holder(&lock) == LockHolder::Pid(stopped.pid) {
+                let _ = std::fs::remove_file(&lock); // best-effort cleanup
+            }
+        }
     }
 
     /// Whether a **live** server currently holds this store's index-writer lock. A stale
@@ -470,13 +497,18 @@ impl Drop for InstanceGuard {
     fn drop(&mut self) {
         // An upgrading replacement may publish this same store before the old process has
         // finished dropping its state. Never let the old guard erase the new registration.
-        let still_ours = std::fs::read_to_string(&self.path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<InstanceInfo>(&text).ok())
-            .is_some_and(|current| current == self.registration);
-        if still_ours {
-            let _ = std::fs::remove_file(&self.path); // best-effort cleanup
-        }
+        remove_registration_if_current(&self.path, &self.registration);
+    }
+}
+
+/// Remove the instance file at `path` only while it still holds exactly `registration`.
+fn remove_registration_if_current(path: &Path, registration: &InstanceInfo) {
+    let current = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<InstanceInfo>(&text).ok())
+        .is_some_and(|current| current == *registration);
+    if current {
+        let _ = std::fs::remove_file(path); // best-effort cleanup
     }
 }
 
@@ -493,7 +525,12 @@ pub fn pid_alive(pid: u32) -> bool {
 #[cfg(windows)]
 mod windows_process {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    };
+
+    /// How long a stop waits for a terminated server to finish exiting (HS2-K0T4GR).
+    const EXIT_WAIT_MS: u32 = 10_000;
 
     /// An owned process handle, closed on drop.
     struct Process(HANDLE);
@@ -517,13 +554,25 @@ mod windows_process {
         }
     }
 
-    /// Windows has no SIGTERM for a windowless server, so a stop terminates the process;
-    /// its instance file then reads as stale and the next start replaces it.
+    /// Windows has no SIGTERM for a windowless server, so a stop terminates the process.
+    /// `TerminateProcess` only starts the termination, so the stop then waits on the
+    /// process handle (bounded) until the process has exited; the caller then retires the
+    /// registration the server could not remove itself (HS2-K0T4GR).
     pub(super) fn terminate(pid: u32) -> bool {
-        super::pid_alive(pid)
-            && Process::open(pid, PROCESS_TERMINATE)
-                // SAFETY: the handle was opened with PROCESS_TERMINATE access.
-                .is_some_and(|process| unsafe { TerminateProcess(process.0, 1) } != 0)
+        if !super::pid_alive(pid) {
+            return false;
+        }
+        let Some(process) = Process::open(pid, PROCESS_TERMINATE | PROCESS_SYNCHRONIZE) else {
+            return false;
+        };
+        // SAFETY: the handle was opened with PROCESS_TERMINATE access.
+        if unsafe { TerminateProcess(process.0, 1) } == 0 {
+            return false;
+        }
+        // SAFETY: the handle was opened with PROCESS_SYNCHRONIZE access. A timeout leaves
+        // the process registered; liveness readers still see it until it exits.
+        let _ = unsafe { WaitForSingleObject(process.0, EXIT_WAIT_MS) };
+        true
     }
 }
 
@@ -680,6 +729,49 @@ mod tests {
         // Unknown fields never appear when absent, so older readers see the same shape.
         let bare = serde_json::to_value(info(1, Path::new("/s"))).unwrap();
         assert!(bare.get("launcher").is_none());
+    }
+
+    /// HS2-K0T4GR: a stop retires the registration and writer lock of a server that has
+    /// exited without removing them (a terminated Windows server), but never a live
+    /// server's, nor a successor's registration or lock.
+    #[test]
+    fn hs2_k0t4gr_a_stop_retires_only_an_exited_servers_own_registration() {
+        let (_home, registry) = isolated_registry();
+        let store = tempfile::tempdir().unwrap();
+        let instance = registry.instance_path(store.path());
+        let lock = registry.lock_path(store.path());
+        // u32::MAX is never a live pid: the server is gone, its files are left behind.
+        let exited = info(u32::MAX, store.path());
+        std::mem::forget(registry.register_instance(&exited, store.path()).unwrap());
+        publish_lock(&lock, u32::MAX).unwrap();
+        registry.retire_exited(store.path(), &exited);
+        assert!(
+            !instance.exists(),
+            "the exited server's registration is retired"
+        );
+        assert!(!lock.exists(), "the exited server's writer lock is retired");
+
+        // A successor already registered and locked the store: both are kept.
+        let successor = InstanceInfo {
+            url: "http://127.0.0.1:9999".into(),
+            ..info(u32::MAX, store.path())
+        };
+        std::mem::forget(
+            registry
+                .register_instance(&successor, store.path())
+                .unwrap(),
+        );
+        publish_lock(&lock, std::process::id()).unwrap();
+        registry.retire_exited(store.path(), &exited);
+        assert!(instance.exists(), "a successor's registration is kept");
+        assert_eq!(read_lock_holder(&lock), LockHolder::Pid(std::process::id()));
+
+        // A live server (still shutting down) removes its own files: nothing is retired.
+        let live = info(std::process::id(), store.path());
+        std::mem::forget(registry.register_instance(&live, store.path()).unwrap());
+        registry.retire_exited(store.path(), &live);
+        assert_eq!(registry.find_instance(store.path()), Some(live));
+        assert!(lock.exists());
     }
 
     #[test]
