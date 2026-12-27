@@ -14,6 +14,7 @@ use super::exchange::{
     Context, Exchange, NoAnswer, OneShot, Operation, WireClaim, WireError, WireListed, clean,
 };
 use super::manifest::{ManifestWait, PluginManifest, SettingType, valid_plugin_id};
+use super::route::{ClaimBackendRoute, Routed, route_for};
 use super::runner::{CommandRunner, LiveRunner};
 use super::supervised::Supervised;
 use crate::backend::ClaimBackend;
@@ -178,15 +179,51 @@ impl SecretStore for SharedSecrets {
 /// The backend a configuration of kind `external` selects, reading secrets from the OS
 /// credential store. The plugin must be approved as it stands; every operation checks
 /// that again.
+///
+/// HS2-EPAEFN: each operation runs through the packaged `claim-backends` bridge while that
+/// package is approved and answering ([`route_for`]: the process's lifetime route for
+/// `home`, else the package beside this executable on the backend's own supervisor), and in
+/// process otherwise.
 pub fn backend_for(
     home: &Path,
     configuration: &BackendConfiguration,
 ) -> Result<Arc<dyn ClaimBackend>, ClaimError> {
-    backend_with(
+    routed_backend_with(
         home,
         configuration,
         SharedSecrets(Arc::new(hotsheet_ticketing::OsKeychain::at(home))),
+        route_for(home),
     )
+}
+
+/// HS2-EPAEFN: [`backend_with`] whose operations run through `route` while it admits them
+/// ([`ClaimBackendRoute::admit`]), and in process otherwise; `None` is [`backend_with`].
+pub fn routed_backend_with(
+    home: &Path,
+    configuration: &BackendConfiguration,
+    secrets: SharedSecrets,
+    route: Option<ClaimBackendRoute>,
+) -> Result<Arc<dyn ClaimBackend>, ClaimError> {
+    build(home, configuration, secrets, |manifest, settings| {
+        let native = OneShot {
+            runner: Arc::new(LiveRunner),
+            program: manifest.program.clone(),
+            args: manifest.args.clone(),
+        };
+        match route {
+            None => Arc::new(native),
+            Some(route) => Arc::new(Routed {
+                native,
+                supervised: supervised(
+                    manifest,
+                    settings,
+                    Arc::clone(route.host()),
+                    route.plugin_id(),
+                ),
+                route,
+            }),
+        }
+    })
 }
 
 /// [`backend_for`] over an explicit credential store (tests inject a synthetic one).
@@ -216,20 +253,31 @@ pub fn supervised_backend_with(
     package: &str,
 ) -> Result<Arc<dyn ClaimBackend>, ClaimError> {
     build(home, configuration, secrets, |manifest, settings| {
-        let secret_values = manifest
-            .settings
-            .iter()
-            .filter(|spec| spec.kind == SettingType::Secret)
-            .filter_map(|spec| settings.get(&spec.key).and_then(Value::as_str))
-            .map(str::to_owned)
-            .collect();
-        Arc::new(Supervised {
-            host,
-            package: package.to_owned(),
-            legacy: Some((manifest.program.clone(), manifest.args.clone())),
-            secrets: secret_values,
-        })
+        Arc::new(supervised(manifest, settings, host, package))
     })
+}
+
+/// The bridge exchange that runs `manifest`'s approved v1 command, redacting its resolved
+/// secret settings from the plugin log.
+fn supervised(
+    manifest: &PluginManifest,
+    settings: &Value,
+    host: Arc<hotsheet_plugin_host::PluginHost>,
+    package: &str,
+) -> Supervised {
+    let secrets = manifest
+        .settings
+        .iter()
+        .filter(|spec| spec.kind == SettingType::Secret)
+        .filter_map(|spec| settings.get(&spec.key).and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect();
+    Supervised {
+        host,
+        package: package.to_owned(),
+        legacy: Some((manifest.program.clone(), manifest.args.clone())),
+        secrets,
+    }
 }
 
 fn build(

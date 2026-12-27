@@ -17,6 +17,7 @@ pub(crate) const STATUS_EVENT: &str = "code_plugins_changed";
 const TICKET_SOURCE: &str = "ticket_source";
 const AI_DRIVE: &str = "ai_drive";
 const NOTIFIER: &str = "notifier";
+const CLAIM_BACKEND: &str = "claim_backend";
 
 pub(crate) struct ServerPluginHost {
     host: Arc<PluginHost>,
@@ -26,6 +27,8 @@ pub(crate) struct ServerPluginHost {
     ai_drive: Mutex<Option<hotsheet_aitools::ai_drive_plugin::AiDriveRoute>>,
     /// The packaged `notifiers` route, once registered (HS2-4JVJEV).
     notifiers: Mutex<Option<hotsheet_notify::notifier_plugin::NotifierRoute>>,
+    /// The packaged `claim-backends` route, once registered (HS2-EPAEFN).
+    claim_backends: Mutex<Option<hotsheet_resource_claims::external::ClaimBackendRoute>>,
     notify: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -85,6 +88,7 @@ impl ServerPluginHost {
             packaged: Mutex::default(),
             ai_drive: Mutex::default(),
             notifiers: Mutex::default(),
+            claim_backends: Mutex::default(),
             notify,
         }
     }
@@ -159,6 +163,42 @@ impl ServerPluginHost {
     /// [`Self::register_notifier_bundle`] found one (HS2-4JVJEV).
     pub(crate) fn notifier_route(&self) -> Option<hotsheet_notify::notifier_plugin::NotifierRoute> {
         self.notifiers.lock_or_recover().clone()
+    }
+
+    /// HS2-EPAEFN: register the packaged `claim-backends` bridge in `root` on the server's
+    /// lifetime supervisor, list it with the packaged first-party plugins, and make it the
+    /// route of every external claim backend this process builds for `home`. Registering
+    /// grants nothing: an operation runs through the bridge only while it matches an
+    /// approval, and in process otherwise.
+    pub(crate) fn register_claim_backend_bundle(
+        &self,
+        root: &Path,
+        home: &Path,
+    ) -> Result<(), String> {
+        let route = hotsheet_resource_claims::external::ClaimBackendRoute::shared(
+            Arc::clone(&self.host),
+            root,
+        )?;
+        let dir = hotsheet_plugin_host::manifest::packaged_claim_backend_dir(root)?;
+        self.packaged.lock_or_recover().insert(
+            route.plugin_id().to_owned(),
+            Arc::new(Packaged {
+                dir,
+                capability: CLAIM_BACKEND,
+                admission: Mutex::new(()),
+            }),
+        );
+        hotsheet_resource_claims::external::install_lifetime_route(home, &route);
+        *self.claim_backends.lock_or_recover() = Some(route);
+        Ok(())
+    }
+
+    /// The packaged `claim-backends` route, once [`Self::register_claim_backend_bundle`]
+    /// found one (HS2-EPAEFN).
+    pub(crate) fn claim_backend_route(
+        &self,
+    ) -> Option<hotsheet_resource_claims::external::ClaimBackendRoute> {
+        self.claim_backends.lock_or_recover().clone()
     }
 
     pub(crate) fn packaged(&self, id: &str) -> Option<Arc<Packaged>> {

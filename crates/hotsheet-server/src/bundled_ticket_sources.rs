@@ -16,6 +16,10 @@ pub use hotsheet_plugin_host::manifest::installed_ai_drive_root;
 pub const DESKTOP_NOTIFIERS_ENV: &str = "HOTSHEET_DESKTOP_NOTIFIERS";
 pub use hotsheet_plugin_host::manifest::installed_notifier_root;
 
+/// HS2-EPAEFN: the desktop bridge names its packaged `claim-backends` tree here.
+pub const DESKTOP_CLAIM_BACKENDS_ENV: &str = "HOTSHEET_DESKTOP_CLAIM_BACKENDS";
+pub use hotsheet_plugin_host::manifest::installed_claim_backend_root;
+
 const IDS: [&str; 3] = ["github", "gitlab", "jira"];
 
 /// Validate the whole first-party package set before making it available to dispatch.

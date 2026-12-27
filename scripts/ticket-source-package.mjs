@@ -62,6 +62,27 @@ export function notifierPackage(root, binaries, resources, extension) {
   ];
 }
 
+/**
+ * HS2-EPAEFN: the first-party `claim_backend` bridge (`hs-claim-backend`) as one package
+ * directory, `claim-backends/`, under `resources`. Discovery grants nothing; external claim
+ * backends run through it only once it is approved.
+ */
+export function claimBackendPackage(root, binaries, resources, extension) {
+  const program = `hs-claim-backend${extension}`;
+  const destination = resolve(resources, 'claim-backends');
+  return [
+    {
+      source: resolve(root, 'crates/hotsheet-resource-claims/bundled/claim-backends/manifest.toml'),
+      destination: resolve(destination, 'manifest.toml'),
+    },
+    {
+      source: resolve(binaries, program),
+      destination: resolve(destination, 'bin', program),
+      executable: true,
+    },
+  ];
+}
+
 export function verifyPackageSources(files) {
   for (const { source } of files) {
     if (!statSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing package resource: ${source}`);

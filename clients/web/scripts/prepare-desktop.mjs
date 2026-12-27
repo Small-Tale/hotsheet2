@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 
 import {
   aiDrivePackage,
+  claimBackendPackage,
   copyPackageFiles,
   notifierPackage,
   ticketSourcePackage,
@@ -48,6 +49,13 @@ const ticketSources = [
   ...aiDrivePackage(root, resolve(root, 'target/release'), resolve(resources, 'ai-drives'), desktopTarget().extension),
   // HS2-4JVJEV: the packaged notifier plugin, discovered beside the ticket sources.
   ...notifierPackage(root, resolve(root, 'target/release'), resolve(resources, 'notifiers'), desktopTarget().extension),
+  // HS2-EPAEFN: the packaged claim-backends bridge, discovered beside the ticket sources.
+  ...claimBackendPackage(
+    root,
+    resolve(root, 'target/release'),
+    resolve(resources, 'claim-backends'),
+    desktopTarget().extension,
+  ),
 ];
 verifyPackageSources(ticketSources);
 assertStandaloneNode(nodeRuntime);

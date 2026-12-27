@@ -30,6 +30,9 @@ function fixture(t) {
   // HS2-4JVJEV: so does the packaged notifier plugin.
   const notifiers = join(f.root, 'clients/web/src-tauri/resources/notifiers/notifiers/bin');
   mkdirSync(notifiers, { recursive: true }); writeFileSync(join(notifiers, 'hs-notifier'), header, { mode: 0o755 });
+  // HS2-EPAEFN: and the packaged claim-backends bridge.
+  const claimBackends = join(f.root, 'clients/web/src-tauri/resources/claim-backends/claim-backends/bin');
+  mkdirSync(claimBackends, { recursive: true }); writeFileSync(join(claimBackends, 'hs-claim-backend'), header, { mode: 0o755 });
   f.write('clients/web/src-tauri/resources/migrator/src/export.mjs', '// synthetic migrator');
   f.write('clients/web/src-tauri/resources/plugins/codex/SKILL.md', 'Synthetic plugin');
   for (const project of ['clients/web', 'migrator']) {
@@ -74,6 +77,7 @@ test('HS2-Y17V12 packaging stages the installed headless layout and retains pend
   assert.match(members, /runtime\/share\/hotsheet2\/ticket-sources\/github\/bin\/hs-ticket-source-github/);
   assert.match(members, /runtime\/share\/hotsheet2\/ai-drives\/ai-drive\/bin\/hs-ai-drive/);
   assert.match(members, /runtime\/share\/hotsheet2\/notifiers\/notifiers\/bin\/hs-notifier/);
+  assert.match(members, /runtime\/share\/hotsheet2\/claim-backends\/claim-backends\/bin\/hs-claim-backend/);
   assert.match(members, /migrator\/src\/export.mjs/);
   assert.match(members, /THIRD-PARTY-LICENSES.json/);
   assert.throws(() => f.run(), /already exists/);

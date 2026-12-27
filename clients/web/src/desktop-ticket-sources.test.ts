@@ -5,7 +5,12 @@ import { pathToFileURL } from 'node:url';
 
 import { expect, it } from 'vitest';
 
-import { packagedAiDrives, packagedNotifiers, packagedTicketSources } from './desktop-ticket-sources';
+import {
+  packagedAiDrives,
+  packagedClaimBackends,
+  packagedNotifiers,
+  packagedTicketSources,
+} from './desktop-ticket-sources';
 
 it('HS2-5P32MR derives the bundled root from the running bridge and its own Node', () => {
   const temp = mkdtempSync(resolve(realpathSync(tmpdir()), 'hs-package-'));
@@ -83,6 +88,33 @@ it('HS2-4JVJEV derives the packaged notifier root the same way, independently', 
     rmSync(notifiers, { recursive: true });
     symlinkSync(temp, notifiers, 'junction');
     expect(packagedNotifiers(bridgeUrl, node, 'darwin')).toBeUndefined();
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+it('HS2-EPAEFN derives the packaged claim-backends root the same way, independently', () => {
+  const temp = mkdtempSync(resolve(realpathSync(tmpdir()), 'hs-package-'));
+  try {
+    const contents = resolve(temp, 'Hot Sheet 2.app/Contents');
+    const bridge = resolve(contents, 'Resources/dist-host/local-host.mjs');
+    const node = resolve(contents, 'MacOS/node');
+    const outside = resolve(temp, 'node');
+    const claimBackends = resolve(contents, 'Resources/claim-backends');
+    for (const file of [bridge, node, outside]) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'fixture');
+    }
+    const bridgeUrl = pathToFileURL(bridge).href;
+    mkdirSync(resolve(contents, 'Resources/notifiers'));
+    expect(packagedClaimBackends(bridgeUrl, node, 'darwin')).toBeUndefined();
+    mkdirSync(claimBackends);
+    expect(packagedClaimBackends(bridgeUrl, node, 'darwin')).toBe(claimBackends);
+    expect(packagedClaimBackends(bridgeUrl, outside, 'darwin')).toBeUndefined();
+    expect(packagedClaimBackends(bridgeUrl, node, 'win32')).toBeUndefined();
+    rmSync(claimBackends, { recursive: true });
+    symlinkSync(temp, claimBackends, 'junction');
+    expect(packagedClaimBackends(bridgeUrl, node, 'darwin')).toBeUndefined();
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

@@ -8,13 +8,20 @@
 //! HS2-DRMG92: the same operations can also travel through the shared plugin protocol
 //! (`docs/38` §38.10.1): [`supervised_backend_with`] sends them as `claim_backend` calls to
 //! the first-party bridge `hs-claim-backend` ([`LegacyBridge`]), which runs the directory's
-//! command for the host. Nothing selects that path yet.
+//! command for the host.
+//!
+//! HS2-EPAEFN: [`backend_for`] selects that path per operation while the packaged
+//! `claim-backends` bridge is approved and answering ([`ClaimBackendRoute`]), and the
+//! in-process run otherwise. Loading a v1 directory warns that the format is deprecated
+//! (docs/38 §38.3).
 
 pub mod approval;
 mod backend;
 mod bridge;
 mod exchange;
 pub mod manifest;
+mod route;
+pub mod run_guard;
 pub mod runner;
 mod supervised;
 #[cfg(test)]
@@ -26,7 +33,7 @@ pub use approval::{
 };
 pub use backend::{
     ExternalBackend, SharedSecrets, backend_for, backend_with, check_settings, load_plugin,
-    resolve_settings, secret_account, supervised_backend_with,
+    resolve_settings, routed_backend_with, secret_account, supervised_backend_with,
 };
 pub use bridge::LegacyBridge;
 pub use exchange::PROTOCOL_VERSION;
@@ -34,5 +41,8 @@ pub use manifest::{
     MANIFEST_FILE, ManifestError, ManifestWait, PluginManifest, RESERVED_IDS, SettingSpec,
     SettingType, load_all, valid_plugin_id,
 };
-pub use runner::{CommandRunner, LiveRunner, ProcessOutput, RunError};
+pub use route::{ClaimBackendRoute, install_lifetime_route, route_for};
+pub use runner::{
+    BRIDGE_ONLY_ENV, BridgeRunner, CommandRunner, LiveRunner, ProcessOutput, RunError,
+};
 pub use supervised::BRIDGE_GRACE;

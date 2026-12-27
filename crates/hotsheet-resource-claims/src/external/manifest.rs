@@ -214,7 +214,7 @@ impl PluginManifest {
             })
             .collect();
         let caps = raw.capabilities;
-        Ok(Self {
+        let manifest = Self {
             id: raw.id,
             display_name: raw.display_name,
             description: raw.description,
@@ -234,7 +234,9 @@ impl PluginManifest {
                 .max_lease_seconds
                 .map_or(MAX_LEASE, |s| Duration::from_secs(s).min(MAX_LEASE)),
             settings: raw.settings,
-        })
+        };
+        warn_deprecated(&manifest);
+        Ok(manifest)
     }
 
     /// What this plugin advertises. Hot Sheet's own bounds cap what a plugin may claim.
@@ -255,6 +257,36 @@ impl PluginManifest {
     pub fn setting(&self, key: &str) -> Option<&SettingSpec> {
         self.settings.iter().find(|s| s.key == key)
     }
+}
+
+/// HS2-EPAEFN: the deprecation warning a loaded v1 directory gets (docs/38 §38.3), once per
+/// directory per process so a command that builds several backends warns once. Identifiers
+/// only. The library never prints (HS2-74JG7Z): the CLI shows warnings on stderr, the
+/// server logs them.
+fn warn_deprecated(manifest: &PluginManifest) {
+    static WARNED: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeSet<PathBuf>>> =
+        std::sync::OnceLock::new();
+    let fresh = WARNED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(manifest.dir.clone());
+    if fresh {
+        tracing::warn!(
+            plugin = %manifest.id,
+            "{}",
+            deprecation_message(&manifest.id)
+        );
+    }
+}
+
+/// HS2-EPAEFN: the text of the v1 directory deprecation warning.
+pub fn deprecation_message(id: &str) -> String {
+    format!(
+        "claim-backend plugin '{id}' uses the deprecated v1 one-shot format \
+         (claim-backends/{id}/ with a command per operation); it keeps loading for one more \
+         release. Move it to a claim_backend plugin package: docs/38-plugin-protocol.md"
+    )
 }
 
 /// Every plugin directory under `root`, plus a message per directory that failed to load.

@@ -76,6 +76,17 @@ pub fn plugin_inherits(name: &str, capabilities: &[String]) -> bool {
                 .any(|c| c == hotsheet_plugin_protocol::notifier::CAPABILITY))
 }
 
+/// HS2-EPAEFN: whether the plugin `id` declaring `capabilities` inherits the host's whole
+/// environment instead of the docs/38 §38.6 allowlist. Only the packaged first-party
+/// `claim-backends` bridge does: it runs v1 `claim-backends/<id>/` commands, which have
+/// always seen the host's environment in process (docs/36 §36.16), so routing them through
+/// the bridge changes nothing they read. A third-party `claim_backend` package keeps the
+/// allowlist (HS2-SC7B2V).
+pub fn inherits_host_environment(id: &str, capabilities: &[String]) -> bool {
+    id == crate::manifest::PACKAGED_CLAIM_BACKEND_ID
+        && capabilities == [hotsheet_plugin_protocol::claim_backend::CAPABILITY]
+}
+
 /// Plugin data directories, relative to the machine's Hot Sheet home.
 pub const PLUGIN_DATA_DIR: &str = "plugin-data";
 
@@ -912,14 +923,16 @@ impl PluginHost {
             .resolve_program(&slot.dir)
             .map_err(|e| Launch::Failed(PluginError::unavailable(e)))?;
         let data_dir = self.config.home.join(PLUGIN_DATA_DIR).join(&slot.id);
+        let whole = inherits_host_environment(&slot.id, &slot.manifest.capabilities);
         let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
             .filter(|(name, _)| {
-                name.to_str().is_some_and(|name| {
-                    plugin_inherits(name, &slot.manifest.capabilities)
+                whole
+                    || name.to_str().is_some_and(|name| {
+                        plugin_inherits(name, &slot.manifest.capabilities)
                         // HS2-FT4M8G: coverage children must write to the collection
                         // directory instead of leaving a profile in their data directory.
                         || (cfg!(coverage) && name == "LLVM_PROFILE_FILE")
-                })
+                    })
             })
             .collect();
         env.push(("HOTSHEET_PLUGIN_ID".into(), slot.id.clone().into()));
@@ -1317,6 +1330,33 @@ impl<Item, Resp> Drop for CallStream<Item, Resp> {
     fn drop(&mut self) {
         if self.outcome.is_none() {
             self.conn.cancel(self.id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inherits_host_environment;
+
+    /// HS2-EPAEFN: only the packaged `claim-backends` bridge, declaring `claim_backend`
+    /// alone, inherits the host's whole environment for the v1 commands it runs.
+    #[test]
+    fn hs2_epaefn_only_the_packaged_bridge_inherits_the_host_environment() {
+        let caps = |list: &[&str]| list.iter().map(|c| (*c).to_owned()).collect::<Vec<_>>();
+        assert!(inherits_host_environment(
+            "claim-backends",
+            &caps(&["claim_backend"])
+        ));
+        for (id, declared) in [
+            ("vault-claims", vec!["claim_backend"]),
+            ("claim-backends", vec!["claim_backend", "diagnostics"]),
+            ("claim-backends", vec!["notifier"]),
+            ("notifiers", vec!["notifier"]),
+        ] {
+            assert!(
+                !inherits_host_environment(id, &caps(&declared)),
+                "{id} {declared:?}"
+            );
         }
     }
 }

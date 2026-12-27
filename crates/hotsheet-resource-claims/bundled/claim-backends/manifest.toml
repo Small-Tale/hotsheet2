@@ -1,0 +1,12 @@
+id = "claim-backends"
+display_name = "Claim backends"
+version = "0.0.0"
+protocol = { min = 1, max = 1 }
+capabilities = ["claim_backend"]
+
+[executable]
+program = "bin/hs-claim-backend"
+
+[executable.targets]
+windows-aarch64 = "bin/hs-claim-backend.exe"
+windows-x86_64 = "bin/hs-claim-backend.exe"

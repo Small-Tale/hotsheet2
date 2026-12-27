@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   aiDrivePackage,
+  claimBackendPackage,
   copyPackageFiles,
   notifierPackage,
   ticketSourcePackage,
@@ -21,6 +22,7 @@ export function stageHeadless(root, binaries, destination, extension = process.p
     ...ticketSourcePackage(root, binaries, resolve(destination, 'share/hotsheet2/ticket-sources'), extension),
     ...aiDrivePackage(root, binaries, resolve(destination, 'share/hotsheet2/ai-drives'), extension),
     ...notifierPackage(root, binaries, resolve(destination, 'share/hotsheet2/notifiers'), extension),
+    ...claimBackendPackage(root, binaries, resolve(destination, 'share/hotsheet2/claim-backends'), extension),
   ];
   verifyPackageSources(packageFiles);
   mkdirSync(destination);

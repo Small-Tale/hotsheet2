@@ -21,6 +21,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::run_guard::RunGuard;
 use crate::cancel::WaitCancel;
 
 /// What a finished plugin process left behind.
@@ -89,7 +90,7 @@ impl CommandRunner for LiveRunner {
         stdin: &[u8],
         timeout: Duration,
     ) -> Result<ProcessOutput, RunError> {
-        run_process(program, args, stdin, timeout, None)
+        run_process(program, args, stdin, timeout, None, &Isolation::default())
     }
 
     fn run_cancellable(
@@ -100,8 +101,82 @@ impl CommandRunner for LiveRunner {
         timeout: Duration,
         cancel: &WaitCancel,
     ) -> Result<ProcessOutput, RunError> {
-        run_process(program, args, stdin, timeout, Some(cancel))
+        run_process(
+            program,
+            args,
+            stdin,
+            timeout,
+            Some(cancel),
+            &Isolation::default(),
+        )
     }
+}
+
+/// HS2-EPAEFN: the variables the plugin supervisor sets for the bridge itself. A v1 run
+/// under the bridge never sees them, so it reads the host's environment exactly as a run
+/// in process does (docs/36 §36.16).
+pub const BRIDGE_ONLY_ENV: &[&str] = &[
+    "HOTSHEET_PLUGIN_ID",
+    "HOTSHEET_PLUGIN_DATA_DIR",
+    "HOTSHEET_PROVIDER_RATE_LIMIT_HOME",
+];
+
+/// HS2-EPAEFN: how the bridge runs v1 commands: like [`LiveRunner`], without
+/// [`BRIDGE_ONLY_ENV`], and with each run's tree registered with the bridge's
+/// [`RunGuard`] so it ends when the bridge does.
+#[derive(Debug, Clone, Default)]
+pub struct BridgeRunner {
+    guard: Option<Arc<RunGuard>>,
+}
+
+impl BridgeRunner {
+    pub fn new(guard: Option<Arc<RunGuard>>) -> Self {
+        Self { guard }
+    }
+
+    fn isolation(&self) -> Isolation<'_> {
+        Isolation {
+            guard: self.guard.as_deref(),
+            remove_env: BRIDGE_ONLY_ENV,
+        }
+    }
+}
+
+impl CommandRunner for BridgeRunner {
+    fn run(
+        &self,
+        program: &str,
+        args: &[String],
+        stdin: &[u8],
+        timeout: Duration,
+    ) -> Result<ProcessOutput, RunError> {
+        run_process(program, args, stdin, timeout, None, &self.isolation())
+    }
+
+    fn run_cancellable(
+        &self,
+        program: &str,
+        args: &[String],
+        stdin: &[u8],
+        timeout: Duration,
+        cancel: &WaitCancel,
+    ) -> Result<ProcessOutput, RunError> {
+        run_process(
+            program,
+            args,
+            stdin,
+            timeout,
+            Some(cancel),
+            &self.isolation(),
+        )
+    }
+}
+
+/// What a run leaves out of its environment, and who learns of its tree.
+#[derive(Default)]
+struct Isolation<'a> {
+    guard: Option<&'a RunGuard>,
+    remove_env: &'a [&'a str],
 }
 
 /// Run one process; `cancel` stops it like a timeout does (HS2-P234BH).
@@ -111,6 +186,7 @@ fn run_process(
     stdin: &[u8],
     timeout: Duration,
     cancel: Option<&WaitCancel>,
+    isolation: &Isolation<'_>,
 ) -> Result<ProcessOutput, RunError> {
     let cancelled = || cancel.is_some_and(WaitCancel::is_cancelled);
     if cancelled() {
@@ -124,6 +200,9 @@ fn run_process(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    for name in isolation.remove_env {
+        command.env_remove(name);
+    }
     let tree = ProcessTree::prepare(&mut command);
     let mut child = command.spawn().map_err(|e| RunError::Spawn {
         program: program.to_owned(),
@@ -135,6 +214,17 @@ fn run_process(
             program: program.to_owned(),
             message,
         })?;
+    // HS2-EPAEFN: the tree is registered before anything else can fail, and every path
+    // below tells the guard it ended before the leader is reaped.
+    let pid = child.id();
+    if let Some(guard) = isolation.guard {
+        guard.started(pid);
+    }
+    let ended = || {
+        if let Some(guard) = isolation.guard {
+            guard.ended(pid);
+        }
+    };
     if let Some(mut pipe) = child.stdin.take() {
         // A plugin that exits without reading stdin closes the pipe; its exit status
         // and output then explain the failure, so a write error is not reported here.
@@ -151,6 +241,7 @@ fn run_process(
             // the process within one step and adds no wake-up of its own.
             Ok(false) if cancelled() => {
                 tree.stop(&mut child);
+                ended();
                 let _ = child.wait(); // best-effort reap after the kill
                 return Err(RunError::Cancelled {
                     program: program.to_owned(),
@@ -158,6 +249,7 @@ fn run_process(
             }
             Ok(false) if started.elapsed() >= timeout => {
                 tree.stop(&mut child);
+                ended();
                 let _ = child.wait(); // best-effort reap after the kill
                 return Err(RunError::Timeout {
                     program: program.to_owned(),
@@ -168,6 +260,7 @@ fn run_process(
             Ok(false) => std::thread::sleep(Duration::from_millis(10)),
             Err(e) => {
                 tree.stop(&mut child);
+                ended();
                 let _ = child.wait(); // best-effort reap after the kill
                 return Err(RunError::Wait {
                     program: program.to_owned(),
@@ -181,6 +274,7 @@ fn run_process(
     // `DRAIN_GRACE`, then the rest of its tree is ended the way a stop ends it.
     let open = await_closed(&drained, 2, DRAIN_GRACE);
     tree.end_leftovers(&child);
+    ended();
     let status = child.wait().map_err(|e| RunError::Wait {
         program: program.to_owned(),
         message: e.to_string(),

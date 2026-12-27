@@ -38,7 +38,12 @@ import { servedClientBuildId } from './client-build-host';
 import { localClientUrl, publishClientUrl } from './client-discovery';
 import { collectDesktopDraftFilesCommand } from './desktop-draft-ownership';
 import { desktopStorageBridge } from './desktop-storage-bridge';
-import { packagedAiDrives, packagedNotifiers, packagedTicketSources } from './desktop-ticket-sources';
+import {
+  packagedAiDrives,
+  packagedClaimBackends,
+  packagedNotifiers,
+  packagedTicketSources,
+} from './desktop-ticket-sources';
 import { createDevApp } from './dev-server';
 import { signMacOSSnapshotIfConfigured } from './dev-signing';
 import { isUxDemoPath, parseHostFeatures } from './host-features';
@@ -744,6 +749,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const bundledNotifiers = packagedNotifiers(import.meta.url, process.execPath);
   if (bundledNotifiers) process.env.HOTSHEET_DESKTOP_NOTIFIERS = bundledNotifiers;
   else delete process.env.HOTSHEET_DESKTOP_NOTIFIERS;
+  // HS2-EPAEFN: the packaged claim-backends bridge; nothing claims through it unapproved.
+  const bundledClaimBackends = packagedClaimBackends(import.meta.url, process.execPath);
+  if (bundledClaimBackends) process.env.HOTSHEET_DESKTOP_CLAIM_BACKENDS = bundledClaimBackends;
+  else delete process.env.HOTSHEET_DESKTOP_CLAIM_BACKENDS;
   // A packaged desktop host supplies all binaries from its own resources. It has no
   // source checkout or target directory to inspect (HS2-5R706Q).
   // A blank override counts as unset (HS2-GVSJ5Y).

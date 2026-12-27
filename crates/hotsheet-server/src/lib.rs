@@ -1251,6 +1251,22 @@ impl AppState {
         self.code_plugins.notifier_route()
     }
 
+    /// HS2-EPAEFN: register the packaged `claim-backends` bridge in `root` (a desktop or
+    /// standalone `claim-backends` tree) on the shared supervisor, as the route of every
+    /// external claim backend built for this server's machine home. An operation runs
+    /// through it only while it matches a machine approval.
+    pub fn register_bundled_claim_backends(&self, root: &std::path::Path) -> Result<(), String> {
+        self.code_plugins
+            .register_claim_backend_bundle(root, self.machine_home())
+    }
+
+    /// The packaged `claim-backends` route, if one is registered (HS2-EPAEFN).
+    pub fn claim_backend_route(
+        &self,
+    ) -> Option<hotsheet_resource_claims::external::ClaimBackendRoute> {
+        self.code_plugins.claim_backend_route()
+    }
+
     /// Stop supervised code-bearing processes and refuse any new launches.
     pub fn stop_code_plugins(&self) {
         self.code_plugins.host().shutdown_all();

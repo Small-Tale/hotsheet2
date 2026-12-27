@@ -7,6 +7,7 @@ import { expect, it } from 'vitest';
 import { TAURI_TARGETS } from '../../../scripts/platform-matrix.mjs';
 import {
   aiDrivePackage,
+  claimBackendPackage,
   copyPackageFiles,
   notifierPackage,
   ticketSourcePackage,
@@ -155,9 +156,62 @@ it.each([
 
 it('HS2-4JVJEV desktop prepare builds and stages the notifier executable', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-notifiers --bins/);
+  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-notifiers .*--bins/);
   const prepare = readFileSync(new URL('./prepare-desktop.mjs', import.meta.url), 'utf8');
   expect(prepare).toContain("notifierPackage(root, resolve(root, 'target/release'), resolve(resources, 'notifiers')");
+});
+
+const claimBackendManifest = new URL(
+  '../../../crates/hotsheet-resource-claims/bundled/claim-backends/manifest.toml',
+  import.meta.url,
+);
+
+it.each([
+  ['darwin', 'arm64', ''],
+  ['linux', 'x64', ''],
+  ['win32', 'arm64', '.exe'],
+  ['win32', 'x64', '.exe'],
+])('HS2-EPAEFN stages the packaged claim-backends bridge for %s/%s', (platform, arch, extension) => {
+  const root = mkdtempSync(resolve(tmpdir(), 'hotsheet-desktop-resources-'));
+  try {
+    const release = resolve(root, 'target/release');
+    const resources = resolve(root, 'resources');
+    mkdirSync(release, { recursive: true });
+    mkdirSync(resolve(root, 'crates/hotsheet-resource-claims/bundled/claim-backends'), { recursive: true });
+    cpSync(claimBackendManifest, resolve(root, 'crates/hotsheet-resource-claims/bundled/claim-backends/manifest.toml'));
+    const files = claimBackendPackage(
+      root,
+      release,
+      resolve(resources, 'claim-backends'),
+      desktopTarget(platform, arch).extension,
+    );
+    expect(() => verifyPackageSources(files)).toThrow(/hs-claim-backend/);
+    writeFileSync(resolve(release, `hs-claim-backend${extension}`), 'bridge');
+
+    verifyPackageSources(files);
+    copyPackageFiles(files);
+
+    const dir = resolve(resources, 'claim-backends/claim-backends');
+    const manifest = readFileSync(resolve(dir, 'manifest.toml'), 'utf8');
+    const binary = resolve(dir, 'bin', `hs-claim-backend${extension}`);
+    expect(manifest).toBe(readFileSync(claimBackendManifest, 'utf8'));
+    expect(manifest).toContain('id = "claim-backends"');
+    expect(manifest).toContain('capabilities = ["claim_backend"]');
+    // Each platform's manifest names the executable this target stages.
+    expect(manifest).toContain(extension ? `"bin/hs-claim-backend${extension}"` : 'program = "bin/hs-claim-backend"');
+    expect(readFileSync(binary, 'utf8')).toBe('bridge');
+    if (process.platform !== 'win32') expect(statSync(binary).mode & 0o111).toBe(0o111);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('HS2-EPAEFN desktop prepare builds and stages the claim-backends bridge', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-resource-claims --bins/);
+  const prepare = readFileSync(new URL('./prepare-desktop.mjs', import.meta.url), 'utf8');
+  expect(prepare).toContain('claimBackendPackage(');
+  expect(prepare).toContain("resolve(resources, 'claim-backends')");
 });
 
 it.each([

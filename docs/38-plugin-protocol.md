@@ -737,12 +737,53 @@ holder?}`, using the §36.16 codes. A protocol error is never a refusal, because
     - an edited v1 directory refused without running;
     - secrets only on the v1 plugin's stdin;
     - provisional promotion.
-  - **Nothing routes through it yet**, so users see no change. A v1 plugin under the bridge
-    sees the §38.6 environment allowlist rather than the host's whole environment. That
-    is settled before routing.
+- **Route activation (HS2-EPAEFN).** `hs-claim-backend` ships as the first-party package
+  `claim-backends` (`crates/hotsheet-resource-claims/bundled/claim-backends/manifest.toml`,
+  `.exe` targets for both Windows architectures):
+  - `share/hotsheet2/claim-backends/claim-backends/` in a headless prefix and under
+    `runtime/` in the release archive;
+  - `Resources/claim-backends/claim-backends/` in the desktop app, signed on macOS; the
+    bridge passes `HOTSHEET_DESKTOP_CLAIM_BACKENDS` to the server.
+
+  Discovery grants no consent. Approve it with `hotsheet-cli plugin install
+<prefix>/share/hotsheet2/claim-backends/claim-backends --yes` or the server's
+  `POST /plugins/claim-backends/trust`. `external::backend_for`, which every CLI, MCP and
+  server claim path reaches through `config::backend_for`, admits each operation before
+  sending it: the package's manifest and executable are in place, its bytes match the
+  approval and the bridge completes its handshake. Otherwise the v1 command runs in
+  process. Nothing is sent before admission, so a fallback never runs an operation twice;
+  a bridge that dies after admission is an operation with no answer (fail closed,
+  withdrawal), as above. A crashing bridge's restart backoff therefore sends the next
+  operations in process.
+  - **Supervisors.** A CLI or MCP backend owns a supervisor for the package beside its
+    executable, stopped when the backend drops. The server registers the package on its
+    lifetime supervisor, lists it in `GET /plugins`, and installs it as the route of every
+    backend built for its machine home (`external::install_lifetime_route`, held weakly).
+  - **v1 environment (decision, CHOICE on HS2-EPAEFN).** A v1 command under the bridge
+    reads the host's environment exactly as it does in process: the packaged
+    `claim-backends` bridge alone (id `claim-backends`, capability `claim_backend` only)
+    inherits the host's whole environment (`inherits_host_environment`) instead of the
+    allowlist, and it removes the three variables the supervisor sets for itself
+    (`HOTSHEET_PLUGIN_ID`, `HOTSHEET_PLUGIN_DATA_DIR`,
+    `HOTSHEET_PROVIDER_RATE_LIMIT_HOME`) before a v1 run. Its working directory is the
+    bridge's data directory rather than the caller's. Third-party `claim_backend` packages
+    keep the allowlist.
+  - **v1 run trees (Unix).** The bridge starts a watchdog, itself with
+    `--hotsheet-watch-v1-runs`, in a process group of its own and joined by a lifeline
+    pipe. Each v1 run's group is registered before its output is read and removed before
+    its leader is reaped. When the lifeline closes (the bridge exited or was killed) the
+    watchdog kills every group still registered; when its input closes the bridge ends
+    them itself. A bridge that cannot start its watchdog refuses to serve, so the
+    operation runs in process. Windows already ends the trees through their kill-on-close
+    job objects.
+  - **`plugin verify`.** An account-free `claim_backend` check over both transports:
+    `Acquire`, `Get`, `Namespaces`, `VerifyFencing` and a `Wait` without a configuration
+    context are refused with `invalid_argument` (never a claim or an outcome), and the
+    plugin is still running afterwards.
+  - **v1 deprecation.** Loading a `claim-backends/<id>/` directory logs one warning per
+    directory per process naming this document (§38.3); the CLI shows it on stderr.
+
 - **Remaining.**
-  - Packaged route with native fallback, `plugin verify`, the v1 deprecation warning, and
-    ending v1 run trees when the bridge dies on Unix: HS2-EPAEFN.
   - Third-party `claim_backend` packages that are the backend themselves (`Describe`):
     HS2-SC7B2V.
   - Deleting the in-host runner and adding a boundary policy: HS2-4B8S1X.
@@ -813,7 +854,7 @@ To assemble the standalone artifact from a matching release build, run these fro
 the checkout root. The staging directory must be new and its parent must exist.
 
 ```sh
-cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-ai-drive -p hotsheet-notifiers --bins
+cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-ai-drive -p hotsheet-notifiers -p hotsheet-resource-claims --bins
 node scripts/stage-headless.mjs target/release /path/to/new-install-prefix
 ```
 
@@ -822,7 +863,9 @@ The relocatable prefix contains `bin/hotsheet-cli`, `bin/hotsheet-server`, and
 It also contains `share/hotsheet2/ai-drives/ai-drive/`, the packaged `ai_drive`
 plugin (§38.9, HS2-FDNC72), which needs `-p hotsheet-ai-drive` in the build above, and
 `share/hotsheet2/notifiers/notifiers/`, the packaged `notifier` plugin (§38.10,
-HS2-4JVJEV), which needs `-p hotsheet-notifiers` (HS2-PT5ZYX).
+HS2-4JVJEV), which needs `-p hotsheet-notifiers` (HS2-PT5ZYX), and
+`share/hotsheet2/claim-backends/claim-backends/`, the packaged `claim_backend` bridge
+(§38.10.1, HS2-EPAEFN), which needs `-p hotsheet-resource-claims`.
 The server finds that resource tree from the real path to its executable. To verify
 a staged provider explicitly, run `hotsheet-cli plugin install <provider-directory>`
 and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installation

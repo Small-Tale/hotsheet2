@@ -8,7 +8,7 @@
 //! fallback. A bridge that dies mid-call fails closed and the next call respawns it.
 
 #[path = "../../../test-support/workspace_bin.rs"]
-mod workspace_bin;
+pub(super) mod workspace_bin;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -117,7 +117,7 @@ fn outcome<T>(result: Result<T, ClaimError>, ok: impl FnOnce(T) -> String) -> St
 }
 
 /// One scripted session: every operation, answer and refusal, without random ids.
-fn script(backend: &dyn ClaimBackend) -> Vec<String> {
+pub(super) fn script(backend: &dyn ClaimBackend) -> Vec<String> {
     let vm = target("vms/one");
     let mut seen = Vec::new();
     let mut request = AcquireRequest::new(Duration::from_secs(60));
@@ -181,7 +181,7 @@ fn script(backend: &dyn ClaimBackend) -> Vec<String> {
 }
 
 /// The envelopes the v1 plugin read, with the per-run ids and paths replaced.
-fn envelopes(plugin: &Plugin) -> Vec<Value> {
+pub(super) fn envelopes(plugin: &Plugin) -> Vec<Value> {
     plugin
         .runs()
         .iter()

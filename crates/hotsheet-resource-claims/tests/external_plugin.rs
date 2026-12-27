@@ -28,6 +28,17 @@ use hotsheet_ticketing::FileLock;
 use hotsheet_ticketing::claim_backends::{BackendConfiguration, BackendKind};
 use hotsheet_ticketing::secrets::{SecretError, SecretStore};
 
+#[cfg(unix)]
+fn parent_pid() -> Option<u32> {
+    Some(std::os::unix::process::parent_id())
+}
+
+/// Windows has no portable parent id in std; the route tests check parents on Unix.
+#[cfg(not(unix))]
+fn parent_pid() -> Option<u32> {
+    None
+}
+
 /// HS2-XQHTXC: set on a `fake_sleeper` child only, so `--run-ignored all` never sleeps.
 const SLEEPER: &str = "HS_FAKE_SLEEPER";
 
@@ -83,6 +94,8 @@ fn fake_plugin_main() {
         "args": std::env::args().collect::<Vec<_>>(),
         "env": std::env::vars().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>(),
         "pid": std::process::id(),
+        // HS2-EPAEFN: which process started the run (the host or the bridge).
+        "ppid": parent_pid(),
     });
     let mut log = std::fs::OpenOptions::new()
         .create(true)
@@ -1663,3 +1676,7 @@ fn hs2_nyxq3y_a_ticket_claim_through_an_offline_plugin_is_provisional_until_rene
 // HS2-DRMG92: the same plugin through the shared plugin protocol.
 #[path = "external_plugin/plugin_route.rs"]
 mod plugin_route;
+
+// HS2-EPAEFN: the packaged route with in-process fallback.
+#[path = "external_plugin/route_activation.rs"]
+mod route_activation;

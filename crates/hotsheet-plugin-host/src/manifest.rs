@@ -57,6 +57,27 @@ pub fn packaged_notifier_dir(root: &Path) -> Result<PathBuf, String> {
     )
 }
 
+/// HS2-EPAEFN: the first-party `claim_backend` package tree beside the actual CLI, MCP or
+/// server `bin`, as `share/hotsheet2/claim-backends` (docs/38 §38.10.1, docs/36 §36.16).
+pub fn installed_claim_backend_root(executable: &Path) -> Option<PathBuf> {
+    installed_package_root(executable, "claim-backends")
+}
+
+/// The packaged id of the first-party `claim_backend` bridge, `hs-claim-backend`
+/// (HS2-EPAEFN).
+pub const PACKAGED_CLAIM_BACKEND_ID: &str = "claim-backends";
+
+/// HS2-EPAEFN: the packaged `claim_backend` bridge directory under `root`, or why it cannot
+/// run, with the same location and manifest rules as [`packaged_ai_drive_dir`]: the
+/// manifest declares only `claim_backend`, and discovery grants nothing.
+pub fn packaged_claim_backend_dir(root: &Path) -> Result<PathBuf, String> {
+    packaged_plugin_dir(
+        root,
+        PACKAGED_CLAIM_BACKEND_ID,
+        hotsheet_plugin_protocol::claim_backend::CAPABILITY,
+    )
+}
+
 /// The packaged first-party plugin `id` under `root`, declaring only `capability`.
 fn packaged_plugin_dir(root: &Path, id: &str, capability: &str) -> Result<PathBuf, String> {
     let canonical = |path: &Path| hotsheet_sync::paths::canonicalize(path).ok();

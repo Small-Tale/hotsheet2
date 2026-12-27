@@ -1091,8 +1091,17 @@ before the failure is reported (HS2-Q9HWQC, §36.5).
 `hs-claim-backend` under the shared plugin supervisor. The bridge runs this directory's
 approved command once per operation, with the same envelope. Every Hot Sheet rule above
 stays in the host: approval, tokens, validation, withdrawal and the provisional fallback.
-A bridge that stops mid-operation is an operation with no answer. Nothing selects this
-path yet. The packaged route and the v1 deprecation are HS2-EPAEFN.
+A bridge that stops mid-operation is an operation with no answer.
+
+**Packaged route (HS2-EPAEFN).** The bridge ships as the first-party package
+`claim-backends`. Once its exact bytes are approved (`hotsheet-cli plugin install
+<prefix>/share/hotsheet2/claim-backends/claim-backends --yes`, or trusting it in the
+server), each operation of a `kind = external` configuration runs through it; before
+approval, after a change, without its executable or while it will not start, the same
+command runs in process with the same answers. The v1 command sees the host's environment
+either way, and on Unix a v1 run never outlives the bridge that started it. Loading a v1
+directory warns that the format is deprecated ([38](38-plugin-protocol.md) §38.3,
+§38.10.1).
 
 `hotsheet-cli resource backend add <id> --kind external --setting plugin=<id> [--setting
 key=value]` configures one; `resource plugin list` shows each plugin's capabilities, settings

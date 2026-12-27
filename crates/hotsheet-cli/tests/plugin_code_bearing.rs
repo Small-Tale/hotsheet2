@@ -7,6 +7,8 @@
 mod grouped_ticket_source;
 #[path = "plugin_code_bearing/packaged_ai_drive.rs"]
 mod packaged_ai_drive;
+#[path = "plugin_code_bearing/packaged_claim_backends.rs"]
+mod packaged_claim_backends;
 #[path = "plugin_code_bearing/packaged_notifiers.rs"]
 mod packaged_notifiers;
 #[path = "plugin_code_bearing/packaged_ticket_source.rs"]

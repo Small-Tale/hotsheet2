@@ -19,6 +19,7 @@ use hotsheet_plugin_protocol::ticket_source::CAPABILITY as TICKET_SOURCE_CAPABIL
 use hotsheet_plugin_protocol::{Transport, code, v1};
 
 mod ai_drive;
+mod claim_backend;
 mod notifier;
 mod ticket_source;
 
@@ -326,6 +327,9 @@ pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Ve
     } else if has(hotsheet_plugin_protocol::notifier::CAPABILITY) {
         // HS2-4JVJEV: Describe, plus a Deliver refusal that sends nothing.
         Some(("notifier", notifier::check))
+    } else if has(hotsheet_plugin_protocol::claim_backend::CAPABILITY) {
+        // HS2-EPAEFN: every operation without a configuration is refused, nothing claimed.
+        Some(("claim_backend", claim_backend::check))
     } else {
         None
     };

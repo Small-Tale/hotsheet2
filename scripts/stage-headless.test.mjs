@@ -25,8 +25,9 @@ for (const extension of ['', '.exe']) {
       ...providers.map((provider) => `hs-ticket-source-${provider}`),
       'hs-ai-drive',
       'hs-notifier',
+      'hs-claim-backend',
     ];
-    for (const name of names.slice(0, -3)) writeFileSync(join(build, `${name}${extension}`), name);
+    for (const name of names.slice(0, -4)) writeFileSync(join(build, `${name}${extension}`), name);
     assert.throws(() => stageHeadless(repo, build, target, extension), /hs-ticket-source-jira/);
     assert.equal(existsSync(target), false);
     writeFileSync(join(build, `hs-ticket-source-jira${extension}`), 'hs-ticket-source-jira');
@@ -38,6 +39,10 @@ for (const extension of ['', '.exe']) {
     assert.throws(() => stageHeadless(repo, build, target, extension), /hs-notifier/);
     assert.equal(existsSync(target), false);
     writeFileSync(join(build, `hs-notifier${extension}`), 'hs-notifier');
+    // HS2-EPAEFN: and so is the packaged claim-backends bridge.
+    assert.throws(() => stageHeadless(repo, build, target, extension), /hs-claim-backend/);
+    assert.equal(existsSync(target), false);
+    writeFileSync(join(build, `hs-claim-backend${extension}`), 'hs-claim-backend');
 
     stageHeadless(repo, build, target, extension);
     renameSync(target, relocated);
@@ -69,5 +74,13 @@ for (const extension of ['', '.exe']) {
     );
     assert.equal(readFileSync(notifierExecutable, 'utf8'), 'hs-notifier');
     if (process.platform !== 'win32') assert.equal(statSync(notifierExecutable).mode & 0o111, 0o111);
+    const claimBackends = join(relocated, 'share/hotsheet2/claim-backends/claim-backends');
+    const bridgeExecutable = join(claimBackends, 'bin', `hs-claim-backend${extension}`);
+    assert.equal(
+      readFileSync(join(claimBackends, 'manifest.toml'), 'utf8'),
+      readFileSync(join(repo, 'crates/hotsheet-resource-claims/bundled/claim-backends/manifest.toml'), 'utf8'),
+    );
+    assert.equal(readFileSync(bridgeExecutable, 'utf8'), 'hs-claim-backend');
+    if (process.platform !== 'win32') assert.equal(statSync(bridgeExecutable).mode & 0o111, 0o111);
   });
 }

@@ -137,6 +137,7 @@ Gatekeeper with [the desktop guide](tauri-desktop.md).
 For HS2-SM36RV, check the three executables under `Contents/Resources/ticket-sources`
 and, for HS2-FDNC72, `Contents/Resources/ai-drives/ai-drive/bin/hs-ai-drive`
 and, for HS2-4JVJEV, `Contents/Resources/notifiers/notifiers/bin/hs-notifier`
+and, for HS2-EPAEFN, `Contents/Resources/claim-backends/claim-backends/bin/hs-claim-backend`
 in a fresh signed bundle. Each must use the app's Developer ID team and hardened runtime.
 In an isolated synthetic project, verify that every package requires explicit digest
 approval before its JSON and Protobuf conformance checks succeed.

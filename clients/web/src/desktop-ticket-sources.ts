@@ -29,6 +29,15 @@ export function packagedNotifiers(
   return packagedResourceTree(moduleUrl, nodeExecutable, 'notifiers', platform);
 }
 
+/** HS2-EPAEFN: the packaged `claim_backend` bridge tree beside the bundled ticket sources. */
+export function packagedClaimBackends(
+  moduleUrl: string,
+  nodeExecutable: string,
+  platform = process.platform,
+): string | undefined {
+  return packagedResourceTree(moduleUrl, nodeExecutable, 'claim-backends', platform);
+}
+
 function packagedResourceTree(
   moduleUrl: string,
   nodeExecutable: string,

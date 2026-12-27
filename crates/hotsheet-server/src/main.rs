@@ -10,8 +10,9 @@ use clap::Parser;
 use hotsheet_index::Index;
 use hotsheet_model::Timestamp;
 use hotsheet_server::bundled_ticket_sources::{
-    DESKTOP_AI_DRIVES_ENV, DESKTOP_NOTIFIERS_ENV, DESKTOP_TICKET_SOURCES_ENV,
-    installed_ai_drive_root, installed_notifier_root, installed_root,
+    DESKTOP_AI_DRIVES_ENV, DESKTOP_CLAIM_BACKENDS_ENV, DESKTOP_NOTIFIERS_ENV,
+    DESKTOP_TICKET_SOURCES_ENV, installed_ai_drive_root, installed_claim_backend_root,
+    installed_notifier_root, installed_root,
 };
 use hotsheet_server::{AppState, app};
 use hotsheet_ticketing::FsStore;
@@ -438,6 +439,20 @@ async fn main() -> Result<()> {
         match state.register_bundled_notifiers(&root) {
             Ok(()) => tracing::info!("registered the packaged notifiers manifest"),
             Err(error) => tracing::warn!(%error, "packaged notifiers discovery unavailable"),
+        }
+    }
+    // HS2-EPAEFN: the packaged claim-backends bridge, discovered and approved the same way.
+    // Without an approved package every external claim backend keeps running in process.
+    let claim_backend_root = std::env::current_exe()
+        .ok()
+        .and_then(|executable| installed_claim_backend_root(&executable))
+        .or_else(|| std::env::var_os(DESKTOP_CLAIM_BACKENDS_ENV).map(PathBuf::from));
+    if let Some(root) = claim_backend_root {
+        match state.register_bundled_claim_backends(&root) {
+            Ok(()) => tracing::info!("registered the packaged claim-backends manifest"),
+            Err(error) => {
+                tracing::warn!(%error, "packaged claim-backends discovery unavailable");
+            }
         }
     }
     if let Some(auth) = state.remote_auth() {
