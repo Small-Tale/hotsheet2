@@ -1498,10 +1498,15 @@ exists`. Before any Git step a cycle checks for the locks it needs (`index.lock`
 
   The process check reads `/proc` on Linux and runs `lsof` on macOS and other Unix
   systems. It covers the current user's processes only; other accounts' processes are
-  not visible, and the age threshold covers them. The check must see this process's own
-  open coordination lock. If it cannot (a sandbox or a missing `lsof`), nothing is
-  proven and nothing moves. On Windows no process check exists, so recovery always
-  refuses and the lock stays a manual recovery (HS2-8D34QV).
+  not visible, and the age threshold covers them. On Windows (HS2-8D34QV) it asks the
+  file system, file by file, which processes have each file under the Git directories
+  open (the per-file query the Restart Manager makes), which covers every account's
+  processes, and reads each process's working directory from its environment block,
+  which covers the processes this account may open; other accounts' and elevated
+  processes are skipped as on Unix. A Git directory with more than 200,000 files is not
+  checked. The check must see this process's own open coordination lock, and on Windows
+  also read this process's own working directory. If it cannot (a sandbox or a missing
+  `lsof`), nothing is proven and nothing moves.
 
   Recovery runs only in the pre-check, under the transaction lock, and only for the
   locks the cycle needs. Each lock is tried once per pass; a lock that is held again

@@ -1512,9 +1512,8 @@ mod push_race_tests;
 mod ref_lock_race_tests;
 #[cfg(test)]
 mod saved_writes_tests;
-// The process scan these cycles rely on exists on Unix only (HS2-T0V269); Windows
-// refusal is covered in `sync_stale_locks`.
-#[cfg(all(test, unix))]
+// HS2-T0V269 on Unix; the Windows process scan is HS2-8D34QV.
+#[cfg(test)]
 mod stale_lock_tests;
 #[cfg(test)]
 mod stall_tests;

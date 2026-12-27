@@ -14,10 +14,11 @@
 //!    repository, or in the Git directory.
 //!
 //! The process scan reads `/proc` on Linux and `lsof` on macOS and other Unix systems, for
-//! the current user's processes. It must see this process's own open coordination lock;
-//! when it cannot (a sandbox, a missing `lsof`), nothing is proven and nothing moves. On
-//! Windows no scan is implemented, so recovery always refuses there and the lock stays a
-//! manual recovery.
+//! the current user's processes. On Windows (HS2-8D34QV, `sync_stale_locks/windows.rs`)
+//! it asks the file system which processes hold each file under the Git directories open,
+//! and reads each process's working directory from its environment block. Every scan must
+//! see this process's own open coordination lock; when it cannot (a sandbox, a missing
+//! `lsof`), nothing is proven and nothing moves.
 //!
 //! A lock is never deleted. It is renamed into
 //! `<common-git-dir>/hotsheet-stale-locks/<UTC timestamp>/`, keeping its path relative to
@@ -171,7 +172,9 @@ pub(crate) fn recover(store_path: &Path, locks: &[PathBuf]) -> Recovery {
     recover_with(store_path, locks, SystemTime::now(), &scan_processes)
 }
 
-type Scan = dyn Fn() -> Result<Vec<ProcessFiles>, String>;
+/// The platform process scan. Windows queries file by file, so it is told the targets;
+/// the Unix scans list every process and ignore them.
+type Scan = dyn Fn(&Targets) -> Result<Vec<ProcessFiles>, String>;
 
 fn recover_with(store_path: &Path, locks: &[PathBuf], now: SystemTime, scan: &Scan) -> Recovery {
     let mut recovery = Recovery::default();
@@ -194,7 +197,7 @@ fn recover_with(store_path: &Path, locks: &[PathBuf], now: SystemTime, scan: &Sc
         return recovery;
     }
     let proof = Targets::for_store(store_path).and_then(|targets| {
-        let processes = scan()?;
+        let processes = scan(&targets)?;
         holders(&processes, &targets, std::process::id()).map(|holders| (targets, holders))
     });
     let targets = match proof {
@@ -359,7 +362,7 @@ fn holders(
             .any(|path| targets.in_git_dir(path) && !targets.is_coordination_lock(path));
         let runs_git_here = process.cwd.as_deref().is_some_and(|cwd| {
             targets.in_git_dir(cwd)
-                || (process.command.starts_with("git")
+                || (is_git(&process.command)
                     && targets.work_dirs.iter().any(|dir| cwd.starts_with(dir)))
         });
         if opens_git_dir || runs_git_here {
@@ -373,9 +376,21 @@ fn holders(
     Ok(found)
 }
 
+/// Whether `command` names a Git executable (`git`, `git-remote-https`; on Windows, where
+/// file names ignore case, `Git.exe` too).
+fn is_git(command: &str) -> bool {
+    if cfg!(windows) {
+        command
+            .get(..3)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("git"))
+    } else {
+        command.starts_with("git")
+    }
+}
+
 /// Every current-user process's working directory and open files.
 #[cfg(target_os = "linux")]
-fn scan_processes() -> Result<Vec<ProcessFiles>, String> {
+fn scan_processes(_: &Targets) -> Result<Vec<ProcessFiles>, String> {
     use std::os::unix::fs::MetadataExt as _;
     // SAFETY: geteuid takes no arguments and has no preconditions.
     let uid = unsafe { libc::geteuid() };
@@ -416,7 +431,7 @@ fn scan_processes() -> Result<Vec<ProcessFiles>, String> {
 
 /// Every current-user process's working directory and open files, from `lsof`.
 #[cfg(all(unix, not(target_os = "linux")))]
-fn scan_processes() -> Result<Vec<ProcessFiles>, String> {
+fn scan_processes(_: &Targets) -> Result<Vec<ProcessFiles>, String> {
     // SAFETY: geteuid takes no arguments and has no preconditions.
     let uid = unsafe { libc::geteuid() };
     // A GUI app's PATH often lacks /usr/sbin, where macOS keeps lsof.
@@ -433,9 +448,14 @@ fn scan_processes() -> Result<Vec<ProcessFiles>, String> {
     Ok(parse_lsof(&String::from_utf8_lossy(&output.stdout)))
 }
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::scan_processes;
+
 /// No process scan on this platform: recovery is refused (see the module docs).
-#[cfg(not(unix))]
-fn scan_processes() -> Result<Vec<ProcessFiles>, String> {
+#[cfg(not(any(unix, windows)))]
+fn scan_processes(_: &Targets) -> Result<Vec<ProcessFiles>, String> {
     Err(
         "automatic recovery is not available on this platform, because Hot Sheet cannot \
          check which processes hold the store's Git directory"
