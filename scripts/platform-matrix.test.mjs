@@ -577,15 +577,16 @@ test('HS2-D4HJZC runs every platform Rust test after the first failure', ROOT_TE
 });
 
 test(
-  'HS2-CY9WM2 builds Linux Rust tests with line tables only and reports disk use on failure',
+  'HS2-CY9WM2 HS2-6HVBN1 builds Linux and Windows Rust tests with line tables only and reports disk use on failure',
   ROOT_TEST_OPTIONS,
   () => {
     const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
     const steps = core.split('\n      - ');
     const step = (name) => steps.find((text) => text.startsWith(`name: ${name}`)) ?? '';
     const index = (name) => steps.findIndex((text) => text.startsWith(`name: ${name}`));
-    const reduce = step('Reduce Rust debug info and incremental output (Linux)');
-    assert.match(reduce, /if: matrix\.os == 'linux'/);
+    const reduce = step('Reduce Rust debug info and incremental output (Linux and Windows)');
+    // HS2-6HVBN1: the Windows x64 full-debug test build filled its 150 GB D: drive.
+    assert.match(reduce, /if: matrix\.os == 'linux' \|\| matrix\.os == 'windows'\n/);
     for (const line of [
       'CARGO_PROFILE_DEV_DEBUG=line-tables-only',
       'CARGO_PROFILE_TEST_DEBUG=line-tables-only',
@@ -597,10 +598,14 @@ test(
     for (const later of ['Clippy', 'Rust tests']) assert.ok(index('Reduce Rust debug info') < index(later), later);
     assert.ok(index('Reduce Rust debug info') > index('Free runner disk (Linux)'));
 
-    const diagnostic = step('Disk usage at failure (Linux)');
-    assert.match(diagnostic, /if: \$\{\{ failure\(\) && matrix\.os == 'linux' \}\}/);
+    const diagnostic = step('Disk usage at failure (Linux and Windows)');
+    assert.match(
+      diagnostic,
+      /if: \$\{\{ failure\(\) && \(matrix\.os == 'linux' \|\| matrix\.os == 'windows'\) \}\}/,
+    );
     assert.match(diagnostic, /timeout-minutes: \d+/);
-    assert.match(diagnostic, /\bdf -h\n/);
+    // Windows' `/` is C: while the checkout and `target` are on D:.
+    assert.match(diagnostic, /\bdf -h \/ \.\n/);
     assert.match(diagnostic, /du -xsh target/);
     assert.match(diagnostic, /tail -n \d+/, 'the diagnostic output stays bounded');
     // It must run before the reclaim step deletes the evidence.

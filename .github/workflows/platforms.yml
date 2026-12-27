@@ -119,8 +119,12 @@ jobs:
       # backtraces but drop full debug info, as per-commit coverage does (HS2-3SF6DQ), and skip
       # incremental caches the reclaim step deletes anyway. Set before any cargo build, so Clippy,
       # the test build and the later server/CLI rebuild share one profile.
-      - name: Reduce Rust debug info and incremental output (Linux)
-        if: matrix.os == 'linux'
+      # HS2-6HVBN1: windows-x86_64's full-debug MSVC test build filled its 150 GB D: drive (which
+      # already holds the checkout and `target`) in run 52171271760: `target` reached 139 GB with
+      # 41 MB free, and link.exe failed with LNK1318/LNK1140 on oversized PDBs. C: is smaller and
+      # had 27 GB free, so moving `target` would not help; line tables shrink every PDB instead.
+      - name: Reduce Rust debug info and incremental output (Linux and Windows)
+        if: matrix.os == 'linux' || matrix.os == 'windows'
         run: |
           {
             echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only"
@@ -269,11 +273,12 @@ jobs:
 
       # HS2-CY9WM2: when a step fails, show which filesystem filled and what in `target` filled it,
       # before the reclaim step below deletes the evidence. Bounded output and time.
-      - name: Disk usage at failure (Linux)
-        if: ${{ failure() && matrix.os == 'linux' }}
+      # HS2-6HVBN1: on Windows `/` is Git Bash's C: and the checkout is on D:, so name both.
+      - name: Disk usage at failure (Linux and Windows)
+        if: ${{ failure() && (matrix.os == 'linux' || matrix.os == 'windows') }}
         timeout-minutes: 5
         run: |
-          df -h
+          df -h / .
           du -xsh target "${TMPDIR:-/tmp}" 2>/dev/null || true
           du -xsh target/* target/debug/* 2>/dev/null | sort -h | tail -n 15 || true
 
