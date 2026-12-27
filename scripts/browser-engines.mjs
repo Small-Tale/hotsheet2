@@ -249,10 +249,15 @@ export function ciBrowserMatrix(repo = root) {
   const specs = specIndex(webRoot);
   const { scripts } = JSON.parse(readFileSync(join(webRoot, 'package.json'), 'utf8'));
   const rows = [];
+  const seen = new Set();
   for (const workflow of WORKFLOWS) {
     for (const { job, step, run } of workflowRuns(readFileSync(join(repo, workflow), 'utf8'))) {
       const coverage = commandCoverage(run, { engine, specs, scripts });
       if (!coverage) continue;
+      // HS2-B0VRFA: shard steps of one job run the same selection; list it once.
+      const key = JSON.stringify([workflow, job, coverage]);
+      if (seen.has(key)) continue;
+      seen.add(key);
       rows.push({ workflow: workflow.replace('.github/workflows/', ''), job, step, command: run, ...coverage });
     }
   }

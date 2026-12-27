@@ -100,23 +100,31 @@ jobs:
         working-directory: clients/web
         run: npm run test:fixtures
 
+      # HS2-N0W6GX: about 8 s per case on the runner; 5 minutes stopped fitting at 32 cases.
+      # HS2-B0VRFA: 10 minutes stopped fitting at 50 cases, so the set runs as two Playwright
+      # shards, each under the same 10-minute deadline.
       - name: Verify popup anchor recovery in WebKit
         id: webkit-cases
         working-directory: clients/web
-        # HS2-N0W6GX: about 8 s per case on the runner; 5 minutes stopped fitting at 32 cases.
         timeout-minutes: 10
-        run: npm run test:ci:webkit
+        run: npm run test:ci:webkit -- --shard=1/2
+
+      - name: Verify popup anchor recovery in WebKit (second shard)
+        id: webkit-cases-2
+        working-directory: clients/web
+        timeout-minutes: 10
+        run: npm run test:ci:webkit -- --shard=2/2
 
       # HS2-FPRQFQ: keep each failed case's Playwright error context (name, location, errors, ARIA
       # page snapshot) and a manifest naming the run, attempt and case. Only after the WebKit cases
       # themselves fail; the job keeps that step's verdict.
       - name: Collect WebKit failure evidence
-        if: failure() && steps.webkit-cases.outcome == 'failure'
+        if: failure() && (steps.webkit-cases.outcome == 'failure' || steps.webkit-cases-2.outcome == 'failure')
         working-directory: clients/web
         run: node scripts/playwright-failure-evidence.mjs --results target/playwright-test-results --out "$RUNNER_TEMP/webkit-failure-evidence" --job webkit-popup
 
       - name: Upload WebKit failure evidence
-        if: failure() && steps.webkit-cases.outcome == 'failure'
+        if: failure() && (steps.webkit-cases.outcome == 'failure' || steps.webkit-cases-2.outcome == 'failure')
         uses: actions/upload-artifact@v6
         with:
           name: webkit-popup-failure-evidence-attempt-${{ github.run_attempt }}

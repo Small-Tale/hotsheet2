@@ -73,13 +73,18 @@ describe('HS2-SFVWN5 unattended credential boundary', () => {
     const workflow = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const job = workflow.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/)?.[0] ?? '';
     // The test step itself is unchanged: same command, deadline, browser selection and retries.
+    // HS2-B0VRFA: the cases run as two shard steps, each with the same deadline.
     expect(job).toMatch(
-      /id: webkit-cases\n\s+working-directory: clients\/web\n(?:\s+# [^\n]*\n)?\s+timeout-minutes: 10\n\s+run: npm run test:ci:webkit\n/,
+      /id: webkit-cases\n\s+working-directory: clients\/web\n(?:\s+# [^\n]*\n)?\s+timeout-minutes: 10\n\s+run: npm run test:ci:webkit -- --shard=1\/2\n/,
+    );
+    expect(job).toMatch(
+      /id: webkit-cases-2\n\s+working-directory: clients\/web\n(?:\s+# [^\n]*\n)?\s+timeout-minutes: 10\n\s+run: npm run test:ci:webkit -- --shard=2\/2\n/,
     );
     const steps = job.split(/\n {6}- /).slice(1);
     const collect = steps.find((step) => step.startsWith('name: Collect WebKit failure evidence')) ?? '';
     const upload = steps.find((step) => step.startsWith('name: Upload WebKit failure evidence')) ?? '';
-    const failedCases = "if: failure() && steps.webkit-cases.outcome == 'failure'";
+    const failedCases =
+      "if: failure() && (steps.webkit-cases.outcome == 'failure' || steps.webkit-cases-2.outcome == 'failure')";
     for (const step of [collect, upload]) expect(step).toContain(failedCases);
     expect(collect).toContain('node scripts/playwright-failure-evidence.mjs --results target/playwright-test-results');
     expect(collect).not.toContain('continue-on-error');
