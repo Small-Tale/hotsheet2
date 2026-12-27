@@ -15,6 +15,11 @@
 //! sharing or access failure a few times with a short, bounded backoff before it reports
 //! the error. Off Windows it is exactly one [`std::fs::rename`].
 //!
+//! Windows can also refuse to *open* a file for the instant another process renames a new
+//! file over it (os error 5 or 32), even for a reader that shares deletion (HS2-WYDE4Y).
+//! [`read_to_string`] reads a file that others publish this way with the same bounded retry
+//! of only those two codes; off Windows it is exactly one [`std::fs::read_to_string`].
+//!
 //! [`persist`] is the only way Hot Sheet publishes a [`tempfile::NamedTempFile`]; a
 //! source-scan test forbids any other `NamedTempFile::persist` call under `crates/`.
 
@@ -23,7 +28,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-/// How many times [`replace`] retries a transient Windows sharing failure.
+/// How many times [`replace`] and [`read_to_string`] retry a transient Windows sharing failure.
 const RETRIES: u32 = 8;
 /// The first retry delay; each later one doubles it (1, 2, 4 ... 128 ms; 255 ms in all).
 const FIRST_DELAY: Duration = Duration::from_millis(1);
@@ -68,16 +73,39 @@ pub fn is_transient_sharing_error(error: &io::Error) -> bool {
     cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32))
 }
 
+/// Read `path` as UTF-8 text while other processes may atomically [`replace`] it
+/// (HS2-WYDE4Y). The read itself sees the complete previous or new file; only the open can
+/// meet Windows' transient refusal during the rename, so that refusal is retried like a
+/// [`replace`] sharing failure. Any other error, including a missing file, returns at once.
+///
+/// # Errors
+///
+/// The read's error once it is not a transient sharing failure, or once the retries are
+/// spent.
+pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {
+    let path = path.as_ref();
+    retry_transient(|| std::fs::read_to_string(path), std::thread::sleep)
+}
+
 fn replace_with(
     from: &Path,
     to: &Path,
     mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
-    mut sleep: impl FnMut(Duration),
+    sleep: impl FnMut(Duration),
 ) -> io::Result<()> {
+    retry_transient(|| rename(from, to), sleep)
+}
+
+/// Run `operation`, retrying only a transient Windows sharing failure with the bounded,
+/// doubling backoff shared by [`replace`] and [`read_to_string`].
+fn retry_transient<T>(
+    mut operation: impl FnMut() -> io::Result<T>,
+    mut sleep: impl FnMut(Duration),
+) -> io::Result<T> {
     let mut delay = FIRST_DELAY;
     let mut attempt = 0;
     loop {
-        match rename(from, to) {
+        match operation() {
             Err(error) if attempt < RETRIES && is_transient_sharing_error(&error) => {
                 sleep(delay);
                 delay = delay.saturating_mul(2);
@@ -197,5 +225,42 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         assert_eq!(calls, 1);
+    }
+
+    /// HS2-WYDE4Y: a read of a file being replaced retries exactly the transient Windows
+    /// refusal of its open, with the same bounded backoff as a replace; a missing file is
+    /// reported at once.
+    #[test]
+    fn hs2_wyde4y_reads_retry_only_a_transient_sharing_refusal() {
+        let mut calls = 0;
+        let mut delays = Vec::new();
+        let result = retry_transient(
+            || {
+                calls += 1;
+                let code = if calls == 1 { 5 } else { 32 };
+                if calls < 3 {
+                    Err(io::Error::from_raw_os_error(code))
+                } else {
+                    Ok("whole file")
+                }
+            },
+            |delay| delays.push(delay),
+        );
+        if cfg!(windows) {
+            assert_eq!(result.unwrap(), "whole file");
+            assert_eq!(calls, 3);
+            assert_eq!(delays, [Duration::from_millis(1), Duration::from_millis(2)]);
+        } else {
+            assert_eq!(result.unwrap_err().raw_os_error(), Some(5));
+            assert_eq!(calls, 1);
+            assert!(delays.is_empty());
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("exclude");
+        let error = read_to_string(&path).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        std::fs::write(&path, "/rule\n").unwrap();
+        assert_eq!(read_to_string(&path).unwrap(), "/rule\n");
     }
 }

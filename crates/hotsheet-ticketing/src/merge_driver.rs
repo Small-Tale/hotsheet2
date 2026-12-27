@@ -314,7 +314,9 @@ pub fn edit_git_admin_file(
     path: &Path,
     edit: impl FnOnce(&str) -> Option<String>,
 ) -> io::Result<bool> {
-    let text = match std::fs::read_to_string(path) {
+    // HS2-WYDE4Y: another refresh may be renaming a new copy over this file; Windows can
+    // refuse the open for that instant.
+    let text = match hotsheet_sync::files::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),

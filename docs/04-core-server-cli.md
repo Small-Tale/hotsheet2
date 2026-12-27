@@ -108,7 +108,10 @@ writing a sibling temporary file and renaming it over the target, so a reader se
 complete previous file or the complete new one. On Windows that rename uses POSIX
 semantics and succeeds while other handles hold the target open; readers keep the
 previous contents. A sharing failure from a handle that does not allow deletion is retried
-briefly before it is reported. `hotsheet_sync::files::persist` is the one publication path
+briefly before it is reported. Windows can also refuse to open a file for the instant a new
+copy is renamed over it, so readers of files that other processes replace, such as Git's
+`info/exclude`, read through `hotsheet_sync::files::read_to_string`, which retries only
+that sharing or access refusal with the same bounded backoff (HS2-WYDE4Y). `hotsheet_sync::files::persist` is the one publication path
 for temporary files (HS2-J5DCJH), and `hotsheet_sync::files::replace` the one for any other
 staged file renamed over a target, including ticket files (HS2-13KK94). A direct rename
 remains only where it moves a directory, sets a stale lock aside, or claims a file, and a

@@ -362,7 +362,8 @@ fn write_worklist_at(path: &Path, body: &str, root: Root) -> io::Result<()> {
         };
         let excluded = |contents: &str| contents.lines().any(|line| line.trim() == pattern);
         // The common case: the rule is already present and nothing is written.
-        if !std::fs::read_to_string(&ignore).is_ok_and(|contents| excluded(&contents)) {
+        if !hotsheet_sync::files::read_to_string(&ignore).is_ok_and(|contents| excluded(&contents))
+        {
             if let Some(parent) = ignore.parent() {
                 if root == Root::Existing {
                     // HS2-070XT5: a refresh creates only `info/` inside a Git directory
@@ -973,6 +974,8 @@ mod tests {
     /// in-place write exposed an empty or partial file, and a concurrent `git status` died
     /// with "cannot use .git/info/exclude as an exclude file". Many readers race repeated
     /// refreshes; every read is the whole file before the rule or the whole file after it.
+    /// Readers open through `hotsheet_sync::files::read_to_string`, as Hot Sheet's own
+    /// readers do, because Windows can refuse an open during the rename (HS2-WYDE4Y).
     #[test]
     fn hs2_2jewje_readers_never_see_a_partial_exclude_file_during_refreshes() {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -993,7 +996,9 @@ mod tests {
             for _ in 0..8 {
                 scope.spawn(|| {
                     while !done.load(Ordering::Relaxed) {
-                        let seen = std::fs::read_to_string(&exclude).unwrap();
+                        // HS2-WYDE4Y: Windows may refuse the open while a rename replaces
+                        // the file; readers retry that refusal, never a partial read.
+                        let seen = hotsheet_sync::files::read_to_string(&exclude).unwrap();
                         assert!(
                             seen == old || seen == new,
                             "a reader saw a partial exclude file ({} of {} or {} bytes)",

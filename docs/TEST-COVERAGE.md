@@ -2781,7 +2781,11 @@ HS2-2JEWJE covers Git admin files that Git reads while Hot Sheet writes them. In
 `hs2_2jewje_readers_never_see_a_partial_exclude_file_during_refreshes` runs eight readers
 against 200 worklist refreshes of a 0.5 MB `.git/info/exclude`. Every read is either the
 whole old file or the whole new file; the earlier in-place write fails this test on its
-first refreshes, and the refreshes leave no lock file beside it.
+first refreshes, and the refreshes leave no lock file beside it. Its readers open through
+`hotsheet_sync::files::read_to_string`, because Windows refuses an open during the rename
+with os error 5 or 32 (HS2-WYDE4Y); `hs2_wyde4y_reads_retry_only_a_transient_sharing_refusal`
+in `crates/hotsheet-sync/src/files.rs` pins that only those codes are retried, with the
+bounded backoff, and that a missing file is reported at once.
 `hs2_2jewje_concurrent_git_admin_edits_keep_every_line` shows locked writers (attribute
 registration) keeping all 200 lines. `hs2_2jewje_a_refresh_leaves_a_non_utf8_exclude_file_unchanged`
 keeps the user's file byte-identical. In `crates/hotsheet-plugins/src/setup.rs`,
