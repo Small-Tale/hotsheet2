@@ -418,8 +418,8 @@ fn hs2_k6gw4e_codex_rollouts_read_the_same_through_the_plugin_on_both_wires() {
             "the limit halt keeps its typed error"
         );
 
-        // A child rollout is not the parent's (HS2-R3Y8Z7 keeps that gap); read as its own
-        // session it counts its response.
+        // A child rollout is not the parent's; read as its own session it counts its
+        // response (HS2-R3Y8Z7 follows it as a subagent).
         let foreign = full(&plugin, &child, PARENT);
         assert_eq!(foreign, full(&native, &child, PARENT));
         assert!(foreign.signals.is_empty() && !foreign.state.verified);
@@ -480,6 +480,109 @@ fn hs2_k6gw4e_codex_rollouts_read_the_same_through_the_plugin_on_both_wires() {
         );
         assert_eq!((a.kind(), a.to_string()), (b.kind(), b.to_string()));
     }
+}
+
+/// HS2-R3Y8Z7: a session's subagent rollouts (a child, a 0.179-shaped child with its copy
+/// of the parent's history, and a grandchild on the next day, beside a stranger's) are found
+/// and read the same through the plugin on both wires, with the recorded child totals.
+#[test]
+fn hs2_r3y8z7_codex_subagent_rollouts_read_the_same_through_the_plugin_on_both_wires() {
+    use hotsheet_ai_drive::codex_subagent_rollouts::{SubagentRollouts, ThreadLinkRead};
+    const CHILD_2: &str = "00000000-0000-7000-8000-00000000a6c2";
+    const GRANDCHILD: &str = "00000000-0000-7000-8000-00000000a6c3";
+    const STRANGER: &str = "00000000-0000-7000-8000-00000000a6d1";
+    let world = World::new();
+    world.approve();
+    let native = UsageReaders::native();
+    let sessions = world.codex_home().join("sessions");
+    let parent = world.rollout(PARENT);
+    let mut paths: Vec<PathBuf> = [PARENT, CHILD, CHILD_2, GRANDCHILD, STRANGER]
+        .iter()
+        .map(|session| world.rollout(session))
+        .collect();
+    let partial = world.fixtures.join("codex/partial.jsonl");
+    std::fs::write(&partial, br#"{"type":"session_meta""#).unwrap();
+    paths.push(partial);
+    paths.push(world.fixtures.join("codex/absent.jsonl"));
+    let link = |thread: &str, parent: Option<&str>| ThreadLinkRead::Thread {
+        thread_id: thread.into(),
+        parent_thread_id: parent.map(str::to_owned),
+    };
+    let expected = [
+        link(PARENT, None),
+        link(CHILD, Some(PARENT)),
+        link(CHILD_2, Some(PARENT)),
+        link(GRANDCHILD, Some(CHILD_2)),
+        link(STRANGER, Some("00000000-0000-7000-8000-00000000a6e1")),
+        ThreadLinkRead::Pending,
+        ThreadLinkRead::Pending,
+    ];
+    assert_eq!(native.read_codex_thread_links(&paths), expected);
+    let follow = |readers: &UsageReaders| {
+        let mut follow = SubagentRollouts::new(&sessions, PARENT, live_after());
+        let usage = follow.read_usage(readers, &parent);
+        let mut found: Vec<PathBuf> = follow.paths().map(Path::to_owned).collect();
+        found.sort();
+        let again = follow.read_usage(readers, &parent);
+        (usage, found, again)
+    };
+    let (usage, found, again) = follow(&native);
+    for wire in WIRES {
+        let (route, plugin) = world.plugin(wire);
+        // The package itself answers (a refusal would fall back in process unnoticed).
+        let served = route
+            .host()
+            .call::<_, hotsheet_plugin_protocol::v1::AiDriveThreadLinks>(
+                route.plugin_id(),
+                hotsheet_plugin_protocol::ai_drive::method::READ_CODEX_THREAD_LINKS.name(),
+                &hotsheet_plugin_protocol::v1::AiDriveThreadLinkRead {
+                    paths: vec![paths[3].to_str().unwrap().to_owned()],
+                },
+                None,
+            )
+            .expect("the package serves thread links");
+        assert_eq!(
+            served.links[0].parent_thread_id.as_deref(),
+            Some(CHILD_2),
+            "{wire:?}"
+        );
+        assert_eq!(plugin.read_codex_thread_links(&paths), expected, "{wire:?}");
+        assert_eq!(plugin.read_codex_thread_links(&[]), [], "{wire:?}");
+        assert_eq!(
+            follow(&plugin),
+            (usage.clone(), found.clone(), again.clone()),
+            "{wire:?}"
+        );
+    }
+    assert_eq!(found, paths[1..4]);
+    assert!(again.is_empty(), "each response is read once");
+    let responses: Vec<_> = usage
+        .iter()
+        .map(|signal| match signal {
+            RolloutSignal::Usage(usage) => usage,
+            other => panic!("a subagent gives usage only, got {other:?}"),
+        })
+        .collect();
+    let ids: Vec<_> = responses.iter().map(|u| u.response_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "resp-k6-child-1",
+            "resp-k6-child-2a",
+            "resp-k6-child-2b",
+            "resp-k6-grandchild-1"
+        ],
+        "the copied parent history and the stranger count nothing"
+    );
+    assert!(
+        responses
+            .iter()
+            .all(|u| u.model.as_deref() == Some("gpt-k6-mini"))
+    );
+    let totals = responses.iter().fold((0, 0, 0), |(i, o, c), u| {
+        (i + u.tokens_in, o + u.tokens_out, c + u.cache_read_in)
+    });
+    assert_eq!(totals, (88, 14, 17), "recorded subagent totals");
 }
 
 #[test]

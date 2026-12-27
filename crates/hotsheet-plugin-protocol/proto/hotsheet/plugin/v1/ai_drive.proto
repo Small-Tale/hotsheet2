@@ -35,6 +35,9 @@ service AiDrive {
   rpc ListClaudeSubagents(AiDriveSubagentList) returns (AiDriveSubagents);
   // The typed signals of a Codex session rollout.
   rpc ReadCodexRollout(AiDriveRolloutRead) returns (AiDriveRolloutSignals);
+  // Which thread each Codex rollout belongs to and which thread spawned it, from its first
+  // record only (HS2-R3Y8Z7), so the host can follow a session's subagent rollouts.
+  rpc ReadCodexThreadLinks(AiDriveThreadLinkRead) returns (AiDriveThreadLinks);
   // The documented Claude Code status-line JSON, reduced to its limit and context
   // readings.
   rpc ParseClaudeStatusLine(AiDriveStatusLine) returns (AiDriveStatusLineReading);
@@ -212,6 +215,27 @@ message AiDriveRolloutSignals {
     AiDriveRolloutBatch batch = 1;
     AiDriveFileError error = 2;
   }
+}
+
+message AiDriveThreadLinkRead {
+  repeated string paths = 1;
+}
+
+message AiDriveThreadLink {
+  string path = 1;
+  // The file's first record is complete. Until it is (or while the file cannot be read),
+  // the host asks again on a later wake.
+  bool complete = 2;
+  // The thread the rollout belongs to; empty when its first record is not a session meta
+  // naming the thread the file is named for.
+  string thread_id = 3;
+  // The thread that spawned it, for a subagent's rollout.
+  optional string parent_thread_id = 4;
+}
+
+message AiDriveThreadLinks {
+  // One per requested path, in request order.
+  repeated AiDriveThreadLink links = 1;
 }
 
 message AiDriveStatusLine {

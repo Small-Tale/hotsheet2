@@ -215,7 +215,16 @@ metrics reroute-bootstrap-usage` previews moving them; `--apply` moves them. It 
   watch a restarted server resumes from its persisted report time (HS2-H8BZGY). This covers every Hot Sheet
   Codex launch kind (`--no-daemon`, HS2-4J7WCV). It replaces the retired per-turn daemon thread
   watch (HS2-MN865E), and sessions that watch recorded under their bare id stay excluded from
-  release capture. Subagent threads write their own rollouts and are not counted (HS2-R3Y8Z7).
+  release capture. **Subagents (HS2-R3Y8Z7):** a Codex subagent thread writes its own rollout,
+  and the parent's rollout never holds its usage. The watch also follows every rollout whose
+  first-record `parent_thread_id` chain reaches the session, including grandchildren. It takes
+  only their `token_usage_record` responses. A child's turn events, and the copy of the parent's
+  history it starts with, change nothing. Each child response takes the parent turn's claim
+  snapshot and is recorded under the parent session's key `codex-work:<session>:<response_id>`.
+  That is also the session claim-release capture reads, because a subagent's shell sees the
+  root `CODEX_SESSION_ID`. So the same checkpoint deduplicates restarts and resumes. Child
+  responses count as progress (HS2-PPZQX9). Claim-release capture does not read child rollouts
+  yet (HS2-WS28CG).
   Raw events already recorded without a ticket are not retroactively assigned because their
   work cannot be identified reliably.
   **Interactive Claude terminals (HS2-W2GNTT):** the documented `UserPromptSubmit`,

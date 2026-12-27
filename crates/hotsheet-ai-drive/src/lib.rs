@@ -28,6 +28,7 @@ pub mod claude_transcript_usage;
 pub mod codex;
 pub mod codex_home;
 pub mod codex_rollout_watch;
+pub mod codex_subagent_rollouts;
 pub mod openai_billing;
 mod reader_wire;
 mod readers;

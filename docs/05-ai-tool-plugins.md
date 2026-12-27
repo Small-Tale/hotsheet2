@@ -2022,7 +2022,9 @@ the first-party `hs-ai-drive` executable:
 - **Fixtures.** Shared synthetic fixtures in
   `crates/hotsheet-ai-drive/tests/fixtures/usage` cover a Claude session with subagents,
   a Codex parent and child rollout with a limit halt, status-line inputs and a price
-  table. Their recorded totals pin the move, and HS2-R3Y8Z7 and HS2-V8K7FH reuse them.
+  table. Their recorded totals pin the move, and HS2-V8K7FH reuses them. HS2-R3Y8Z7 adds
+  a 0.179-shaped child with its copied parent history, a grandchild on the next day and a
+  stranger's rollout (subagent totals 88/14, cache 17).
   A rate-limits-only token count and a status line without `rate_limits` give no
   reading, so no limit signal is invented.
   **Built (stage 5, HS2-45SNE9): the physical move and the host-boundary policy.**
@@ -2964,8 +2966,34 @@ session and cannot belong to another tab.
 - **Ignored and cleared.** Codex writes nothing for an error it retries. A `turn_aborted`
   (user interrupt) is not a halt. The next `task_started` clears the halt.
 - **Only new records count.** Records timestamped before the session's report, such as the
-  earlier turns of a resumed session, neither halt nor clear. A file whose `session_meta`
-  names another session yields nothing.
+  earlier turns of a resumed session, neither halt nor clear. A file whose first
+  `session_meta` names another session yields nothing. Once the file is verified, a later
+  `session_meta` that names another thread changes nothing: it starts the parent history that
+  a subagent's or forked rollout copies (HS2-R3Y8Z7).
+- **Subagents (HS2-R3Y8Z7).** A subagent thread writes a rollout of its own, which
+  `codex_subagent_rollouts` follows beside the session's rollout. While the session's rollout
+  is followed, `sessions/` stays watched recursively, so a new child file wakes the watch.
+  macOS also registers kqueue for each child file. On each wake the watch:
+  - lists the dated directories from the session rollout's day onward, relisting one only
+    when its mtime moves;
+  - reads each new file's first record once (`ReadCodexThreadLinks` through the approved
+    package);
+  - adopts the files whose `parent_thread_id` (top level, or
+    `source.subagent.thread_spawn`) chain reaches the session.
+
+  Each child is read with its own reader and the session's report time, and only its
+  response usage is kept. That usage is applied before the session's own signals from the
+  same wake ([14](14-metrics-interface.md)). An unchanged file is not read again.
+
+  Observed on codex-cli 0.177.0 and 0.179.0 (TUI and `codex exec --subagents`, record shapes
+  and id relations only):
+  - The child's `session_meta` carries `id` = the child, `parent_thread_id`, `forked_from_id`,
+    `session_id` = the root session, and a spawn `depth`.
+  - The child then copies the parent's history: the parent's meta, `task_started`,
+    `turn_context` and `turn_aborted`, restamped, with no usage.
+  - Its own `token_usage_record`s carry `thread_id` = the child. The two files never share a
+    response id.
+
 - **Lifecycle.** One watch runs per terminal. It is replaced by a newer session and stopped on
   `SessionEnd`, terminal kill, or shell exit.
 - **No daemon.** The server never connects to a Codex app-server daemon for a terminal. The

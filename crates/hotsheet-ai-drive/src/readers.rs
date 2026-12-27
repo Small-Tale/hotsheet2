@@ -20,6 +20,7 @@ use time::OffsetDateTime;
 use crate::claude_status_line::{ClaudeStatusLineReport, parse_status_line};
 use crate::claude_transcript_usage::{TranscriptRead, read_transcript_rows, subagent_transcripts};
 use crate::codex_rollout_watch::{RolloutRead, RolloutState, read_rollout_signals};
+use crate::codex_subagent_rollouts::{ThreadLinkRead, read_thread_links};
 use crate::reader_wire as wire;
 use hotsheet_aitools::ai_drive_plugin::AiDriveRoute;
 
@@ -166,6 +167,28 @@ impl UsageReaders {
             )
         })
         .unwrap_or_else(|| read_rollout_signals(path, session, live_after, offset, state.clone()))
+    }
+
+    /// [`read_thread_links`], through the plugin when admitted (HS2-R3Y8Z7): one link per
+    /// path, in order.
+    pub fn read_codex_thread_links(&self, paths: &[PathBuf]) -> Vec<ThreadLinkRead> {
+        let name = method::READ_CODEX_THREAD_LINKS.name();
+        self.call(name, |route| {
+            let request = v1::AiDriveThreadLinkRead {
+                paths: paths
+                    .iter()
+                    .map(|path| wire::path_text(path))
+                    .collect::<Option<_>>()?,
+            };
+            Some(
+                route
+                    .host()
+                    .call::<_, v1::AiDriveThreadLinks>(route.plugin_id(), name, &request, None)
+                    .map_err(|error| error.to_string())
+                    .and_then(|links| wire::thread_links_from(links, paths.len())),
+            )
+        })
+        .unwrap_or_else(|| read_thread_links(paths))
     }
 
     /// [`parse_status_line`], through the plugin when admitted.

@@ -100,6 +100,18 @@ behind the plugin boundary.
   - The parent has an earlier turn before the report, two live turns, a context reading and a
     rate-limits-only `token_count` (no reading), and a command, a question and user input.
   - It ends with a typed `usage_limit_exceeded` halt and an unterminated last record.
+- HS2-R3Y8Z7 adds subagent rollouts in the shape that codex-cli 0.179.0 writes. The shape was
+  observed on a live `codex exec --subagents` turn in a synthetic project, and only record
+  shapes and id relations were kept.
+  - `...a6c2` is a second child whose first `session_meta` names its parent at the top level
+    and under `source.subagent.thread_spawn`. It then copies the parent's history: the
+    parent's meta, `task_started`, `turn_context`, `turn_aborted` and a failed
+    `task_complete`, all with no usage. Its own turn has two responses and a context reading.
+  - `2026/12/21/...a6c3` is a grandchild, spawned by `...a6c2` on the next day, that names
+    its parent only under `source`.
+  - `...a6d1` is a stranger's subagent, whose parent is not the session.
+  - The recorded subagent totals of `...a6c1`, `...a6c2` and `...a6c3` are 88/14 tokens with
+    17 cached.
 - `status-line/` holds a status line with five-hour, seven-day and spend limits, one without
   `rate_limits` (no limit reading is invented), and one without a session.
 - `prices.json` prices the fixture's priced model.

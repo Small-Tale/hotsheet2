@@ -42,12 +42,18 @@
 //!   HS2-1F2YAB): the last response's total is the active context, beside the model's window
 //!   when Codex reports it. A record without `info` (rate limits only) carries no reading.
 //!
+//! A subagent's own rollout is followed beside this one for its usage only
+//! ([`crate::codex_subagent_rollouts`], HS2-R3Y8Z7): while the rollout is followed,
+//! `sessions/` stays watched recursively and, on macOS, each child file gets a kqueue
+//! registration of its own.
+//!
 //! Only those numeric and identifying fields, and an asked question's titles and option labels,
 //! are parsed. Prompts, tool calls, and agent output in the same file are skipped unread by the
 //! typed parser and never logged. The rollout is an
 //! observed local format, not a public contract: an unrecognized or unverified record fails
 //! closed (no signal).
 
+use crate::codex_subagent_rollouts::SubagentRollouts;
 use crate::readers::UsageReaders;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -272,6 +278,12 @@ impl RolloutReader {
         }
     }
 
+    /// The end of the last complete record read: a file of exactly this length has nothing
+    /// new to read (HS2-R3Y8Z7).
+    pub fn offset(&self) -> u64 {
+        self.offset
+    }
+
     /// Classify one complete JSONL record.
     pub fn feed_line(&mut self, line: &str) -> Option<RolloutSignal> {
         classify_rollout_line(&mut self.state, &self.session, self.live_after, line)
@@ -357,7 +369,15 @@ pub fn classify_rollout_line(
     let payload = line.payload?;
     if line.kind == "session_meta" {
         // A rollout names its own session first; anything else is not this session's file.
-        state.verified = payload.get("id").and_then(serde_json::Value::as_str) == Some(session);
+        // HS2-R3Y8Z7: a subagent's (or forked) rollout then copies its parent's history,
+        // starting with the parent's `session_meta`; once verified, a meta naming another
+        // thread is that copy and changes nothing. The session's own meta again (a resume
+        // by a newer release) decides the release anew.
+        let names_session = payload.get("id").and_then(serde_json::Value::as_str) == Some(session);
+        if state.verified && !names_session {
+            return None;
+        }
+        state.verified = names_session;
         state.structured_question_replies = state.verified
             && payload
                 .get("cli_version")
@@ -701,6 +721,8 @@ pub fn watch_rollout_with(
     let home = hotsheet_sync::paths::canonicalize(codex_home)?;
     let sessions = home.join("sessions");
     let mut reader = RolloutReader::new(session, live_after);
+    // HS2-R3Y8Z7: the session's subagents write rollouts of their own beside it.
+    let mut subagents = SubagentRollouts::new(&sessions, session, live_after);
     let session = session.to_owned();
     // HS2-Y4PJFR: what the rollout already holds needs no subscription; read it first.
     let existing = (home.clone(), session.clone());
@@ -710,32 +732,51 @@ pub fn watch_rollout_with(
     // restart on macOS) rather than an unwatch and a watch.
     // HS2-F6F42W: starting and moving the stream happen on the shared watcher's own thread,
     // so neither waits here (a restart took up to 19 s on a loaded Mac).
+    // HS2-R3Y8Z7: while following the rollout, `sessions/` stays watched too, so a subagent's
+    // new rollout (and, where notifications report them, its appends) wakes the follow.
+    let paths_of = {
+        let (home, sessions) = (home.clone(), sessions.clone());
+        move |target: &Target| -> Vec<(PathBuf, RecursiveMode)> {
+            match target {
+                Target::Home => vec![(home.clone(), RecursiveMode::NonRecursive)],
+                Target::Sessions => vec![(sessions.clone(), RecursiveMode::Recursive)],
+                Target::Rollout(path) => vec![
+                    (path.clone(), RecursiveMode::NonRecursive),
+                    (sessions.clone(), RecursiveMode::Recursive),
+                ],
+            }
+        }
+    };
     let mut subscribe = move |watcher: &mut Option<BackgroundWatcher>,
                               current: &mut Option<Target>| {
-        let (next, path, mode) =
-            match hotsheet_ticketing::metrics::codex_work::find_rollout(&home, &session)? {
-                Some(path) => (
-                    Target::Rollout(path.clone()),
-                    path,
-                    RecursiveMode::NonRecursive,
-                ),
-                None if sessions.is_dir() => {
-                    (Target::Sessions, sessions.clone(), RecursiveMode::Recursive)
-                }
-                None => (Target::Home, home.clone(), RecursiveMode::NonRecursive),
-            };
+        let next = match hotsheet_ticketing::metrics::codex_work::find_rollout(&home, &session)? {
+            Some(path) => Target::Rollout(path),
+            None if sessions.is_dir() => Target::Sessions,
+            None => Target::Home,
+        };
         if current.as_ref() != Some(&next) {
+            let wanted = paths_of(&next);
             match (watcher.as_mut(), handler.take(), status.take()) {
                 (Some(watcher), _, _) => {
-                    let previous = current.as_ref().map(|previous| match previous {
-                        Target::Home => home.as_path(),
-                        Target::Sessions => sessions.as_path(),
-                        Target::Rollout(path) => path.as_path(),
-                    });
-                    watcher.change(previous.as_slice(), &[(&path, mode)]);
+                    let had = current.as_ref().map(&paths_of).unwrap_or_default();
+                    let removed: Vec<&Path> = had
+                        .iter()
+                        .filter(|(path, _)| !wanted.iter().any(|(want, _)| want == path))
+                        .map(|(path, _)| path.as_path())
+                        .collect();
+                    let added: Vec<(&Path, RecursiveMode)> = wanted
+                        .iter()
+                        .filter(|(path, _)| !had.iter().any(|(old, _)| old == path))
+                        .map(|(path, mode)| (path.as_path(), *mode))
+                        .collect();
+                    watcher.change(&removed, &added);
                 }
                 (None, Some(handler), Some(status)) => {
-                    *watcher = Some(BackgroundWatcher::start(&[(&path, mode)], handler, status));
+                    let paths: Vec<(&Path, RecursiveMode)> = wanted
+                        .iter()
+                        .map(|(path, mode)| (path.as_path(), *mode))
+                        .collect();
+                    *watcher = Some(BackgroundWatcher::start(&paths, handler, status));
                 }
                 _ => return Err(io::Error::other("watcher could not start")),
             }
@@ -760,13 +801,40 @@ pub fn watch_rollout_with(
         let mut settle_at: Option<Instant> = None;
         #[cfg(target_os = "macos")]
         let mut _appends: Option<hotsheet_aitools::vnode_watch::VnodeWatch> = None;
+        // HS2-R3Y8Z7: each subagent rollout Codex holds open is followed per write too.
+        #[cfg(target_os = "macos")]
+        let mut child_appends: HashMap<PathBuf, hotsheet_aitools::vnode_watch::VnodeWatch> =
+            HashMap::new();
+        // The session's own appended signals and its subagents' usage. Most wakes after
+        // HS2-R3Y8Z7 are other sessions' writes under `sessions/`, so an unchanged rollout
+        // needs no read.
+        let read = |reader: &mut RolloutReader,
+                    subagents: &mut SubagentRollouts,
+                    path: &Path|
+         -> io::Result<Vec<RolloutSignal>> {
+            let unchanged = std::fs::metadata(path)?.len() == reader.offset();
+            let own = if unchanged {
+                Vec::new()
+            } else {
+                reader.read_appended_with(&readers, path)?
+            };
+            // The subagents' usage goes first: it was written before this wake, so it is
+            // recorded before a turn boundary or halt read in the same wake applies
+            // (HS2-8G979N) and takes the turn it ran in.
+            let mut signals = subagents.read_usage(&readers, path);
+            signals.extend(own);
+            Ok(signals)
+        };
         // Starting a native stream can take seconds under load, so signals already written
         // are delivered before it starts rather than after. The reader keeps its offset, so
         // the read after subscribing returns only what was appended since.
         if let Ok(Some(path)) =
             hotsheet_ticketing::metrics::codex_work::find_rollout(&existing.0, &existing.1)
         {
-            match reader.read_appended_with(&readers, &path) {
+            let read = read(&mut reader, &mut subagents, &path);
+            #[cfg(target_os = "macos")]
+            follow_child_appends(&subagents, &mut child_appends, &append_wake);
+            match read {
                 Ok(_) if thread_stopped.load(Ordering::SeqCst) => return,
                 Ok(signals) if !signals.is_empty() => on_signals(signals),
                 Ok(_) => {}
@@ -799,7 +867,10 @@ pub fn watch_rollout_with(
                 }
             }
             if let Some(Target::Rollout(path)) = &current {
-                match reader.read_appended_with(&readers, path) {
+                let read = read(&mut reader, &mut subagents, path);
+                #[cfg(target_os = "macos")]
+                follow_child_appends(&subagents, &mut child_appends, &append_wake);
+                match read {
                     Ok(_) if thread_stopped.load(Ordering::SeqCst) => return,
                     Ok(signals) if !signals.is_empty() => on_signals(signals),
                     Ok(_) => {}
@@ -856,6 +927,27 @@ pub fn watch_rollout_with(
         }
     });
     Ok(RolloutWatch { wake, stopped })
+}
+
+/// Follow each subagent rollout Codex holds open per write, as the session's own (HS2-R3Y8Z7,
+/// HS2-TWE913). Without it the `sessions/` subscription still reports closes.
+#[cfg(target_os = "macos")]
+fn follow_child_appends(
+    subagents: &SubagentRollouts,
+    appends: &mut HashMap<PathBuf, hotsheet_aitools::vnode_watch::VnodeWatch>,
+    wake: &Sender<Wake>,
+) {
+    for child in subagents.paths() {
+        if appends.contains_key(child) {
+            continue;
+        }
+        let wake = wake.clone();
+        if let Ok(watch) = hotsheet_aitools::vnode_watch::VnodeWatch::start(child, move || {
+            let _ = wake.send(Wake::Changed); // the receiver may be gone; nothing to tell
+        }) {
+            appends.insert(child.to_owned(), watch);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1090,11 +1182,35 @@ mod tests {
             };
             assert_eq!(asked.structured_reply, supported, "{version:?}");
         }
+        // HS2-R3Y8Z7: a later meta naming another thread is copied ancestor history (a
+        // subagent's or forked rollout); it keeps the verification and the release.
         reader.feed_line(
             &json!({"type":"session_meta","payload":{"id":"other","cli_version":"0.177.0"}})
                 .to_string(),
         );
-        assert_eq!(reader.feed_line(&question), None);
+        assert!(matches!(
+            reader.feed_line(&question),
+            Some(RolloutSignal::Question(asked)) if !asked.structured_reply
+        ));
+        // A file whose first meta names another thread stays unverified until a meta
+        // names the session.
+        let mut foreign = RolloutReader::new(SESSION, at("2026-11-05T01:00:00Z"));
+        for id in ["other", SESSION] {
+            foreign.feed_line(
+                &json!({"type":"session_meta","payload":{"id":id,"cli_version":"0.177.0"}})
+                    .to_string(),
+            );
+        }
+        assert!(
+            foreign.feed_line(&question).is_some(),
+            "its own meta verifies"
+        );
+        let mut foreign = RolloutReader::new(SESSION, at("2026-11-05T01:00:00Z"));
+        foreign.feed_line(
+            &json!({"type":"session_meta","payload":{"id":"other","cli_version":"0.177.0"}})
+                .to_string(),
+        );
+        assert_eq!(foreign.feed_line(&question), None);
     }
 
     #[test]
@@ -1405,6 +1521,81 @@ mod tests {
         writeln!(file, "{}", started("2026-11-05T01:02:00Z", "t5")).unwrap();
         file.flush().unwrap();
         assert_eq!(next(&resumed_signals), [RolloutSignal::Resumed]);
+    }
+
+    /// HS2-R3Y8Z7: a subagent's rollout, created while the watch follows the session, has
+    /// its usage (only) delivered with the session's next batch, then each of its own appends
+    /// is followed. Synthetic records only.
+    #[test]
+    fn hs2_r3y8z7_the_watch_follows_a_subagent_rollout_for_its_usage() {
+        const CHILD: &str = "00000000-0000-7000-8000-0000000000c2";
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("codex-home");
+        let day = home.join("sessions/2026/11/05");
+        std::fs::create_dir_all(&day).unwrap();
+        let rollout = day.join(format!("rollout-2026-11-05T00-00-00-{SESSION}.jsonl"));
+        let mut file = File::create(&rollout).unwrap();
+        writeln!(file, "{}", meta(SESSION)).unwrap();
+        writeln!(file, "{}", started("2026-11-05T01:00:00Z", "t1")).unwrap();
+        file.flush().unwrap();
+        let (tx, signals) = channel();
+        let _watch = watch_rollout(&home, SESSION, at("2026-11-05T00:00:00Z"), move |batch| {
+            let _ = tx.send(batch);
+        })
+        .unwrap();
+        assert_eq!(next(&signals), [RolloutSignal::Resumed]);
+        let child_usage = |response: &str, input: u64| {
+            json!({"timestamp":"2026-11-05T01:00:03Z","type":"token_usage_record","payload":{
+                "response_id":response,"turn_id":"c1","root_turn_id":"c1","session_id":SESSION,
+                "thread_id":CHILD,"usage":{"input_tokens":input,"output_tokens":1}}})
+            .to_string()
+        };
+        let mut child =
+            File::create(day.join(format!("rollout-2026-11-05T01-00-02-{CHILD}.jsonl"))).unwrap();
+        writeln!(
+            child,
+            "{}",
+            json!({"timestamp":"2026-11-05T01:00:02Z","type":"session_meta","payload":{
+                "id":CHILD,"session_id":SESSION,"parent_thread_id":SESSION,
+                "source":{"subagent":{"thread_spawn":{"parent_thread_id":SESSION,"depth":1}}}}})
+        )
+        .unwrap();
+        // The copy of the parent's history is not the session's turn.
+        writeln!(child, "{}", meta(SESSION)).unwrap();
+        writeln!(child, "{}", started("2026-11-05T01:00:02Z", "t1")).unwrap();
+        writeln!(child, "{}", child_usage("resp-child-1", 30)).unwrap();
+        child.flush().unwrap();
+        // The session's own next write wakes the watch even where `sessions/` reports late.
+        writeln!(
+            file,
+            "{}",
+            usage("2026-11-05T01:00:04Z", "t1", "resp-1", 10, 2)
+        )
+        .unwrap();
+        file.flush().unwrap();
+        let mut seen = Vec::new();
+        while seen.len() < 2 {
+            seen.extend(next(&signals));
+        }
+        let ids: Vec<_> = seen
+            .iter()
+            .map(|signal| match signal {
+                RolloutSignal::Usage(usage) => usage.response_id.as_str(),
+                other => panic!("only usage, got {other:?}"),
+            })
+            .collect();
+        assert!(
+            ids == ["resp-1", "resp-child-1"] || ids == ["resp-child-1", "resp-1"],
+            "{ids:?}"
+        );
+        // The subagent's own append is followed without another write by the session.
+        writeln!(child, "{}", child_usage("resp-child-2", 5)).unwrap();
+        child.flush().unwrap();
+        assert!(matches!(
+            next(&signals).as_slice(),
+            [RolloutSignal::Usage(usage)] if usage.response_id == "resp-child-2"
+                && usage.tokens_in == 5
+        ));
     }
 
     #[test]

@@ -619,7 +619,7 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
     withdrew the request or the turn ended. Codex `app-server` turns route through the
     package from this stage, and ACP keeps the native drive. The details are in
     [05](05-ai-tool-plugins.md) §5.5.
-  - **Usage and transcript readers (HS2-K6GW4E).** Four unary methods read a tool's own
+  - **Usage and transcript readers (HS2-K6GW4E).** Five unary methods read a tool's own
     session files for the host's usage follows. Each call is stateless: the host sends
     its cursor, and for a rollout its reader state, and gets typed results back.
     - `ReadClaudeTranscript{path, offset, sidechain}` returns the assistant usage rows
@@ -632,6 +632,10 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
       the typed rollout signals and the next cursor and state. The signals are a halt
       with its error type, a resume, response usage, a context reading, an asked
       question, user input and activity.
+    - `ReadCodexThreadLinks{paths}` returns, for each path in order, whether its first
+      record is complete, the thread id it names (when the file is that thread's rollout)
+      and the `parent_thread_id` of a subagent's rollout (HS2-R3Y8Z7). It reads nothing
+      past the first record.
     - `ParseClaudeStatusLine{input, observed_at_ms}` returns the host's typed limit and
       context report as JSON, or nothing.
 

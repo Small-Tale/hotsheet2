@@ -206,6 +206,7 @@ fn read_usage(
     use crate::claude_status_line::parse_status_line;
     use crate::claude_transcript_usage::{read_transcript_rows, subagent_transcripts};
     use crate::codex_rollout_watch::read_rollout_signals;
+    use crate::codex_subagent_rollouts::read_thread_links;
     let reply = if name == method::READ_CLAUDE_TRANSCRIPT.name() {
         ai_drive::decode::<v1::AiDriveTranscriptRead>(request).map(|read| {
             ctx.reply(&reader_wire::transcript_rows(&read_transcript_rows(
@@ -233,6 +234,15 @@ fn read_usage(
                     reader_wire::rollout_state_from(read.state),
                 ))),
             )
+        })
+    } else if name == method::READ_CODEX_THREAD_LINKS.name() {
+        ai_drive::decode::<v1::AiDriveThreadLinkRead>(request).map(|read| {
+            let paths: Vec<std::path::PathBuf> =
+                read.paths.iter().map(std::path::PathBuf::from).collect();
+            ctx.reply(&reader_wire::thread_links(
+                &read.paths,
+                &read_thread_links(&paths),
+            ))
         })
     } else if name == method::PARSE_CLAUDE_STATUS_LINE.name() {
         ai_drive::decode::<v1::AiDriveStatusLine>(request).and_then(|line| {

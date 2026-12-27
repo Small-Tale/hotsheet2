@@ -778,3 +778,228 @@ async fn hs2_k6gw4e_codex_rollout_watch_is_the_same_through_the_trusted_package(
     assert_eq!(halt["error_type"], "usage_limit_exceeded", "{halt}");
     assert_eq!(halt["message"], "Synthetic usage limit reached.");
 }
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// HS2-R3Y8Z7: a Codex terminal's subagents (a child, a 0.179-shaped child with its copy of
+/// the parent's history, and a grandchild on the next day; a stranger's rollout beside them)
+/// have their usage recorded once for the parent turn's claimed ticket, under the parent
+/// session's response keys, natively and through the trusted package. Their copied turn
+/// events change no terminal state, the responses are the store's progress (HS2-PPZQX9),
+/// and a restarted server's watch records only what is new. Synthetic fixtures only.
+#[tokio::test(flavor = "multi_thread")]
+async fn hs2_r3y8z7_codex_subagent_usage_counts_once_for_the_parent_terminal() {
+    const PARENT: &str = "00000000-0000-7000-8000-00000000a6f1";
+    const CHILD_2: &str = "00000000-0000-7000-8000-00000000a6c2";
+    const TERMINAL: &str = "r3-codex";
+    let mut observed = Vec::new();
+    for approved in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let dir = hotsheet_sync::paths::canonicalize(root.path()).unwrap();
+        let (state, router, store, _stream) = usage_server(&dir, approved).await;
+        let ticket = create(
+            &store,
+            Ulid::new(),
+            "HS",
+            Timestamp::new("2026-12-20T09:00:00Z"),
+            NewTicket {
+                title: "Codex subagent work".into(),
+                category: "task".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        hotsheet_ticketing::ops::claim(
+            &store,
+            &ticket.id,
+            &Timestamp::new("2026-12-20T09:00:00Z"),
+            Timestamp::new("2099-01-01T00:00:00Z"),
+            &hotsheet_aitools::session_worker_id("codex", TERMINAL),
+            None,
+        )
+        .unwrap();
+        // The Codex home already holds the session's and its subagents' rollouts, so the
+        // resumed watch's first read finds every record without waiting on a file event.
+        let home = dir.join("codex-home");
+        copy_tree(&usage_fixture("codex/sessions"), &home.join("sessions"));
+        let terminal = Some(format!(r#"{{"command":"cat","id":"{TERMINAL}"}}"#));
+        assert_eq!(
+            send(&router, "POST", "/terminals", terminal).await,
+            StatusCode::OK
+        );
+        let watches = state.machine_home().join("codex-usage");
+        std::fs::create_dir_all(&watches).unwrap();
+        std::fs::write(
+            watches.join(format!("{TERMINAL}.json")),
+            serde_json::json!({
+                "terminal": TERMINAL, "session_id": PARENT,
+                "codex_home": home, "reported_at": "2026-12-20T10:00:00Z",
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let store_id = hotsheet_server::multistore::store_url_id(&store);
+        let before_ms = (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64;
+        let codex_rows = || {
+            raw_rows(&store)
+                .into_iter()
+                .filter(|row| row["tool"] == "codex")
+                .collect::<Vec<_>>()
+        };
+        hotsheet_server::resume_codex_session_watches(&state, &[TERMINAL.to_owned()]);
+        // The subagents' usage is recorded before the parent's own signals of the same
+        // read, so once the parent's limit halt shows every response is recorded.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let shown = loop {
+            let response = router
+                .clone()
+                .oneshot(authed("GET", &format!("/terminals/{TERMINAL}"), None))
+                .await
+                .unwrap();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let shown: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            if !shown["halt"].is_null() {
+                break shown;
+            }
+            assert!(std::time::Instant::now() < deadline, "no halt: {shown}");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        };
+        assert_eq!(codex_rows().len(), 7, "{:#?}", codex_rows());
+        // The copied history's failure is not the session's halt.
+        assert_eq!(
+            shown["halt"]["error_type"], "usage_limit_exceeded",
+            "{shown}"
+        );
+        // HS2-PPZQX9: the recorded responses are the store's progress.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            hotsheet_server::live_state::refresh(&state, &store_id).unwrap();
+            let progress = hotsheet_server::live_record::LiveRecord::load(&store)
+                .and_then(|record| record.activity)
+                .and_then(|activity| activity.last_progress_ms);
+            if progress.is_some_and(|at| at >= before_ms) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "subagent usage is progress: {progress:?}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let route = state.ai_drive_route().unwrap();
+        let status = route.host().status("ai-drive");
+        assert_eq!(
+            matches!(status, Some(PluginStatus::Running { .. })),
+            approved,
+            "{status:?}"
+        );
+        state.stop_code_plugins();
+        let rows: Vec<_> = codex_rows()
+            .into_iter()
+            .map(|mut row| {
+                // A response's record time is when the server saw it.
+                row.as_object_mut().unwrap().remove("ts");
+                row
+            })
+            .collect();
+        observed.push((rows, ticket.id.to_string()));
+
+        // A restarted server resumes the persisted watch, which reads every rollout again
+        // from the report time: only the subagent's response written meanwhile is new.
+        let child = home.join(format!(
+            "sessions/2026/12/20/rollout-2026-12-20T10-00-04-{CHILD_2}.jsonl"
+        ));
+        let mut appended = std::fs::read_to_string(&child).unwrap();
+        appended.push_str(
+            &serde_json::json!({"timestamp":"2026-12-20T10:00:20Z","type":"token_usage_record",
+                "payload":{"thread_id":CHILD_2,"turn_id":"c2","session_id":PARENT,
+                "root_turn_id":"c2","response_id":"resp-k6-child-2c",
+                "usage":{"input_tokens":6,"cached_input_tokens":0,"output_tokens":1}}})
+            .to_string(),
+        );
+        appended.push('\n');
+        std::fs::write(&child, appended).unwrap();
+        let restarted = AppState::new(store.clone(), SECRET.into())
+            .unwrap()
+            .with_machine_home(dir.join("machine-home"))
+            .with_default_codex_home(dir.join("no-codex-home"));
+        hotsheet_server::resume_codex_session_watches(&restarted, &[TERMINAL.to_owned()]);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while codex_rows().len() < 8 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the new response: {:#?}",
+                codex_rows()
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        // Its one read delivered every old response first; none was recorded again.
+        let rows = codex_rows();
+        assert_eq!(rows.len(), 8, "{rows:#?}");
+        assert_eq!(
+            rows.last().unwrap()["session"],
+            format!("codex-work:{PARENT}:resp-k6-child-2c")
+        );
+        send(&router, "DELETE", &format!("/terminals/{TERMINAL}"), None).await;
+    }
+    let strip = |rows: &[serde_json::Value]| -> Vec<serde_json::Value> {
+        rows.iter()
+            .map(|row| {
+                let mut row = row.clone();
+                row.as_object_mut().unwrap().remove("ticket");
+                row
+            })
+            .collect()
+    };
+    assert_eq!(
+        strip(&observed[0].0),
+        strip(&observed[1].0),
+        "the same responses natively and through the package"
+    );
+    for (rows, ticket) in &observed {
+        assert!(
+            rows.iter().all(|row| row["ticket"] == ticket.as_str()),
+            "every response is the parent turn's claimed ticket: {rows:#?}"
+        );
+    }
+    let rows = &observed[0].0;
+    let mut sessions: Vec<&str> = rows
+        .iter()
+        .map(|row| row["session"].as_str().unwrap())
+        .collect();
+    sessions.sort_unstable();
+    assert_eq!(
+        sessions,
+        [
+            "resp-k6-1",
+            "resp-k6-2",
+            "resp-k6-3",
+            "resp-k6-child-1",
+            "resp-k6-child-2a",
+            "resp-k6-child-2b",
+            "resp-k6-grandchild-1",
+        ]
+        .map(|response| format!("codex-work:{PARENT}:{response}")),
+        "subagent responses share the parent session's key; the stranger's is absent"
+    );
+    let sum = |key: &str| {
+        rows.iter()
+            .map(|row| row[key].as_u64().unwrap())
+            .sum::<u64>()
+    };
+    assert_eq!(
+        (sum("tokens_in"), sum("tokens_out")),
+        (180 + 88, 36 + 14),
+        "the parent's recorded totals plus its subagents'"
+    );
+}

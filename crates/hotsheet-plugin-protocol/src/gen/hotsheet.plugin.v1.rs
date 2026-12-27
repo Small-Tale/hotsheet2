@@ -1910,6 +1910,33 @@ pub mod ai_drive_rollout_signals {
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveThreadLinkRead {
+    #[prost(string, repeated, tag = "1")]
+    pub paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveThreadLink {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The file's first record is complete. Until it is (or while the file cannot be read),
+    /// the host asks again on a later wake.
+    #[prost(bool, tag = "2")]
+    pub complete: bool,
+    /// The thread the rollout belongs to; empty when its first record is not a session meta
+    /// naming the thread the file is named for.
+    #[prost(string, tag = "3")]
+    pub thread_id: ::prost::alloc::string::String,
+    /// The thread that spawned it, for a subagent's rollout.
+    #[prost(string, optional, tag = "4")]
+    pub parent_thread_id: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AiDriveThreadLinks {
+    /// One per requested path, in request order.
+    #[prost(message, repeated, tag = "1")]
+    pub links: ::prost::alloc::vec::Vec<AiDriveThreadLink>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct AiDriveStatusLine {
     /// The status-line command's stdin, already bounded by the host.
@@ -2233,6 +2260,10 @@ pub mod ai_drive_methods {
         super::AiDriveRolloutRead,
         super::AiDriveRolloutSignals,
     > = UnaryMethod::new("ai_drive.ReadCodexRollout");
+    pub const READ_CODEX_THREAD_LINKS: UnaryMethod<
+        super::AiDriveThreadLinkRead,
+        super::AiDriveThreadLinks,
+    > = UnaryMethod::new("ai_drive.ReadCodexThreadLinks");
     pub const PARSE_CLAUDE_STATUS_LINE: UnaryMethod<
         super::AiDriveStatusLine,
         super::AiDriveStatusLineReading,

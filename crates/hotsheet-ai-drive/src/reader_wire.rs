@@ -18,6 +18,7 @@ use crate::codex_rollout_watch::{
     AskedPrompt, AskedQuestion, ContextReading, ResponseUsage, RolloutRead, RolloutSignal,
     RolloutState,
 };
+use crate::codex_subagent_rollouts::ThreadLinkRead;
 use hotsheet_aitools::ai_drive_plugin::wire::{io_error, io_kind_name};
 use hotsheet_aitools::drive::Usage;
 
@@ -210,6 +211,57 @@ pub(crate) fn subagents_from(found: v1::AiDriveSubagents) -> Vec<(String, PathBu
         .into_iter()
         .map(|subagent| (subagent.agent_id, PathBuf::from(subagent.path)))
         .collect()
+}
+
+/// HS2-R3Y8Z7: each path's thread link, in request order.
+pub(crate) fn thread_links(paths: &[String], links: &[ThreadLinkRead]) -> v1::AiDriveThreadLinks {
+    v1::AiDriveThreadLinks {
+        links: paths
+            .iter()
+            .zip(links)
+            .map(|(path, link)| {
+                let (complete, thread_id, parent_thread_id) = match link {
+                    ThreadLinkRead::Pending => (false, String::new(), None),
+                    ThreadLinkRead::NotSession => (true, String::new(), None),
+                    ThreadLinkRead::Thread {
+                        thread_id,
+                        parent_thread_id,
+                    } => (true, thread_id.clone(), parent_thread_id.clone()),
+                };
+                v1::AiDriveThreadLink {
+                    path: path.clone(),
+                    complete,
+                    thread_id,
+                    parent_thread_id,
+                }
+            })
+            .collect(),
+    }
+}
+
+/// The links of [`thread_links`], checked to answer each of the `asked` paths.
+pub(crate) fn thread_links_from(
+    links: v1::AiDriveThreadLinks,
+    asked: usize,
+) -> Result<Vec<ThreadLinkRead>, String> {
+    if links.links.len() != asked {
+        return Err(format!(
+            "{} thread links for {asked} rollouts",
+            links.links.len()
+        ));
+    }
+    Ok(links
+        .links
+        .into_iter()
+        .map(|link| match (link.complete, link.thread_id.is_empty()) {
+            (false, _) => ThreadLinkRead::Pending,
+            (true, true) => ThreadLinkRead::NotSession,
+            (true, false) => ThreadLinkRead::Thread {
+                thread_id: link.thread_id,
+                parent_thread_id: link.parent_thread_id,
+            },
+        })
+        .collect())
 }
 
 pub(crate) fn rollout_state(state: &RolloutState) -> v1::AiDriveRolloutState {
