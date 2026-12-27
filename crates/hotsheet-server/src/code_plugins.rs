@@ -16,7 +16,7 @@ pub(crate) const STATUS_EVENT: &str = "code_plugins_changed";
 /// The capabilities a packaged first-party manifest declares alone (docs/38 §38.7, §38.9).
 const TICKET_SOURCE: &str = "ticket_source";
 const AI_DRIVE: &str = "ai_drive";
-const NOTIFIER: &str = "notifier";
+pub(crate) const NOTIFIER: &str = "notifier";
 const CLAIM_BACKEND: &str = "claim_backend";
 
 pub(crate) struct ServerPluginHost {

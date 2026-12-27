@@ -682,7 +682,18 @@ This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
   `crates/hotsheet-notify/tests/host_boundary.rs` keeps the notify host free of provider
   crates and modules. It exempts the Ably and GitHub remote-change adapters by name
   until a remote-change capability exists (§38.2, HS2-XRF6N7).
-- **Remaining.** Third-party packages and the legacy deprecation are HS2-V9TA0W.
+- **Third-party packages (HS2-V9TA0W).** A code-bearing package in
+  `${HOTSHEET_HOME}/plugins/<id>/` that declares `notifier` loads into the notifier
+  registry, headless and in the server, only while its bytes match the machine approval.
+  It is registered pinned to the approved digest under its own key,
+  `installed-notifier:<id>@<digest>` (`PluginHost::register_installed_package`,
+  `installed_package_key`), apart from packaged, management and ticket-source
+  registrations of the same id. Every delivery re-checks the approval first. The package
+  approval replaces the legacy per-channel `plugin_digest` approval for its channels.
+  Built-ins win id collisions, and a package wins over a legacy directory of the same id.
+  Loading a legacy `notifiers/<dir>/` warns once per directory per process (§38.3). The
+  author upgrade path and the `hs-example-notifier` sample are in
+  [32](32-notifier-plugins.md) §32.6.2.
 
 ## 38.10.1 Capability: `claim_backend`
 

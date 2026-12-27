@@ -231,6 +231,13 @@ pub(crate) async fn reset_circuit(
             &id, &digest,
         ));
     }
+    // HS2-V9TA0W: and its installed notifier revisions.
+    let notifier = crate::code_plugins::NOTIFIER;
+    for digest in host.installed_package_digests(notifier, &id) {
+        host.reset(&hotsheet_plugin_host::installed_package_key(
+            notifier, &id, &digest,
+        ));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

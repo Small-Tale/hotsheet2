@@ -152,11 +152,41 @@ pub fn load_all(
     dirs.sort();
     for dir in dirs {
         match ExternalNotifier::load_with_runner(&dir, runner.clone()) {
-            Ok(notifier) => loaded.push(notifier),
+            Ok(notifier) => {
+                warn_deprecated(&dir, &notifier.descriptor.id);
+                loaded.push(notifier);
+            }
             Err(error) => errors.push(error),
         }
     }
     (loaded, errors)
+}
+
+/// HS2-V9TA0W: the deprecation warning a loaded legacy directory gets (docs/38 §38.3), once
+/// per directory per process so a command that builds several registries warns once.
+/// Identifiers only. The library never prints (HS2-74JG7Z): the CLI shows warnings on
+/// stderr, the server logs them.
+fn warn_deprecated(dir: &Path, id: &str) {
+    static WARNED: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeSet<PathBuf>>> =
+        std::sync::OnceLock::new();
+    let fresh = WARNED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(dir.to_path_buf());
+    if fresh {
+        tracing::warn!(notifier = %id, "{}", deprecation_message(id));
+    }
+}
+
+/// HS2-V9TA0W: the text of the legacy notifier deprecation warning.
+pub fn deprecation_message(id: &str) -> String {
+    format!(
+        "notifier plugin '{id}' uses the deprecated one-shot format (notifiers/<dir>/ with a \
+         command run per delivery); it keeps loading for one more release. Move it to a \
+         notifier plugin package: docs/38-plugin-protocol.md and \
+         docs/32-notifier-plugins.md §32.6.2"
+    )
 }
 
 /// The JSON written to a plugin's stdin.

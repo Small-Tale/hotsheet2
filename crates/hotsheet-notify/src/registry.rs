@@ -1,5 +1,7 @@
-//! The notifier registry: built-ins first, then external plugins from
-//! `${HOTSHEET_HOME}/notifiers/`. A built-in id always wins a collision.
+//! The notifier registry: built-ins first, then approved third-party `notifier` packages
+//! from `${HOTSHEET_HOME}/plugins/` (HS2-V9TA0W), then legacy external plugins from
+//! `${HOTSHEET_HOME}/notifiers/`. A built-in id always wins a collision, and a package wins
+//! over a legacy directory of the same id, which is the legacy format's upgrade path.
 //!
 //! This crate names no notifier provider (HS2-WXBD02). The first-party built-ins live in
 //! `hotsheet-notifiers`, whose `install()` registers them here with [`register_builtin`].
@@ -14,7 +16,7 @@ use hotsheet_sync::RwLockExt;
 use crate::capability::NotifierDescriptor;
 use crate::external;
 use crate::notifier::{CommandRunner, LiveRunner, Notifier};
-use crate::notifier_plugin::{NotifierRoute, RoutedNotifier};
+use crate::notifier_plugin::{InstalledNotifiers, NotifierRoute, RoutedNotifier};
 
 pub const NOTIFIERS_DIR: &str = "notifiers";
 
@@ -69,18 +71,32 @@ fn routed_builtins(route: Option<&NotifierRoute>) -> Vec<Arc<dyn Notifier>> {
 }
 
 impl Registry {
-    /// Live built-ins plus external plugins under `home/notifiers`. The built-ins deliver
-    /// through the approved `notifiers` package staged beside this executable, on this
-    /// registry's own supervisor, and in process otherwise (HS2-4JVJEV).
+    /// Live built-ins, approved installed packages and external plugins under
+    /// `home/notifiers`. The built-ins deliver through the approved `notifiers` package
+    /// staged beside this executable, on this registry's own supervisor, and in process
+    /// otherwise (HS2-4JVJEV). Installed packages run on another supervisor of this
+    /// registry's own (HS2-V9TA0W).
     pub fn live(home: &Path) -> Registry {
         Registry::live_routed(home, NotifierRoute::beside_executable(home).as_ref())
     }
 
-    /// [`Registry::live`] with the packaged route a caller supplies, such as the server's
-    /// lifetime supervisor; `None` delivers every built-in in process (HS2-4JVJEV).
+    /// [`Registry::live`] with the packaged route a caller supplies; `None` delivers every
+    /// built-in in process (HS2-4JVJEV). Installed packages run on a supervisor of this
+    /// registry's own.
     pub fn live_routed(home: &Path, route: Option<&NotifierRoute>) -> Registry {
-        Registry::with_builtins(
+        Registry::live_installed(home, route, &InstalledNotifiers::owned(home))
+    }
+
+    /// [`Registry::live_routed`] with the installed packages of `installed`, such as those
+    /// on the server's lifetime supervisor (HS2-V9TA0W).
+    pub fn live_installed(
+        home: &Path,
+        route: Option<&NotifierRoute>,
+        installed: &InstalledNotifiers,
+    ) -> Registry {
+        Registry::assemble(
             routed_builtins(route),
+            Some(installed),
             Some(&Registry::plugins_dir(home)),
             Arc::new(LiveRunner),
         )
@@ -97,8 +113,31 @@ impl Registry {
         plugins_dir: Option<&Path>,
         runner: Arc<dyn CommandRunner>,
     ) -> Registry {
+        Registry::assemble(builtins, None, plugins_dir, runner)
+    }
+
+    fn assemble(
+        builtins: Vec<Arc<dyn Notifier>>,
+        installed: Option<&InstalledNotifiers>,
+        plugins_dir: Option<&Path>,
+        runner: Arc<dyn CommandRunner>,
+    ) -> Registry {
         let mut notifiers = builtins;
         let mut load_errors = Vec::new();
+        if let Some(installed) = installed {
+            let (loaded, errors) = installed.load();
+            load_errors.extend(errors);
+            for notifier in loaded {
+                let id = notifier.descriptor().id.clone();
+                if notifiers.iter().any(|n| n.descriptor().id == id) {
+                    load_errors.push(format!(
+                        "notifier '{id}' is already provided; the package's notifier was ignored"
+                    ));
+                } else {
+                    notifiers.push(notifier);
+                }
+            }
+        }
         if let Some(dir) = plugins_dir {
             let (loaded, errors) = external::load_all(dir, runner);
             load_errors.extend(errors);

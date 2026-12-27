@@ -113,8 +113,16 @@ impl AppState {
                 Arc::new(hotsheet_notify::notifier::LiveRunner),
             ),
             // HS2-4JVJEV: the built-ins deliver through the lifetime supervisor's approved
-            // `notifiers` package, else in process.
-            None => Registry::live_routed(self.machine_home(), self.notifier_route().as_ref()),
+            // `notifiers` package, else in process. HS2-V9TA0W: approved third-party
+            // notifier packages run on the same lifetime supervisor.
+            None => Registry::live_installed(
+                self.machine_home(),
+                self.notifier_route().as_ref(),
+                &hotsheet_notify::notifier_plugin::InstalledNotifiers::shared(
+                    Arc::clone(self.code_plugins.host()),
+                    self.machine_home(),
+                ),
+            ),
         }
     }
 

@@ -213,3 +213,116 @@ async fn hs2_4jvjev_server_delivers_through_the_trusted_package_only() {
         Some(PluginStatus::Running { .. })
     ));
 }
+
+/// HS2-V9TA0W: a third-party `notifier` package in the machine plugin directory reaches the
+/// server's notifier registry only after `POST /plugins/{id}/trust`, then delivers on the
+/// lifetime supervisor. A changed package is refused without running until trusted again.
+#[tokio::test(flavor = "multi_thread")]
+async fn hs2_v9ta0w_server_loads_a_third_party_package_only_once_trusted() {
+    const ID: &str = "example-notifier";
+    let temp = tempfile::tempdir().unwrap();
+    let dir = hotsheet_sync::paths::canonicalize(temp.path()).unwrap();
+    let home = dir.join("machine-home");
+    let package = home.join("plugins").join(ID);
+    std::fs::create_dir_all(&package).unwrap();
+    let exe = workspace_bin::path("hs-example-notifier");
+    std::fs::copy(&exe, package.join(exe.file_name().unwrap())).unwrap();
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../hotsheet-ticket-source-sdk/example/notifier/manifest.toml"),
+        package.join("manifest.toml"),
+    )
+    .unwrap();
+    let store = FsStore::init_git(dir.join("demo.hs2"), &StoreMetadata::new("HS")).unwrap();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_default_codex_home(dir.join("no-codex-home"))
+        .with_machine_home(&home);
+    let router = app(state.clone());
+    let deliveries = home.join(PLUGIN_DATA_DIR).join(ID).join("deliveries.jsonl");
+    let served = |notifiers: &Value| {
+        notifiers["notifiers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["id"] == "example-log")
+    };
+
+    let (status, plugins) = call(&router, "GET", "/plugins", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let listed = plugins["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|plugin| plugin["id"] == ID)
+        .cloned()
+        .expect("the installed package is listed");
+    assert_eq!(listed["packaged"], false, "{listed}");
+    assert_eq!(listed["trust"], "unapproved", "{listed}");
+    let (_, notifiers) = call(&router, "GET", "/notifiers", None).await;
+    assert!(!served(&notifiers), "{notifiers}");
+    assert!(
+        notifiers["load_errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e.as_str().unwrap().contains("not approved")),
+        "{notifiers}"
+    );
+    assert!(
+        !home.join(PLUGIN_DATA_DIR).join(ID).exists(),
+        "never started"
+    );
+
+    let digest = listed["digest"].as_str().unwrap().to_owned();
+    let (status, _) = call(
+        &router,
+        "POST",
+        &format!("/plugins/{ID}/trust"),
+        Some(json!({"digest": digest})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, notifiers) = call(&router, "GET", "/notifiers", None).await;
+    assert!(served(&notifiers), "{notifiers}");
+
+    let (status, body) = call(
+        &router,
+        "PUT",
+        "/notification-channels/log",
+        Some(json!({"notifier":"example-log","label":"Log","settings":{}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, record) = call(&router, "POST", "/notification-channels/log/test", None).await;
+    assert_eq!(status, StatusCode::OK, "{record}");
+    assert_eq!(record["outcome"], "delivered", "{record}");
+    assert_eq!(record["provider_id"], "example-1", "{record}");
+    assert_eq!(
+        std::fs::read_to_string(&deliveries)
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    let (status, _) = call(
+        &router,
+        "POST",
+        &format!("/plugins/{ID}/reset-circuit"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    std::fs::write(package.join("extra.txt"), "changed after approval").unwrap();
+    let (_, record) = call(&router, "POST", "/notification-channels/log/test", None).await;
+    assert_ne!(record["outcome"], "delivered", "{record}");
+    assert_eq!(
+        std::fs::read_to_string(&deliveries)
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    state.stop_code_plugins();
+}

@@ -91,3 +91,26 @@ Verification performs read-only calls, in addition to transporting the
 synthetic configuration. A negotiated protobuf transport must pass the same
 checks as JSON. Run the sample tests for end-to-end configuration, scope,
 unsupported methods and cursor replay.
+
+## Notifier sample
+
+`hs-example-notifier` is a third-party `notifier` package sample (HS2-V9TA0W). It
+serves one notifier, `example-log`, which appends each delivered message as a JSON line
+to `deliveries.jsonl` in its plugin data directory. It records whether a token was set,
+never the token itself. Its `fail` and `redaction_probe` settings only demonstrate typed
+failures and the host's log redaction.
+
+```sh
+cargo build -p hotsheet-ticket-source-sdk --bin hs-example-notifier
+mkdir notifier-sample
+cp crates/hotsheet-ticket-source-sdk/example/notifier/manifest.toml notifier-sample/
+cp target/debug/hs-example-notifier notifier-sample/
+hotsheet-cli plugin install ./notifier-sample
+hotsheet-cli plugin verify example-notifier
+hotsheet-cli notify channel add log --notifier example-log
+hotsheet-cli notify channel test log
+```
+
+The notifier contract, the mapping from the legacy one-shot envelope, the JSON-only
+transport and the consent rules are in
+[docs/32 §32.6.2](../../docs/32-notifier-plugins.md).

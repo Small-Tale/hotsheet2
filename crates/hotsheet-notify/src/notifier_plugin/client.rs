@@ -24,7 +24,10 @@ const DEADLINE_GRACE: Duration = Duration::from_secs(30);
 /// One notifier served by a registered `notifier` plugin.
 pub struct PluginNotifier {
     host: Arc<PluginHost>,
+    /// The registration key on [`Self::host`].
     plugin: String,
+    /// The package id that error text names; the key for a manifest-id registration.
+    name: String,
     descriptor: NotifierDescriptor,
 }
 
@@ -36,8 +39,20 @@ pub fn describe(
     plugin: &str,
     source: &NotifierSource,
 ) -> Result<Vec<PluginNotifier>, PluginError> {
+    describe_registered(host, plugin, plugin, source)
+}
+
+/// [`describe`] for the registration `key` of the package `name` (HS2-V9TA0W): a separately
+/// installed package registers under a pinned key, while its errors name the package.
+pub fn describe_registered(
+    host: &Arc<PluginHost>,
+    key: &str,
+    name: &str,
+    source: &NotifierSource,
+) -> Result<Vec<PluginNotifier>, PluginError> {
+    let plugin = name;
     let reply: v1::NotifierDescribeReply =
-        host.call(plugin, method::DESCRIBE.name(), &v1::Empty {}, None)?;
+        host.call(key, method::DESCRIBE.name(), &v1::Empty {}, None)?;
     reply
         .notifiers
         .iter()
@@ -45,7 +60,8 @@ pub fn describe(
             wire::descriptor(description, source.clone())
                 .map(|descriptor| PluginNotifier {
                     host: Arc::clone(host),
-                    plugin: plugin.to_string(),
+                    plugin: key.to_string(),
+                    name: name.to_string(),
                     descriptor,
                 })
                 .map_err(|error| {
@@ -58,9 +74,14 @@ pub fn describe(
 }
 
 impl PluginNotifier {
-    /// The plugin that delivers for this notifier.
+    /// The registration key of the plugin that delivers for this notifier.
     pub fn plugin(&self) -> &str {
         &self.plugin
+    }
+
+    /// The package id of the plugin that delivers for this notifier.
+    pub fn package(&self) -> &str {
+        &self.name
     }
 
     fn deadline(settings: &Resolved) -> Duration {
@@ -113,7 +134,7 @@ impl Notifier for PluginNotifier {
                 &secrets,
                 Some(Self::deadline(settings)),
             )
-            .map_err(|error| protocol_failure(&self.plugin, &error))?;
+            .map_err(|error| protocol_failure(&self.name, &error))?;
         match reply.failure {
             None => Ok(reply.message_id),
             Some(failure) if failure.retryable => Err(DeliveryError::retryable(failure.message)),

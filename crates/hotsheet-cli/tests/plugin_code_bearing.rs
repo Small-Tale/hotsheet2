@@ -5,6 +5,8 @@
 
 #[path = "plugin_code_bearing/grouped_ticket_source.rs"]
 mod grouped_ticket_source;
+#[path = "plugin_code_bearing/installed_notifiers.rs"]
+mod installed_notifiers;
 #[path = "plugin_code_bearing/packaged_ai_drive.rs"]
 mod packaged_ai_drive;
 #[path = "plugin_code_bearing/packaged_claim_backends.rs"]

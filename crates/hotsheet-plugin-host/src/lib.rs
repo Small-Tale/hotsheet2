@@ -19,8 +19,8 @@ pub mod trust;
 
 pub use host::{
     ALLOWED_ENV, CallCanceller, CallStream, HostConfig, NOTIFIER_SESSION_ENV, PLUGIN_DATA_DIR,
-    PluginHost, PluginStatus, inherits_host_environment, installed_ticket_source_key,
-    plugin_inherits,
+    PluginHost, PluginStatus, inherits_host_environment, installed_package_key,
+    installed_ticket_source_key, plugin_inherits,
 };
 pub use manifest::CodePluginManifest;
 pub use ticket_source_provider::RuntimeTicketProvider;

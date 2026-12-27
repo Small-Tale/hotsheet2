@@ -197,6 +197,21 @@ pub fn installed_ticket_source_key(id: &str, digest: &str) -> String {
     format!("{INSTALLED_KEY_PREFIX}{id}@{digest}")
 }
 
+fn installed_package_prefix(capability: &str) -> String {
+    format!("installed-{capability}:")
+}
+
+/// HS2-V9TA0W: the registration key of a separately installed `capability` package other
+/// than a ticket source, pinned to `digest`. Like [`installed_ticket_source_key`] it contains
+/// `:` and `@`, which no plugin id may, and its prefix names the capability, so it equals
+/// neither a manifest-id registration nor another capability's installed key.
+pub fn installed_package_key(capability: &str, id: &str, digest: &str) -> String {
+    if capability == ticket_source::CAPABILITY {
+        return installed_ticket_source_key(id, digest);
+    }
+    format!("{}{id}@{digest}", installed_package_prefix(capability))
+}
+
 /// The supervisor shared by every caller in one host process.
 pub struct PluginHost {
     config: HostConfig,
@@ -278,14 +293,14 @@ impl PluginHost {
     /// Registers `dir/manifest.toml`. An unchanged registration keeps its process
     /// and circuit. A replacement stops the previous registration.
     pub fn register(&self, dir: &Path) -> Result<String, String> {
-        self.register_package(dir, None, false)
+        self.register_package(dir, None, None)
     }
 
     /// Register a machine-installed package for a connection pinned to this digest.
     /// Every launch requires both the pinned bytes and their current approval.
     /// The registration is keyed by manifest id: a new digest replaces the previous one.
     pub fn register_bound_ticket_source(&self, dir: &Path, digest: &str) -> Result<String, String> {
-        self.register_package(dir, Some(digest), false)
+        self.register_package(dir, Some(digest), None)
     }
 
     /// HS2-GGZB37: register a separately installed ticket source that a checkout connection
@@ -299,7 +314,48 @@ impl PluginHost {
         dir: &Path,
         digest: &str,
     ) -> Result<String, String> {
-        self.register_package(dir, Some(digest), true)
+        self.register_package(dir, Some(digest), Some(ticket_source::CAPABILITY))
+    }
+
+    /// HS2-V9TA0W: register a separately installed package declaring `capability` (for
+    /// example `notifier` or `claim_backend`) pinned to `digest`, and return its key,
+    /// [`installed_package_key`]. Launch checks match [`Self::register_bound_ticket_source`]:
+    /// every start needs both the pinned bytes and their current approval. The key never
+    /// equals a packaged or management registration of the same manifest id, another pinned
+    /// digest, or another capability's installed registration, so none replaces another.
+    pub fn register_installed_package(
+        &self,
+        dir: &Path,
+        digest: &str,
+        capability: &str,
+    ) -> Result<String, String> {
+        self.register_package(dir, Some(digest), Some(capability))
+    }
+
+    /// HS2-V9TA0W: the pinned digests of `id`'s installed `capability` registrations,
+    /// sorted. Each one's key is [`installed_package_key`].
+    pub fn installed_package_digests(&self, capability: &str, id: &str) -> Vec<String> {
+        let prefix = installed_package_key(capability, id, "");
+        let mut digests: Vec<String> = lock(&self.slots)
+            .keys()
+            .filter_map(|key| key.strip_prefix(&prefix).map(str::to_owned))
+            .collect();
+        digests.sort_unstable();
+        digests
+    }
+
+    /// HS2-V9TA0W: the keys of the installed `capability` registrations made by
+    /// [`Self::register_installed_package`], sorted.
+    pub fn installed_package_keys(&self, capability: &str) -> Vec<String> {
+        let prefix = installed_package_key(capability, "", "");
+        let prefix = prefix.trim_end_matches('@');
+        let mut keys: Vec<String> = lock(&self.slots)
+            .keys()
+            .filter(|key| key.starts_with(prefix))
+            .cloned()
+            .collect();
+        keys.sort_unstable();
+        keys
     }
 
     /// HS2-GGZB37: stop and forget the registration `key` (a detached installed source).
@@ -338,20 +394,18 @@ impl PluginHost {
         &self,
         dir: &Path,
         digest: Option<&str>,
-        installed: bool,
+        installed: Option<&str>,
     ) -> Result<String, String> {
         let manifest = CodePluginManifest::load(dir)?;
-        if digest.is_some()
-            && !manifest
-                .capabilities
-                .iter()
-                .any(|kind| kind == ticket_source::CAPABILITY)
-        {
-            return Err("installed plugin does not implement ticket_source".into());
+        // A pinned registration serves one capability: the installed package's, else a
+        // ticket source's (the packaged and bound ticket-source registrations).
+        let required = installed.unwrap_or(ticket_source::CAPABILITY);
+        if digest.is_some() && !manifest.capabilities.iter().any(|kind| kind == required) {
+            return Err(format!("installed plugin does not implement {required}"));
         }
         let id = manifest.id.clone();
-        let key = match digest {
-            Some(digest) if installed => installed_ticket_source_key(&id, digest),
+        let key = match (digest, installed) {
+            (Some(digest), Some(capability)) => installed_package_key(capability, &id, digest),
             _ => id.clone(),
         };
         let slot = Arc::new(Slot {

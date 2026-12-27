@@ -1,0 +1,15 @@
+id = "example-notifier"
+display_name = "Example notifier"
+version = "0.0.0"
+capabilities = ["notifier"]
+
+[protocol]
+min = 1
+max = 1
+
+[executable]
+program = "hs-example-notifier"
+
+[executable.targets]
+windows-x86_64 = "hs-example-notifier.exe"
+windows-aarch64 = "hs-example-notifier.exe"

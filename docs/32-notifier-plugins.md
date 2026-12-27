@@ -239,6 +239,8 @@ tail is reported. A plugin that outlives its timeout is killed.
   need), so no `HOTSHEET_*` variable or other credential of the server or CLI reaches it
   (HS2-VK4W6F).
 - Built-in ids (`speak`, `ntfy`, `email`) win a collision.
+- **Deprecated (HS2-V9TA0W).** This one-shot format keeps loading for one more release,
+  with a warning on each load. Its upgrade path is a notifier package (§32.6.2).
 - A plugin directory that fails to load is listed in `load_errors` and does not hide
   the others.
 - **Approval (HS2-208RB1).** Creating a channel that names an external plugin approves
@@ -414,10 +416,147 @@ It compares the plugin path with the in-process built-ins:
 - **No user-visible change.** Listings, channel validation, delivery, the delivery log,
   retries, quiet hours and rate limits are the same headless and through the server.
 
-**Remaining stages.**
+**Built (HS2-V9TA0W): third-party packages.** §32.6.2 below.
 
-- HS2-V9TA0W loads third-party notifier packages, adds the legacy deprecation warning,
-  and publishes the author upgrade path.
+### 32.6.2 Third-party notifier packages (HS2-V9TA0W)
+
+A third party now ships a notifier as a code-bearing plugin package
+([38](38-plugin-protocol.md) §38.3) that declares `capabilities = ["notifier"]`. It is the
+upgrade path for the legacy one-shot directories of §32.6.
+
+**Loading.** `hotsheet_notify::notifier_plugin::InstalledNotifiers` loads the packages in
+`${HOTSHEET_HOME}/plugins/`, following the installed ticket sources (HS2-WTHN4K). The same
+rules apply headless (CLI and MCP) and in the server. A package is loaded only when all of
+these hold:
+
+- it sits at its own canonical `plugins/<id>` path and holds real files only, with no
+  symbolic links;
+- its manifest declares `notifier` and names a program inside the package;
+- its id is not `notifiers`, the packaged first-party id that §32.6.1's route owns;
+- its current bytes match the machine approval (docs/38 §38.7).
+
+Discovery grants nothing. A package copied into the directory without approval is reported
+in `load_errors` (`notify notifiers` prints `warning: notifier package '<id>': … not
+approved …`) and never starts. The supervisor starts an approved package, and the notifiers
+come from its `notifier.Describe`. A package that cannot load adds one `load_errors` entry
+and hides no other notifier.
+
+**Pinned revision.** The package is registered pinned to the approved digest under its own
+key, `installed-notifier:<id>@<digest>` (`PluginHost::register_installed_package`). So it
+never replaces, and is never replaced by, a packaged, management (`GET /plugins`, `plugin
+verify`) or checkout-attached ticket-source registration of the same id. Every delivery
+re-checks the approval first. A package changed or revoked since the registry loaded fails
+that delivery permanently with the `hotsheet-cli plugin trust <id>` remedy, and its running
+process is stopped, never sent the request.
+
+**Supervisors.**
+
+- CLI and MCP registries own a supervisor that stops when the registry drops.
+- The server runs packages on its lifetime supervisor. A revision whose approval moved on
+  or whose package left is retired at the next registry load.
+- `POST /plugins/{id}/reset-circuit` also clears the package's notifier revisions.
+
+**Consent: package approval, not channel approval.** The machine package approval
+(`plugin install`, `plugin trust`, `POST /plugins/{id}/trust`) is the one consent a package
+notifier needs. A package notifier reports no channel content digest, so its channels
+record no `plugin_digest`, and HS2-208RB1's channel approval does not apply.
+
+The two gates check the same thing, the exact bytes that run, and the package gate is
+stricter. It shows the executable, capabilities, settings and digest before approval. It
+re-checks before every start and every delivery. It is the same gate as every other plugin
+kind. Re-approving a package therefore re-approves all of its channels at once. A legacy
+directory keeps its per-channel approval for as long as it loads.
+
+**Ids and listings.**
+
+- Built-in ids win collisions, as before.
+- A package's notifier wins over a legacy directory of the same id. The legacy one is
+  ignored with an "already provided" load error. So an author who ships a package with
+  the old id upgrades existing channels in place, once the package is approved.
+- Package notifiers are listed with `source: {"kind": "external", "dir": "<package dir>"}`.
+
+**Legacy deprecation.** Loading a legacy `notifiers/<dir>/` logs one warning per directory
+per process. The CLI shows it on stderr: "notifier plugin '<id>' uses the deprecated
+one-shot format … it keeps loading for one more release. Move it to a notifier plugin
+package: docs/38-plugin-protocol.md and docs/32-notifier-plugins.md §32.6.2". Legacy
+directories keep working unchanged.
+
+**Upgrade path for authors.** The legacy manifest's `id`, `display_name`, `description`,
+`capabilities` and `settings` move into the plugin's `Describe` reply. One package may serve
+several notifiers. The package `manifest.toml` names the package: an id, a version, the
+protocol range, `capabilities = ["notifier"]` and `[executable]`. The legacy
+`timeout_seconds` becomes the plugin's own provider timeout. The host's deadline is
+330 seconds, or a channel's `timeout_seconds` plus 30 when that is longer.
+
+| Legacy envelope (stdin)                    | `notifier.Deliver` request                |
+| ------------------------------------------ | ----------------------------------------- |
+| `notifier`                                 | `notifierId`                              |
+| `channel.id`                               | `channelId`                               |
+| `settings.<key>` (JSON value)              | `settings.<key>`: the JSON value, as text |
+| `message.event`, `severity`                | `message.event`, `message.severity`       |
+| `message.title`, `body`, `format`          | `message.title`, `body`, `format`         |
+| `message.plain_alternative`, `url`         | `message.plainAlternative`, `url`         |
+| `message.attachments[].bytes` (base64)     | `message.attachments[].data` (base64)     |
+| `message.project`, `project_name`          | `message.project`, `projectName`          |
+| `message.ticket`                           | `message.ticket` (identifiers only)       |
+| `message.truncated`, `omitted_attachments` | `message.truncated`, `omittedAttachments` |
+
+| Legacy result line (stdout)                      | `notifier.Deliver` reply                           |
+| ------------------------------------------------ | -------------------------------------------------- |
+| `{"ok": true, "id": "<id>"}`                     | `{"messageId": "<id>"}`                            |
+| `{"ok": false, "error": "…", "retryable": true}` | `{"failure": {"message": "…", "retryable": true}}` |
+| no result line (crash)                           | the process exits; the host retries the delivery   |
+
+The JSON-RPC transport is enough. A plugin reads one JSON object per line on stdin and
+answers on stdout (docs/38 §38.5):
+
+1. It answers the host's `$/hello` with
+   `{"protocol_version":1,"transport":"json","plugin":{"version":"1.0.0"},"capabilities":[{"name":"notifier"}]}`.
+2. It answers `{"jsonrpc":"2.0","id":1,"method":"notifier.Describe","params":{}}` with
+   `{"jsonrpc":"2.0","id":1,"result":{"notifiers":[{"id":"my-notifier","displayName":"…","capabilities":{"formats":["plain"],"maxBodyBytes":"2000"},"settings":[…]}]}}`.
+   64-bit integers are strings in canonical proto3 JSON.
+3. For each `notifier.Deliver` it answers with `{"jsonrpc":"2.0","id":<id>,"result":{"messageId":"…"}}`,
+   or a `failure`.
+
+A delivery to an id the plugin does not serve must be refused with `not_found` or a
+non-retryable failure. Credentials arrive only in `Deliver` settings. The plugin must not
+write them to stdout, its log, argv or its data directory. The host redacts the secret
+values it sent from the plugin's stderr and `$/log` lines.
+
+**Example.** The plugin kit has a runnable sample: `hs-example-notifier` with
+`example/notifier/manifest.toml` (`crates/hotsheet-ticket-source-sdk`, see its
+README). It serves `example-log`, which appends each message to `deliveries.jsonl` in its
+data directory. Install, verify and use it headlessly:
+
+```sh
+cargo build -p hotsheet-ticket-source-sdk --bin hs-example-notifier
+mkdir notifier-sample
+cp crates/hotsheet-ticket-source-sdk/example/notifier/manifest.toml notifier-sample/
+cp target/debug/hs-example-notifier notifier-sample/
+hotsheet-cli plugin install ./notifier-sample      # shows the disclosure, asks for consent
+hotsheet-cli plugin verify example-notifier        # notifier conformance over JSON and protobuf
+hotsheet-cli notify channel add log --notifier example-log
+hotsheet-cli notify channel test log
+```
+
+`plugin verify` runs the account-free notifier conformance (§32.6.1) against any installed
+package.
+
+**Tests.**
+
+- `crates/hotsheet-notify/tests/installed_notifiers.rs` runs the sample over both transports.
+  It covers approved delivery, an unapproved package, bytes changed before load and
+  between load and delivery, a revoked approval, a missing executable beside a working
+  package, and malicious manifests (an id naming another directory, a symbolic link, the
+  reserved packaged id). It also covers id collisions and revision retirement on a shared
+  supervisor.
+- `crates/hotsheet-cli/tests/plugin_code_bearing/installed_notifiers.rs` covers the headless
+  lifecycle: an unapproved copy is reported and never runs; then install, verify, a
+  channel test with its secret redacted from the plugin log at the default and debug log
+  levels, refusal after a change, re-trust, and the legacy warning.
+- `crates/hotsheet-server/tests/notifier_route.rs` covers the server: the package is listed
+  unapproved, reaches `GET /notifiers` only after `POST /plugins/{id}/trust`, delivers a
+  channel test on the lifetime supervisor, and is refused after a change.
 
 ## 32.7 Dispatch
 
@@ -1149,5 +1288,5 @@ is ignored. A channel stays busy until every action started on it has finished (
 | Credentials redacted from request `Debug` and transport errors              | Shipped | HS2-CQNE4E |
 | `notifier` plugin contract, `hs-notifier`, conformance over both transports | Built   | HS2-MSZSQ8 |
 | Built-in channels delivered through the approved `notifiers` package        | Planned | HS2-4JVJEV |
-| Third-party notifier packages, legacy deprecation, author upgrade path      | Planned | HS2-V9TA0W |
+| Third-party notifier packages, legacy deprecation, author upgrade path      | Built   | HS2-V9TA0W |
 | Built-in clients moved out of the host crate; notify-host policy            | Built   | HS2-PT5ZYX |
