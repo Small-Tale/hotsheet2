@@ -75,10 +75,10 @@ describe('HS2-SFVWN5 unattended credential boundary', () => {
     // The test step itself is unchanged: same command, deadline, browser selection and retries.
     // HS2-B0VRFA: the cases run as two shard steps, each with the same deadline.
     expect(job).toMatch(
-      /id: webkit-cases\n\s+working-directory: clients\/web\n(?:\s+# [^\n]*\n)?\s+timeout-minutes: 10\n\s+run: npm run test:ci:webkit -- --shard=1\/2\n/,
+      /id: webkit-cases\n\s+working-directory: clients\/web\n(?:\s+# [^\n]*\n)?\s+timeout-minutes: 10\n\s+run: npm run test:ci:webkit -- --shard=1\/2 --reporter=line\n/,
     );
     expect(job).toMatch(
-      /id: webkit-cases-2\n\s+working-directory: clients\/web\n(?:\s+# [^\n]*\n)?\s+timeout-minutes: 10\n\s+run: npm run test:ci:webkit -- --shard=2\/2\n/,
+      /id: webkit-cases-2\n\s+working-directory: clients\/web\n(?:\s+# [^\n]*\n)?\s+timeout-minutes: 10\n\s+run: npm run test:ci:webkit -- --shard=2\/2 --reporter=line\n/,
     );
     const steps = job.split(/\n {6}- /).slice(1);
     const collect = steps.find((step) => step.startsWith('name: Collect WebKit failure evidence')) ?? '';

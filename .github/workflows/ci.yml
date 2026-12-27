@@ -102,18 +102,19 @@ jobs:
 
       # HS2-N0W6GX: about 8 s per case on the runner; 5 minutes stopped fitting at 32 cases.
       # HS2-B0VRFA: 10 minutes stopped fitting at 50 cases, so the set runs as two Playwright
-      # shards, each under the same 10-minute deadline.
+      # shards, each under the same 10-minute deadline. The line reporter names each case as it
+      # runs, so a stalled step shows which case held it.
       - name: Verify popup anchor recovery in WebKit
         id: webkit-cases
         working-directory: clients/web
         timeout-minutes: 10
-        run: npm run test:ci:webkit -- --shard=1/2
+        run: npm run test:ci:webkit -- --shard=1/2 --reporter=line
 
       - name: Verify popup anchor recovery in WebKit (second shard)
         id: webkit-cases-2
         working-directory: clients/web
         timeout-minutes: 10
-        run: npm run test:ci:webkit -- --shard=2/2
+        run: npm run test:ci:webkit -- --shard=2/2 --reporter=line
 
       # HS2-FPRQFQ: keep each failed case's Playwright error context (name, location, errors, ARIA
       # page snapshot) and a manifest naming the run, attempt and case. Only after the WebKit cases

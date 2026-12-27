@@ -1401,8 +1401,8 @@ test('HS2-63ZK8W builds the canonical isolated fixtures before the required WebK
   );
   // HS2-N0W6GX: the grown WebKit suite needs a 10-minute deadline. HS2-B0VRFA: it runs as two
   // shards, each with that same deadline, so the set never outgrows one step's cap.
-  assert.match(job, /timeout-minutes: 10\n\s+run: npm run test:ci:webkit -- --shard=1\/2\n/u);
-  assert.match(job, /timeout-minutes: 10\n\s+run: npm run test:ci:webkit -- --shard=2\/2\n/u);
+  assert.match(job, /timeout-minutes: 10\n\s+run: npm run test:ci:webkit -- --shard=1\/2 --reporter=line\n/u);
+  assert.match(job, /timeout-minutes: 10\n\s+run: npm run test:ci:webkit -- --shard=2\/2 --reporter=line\n/u);
   assert.equal(job.match(/run: npm run test:ci:webkit/gu)?.length ?? 0, 2, 'exactly two WebKit shard steps');
 });
 
