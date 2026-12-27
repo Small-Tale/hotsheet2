@@ -1547,9 +1547,12 @@ pub(crate) async fn kill_terminal(
             other => Err(broker_err(other)),
         };
     }
-    state
-        .terminals
-        .kill(&term_key(&state, &id))
+    // On Windows the kill waits for the child to exit, so the 204 means its working directory is
+    // released (HS2-Q7YWC2); that wait runs off the async workers.
+    let (terminals, key) = (state.terminals.clone(), term_key(&state, &id));
+    tokio::task::spawn_blocking(move || terminals.kill(&key))
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     forget_terminal_name(&state, &id);
     forget_feedback_primary(&state, &id);

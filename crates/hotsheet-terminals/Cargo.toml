@@ -44,6 +44,8 @@ tempfile.workspace = true
 # placeholder implements them (HS2-KKZM5Q).
 [target.'cfg(windows)'.dependencies]
 anyhow.workspace = true
+# A terminal kill waits on the child's process handle (HS2-Q7YWC2).
+windows-sys.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

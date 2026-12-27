@@ -1365,12 +1365,46 @@ impl Terminal {
     }
 
     /// Kill the child process.
+    ///
+    /// On Windows this returns once the child has exited (bounded by [`KILL_EXIT_WAIT`]).
+    /// `TerminateProcess` only starts the termination, and until the process is gone its working
+    /// directory stays open without delete sharing, so removing that directory right after a
+    /// terminal removal failed with EBUSY (HS2-Q7YWC2).
     pub fn kill(&self) -> Result<(), TermError> {
         if let Some(hint) = &self.exit_hint {
             hint.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        self.child.lock_or_recover().kill().map_err(TermError::Io)
+        let mut child = self.child.lock_or_recover();
+        child.kill().map_err(TermError::Io)?;
+        #[cfg(windows)]
+        if !wait_for_child_exit(&**child, KILL_EXIT_WAIT) {
+            tracing::warn!(
+                pid = child.process_id(),
+                "HS2-Q7YWC2: a killed terminal child had not exited after {:?}",
+                KILL_EXIT_WAIT
+            );
+        }
+        Ok(())
     }
+}
+
+/// HS2-Q7YWC2: the longest [`Terminal::kill`] waits on Windows for the terminated child to exit.
+#[cfg(windows)]
+const KILL_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Wait up to `limit` for `child`'s process to exit (HS2-Q7YWC2). Returns whether it has; a child
+/// without a process handle counts as exited.
+#[cfg(windows)]
+fn wait_for_child_exit(child: &(dyn Child + Send + Sync), limit: std::time::Duration) -> bool {
+    use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    let Some(handle) = child.as_raw_handle() else {
+        return true;
+    };
+    let millis = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: the handle is owned by `child`, which the caller borrows for the whole wait, so it
+    // stays open; waiting on a process handle has no other effect.
+    unsafe { WaitForSingleObject(handle.cast(), millis) == WAIT_OBJECT_0 }
 }
 
 /// HS2-RG91SK: milliseconds since the epoch, for the idle time a terminal reports.
@@ -1554,6 +1588,39 @@ mod tests {
         // The closed pseudoconsole still takes a resize and a clear without error.
         term.resize(30, 100).expect("resize after the close");
         term.clear_replay();
+    }
+
+    /// HS2-Q7YWC2: once a kill returns on Windows, the child has exited and released its working
+    /// directory, so that directory can be removed at once. Before, `TerminateProcess` returned
+    /// while the child still held it, and `host-terminal-channel-changes.spec.ts` removing its
+    /// checkout right after the terminal's DELETE failed with EBUSY.
+    #[cfg(windows)]
+    #[test]
+    fn hs2_q7ywc2_a_kill_releases_the_childs_working_directory() {
+        let parent = tempfile::tempdir().unwrap();
+        let checkout = parent.path().join("Channel Alpha");
+        std::fs::create_dir(&checkout).unwrap();
+        let mut spec = TermSpec::new("powershell.exe");
+        spec.args = [
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[Console]::Out.Write('CWD-READY'); [void][Console]::In.ReadLine()",
+        ]
+        .map(String::from)
+        .to_vec();
+        spec.cwd = Some(checkout.clone());
+        let term = Terminal::spawn(spec).expect("spawn");
+        let text = |term: &Terminal| String::from_utf8_lossy(&term.scrollback()).into_owned();
+        assert!(
+            wait_until(|| text(&term).contains("CWD-READY"), 30),
+            "{:?}",
+            text(&term)
+        );
+        term.kill().expect("kill");
+        assert!(!term.is_alive());
+        std::fs::remove_dir(&checkout).expect("the killed child released its working directory");
     }
 
     /// HS2-G1YTWQ: a line typed right after a clear is answered after the clear's helper has
