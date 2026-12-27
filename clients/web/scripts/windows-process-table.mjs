@@ -40,6 +40,8 @@ Add-Native 'kernel32.dll' 'GetProcessTimes' ([bool]) @([IntPtr], $long, $long, $
 Add-Native 'kernel32.dll' 'CloseHandle' ([bool]) @([IntPtr])
 Add-Native 'ntdll.dll' 'NtQueryInformationProcess' ([int]) @([IntPtr], [int], [byte[]], [int], [int].MakeByRefType())
 $api = $native.CreateType()
+[Console]::Out.WriteLine('#native')
+[Console]::Out.Flush()
 # PROCESSENTRY32W offsets and the UNICODE_STRING header size depend on the pointer size.
 $wide = [IntPtr]::Size -eq 8
 $entrySize = if ($wide) { 568 } else { 556 }
@@ -76,6 +78,8 @@ while ($null -ne [Console]::In.ReadLine()) {
         }
       }
       [Console]::Out.WriteLine((@($id, $parent, $started, $name, $command) -join [char]9))
+      # Each row reaches the caller at once, so a stalled query names the last process it read.
+      [Console]::Out.Flush()
       $more = $api::Process32NextW($snapshot, $entry)
     }
   } finally {
@@ -137,6 +141,7 @@ export function createProcessTable({
       failed: undefined,
       startedAt: now(),
       readyAt: 0,
+      nativeAt: 0,
       stderr: '',
     };
     const fail = (error) => {
@@ -154,6 +159,10 @@ export function createProcessTable({
         state.buffer = state.buffer.slice(end + 1);
         if (line === '#ready') {
           state.readyAt ||= now();
+          continue;
+        }
+        if (line === '#native') {
+          state.nativeAt ||= now();
           continue;
         }
         if (line !== '.') {
@@ -200,9 +209,14 @@ export function createProcessTable({
 
   const describe = (state) => {
     const age = now() - state.startedAt;
+    const last = parseProcessRows(state.lines.slice(-1)).values().next().value;
+    const reader = state.nativeAt
+      ? `its process reader was ready after ${state.nativeAt - state.startedAt} ms`
+      : 'its process reader is not ready';
     const stage = state.readyAt
-      ? `PowerShell started after ${state.readyAt - state.startedAt} ms; the query has run ` +
-        `${now() - (state.pending?.askedAt ?? now())} ms with ${state.lines.length} rows so far`
+      ? `PowerShell started after ${state.readyAt - state.startedAt} ms; ${reader}; the query has run ` +
+        `${now() - (state.pending?.askedAt ?? now())} ms with ${state.lines.length} rows so far` +
+        (last ? ` (last pid ${last.pid} ${last.name})` : '')
       : `PowerShell has not started after ${age} ms`;
     return `${stage}.${stderrNote(state)}`;
   };

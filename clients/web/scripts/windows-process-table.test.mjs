@@ -17,7 +17,7 @@ const mode = process.argv[1];
 const releaseHeldReply = mode === 'held' ? new Promise((release) => process.once('message', release)) : undefined;
 let queries = 0;
 if (mode === 'mute') process.stderr.write('synthetic startup failure\\n');
-else process.stdout.write('#ready\\r\\n');
+else process.stdout.write(mode === 'silent' ? '#ready\\r\\n' : '#ready\\r\\n#native\\r\\n');
 process.stdin.setEncoding('utf8');
 let buffer = '';
 process.stdin.on('data', (chunk) => {
@@ -27,6 +27,10 @@ process.stdin.on('data', (chunk) => {
     buffer = buffer.slice(end + 1);
     queries += 1;
     if (mode === 'silent' || mode === 'mute') continue;
+    if (mode === 'partial') {
+      process.stdout.write('4\\t0\\t0\\tSystem\\t\\r\\n');
+      continue;
+    }
     const reply = () => process.stdout.write('4\\t0\\t0\\tSystem\\t\\r\\n' + (100 + queries) + '\\t4\\t132000000000000000\\tsynthetic tool.exe\\t"C:\\\\synthetic tool.exe" --home C:\\\\home\\r\\nnot a row\\r\\n.\\r\\n');
     if (releaseHeldReply && queries > 1) void releaseHeldReply.then(reply);
     else reply();
@@ -86,7 +90,7 @@ describe('Windows process table (HS2-S5BQRD)', () => {
       expect((await table.snapshot()).has(101)).toBe(true);
       // The caller's bound expires first, and the error names the stage: started, query running.
       await expect(table.snapshot()).rejects.toThrow(
-        /did not answer within 700 ms: PowerShell started after \d+ ms; the query has run \d+ ms with 0 rows so far\./,
+        /did not answer within 700 ms: PowerShell started after \d+ ms; its process reader was ready after \d+ ms; the query has run \d+ ms with 0 rows so far\./,
       );
       // HS2-F68X2D: attach the next caller before releasing the same helper's pending reply.
       const late = table.snapshot();
@@ -125,6 +129,22 @@ describe('Windows process table (HS2-S5BQRD)', () => {
       table.close();
     }
   }, 15_000);
+
+  it('HS2-V9PS2V names the reader stage and the last process a stalled query read', async () => {
+    const stalled = createProcessTable({ command: fake('partial'), timeoutMs: 1_000 });
+    const unprepared = createProcessTable({ command: fake('silent'), timeoutMs: 1_000 });
+    try {
+      await expect(stalled.snapshot()).rejects.toThrow(
+        /its process reader was ready after \d+ ms; the query has run \d+ ms with 1 rows so far \(last pid 4 System\)\./,
+      );
+      await expect(unprepared.snapshot()).rejects.toThrow(
+        /PowerShell started after \d+ ms; its process reader is not ready; the query has run \d+ ms with 0 rows so far\./,
+      );
+    } finally {
+      stalled.close();
+      unprepared.close();
+    }
+  });
 
   it('names a helper that never started and reports its stderr', async () => {
     const table = createProcessTable({ command: fake('mute'), timeoutMs: 3_000 });
