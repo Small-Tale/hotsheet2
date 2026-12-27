@@ -7,6 +7,7 @@ import { basename, join } from 'node:path';
 import { expect, type Locator, type Page, type Request, type Route, test, type TestInfo } from '@playwright/test';
 import WebSocket from 'ws';
 
+import { aiFreePathEnv } from '../scripts/ai-free-path.mjs';
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { ConversationMessage } from '../src/ai-conversation';
 import type {
@@ -21758,10 +21759,11 @@ test('runs an AI command action chosen in its editor from the sidebar, and sched
   page,
 }, testInfo) => {
   test.setTimeout(150_000);
-  // No AI tool is on the server's PATH, so a session action exercises the real hand-off failure path
-  // without ever launching a developer's installed AI tool; the successful hand-off is covered by the
-  // server's fake-drive tests (hs2_17y2ec_ai_run_new_session_claims_ticket_and_records_launch).
-  const server = await realTicketServer({ env: { PATH: '/usr/bin:/bin' } });
+  // No AI tool is on the server's PATH (git still is, HS2-XJP2NA), so a session action exercises the
+  // real hand-off failure path without ever launching a developer's installed AI tool; the successful
+  // hand-off is covered by the server's fake-drive tests
+  // (hs2_17y2ec_ai_run_new_session_claims_ticket_and_records_launch).
+  const server = await realTicketServer({ env: aiFreePathEnv() });
   try {
     mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
     writeFileSync(
@@ -21933,7 +21935,7 @@ test('hides a scheduled AI command from the sidebar until kept, and a kept one r
   page,
 }, testInfo) => {
   test.setTimeout(150_000);
-  const server = await realTicketServer({ env: { PATH: '/usr/bin:/bin' } });
+  const server = await realTicketServer({ env: aiFreePathEnv() });
   try {
     mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
     writeFileSync(
@@ -22094,7 +22096,7 @@ test('archives, then trashes, AI command tickets completed after Auto-Cleanup is
   page,
 }, testInfo) => {
   test.setTimeout(150_000);
-  const server = await realTicketServer({ env: { PATH: '/usr/bin:/bin' } });
+  const server = await realTicketServer({ env: aiFreePathEnv() });
   try {
     mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
     writeFileSync(
