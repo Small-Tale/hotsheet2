@@ -539,7 +539,18 @@ fn hs2_h1cbm8_admitted_handoff_is_verified_then_finalized_by_the_integrator() {
 fn admitted_handoff_pool(
     fixture: &OperatorFixture,
 ) -> (hotsheet_cli::coordination::Coordinator, PathBuf, String) {
-    use hotsheet_cli::coordination::{Assignment, Coordinator, Phase, ReturnRoute, Role};
+    admitted_pool(fixture, None)
+}
+
+/// [`admitted_handoff_pool`] whose integrator runs `strategy` (HS2-N0JAES batch members),
+/// or registers with the default when `None`.
+fn admitted_pool(
+    fixture: &OperatorFixture,
+    strategy: Option<hotsheet_cli::coordination::IntegrationStrategy>,
+) -> (hotsheet_cli::coordination::Coordinator, PathBuf, String) {
+    use hotsheet_cli::coordination::{
+        Assignment, Coordinator, IntegrationStrategy, Phase, ReturnRoute, Role, StrategyRequest,
+    };
     use hotsheet_ticketing::TicketRef;
     let home = fixture.home.clone();
     let project = fixture.root.path().join("code");
@@ -566,13 +577,18 @@ fn admitted_handoff_pool(
     let coordinator = Coordinator::open_with_registry_home(&project, &tickets, home).unwrap();
     let now = OffsetDateTime::now_utc().unix_timestamp();
     coordinator
-        .register(
+        .register_with_strategy(
             Role::Integrator,
             "integrator",
             "generation-1",
             now,
             3600,
             ReturnRoute::HumanRelay,
+            strategy.map_or_else(StrategyRequest::default, |requested| StrategyRequest {
+                requested: Some(requested),
+                default: IntegrationStrategy::Serial,
+                all_participants_upgraded: true,
+            }),
         )
         .unwrap();
     coordinator
@@ -810,3 +826,7 @@ fn hs2_k3d6cp_a_finalized_admission_is_never_abandoned() {
     assert!(!remote_admission(&fixture.ticket_remote, fixture.args.operation).is_empty());
     assert_eq!(git(&fixture.ticket_remote, &["rev-parse", BRANCH]), tip);
 }
+
+/// HS2-N0JAES: batch completion replay across two hosts.
+#[path = "managed_completion_batch_replay.rs"]
+mod batch_replay;

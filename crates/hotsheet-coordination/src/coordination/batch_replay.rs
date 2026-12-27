@@ -10,7 +10,7 @@
 //! Everything here is pure. The caller reads receipts through the managed completion store
 //! and passes their facts in, so replay can be tested without Git and can never publish.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
@@ -39,6 +39,10 @@ pub enum MemberCompletion {
     Completed { publication: String },
     /// The receipt or the ledger disagrees, so replay refuses to complete the member.
     Refused { reason: String },
+    /// This batch gave the member back (aborted, re-staged or invalidated) and the live
+    /// batch `by` took it again with the same operation (HS2-N0JAES). The member's
+    /// completion is replayed there, never here.
+    Superseded { by: String },
 }
 
 /// One member's replayed completion.
@@ -62,24 +66,42 @@ pub fn finalizable(batch: &BatchManifest) -> bool {
 
 /// Replay every member of every batch from its receipt. `receipt` looks up the verified
 /// receipt for an operation id. Members appear in batch id, then integration, order.
+///
+/// An aborted, re-staged or invalidated batch returns its members to handoff with their
+/// admissions (HS2-K3D6CP), so the batch that takes the same assignment next records the
+/// same operation. The released entry is [`MemberCompletion::Superseded`] by that live
+/// batch, and one no live batch holds yet replays as its own (pending, or refused for an
+/// early receipt). An operation recorded for two different assignments or tickets, or by
+/// two live batches, is refused for every member that records it (HS2-N0JAES).
 pub fn replay_completions(
     ledger: &BatchLedger,
     receipt: impl Fn(&str) -> Option<ReceiptFacts>,
 ) -> Vec<MemberReplay> {
-    let mut seen = BTreeSet::new();
+    let holders = operation_holders(ledger);
     let mut replays = Vec::new();
     for (id, batch) in &ledger.batches {
         for member in &batch.tickets {
             let completion = match member.completion_operation.as_deref() {
                 None => MemberCompletion::Legacy,
-                Some(operation) if !seen.insert(operation.to_owned()) => {
-                    MemberCompletion::Refused {
-                        reason: format!(
-                            "operation {operation} is recorded for more than one batch member"
-                        ),
+                Some(operation) => {
+                    let entries = &holders[operation];
+                    let identities: BTreeSet<_> =
+                        entries.iter().map(|h| (h.assignment, h.ticket)).collect();
+                    let live: Vec<_> = entries.iter().filter(|h| h.live).collect();
+                    if identities.len() > 1 || live.len() > 1 {
+                        MemberCompletion::Refused {
+                            reason: format!(
+                                "operation {operation} is recorded for more than one batch member"
+                            ),
+                        }
+                    } else if let (true, [holder]) = (batch.state.released(), live.as_slice()) {
+                        MemberCompletion::Superseded {
+                            by: holder.batch.to_owned(),
+                        }
+                    } else {
+                        replay_member(batch, member, operation, receipt(operation))
                     }
                 }
-                Some(operation) => replay_member(batch, member, operation, receipt(operation)),
             };
             replays.push(MemberReplay {
                 batch: id.clone(),
@@ -90,6 +112,31 @@ pub fn replay_completions(
         }
     }
     replays
+}
+
+/// One ledger entry that records an operation.
+struct Holder<'l> {
+    batch: &'l str,
+    live: bool,
+    assignment: &'l str,
+    ticket: &'l str,
+}
+
+fn operation_holders(ledger: &BatchLedger) -> BTreeMap<&str, Vec<Holder<'_>>> {
+    let mut holders: BTreeMap<&str, Vec<Holder<'_>>> = BTreeMap::new();
+    for (id, batch) in &ledger.batches {
+        for member in &batch.tickets {
+            if let Some(operation) = member.completion_operation.as_deref() {
+                holders.entry(operation).or_default().push(Holder {
+                    batch: id,
+                    live: !batch.state.released(),
+                    assignment: &member.assignment,
+                    ticket: &member.ticket.native_id,
+                });
+            }
+        }
+    }
+    holders
 }
 
 fn replay_member(

@@ -209,6 +209,98 @@ fn hs2_q0sn8s_replay_refuses_one_operation_recorded_for_two_members() {
     ));
 }
 
+/// HS2-N0JAES: abort, re-stage and invalidation keep a member's admission (HS2-K3D6CP),
+/// so the batch that takes the same assignment next records the same operation. Replay
+/// completes it there and reports the released entries as superseded, never as a
+/// duplicate. Two live batches holding the operation stay refused.
+#[test]
+fn hs2_n0jaes_a_rebatched_member_completes_in_the_batch_that_took_it_again() {
+    let restaged = |id: &str, commit: &str| BatchManifest {
+        tickets: vec![member("a", "native-a", Some(OP_A))],
+        ..staged(id, BatchState::Restaged, None, commit)
+    };
+    let promoted = BatchManifest {
+        tickets: vec![member("a", "native-a", Some(OP_A))],
+        ..staged("s3", BatchState::Promoted, None, STAGED_2)
+    };
+    let found = |_: &str| Some(receipt(OP_A, "native-a", SHIPPED));
+    let states = |ledger: &BatchLedger, found: &dyn Fn(&str) -> Option<ReceiptFacts>| {
+        replay_completions(ledger, found)
+            .into_iter()
+            .map(|r| (r.batch, r.completion))
+            .collect::<Vec<_>>()
+    };
+    let superseded = MemberCompletion::Superseded { by: "s3".into() };
+    assert_eq!(
+        states(
+            &ledger(vec![
+                restaged("s1", STAGED_1),
+                restaged("s2", STAGED_1),
+                promoted.clone()
+            ]),
+            &found
+        ),
+        [
+            ("s1".into(), superseded.clone()),
+            ("s2".into(), superseded),
+            (
+                "s3".into(),
+                MemberCompletion::Completed {
+                    publication: SHIPPED.into()
+                }
+            ),
+        ]
+    );
+    // An unstaged abort followed by its re-batch, before and after the receipt.
+    let aborted = batch(
+        "b1",
+        BatchState::Aborted,
+        vec![member("a", "native-a", Some(OP_A))],
+    );
+    let rebatched = batch(
+        "b2",
+        BatchState::Ci,
+        vec![member("a", "native-a", Some(OP_A))],
+    );
+    assert_eq!(
+        states(&ledger(vec![aborted.clone(), rebatched.clone()]), &|_| None),
+        [
+            (
+                "b1".into(),
+                MemberCompletion::Superseded { by: "b2".into() }
+            ),
+            ("b2".into(), MemberCompletion::Pending),
+        ]
+    );
+    // Released and not yet taken again: still owed, and an early receipt is refused.
+    assert_eq!(
+        states(&ledger(vec![aborted.clone()]), &|_| None),
+        [("b1".into(), MemberCompletion::Pending)]
+    );
+    assert!(matches!(
+        &states(&ledger(vec![aborted]), &found)[0].1,
+        MemberCompletion::Refused { reason } if reason.contains("cannot be final yet")
+    ));
+    // Two live batches never share one operation.
+    let twice = ledger(vec![
+        BatchManifest {
+            id: "b2".into(),
+            ..rebatched.clone()
+        },
+        BatchManifest {
+            id: "b3".into(),
+            state: BatchState::Green,
+            ..rebatched
+        },
+    ]);
+    for (_, completion) in states(&twice, &found) {
+        assert!(
+            matches!(&completion, MemberCompletion::Refused { reason } if reason.contains("more than one")),
+            "{completion:?}"
+        );
+    }
+}
+
 #[test]
 fn hs2_q0sn8s_refuses_a_stale_staging_tip() {
     let ledger = ledger(vec![

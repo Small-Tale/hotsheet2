@@ -265,6 +265,21 @@ reservation or receipt exists, only the serial abandonment or the receipt
 decides the operation. A live serial reservation cannot take an admitted
 operation or a claim keyed to another member's pending admission.
 
+**Across hosts (HS2-N0JAES).** The paired owner identity stays with the host
+whose code checkout holds it, so the owner cannot move while a member is
+reserved. Another host's handover is refused as busy, and that host cannot
+finish the reservation itself, until the reserving host finishes or abandons
+it. A finalization interrupted by an unreachable code or ticket remote leaves
+at most its reservation. A later retry finishes that reservation without
+reading CI again, and no step pushes code. Any host that can read the ticket
+remote then replays the same receipt. A staged member whose promotion was
+denied never reached `main`, so its finalization is refused and its admission
+waits for the batch that takes it again. Replay over a ledger copied to
+another host attributes the completion to that later batch and reports the
+aborted, re-staged or invalidated entry as superseded. Rebuilding the ledger
+on a fresh clone without a copy is HS2-Z24GMK. Wiring `check_staging_tip` and
+finalization into promotion is HS2-133KP1.
+
 **When a member leaves batch integration (HS2-K3D6CP).** Only a review return
 gives up a member's admission. The returned handoff stays fenced, and its
 correction is a new assignment with a new claim and operation. That includes a

@@ -2042,8 +2042,11 @@ changed paths, follow-up verification); `batch_tests.rs` and
 `batch_replay.rs` (HS2-Q0SN8S) replays members' managed completions from receipts: a
 member's `completion_operation` (ledger version 3) completes only when its receipt names
 the same operation, ticket and a shipping commit, and the batch is green (unstaged) or
-promoted (staged); `check_staging_tip` refuses a stale integration tip. It is pure;
-`batch_replay_tests.rs` pins it.
+promoted (staged); a member a released batch gave back is superseded by the live batch
+that took it again (HS2-N0JAES); `check_staging_tip` refuses a stale integration tip. It
+is pure; `batch_replay_tests.rs` pins it, and the CLI's
+`dispatch/managed_completion_batch_replay.rs` drives it across two hosts with bare code
+and ticket remotes (HS2-N0JAES).
 `pull_request.rs` owns pr-review integration (HS2-SHA5NM): the versioned
 `pull_requests.json` ledger keyed by assignment, `pull_request_preflight`/`_opened`
 (handoff to integrating, idempotent), `pull_request_observed` (revision-guarded
