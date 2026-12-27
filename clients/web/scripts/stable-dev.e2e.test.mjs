@@ -507,6 +507,54 @@ function waitForListening(child, output, port) {
   });
 }
 
+/**
+ * HS2-ZQ0572: where a real-app start spent its time, from stable dev's startup trace (each stage
+ * stamped on its own clock), Vite's "ready in" line, and the test's own clock for the listening line
+ * and Chromium. A start that overran its hook budget used to fail with a bare hook timeout that
+ * dropped all of this, so nobody could tell a slow snapshot copy from a slow pre-bundle or browser.
+ */
+function describeRealAppStart(text, { elapsedMs, listeningAtMs, chromiumAtMs } = {}) {
+  const plain = stripAnsi(text);
+  const stages = [...plain.matchAll(/Stable dev startup (.+?) at \+(\d+)ms/g)].map(
+    ([, stage, at]) => `${stage} +${at}ms`,
+  );
+  const viteReady = plain.match(/ready in (\d+) ms/);
+  const parts = [
+    `stable dev: ${stages.join(', ') || 'no startup trace'}`,
+    viteReady ? `Vite ready in ${viteReady[1]}ms` : 'Vite not ready',
+    listeningAtMs === undefined ? 'not listening' : `listening at +${listeningAtMs}ms`,
+    chromiumAtMs === undefined ? 'Chromium not launched' : `Chromium launched at +${chromiumAtMs}ms`,
+  ];
+  if (elapsedMs !== undefined) parts.push(`elapsed ${elapsedMs}ms`);
+  return parts.join('; ');
+}
+
+it('HS2-ZQ0572 names each real-app start stage it reached, on the test clock', () => {
+  const trace = [
+    'Stable dev startup pruning snapshots at +0ms',
+    'Stable dev startup copying snapshot at +4ms',
+    'Stable dev startup snapshot ready at +9120ms',
+    'Stable dev startup Vite process started at +9133ms',
+    '  \u001b[32mVITE\u001b[39m v7.3.7  ready in \u001b[1m41250\u001b[22m ms',
+  ].join('\n');
+  expect(describeRealAppStart(trace, { elapsedMs: 52_000, listeningAtMs: 51_900, chromiumAtMs: 6_100 })).toBe(
+    'stable dev: pruning snapshots +0ms, copying snapshot +4ms, snapshot ready +9120ms, Vite process started +9133ms; ' +
+      'Vite ready in 41250ms; listening at +51900ms; Chromium launched at +6100ms; elapsed 52000ms',
+  );
+  // A start stuck in the copy says so instead of timing out silently.
+  expect(describeRealAppStart('Stable dev startup copying snapshot at +3ms\n', { elapsedMs: 110_000 })).toBe(
+    'stable dev: copying snapshot +3ms; Vite not ready; not listening; Chromium not launched; elapsed 110000ms',
+  );
+  expect(describeRealAppStart('')).toBe(
+    'stable dev: no startup trace; Vite not ready; not listening; Chromium not launched',
+  );
+});
+
+/** The real-app start's hook budget (HS2-3NM43R), and the start's own deadline inside it. */
+const REAL_APP_START_HOOK_MS = 120_000;
+// Expire first, so the failure keeps the stage reached instead of a bare hook timeout (HS2-ZQ0572).
+const REAL_APP_START_DEADLINE_MS = REAL_APP_START_HOOK_MS - 10_000;
+
 // HS2-3NM43R: these checks need the real app's stable dev server but none of each other's server
 // state (each opens its own page), so they share one. Each cold start pre-bundles every dependency
 // before listening, and two starting at once beside the parallel suite routinely took 26-31 s in CI.
@@ -516,11 +564,16 @@ describe('the real app served by stable dev', () => {
   let origin;
   let runtimeTemp;
   let browser;
+  let browserLaunch;
 
   beforeAll(async () => {
     runtimeTemp = await mkdtemp(resolve(tmpdir(), 'hotsheet-stable-runtime-'));
     const port = await availablePort();
     origin = `http://127.0.0.1:${port}`;
+    const spawnedAt = performance.now();
+    const elapsed = () => Math.round(performance.now() - spawnedAt);
+    let listeningAtMs;
+    let chromiumAtMs;
     child = spawn(
       process.execPath,
       [resolve(webRoot, 'scripts/stable-dev.mjs'), '--port', String(port), '--strictPort'],
@@ -537,12 +590,41 @@ describe('the real app served by stable dev', () => {
       },
     );
     output = captureChildOutput(child);
-    browser = await chromium.launch();
-    await waitForListening(child, output, port);
-  }, 120_000);
+    // Chromium launches while stable dev copies its snapshot and Vite pre-bundles; both are timed.
+    browserLaunch = chromium.launch({ timeout: REAL_APP_START_DEADLINE_MS }).then((launched) => {
+      chromiumAtMs = elapsed();
+      browser = launched;
+      return launched;
+    });
+    const listening = waitForListening(child, output, port).then(() => {
+      listeningAtMs = elapsed();
+    });
+    const report = () => describeRealAppStart(output(), { elapsedMs: elapsed(), listeningAtMs, chromiumAtMs });
+    let deadline;
+    const expired = new Promise((_resolve, reject) => {
+      deadline = setTimeout(
+        () =>
+          reject(
+            new Error(
+              `The real app was not ready within ${REAL_APP_START_DEADLINE_MS}ms (HS2-ZQ0572).\n${report()}\n` +
+                `Stable dev output tail:\n${output().slice(-4000)}`,
+            ),
+          ),
+        REAL_APP_START_DEADLINE_MS,
+      );
+    });
+    try {
+      await Promise.race([Promise.all([browserLaunch, listening]), expired]);
+    } finally {
+      clearTimeout(deadline);
+    }
+    // The measured baseline for this start on each platform (HS2-ZQ0572).
+    console.log(`HS2-ZQ0572 real-app start: ${report()}`);
+  }, REAL_APP_START_HOOK_MS);
 
   afterAll(async () => {
-    await browser?.close();
+    // A launch still pending at the deadline settles within its own timeout.
+    await (browser ?? (await browserLaunch?.catch(() => undefined)))?.close();
     if (child) await stopChild(child);
     if (!runtimeTemp) return;
     const remainingSnapshots = await readdir(runtimeTemp);

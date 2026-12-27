@@ -8955,3 +8955,9 @@ transport failure, and a partial or unreadable outbox. `clients/web/src/provider
 rejects `git`/`jira` provider-id comparisons in client source outside two exact exceptions. The
 existing worker coverage, follow-up link, ticket sources settings and Jira outbox unit and Playwright
 cases run on capability fixtures.
+
+### The stable-dev real-app start names the stage it reached (HS2-ZQ0572)
+
+- Behavior: The real-app describe in `stable-dev.e2e` starts stable dev and Chromium in parallel, under its own deadline 10 s inside the 120 s hook budget. If it expires, the failure names each startup stage stable dev reached, Vite's ready time, whether the server was listening, and whether Chromium launched, plus the output tail; a bare hook timeout used to drop all of this. Every passing start logs the same measured line (`HS2-ZQ0572 real-app start: …`), which gives each platform a per-stage baseline.
+- Unit: `clients/web/scripts/stable-dev.e2e.test.mjs # HS2-ZQ0572 names each real-app start stage it reached, on the test clock`.
+- End to end: `clients/web/scripts/stable-dev.e2e.test.mjs # the real app served by stable dev` (beforeAll).
