@@ -68,12 +68,13 @@ beforeAll(async () => {
   fixtures = await mkdtemp(join(tmpdir(), 'hotsheet-owned-server-'));
   await writeFile(join(fixtures, 'runner.cjs'), RUNNER);
   await writeFile(join(fixtures, 'server.cjs'), SERVER);
+  // Take the process-table helper's PowerShell cold start before any bounded query, including the
+  // probe below (HS2-S5BQRD, HS2-V9PS2V).
+  if (windows) await windowsProcessTable().warm();
   // HS2-XH1S69: every ownership check reads the process table. Without it (a command sandbox that
   // denies `ps`), fixtures would start but never be recorded, so stop before starting any.
   if (!(await processInfo(process.pid)))
     throw new Error('owned-server e2e cannot read the process table (`ps` unavailable); run it unsandboxed.');
-  // Take the process-table helper's PowerShell cold start before any test's bounds start (HS2-S5BQRD).
-  if (windows) await windowsProcessTable().warm();
 });
 
 afterAll(async () => {

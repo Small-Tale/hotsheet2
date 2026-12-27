@@ -3,27 +3,88 @@ import { spawn } from 'node:child_process';
 /**
  * One long-lived PowerShell answers every Windows process-table query of a test file
  * (HS2-S5BQRD). Starting `powershell.exe` for each query cost 0.7-1.0 s on a quiet Windows 11
- * ARM64 VM (a warm `Get-CimInstance Win32_Process` takes 25-60 ms), and several cold starts per
- * poll pushed the owned-server and server-identity fixtures past their timeouts on the hosted
- * arm64 runner. Each request writes one line to the helper's stdin; the helper answers with one
- * tab-separated `pid ppid started name command-line` line per process and a lone `.` line.
- * It prints `#ready` once PowerShell has started, so a timeout can say which stage is slow.
- * Concurrent callers share the query in flight.
+ * ARM64 VM, and several cold starts per poll pushed the owned-server and server-identity fixtures
+ * past their timeouts on the hosted arm64 runner. Each request writes one line to the helper's
+ * stdin; the helper answers with one tab-separated `pid ppid started name command-line` line per
+ * process and a lone `.` line. It prints `#ready` once PowerShell has started, so a timeout can say
+ * which stage is slow. Concurrent callers share the query in flight.
+ *
+ * The table is read without WMI (HS2-V9PS2V). On the hosted arm64 runner the helper started in
+ * 0.4-2 s, but its first `Get-CimInstance Win32_Process` returned no row for 20-41 s: the stall is
+ * the WMI provider, not PowerShell. The helper instead emits P/Invoke stubs in process
+ * (Reflection.Emit, so no compiler runs) and reads a Toolhelp snapshot for pid, parent pid and
+ * executable name, then `GetProcessTimes` for the creation FILETIME and
+ * `NtQueryInformationProcess(ProcessCommandLineInformation)` for the command line. A process it
+ * may not open keeps start time 0 and an empty command line, as WMI reported it. Rows stream as
+ * they are read.
  */
-const SCRIPT = [
-  "$ErrorActionPreference = 'Stop'",
-  "[Console]::Out.WriteLine('#ready')",
-  '[Console]::Out.Flush()',
-  'while ($null -ne [Console]::In.ReadLine()) {',
-  '  foreach ($row in Get-CimInstance Win32_Process) {',
-  '    $started = if ($row.CreationDate) { $row.CreationDate.ToFileTimeUtc() } else { 0 }',
-  "    $command = if ($row.CommandLine) { $row.CommandLine -replace '[\\t\\r\\n]', ' ' } else { '' }",
-  '    [Console]::Out.WriteLine((@($row.ProcessId, $row.ParentProcessId, $started, $row.Name, $command) -join [char]9))',
-  '  }',
-  "  [Console]::Out.WriteLine('.')",
-  '  [Console]::Out.Flush()',
-  '}',
-].join('\n');
+const SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+[Console]::Out.WriteLine('#ready')
+[Console]::Out.Flush()
+$assembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly(
+  (New-Object Reflection.AssemblyName 'HotSheetProcessTable'), [Reflection.Emit.AssemblyBuilderAccess]::Run)
+$native = $assembly.DefineDynamicModule('HotSheetProcessTable').DefineType('HotSheetProcessTable.Native', 'Public, Class')
+function Add-Native([string]$dll, [string]$name, [Type]$returns, [Type[]]$parameters) {
+  $method = $native.DefinePInvokeMethod($name, $dll, [Reflection.MethodAttributes]'Public, Static, PinvokeImpl',
+    [Reflection.CallingConventions]::Standard, $returns, $parameters,
+    [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)
+  $method.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
+}
+$long = [long].MakeByRefType()
+Add-Native 'kernel32.dll' 'CreateToolhelp32Snapshot' ([IntPtr]) @([uint32], [uint32])
+Add-Native 'kernel32.dll' 'Process32FirstW' ([bool]) @([IntPtr], [byte[]])
+Add-Native 'kernel32.dll' 'Process32NextW' ([bool]) @([IntPtr], [byte[]])
+Add-Native 'kernel32.dll' 'OpenProcess' ([IntPtr]) @([uint32], [bool], [uint32])
+Add-Native 'kernel32.dll' 'GetProcessTimes' ([bool]) @([IntPtr], $long, $long, $long, $long)
+Add-Native 'kernel32.dll' 'CloseHandle' ([bool]) @([IntPtr])
+Add-Native 'ntdll.dll' 'NtQueryInformationProcess' ([int]) @([IntPtr], [int], [byte[]], [int], [int].MakeByRefType())
+$api = $native.CreateType()
+# PROCESSENTRY32W offsets and the UNICODE_STRING header size depend on the pointer size.
+$wide = [IntPtr]::Size -eq 8
+$entrySize = if ($wide) { 568 } else { 556 }
+$parentAt = if ($wide) { 32 } else { 24 }
+$nameAt = if ($wide) { 44 } else { 36 }
+$textAt = if ($wide) { 16 } else { 8 }
+$entry = New-Object byte[] $entrySize
+$text = New-Object byte[] 65552
+while ($null -ne [Console]::In.ReadLine()) {
+  $snapshot = $api::CreateToolhelp32Snapshot(2, 0)
+  if ($snapshot.ToInt64() -eq -1) { throw 'CreateToolhelp32Snapshot failed' }
+  try {
+    [BitConverter]::GetBytes([int]$entrySize).CopyTo($entry, 0)
+    $more = $api::Process32FirstW($snapshot, $entry)
+    while ($more) {
+      $id = [BitConverter]::ToUInt32($entry, 8)
+      $parent = [BitConverter]::ToUInt32($entry, $parentAt)
+      $name = [Text.Encoding]::Unicode.GetString($entry, $nameAt, 520).Split([char]0)[0] -replace '[\t\r\n]', ' '
+      $started = 0
+      $command = ''
+      # PROCESS_QUERY_LIMITED_INFORMATION suffices for both reads.
+      $handle = $api::OpenProcess(0x1000, $false, $id)
+      if ($handle.ToInt64() -ne 0) {
+        try {
+          [long]$created = 0; [long]$exited = 0; [long]$kernel = 0; [long]$user = 0
+          if ($api::GetProcessTimes($handle, [ref]$created, [ref]$exited, [ref]$kernel, [ref]$user)) { $started = $created }
+          [int]$written = 0
+          if ($api::NtQueryInformationProcess($handle, 60, $text, $text.Length, [ref]$written) -eq 0) {
+            $length = [BitConverter]::ToUInt16($text, 0)
+            $command = [Text.Encoding]::Unicode.GetString($text, $textAt, $length) -replace '[\t\r\n]', ' '
+          }
+        } finally {
+          [void]$api::CloseHandle($handle)
+        }
+      }
+      [Console]::Out.WriteLine((@($id, $parent, $started, $name, $command) -join [char]9))
+      $more = $api::Process32NextW($snapshot, $entry)
+    }
+  } finally {
+    [void]$api::CloseHandle($snapshot)
+  }
+  [Console]::Out.WriteLine('.')
+  [Console]::Out.Flush()
+}
+`;
 
 /** The PowerShell command line of the helper; the script is passed encoded, so no quoting applies. */
 export function powershellHelperCommand() {

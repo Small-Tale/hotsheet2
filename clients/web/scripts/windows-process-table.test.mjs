@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { basename } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -174,11 +175,51 @@ describe('Windows process table (HS2-S5BQRD)', () => {
     expect(command).toBe('powershell.exe');
     expect(args.slice(0, 3)).toEqual(['-NoProfile', '-NonInteractive', '-EncodedCommand']);
     const script = Buffer.from(args[3] ?? '', 'base64').toString('utf16le');
-    expect(script).toContain('Get-CimInstance Win32_Process');
     expect(script).toContain("[Console]::Out.WriteLine('.')");
     expect(script).toContain('-join [char]9');
     expect(script.indexOf("WriteLine('#ready')")).toBeLessThan(script.indexOf('ReadLine()'));
   });
+
+  it('HS2-V9PS2V reads the table through Toolhelp and process handles, never WMI or a compiler', () => {
+    const script = Buffer.from(powershellHelperCommand().args[3] ?? '', 'base64').toString('utf16le');
+    // The first WMI query stalled 20-41 s on the hosted arm64 runner after PowerShell had started.
+    expect(script).not.toMatch(/Cim|Wmi|Win32_Process|Add-Type|Get-Process/iu);
+    for (const call of ['CreateToolhelp32Snapshot', 'Process32NextW', 'GetProcessTimes', 'NtQueryInformationProcess'])
+      expect(script).toContain(`'${call}'`);
+    // Every handle the helper opens is closed in a finally block.
+    expect(script.match(/CloseHandle\(/gu)).toHaveLength(2);
+    expect(script.match(/finally \{\n\s+\[void\]\$api::CloseHandle/gu)).toHaveLength(2);
+  });
+
+  it.runIf(process.platform === 'win32')(
+    'HS2-V9PS2V answers a cold helper with the parent, name, start time and command line of real processes',
+    async () => {
+      const marker = `hs2-v9ps2v-${process.pid}`;
+      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e6)', marker], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      const table = createProcessTable();
+      try {
+        const rows = await table.snapshot();
+        const own = rows.get(process.pid);
+        expect(own?.ppid).toBe(process.ppid);
+        expect(own?.name.toLowerCase()).toBe(basename(process.execPath).toLowerCase());
+        expect(Number(own?.started)).toBeGreaterThan(0);
+        const spawned = rows.get(child.pid ?? -1);
+        expect(spawned?.ppid).toBe(process.pid);
+        expect(spawned?.command).toContain(marker);
+        expect(descendantsIn(rows, process.pid)).toContain(child.pid);
+        // A second query of the same helper names the same processes by the same start times.
+        const again = await table.snapshot();
+        expect(again.get(child.pid ?? -1)?.started).toBe(spawned?.started);
+        expect(again.get(process.pid)?.started).toBe(own?.started);
+      } finally {
+        table.close();
+        child.kill();
+      }
+    },
+  );
 });
 
 function spawnSilent(_command, _args, options) {
