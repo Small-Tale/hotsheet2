@@ -17,13 +17,18 @@ import { spawn } from 'node:child_process';
  * `NtQueryInformationProcess(ProcessCommandLineInformation)` for the command line. A process it
  * may not open keeps start time 0 and an empty command line, as WMI reported it. Rows stream as
  * they are read.
+ *
+ * The script calls no cmdlet, only .NET and its own function. Platforms 52091215407 showed the
+ * stall was not WMI alone: in `stable-dev.e2e` on the arm64 runner the helper printed `#ready`,
+ * then did not reach `#native` in 41 s, and the only PowerShell command between the two was
+ * `New-Object`, whose first use loads and discovers modules. `#native` marks the reader ready.
  */
 const SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
 [Console]::Out.WriteLine('#ready')
 [Console]::Out.Flush()
 $assembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly(
-  (New-Object Reflection.AssemblyName 'HotSheetProcessTable'), [Reflection.Emit.AssemblyBuilderAccess]::Run)
+  [Reflection.AssemblyName]::new('HotSheetProcessTable'), [Reflection.Emit.AssemblyBuilderAccess]::Run)
 $native = $assembly.DefineDynamicModule('HotSheetProcessTable').DefineType('HotSheetProcessTable.Native', 'Public, Class')
 function Add-Native([string]$dll, [string]$name, [Type]$returns, [Type[]]$parameters) {
   $method = $native.DefinePInvokeMethod($name, $dll, [Reflection.MethodAttributes]'Public, Static, PinvokeImpl',
@@ -48,8 +53,8 @@ $entrySize = if ($wide) { 568 } else { 556 }
 $parentAt = if ($wide) { 32 } else { 24 }
 $nameAt = if ($wide) { 44 } else { 36 }
 $textAt = if ($wide) { 16 } else { 8 }
-$entry = New-Object byte[] $entrySize
-$text = New-Object byte[] 65552
+$entry = [byte[]]::new($entrySize)
+$text = [byte[]]::new(65552)
 while ($null -ne [Console]::In.ReadLine()) {
   $snapshot = $api::CreateToolhelp32Snapshot(2, 0)
   if ($snapshot.ToInt64() -eq -1) { throw 'CreateToolhelp32Snapshot failed' }

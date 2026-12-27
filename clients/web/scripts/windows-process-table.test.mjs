@@ -204,6 +204,10 @@ describe('Windows process table (HS2-S5BQRD)', () => {
     const script = Buffer.from(powershellHelperCommand().args[3] ?? '', 'base64').toString('utf16le');
     // The first WMI query stalled 20-41 s on the hosted arm64 runner after PowerShell had started.
     expect(script).not.toMatch(/Cim|Wmi|Win32_Process|Add-Type|Get-Process/iu);
+    // Nor any cmdlet: the first one loads and discovers modules, which stalled the arm64 helper
+    // between `#ready` and `#native` for 41 s (Platforms 52091215407). Only its own function runs.
+    expect(new Set(script.match(/\b[A-Z][a-z]+-[A-Z][A-Za-z]+\b/gu))).toEqual(new Set(['Add-Native']));
+    expect(script.indexOf("WriteLine('#native')")).toBeLessThan(script.indexOf('ReadLine()'));
     for (const call of ['CreateToolhelp32Snapshot', 'Process32NextW', 'GetProcessTimes', 'NtQueryInformationProcess'])
       expect(script).toContain(`'${call}'`);
     // Every handle the helper opens is closed in a finally block.
