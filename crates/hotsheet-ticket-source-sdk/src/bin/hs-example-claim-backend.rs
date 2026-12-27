@@ -158,7 +158,7 @@ impl ExampleBackend {
             && context.settings.get("redaction_probe").map(String::as_str) == Some("on")
         {
             let token = context.settings.get("token").cloned().unwrap_or_default();
-            let _ = ctx.log("warn", format!("redaction probe token={token}"));
+            let _ = ctx.log("warn", format!("redaction probe token={token}")); // host log is best-effort
             eprintln!("redaction probe token={token}");
         }
     }
