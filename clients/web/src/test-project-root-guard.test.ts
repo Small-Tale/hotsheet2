@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { createDevApp } from './dev-server';
@@ -51,8 +53,10 @@ describe('HS2-14BRKF: the dev bridge never opens the repository checkout under P
   );
 
   it('compares canonical paths, so a symlink into the checkout is refused', async () => {
-    const realpath = (path: string) =>
-      Promise.resolve(path === '/private/tmp/link' ? `${repository}/clients/web` : path);
+    // HS2-4WMG49: the guard resolves roots first, so on Windows these carry the current drive.
+    const link = resolve('/private/tmp/link'),
+      target = resolve(repository, 'clients/web');
+    const realpath = (path: string) => Promise.resolve(path === link ? target : path);
     await expect(
       refuseRepositoryProjectUnderTest('/private/tmp/link', {
         environment: underTest,
@@ -60,7 +64,7 @@ describe('HS2-14BRKF: the dev bridge never opens the repository checkout under P
         repositoryRoot: repository,
         realpath,
       }),
-    ).rejects.toThrow(`${repository}/clients/web`);
+    ).rejects.toThrow(target);
   });
 
   it('defaults the repository to two levels above the working directory', async () => {

@@ -719,7 +719,9 @@ describe('pinned production artifacts (HS2-6VQ5RV)', () => {
       // HS2-AAG6JM: the generation is signed while staged, before it is published under its name.
       const generationBin = dirname(defined(snapshot.environment.HOTSHEET_SERVER_BIN));
       expect(calls[0]?.[1]).toContain(`${sep}.staging-`);
-      expect(calls[0]?.[1].endsWith(`${sep}bin${sep}hotsheet-server`)).toBe(true);
+      // HS2-4WMG49: the staged copy carries the platform's executable name (`.exe` on Windows).
+      const serverName = `hotsheet-server${process.platform === 'win32' ? '.exe' : ''}`;
+      expect(calls[0]?.[1].endsWith(`${sep}bin${sep}${serverName}`)).toBe(true);
       expect(calls[1]?.[1]).toContain(`${sep}.staging-`);
       expect(dirname(defined(snapshot.environment.HOTSHEET_CLI_BIN))).toBe(generationBin);
       expect(calls[2]?.[1]).toContain(`${sep}.hook-cli-`);
@@ -980,12 +982,15 @@ describe('production host snapshot survives temporary-file cleanup (HS2-CDSDSR)'
       const parent = resolve(home, LOCAL_HOST_SNAPSHOTS_DIR),
         legacy = resolve(parent, 'host-legacy1'),
         stable = resolve(home, 'bin', cliName),
-        legacyServer = resolve(legacy, 'bin', `hotsheet-server${process.platform === 'win32' ? '.exe' : ''}`);
+        // HS2-4WMG49: `prune` below models a macOS host, so the snapshot carries its binary names
+        // on every platform; Windows names left the retirement no pinned CLI to alias.
+        legacyCli = resolve(legacy, 'bin', 'hotsheet-cli'),
+        legacyServer = resolve(legacy, 'bin', 'hotsheet-server');
       await mkdir(resolve(legacy, 'dist'), { recursive: true });
       await mkdir(resolve(legacy, 'bin'), { recursive: true });
       await mkdir(dirname(stable), { recursive: true });
       await writeFile(stable, 'stable cli');
-      await writeFile(resolve(legacy, 'bin', cliName), 'legacy cli');
+      await writeFile(legacyCli, 'legacy cli');
       await writeFile(legacyServer, 'legacy server');
       await writeFile(resolve(legacy, 'bin/.stable-hook-cli'), stable);
       await writeFile(resolve(legacy, '.owner.json'), JSON.stringify({ pid: 303 }));
@@ -1004,7 +1009,7 @@ describe('production host snapshot survives temporary-file cleanup (HS2-CDSDSR)'
       expect(prune([])).toEqual([]);
       const old = new Date(Date.now() - RETIRED_SNAPSHOT_RETENTION_MS - 60_000);
       utimesSync(legacy, old, old);
-      expect(prune([{ pid: 505, birth: 'c', executable: resolve(legacy, 'bin', cliName) }])).toEqual([]);
+      expect(prune([{ pid: 505, birth: 'c', executable: legacyCli }])).toEqual([]);
       expect(prune([])).toEqual([legacy]);
       expect(existsSync(legacy)).toBe(false);
     } finally {

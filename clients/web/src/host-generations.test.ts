@@ -10,6 +10,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -68,6 +69,23 @@ function fixture() {
 function clock(start = Date.parse('2026-12-07T00:00:00Z')) {
   let current = start;
   return { now: () => current, advance: (ms: number) => (current += ms) };
+}
+
+/**
+ * Whether this host may create symbolic links (HS2-4WMG49). Eviction leaves a hook alias only
+ * then: Windows grants the privilege to administrators and Developer Mode (CI runners), not to
+ * every account, so the expected generation count follows the host, not the platform.
+ */
+function symlinksWork(): boolean {
+  const root = mkdtempSync(resolve(tmpdir(), 'hs-generations-link-'));
+  roots.push(root);
+  writeFileSync(resolve(root, 'target'), '');
+  try {
+    symlinkSync(resolve(root, 'target'), resolve(root, 'link'));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const generationsOf = (snapshots: string) =>
@@ -201,11 +219,11 @@ describe('binary generation lifetime (HS2-ZCP4QG)', () => {
     expect(prune(snapshots, time, alive(102, 103))).toEqual([]);
     time.advance(2);
     expect(prune(snapshots, time, alive(102, 103), [], stable)).toEqual([defined(oldest).root]);
-    // The evicted generation's CLI name now leads to the stable hook CLI.
-    if (process.platform !== 'win32')
-      expect(readFileSync(defined(oldest).path('hotsheet-cli'), 'utf8')).toBe('stable cli');
+    // The evicted generation's CLI name now leads to the stable hook CLI where links can be made.
+    const aliased = symlinksWork();
+    if (aliased) expect(readFileSync(defined(oldest).path('hotsheet-cli'), 'utf8')).toBe('stable cli');
     expect(existsSync(defined(oldest).path('hotsheet-server'))).toBe(false);
-    expect(generationsOf(snapshots)).toHaveLength(process.platform === 'win32' ? 2 : 3);
+    expect(generationsOf(snapshots)).toHaveLength(aliased ? 3 : 2);
     expect(readdirSync(resolve(snapshots, GENERATIONS_DIR)).filter((name) => name.startsWith('.'))).toEqual([]);
   });
 
@@ -325,7 +343,7 @@ describe('binary generation lifetime (HS2-ZCP4QG)', () => {
     defined(oldest).release();
     time.advance(GENERATION_GRACE_MS * 2);
     expect(prune(snapshots, time, alive(102, 103), [], stable)).toEqual([defined(oldest).root]);
-    if (process.platform === 'win32') return;
+    if (!symlinksWork()) return;
     expect(existsSync(resolve(defined(oldest).root, '.alias'))).toBe(true);
     time.advance(13 * 24 * 60 * 60 * 1000);
     prune(snapshots, time, alive(102, 103));
