@@ -165,9 +165,11 @@ test('HS2-KEMJYW selects remembered answers and acts on them from one selection 
   await dialog.locator('[data-dialog-close]').click();
   await expect(dialog).toHaveCount(0);
 
-  // Wide to narrow to wide keeps the answers inside the workspace.
-  const toastClose = page.locator('[data-app-toast-close]');
-  if (await toastClose.isVisible()) await toastClose.click();
+  // Wide to narrow to wide keeps the answers inside the workspace. The delete's toast leaves first, so it
+  // never covers a row. HS2-2PZNTH: wait for it to leave rather than press its Close: a toast whose
+  // lifetime ends after a visibility check turns inert and is removed, and a click on it then waits
+  // for a button that never returns until the test timeout.
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0);
   await row('npm test').click();
   for (const width of [820, 390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
