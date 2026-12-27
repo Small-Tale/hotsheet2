@@ -226,8 +226,18 @@ impl HostSource for SystemSource {
 }
 
 /// Run a tool and return its stdout, or `None` when it cannot run or fails.
+///
+/// HS2-31MEVY: on Windows the tool runs in the temporary directory, never in the server's own
+/// working directory (the project it was started in). Windows cannot remove a directory that a
+/// running process has as its working directory, and a probe outlives a terminated server: the
+/// page-file PowerShell CIM query took 20-40 s on the arm64 runner, so the project stayed locked
+/// that long after the server stopped. POSIX allows removing such a directory, so the Unix spawn
+/// path (HS2-E5B0K0) is unchanged.
 fn run(program: &str, args: &[&str]) -> Option<String> {
-    let output = hotsheet_ticketing::git::launch(program)
+    let mut command = hotsheet_ticketing::git::launch(program);
+    #[cfg(windows)]
+    command.current_dir(std::env::temp_dir());
+    let output = command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -1560,3 +1570,7 @@ pub(crate) mod linux {
         })
     }
 }
+
+#[cfg(all(test, windows))]
+#[path = "source_tests.rs"]
+mod tests;

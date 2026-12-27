@@ -854,6 +854,13 @@ reset, malformed, and absent samples. The exact-tree T2 gate passed full Rust,
 web, migrator, and selected browser suites. Native Windows and Linux Platforms
 targets on the shipped SHA remain required to exercise the OS-specific readers.
 
+HS2-31MEVY: `crates/hotsheet-server/src/host_health/source_tests.rs # hs2_31mevy`
+(Windows only) proves the sampler's tools run in the temporary directory, not in
+the server's working directory. A PowerShell page-file probe that outlived a
+stopped arm64 fixture server otherwise held the fixture's `project` directory and
+`systems.spec.ts` teardown failed with EBUSY; the Windows Platforms browser shards
+are the end-to-end evidence.
+
 HS2-HR3ZX4: `scripts/verified-worktree-cleanup.test.mjs` exercises a synthetic
 Git origin, linked worktrees, exact-tree gate and covering CI evidence. It covers
 eligible direct and reviewed-handoff cleanup; dirty, locked, claimed, active,
