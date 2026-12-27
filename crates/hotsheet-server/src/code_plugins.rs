@@ -17,7 +17,7 @@ pub(crate) const STATUS_EVENT: &str = "code_plugins_changed";
 const TICKET_SOURCE: &str = "ticket_source";
 const AI_DRIVE: &str = "ai_drive";
 pub(crate) const NOTIFIER: &str = "notifier";
-const CLAIM_BACKEND: &str = "claim_backend";
+pub(crate) const CLAIM_BACKEND: &str = "claim_backend";
 
 pub(crate) struct ServerPluginHost {
     host: Arc<PluginHost>,

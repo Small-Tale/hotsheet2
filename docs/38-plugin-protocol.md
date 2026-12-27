@@ -816,9 +816,63 @@ holder?}`, using the §36.16 codes. A protocol error is never a refusal, because
   - the host has no binary or bundled manifest, and its production code names no
     process-spawning API.
 
+- **Third-party packages (HS2-SC7B2V).** A code-bearing package in
+  `${HOTSHEET_HOME}/plugins/<id>/` that declares `claim_backend` can be the backend itself,
+  with no v1 command.
+  - **`Describe`.** `claim_backend.Describe(Empty)` returns what a v1 manifest declared:
+    - a display name and description;
+    - `guarantee` (`exclusive_with_fencing` or `advisory_only`);
+    - `wait` (`none` or `blocking`);
+    - optional `max_metadata_entries`, `max_metadata_bytes` and `max_lease_seconds`;
+    - typed `settings` (`string`, `secret` or `choice`, with `required`, `choices` and
+      `default`; a secret takes no default).
+
+    Hot Sheet's own bounds cap the plugin's, and a description that breaks the v1
+    manifest rules is refused. The packaged bridge answers `unsupported`.
+
+  - **Selection.** An `external` configuration names the package explicitly:
+    `hotsheet-cli resource backend add <name> --kind external --setting package=<id>`. A
+    configuration takes `plugin=<id>` (a v1 directory) or `package=<id>`, never both.
+    Hot Sheet never infers a package from a v1 directory of the same id, because moving
+    one configuration between two implementations would split its claim state. To
+    upgrade, add a new configuration and rebind its namespaces and sources.
+  - **Trust and consent.** Adding the configuration never approves the package. It
+    requires the machine approval that `hotsheet-cli plugin install`, `plugin trust` or
+    `POST /plugins/{id}/trust` recorded after the disclosure above, and refuses with
+    `plugin_not_approved` otherwise. The package must sit at its canonical
+    `plugins/<id>` path, hold real files only and name a program inside the package.
+    The id `claim-backends` and the built-in kinds are reserved. The package is
+    registered pinned to the approved digest under `installed-claim_backend:<id>@<digest>`
+    (`PluginHost::register_installed_package`, HS2-V9TA0W), apart from the packaged
+    bridge. Every operation re-checks the approval first: a changed or revoked package
+    stops and never receives the operation. Only an unanswered operation is withdrawn,
+    as before.
+  - **Host rules.** Every operation runs through the same `ExternalBackend` as a v1
+    directory, over the supervisor with no `legacy` command. Token digests, the metadata
+    key, claim validation, withdrawal and the provisional fallback are therefore
+    unchanged. Settings and secrets resolve as for a v1 plugin: secrets come from the OS
+    credential store (`resource backend secret`) and are redacted from the plugin log.
+    A third-party package keeps the §38.6 environment allowlist.
+  - **Supervisors.** The server runs the package on its lifetime supervisor, retires a
+    superseded revision when the approval moves, and clears it with `reset-circuit`.
+    CLI and MCP backends own a supervisor that stops when the backend drops. Concurrent
+    processes must keep acquire atomic through the backend's own storage.
+  - **Example.** `hs-example-claim-backend` with `example/claim-backend/manifest.toml` in
+    the plugin kit (`crates/hotsheet-ticket-source-sdk`, README "Claim-backend sample").
+    It keeps claims in a locked file in its data directory.
+  - **Tests.**
+    - `crates/hotsheet-resource-claims/tests/installed_package.rs` runs the docs/36 §36.16
+      conformance suite against the sample over JSON-RPC and protobuf. It also covers an
+      unapproved package, a change before the build and between operations, revocation,
+      a missing executable, a misplaced id, a symbolic link, reserved ids, `plugin` plus
+      `package`, and atomic acquire across two supervisors.
+    - `src/external/package.rs` unit tests cover malformed descriptions.
+    - `crates/hotsheet-cli/tests/plugin_code_bearing/installed_claim_backends.rs` covers
+      the headless lifecycle across CLI processes, including redaction.
+    - `crates/hotsheet-server/tests/claim_backend_route.rs` covers the lifetime
+      supervisor.
+
 - **Remaining.**
-  - Third-party `claim_backend` packages that are the backend themselves (`Describe`):
-    HS2-SC7B2V.
   - Removing the v1 `claim-backends/` directories and the in-process fallback after the
     one-release deprecation window (§38.3): HS2-2KPKRD.
 
@@ -986,5 +1040,5 @@ carry no tool- or provider-specific code.
   - code signing for third-party plugins (HS2-A14SKY);
   - OS sandboxing of plugin processes (HS2-SA5KGZ);
   - moving claim backends onto this protocol (HS2-DRMG92; staged as HS2-EPAEFN route,
-    HS2-SC7B2V third-party packages and HS2-4B8S1X host boundary, §38.10.1);
+    HS2-SC7B2V third-party packages (built) and HS2-4B8S1X host boundary, §38.10.1);
   - project-scoped plugin directories, `.hotsheet2/plugins/` (HS2-4V38T2).

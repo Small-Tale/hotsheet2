@@ -231,12 +231,16 @@ pub(crate) async fn reset_circuit(
             &id, &digest,
         ));
     }
-    // HS2-V9TA0W: and its installed notifier revisions.
-    let notifier = crate::code_plugins::NOTIFIER;
-    for digest in host.installed_package_digests(notifier, &id) {
-        host.reset(&hotsheet_plugin_host::installed_package_key(
-            notifier, &id, &digest,
-        ));
+    // HS2-V9TA0W, HS2-SC7B2V: and its installed notifier and claim-backend revisions.
+    for capability in [
+        crate::code_plugins::NOTIFIER,
+        crate::code_plugins::CLAIM_BACKEND,
+    ] {
+        for digest in host.installed_package_digests(capability, &id) {
+            host.reset(&hotsheet_plugin_host::installed_package_key(
+                capability, &id, &digest,
+            ));
+        }
     }
     Ok(StatusCode::NO_CONTENT)
 }

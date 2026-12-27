@@ -125,8 +125,9 @@ impl BackendKind {
             // repository whose remote serializes claims (default: the project or the
             // bound ticket store).
             Self::GitRef => &["remote", "repository"],
-            // Only `plugin` is fixed; the plugin's manifest declares the rest.
-            Self::External => &["plugin"],
+            // Only `plugin` (a v1 directory) or `package` (an installed claim_backend
+            // package, HS2-SC7B2V) is fixed; the plugin declares the rest.
+            Self::External => &["plugin", "package"],
             // `url`: the database's REST URL. `prefix`: the key prefix (default `hs2rc`).
             Self::UpstashRedis => &["url", "prefix"],
         }
@@ -221,10 +222,21 @@ impl BackendConfiguration {
                 "an upstash-redis backend needs --setting url=<the database's REST URL>".into(),
             ));
         }
-        if self.kind == BackendKind::External && self.setting("plugin").is_none() {
-            return Err(RegistryError::Invalid(
-                "an external backend needs --setting plugin=<id> naming a directory under claim-backends/".into(),
-            ));
+        if self.kind == BackendKind::External {
+            match (self.setting("plugin"), self.setting("package")) {
+                (None, None) => {
+                    return Err(RegistryError::Invalid(
+                        "an external backend needs --setting plugin=<id> naming a directory under claim-backends/, or --setting package=<id> naming an installed claim_backend plugin package".into(),
+                    ));
+                }
+                // HS2-SC7B2V: one configuration is one implementation, never both.
+                (Some(_), Some(_)) => {
+                    return Err(RegistryError::Invalid(
+                        "an external backend takes --setting plugin=<id> or --setting package=<id>, not both".into(),
+                    ));
+                }
+                _ => {}
+            }
         }
         Ok(())
     }

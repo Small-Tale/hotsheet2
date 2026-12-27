@@ -2461,6 +2461,46 @@ pub mod notifier_methods {
         super::NotifierDeliverReply,
     > = UnaryMethod::new("notifier.Deliver");
 }
+/// HS2-SC7B2V: a backend's description. The host caps every bound with its own.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendDescribeReply {
+    #[prost(string, tag = "1")]
+    pub display_name: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub description: ::prost::alloc::string::String,
+    /// "exclusive_with_fencing" or "advisory_only".
+    #[prost(string, tag = "3")]
+    pub guarantee: ::prost::alloc::string::String,
+    /// "none" (try-now acquire only) or "blocking" (Wait parks on the backend's own signal).
+    #[prost(string, tag = "4")]
+    pub wait: ::prost::alloc::string::String,
+    #[prost(uint64, optional, tag = "5")]
+    pub max_metadata_entries: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "6")]
+    pub max_metadata_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "7")]
+    pub max_lease_seconds: ::core::option::Option<u64>,
+    #[prost(message, repeated, tag = "8")]
+    pub settings: ::prost::alloc::vec::Vec<ClaimBackendSettingField>,
+}
+/// One typed setting of a configuration, as a v1 manifest's `\[[settings]\]` entry.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClaimBackendSettingField {
+    #[prost(string, tag = "1")]
+    pub key: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub label: ::prost::alloc::string::String,
+    /// "string", "secret" or "choice". A secret lives in the OS credential store and travels
+    /// only in the request context.
+    #[prost(string, tag = "3")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(bool, tag = "4")]
+    pub required: bool,
+    #[prost(string, repeated, tag = "5")]
+    pub choices: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "6")]
+    pub default: ::core::option::Option<::prost::alloc::string::String>,
+}
 /// Which configuration a request is for. Sent with every request; the plugin must not
 /// persist `settings`, and the host redacts their secret values from the plugin's log.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2716,4 +2756,7 @@ pub mod claim_backend_methods {
         super::ClaimBackendVerifyFencingRequest,
         super::ClaimBackendVerifyFencingReply,
     > = UnaryMethod::new("claim_backend.VerifyFencing");
+    pub const DESCRIBE: UnaryMethod<super::Empty, super::ClaimBackendDescribeReply> = UnaryMethod::new(
+        "claim_backend.Describe",
+    );
 }

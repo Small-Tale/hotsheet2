@@ -34,6 +34,36 @@ service ClaimBackend {
   rpc Wait(ClaimBackendWaitRequest) returns (stream ClaimBackendWaitItem);
   // `Ok` (no failure) only while `fencing_token` is the live claim's.
   rpc VerifyFencing(ClaimBackendVerifyFencingRequest) returns (ClaimBackendVerifyFencingReply);
+  // HS2-SC7B2V: what a package that is the backend itself guarantees and takes, in place of
+  // a v1 manifest. Takes no configuration and reads nothing. The packaged v1 bridge answers
+  // `unsupported`.
+  rpc Describe(Empty) returns (ClaimBackendDescribeReply);
+}
+
+// HS2-SC7B2V: a backend's description. The host caps every bound with its own.
+message ClaimBackendDescribeReply {
+  string display_name = 1;
+  string description = 2;
+  // "exclusive_with_fencing" or "advisory_only".
+  string guarantee = 3;
+  // "none" (try-now acquire only) or "blocking" (Wait parks on the backend's own signal).
+  string wait = 4;
+  optional uint64 max_metadata_entries = 5;
+  optional uint64 max_metadata_bytes = 6;
+  optional uint64 max_lease_seconds = 7;
+  repeated ClaimBackendSettingField settings = 8;
+}
+
+// One typed setting of a configuration, as a v1 manifest's `[[settings]]` entry.
+message ClaimBackendSettingField {
+  string key = 1;
+  string label = 2;
+  // "string", "secret" or "choice". A secret lives in the OS credential store and travels
+  // only in the request context.
+  string kind = 3;
+  bool required = 4;
+  repeated string choices = 5;
+  optional string default = 6;
 }
 
 // Which configuration a request is for. Sent with every request; the plugin must not

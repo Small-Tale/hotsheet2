@@ -1,0 +1,21 @@
+id = "example-claim-backend"
+display_name = "Example file claims"
+version = "0.0.0"
+capabilities = ["claim_backend"]
+
+[protocol]
+min = 1
+max = 1
+
+[executable]
+program = "hs-example-claim-backend"
+
+[executable.targets]
+windows-x86_64 = "hs-example-claim-backend.exe"
+windows-aarch64 = "hs-example-claim-backend.exe"
+
+[[settings]]
+key = "token"
+label = "Access token"
+type = "secret"
+required = false

@@ -26,6 +26,7 @@ mod bridge;
 mod command;
 mod exchange;
 pub mod manifest;
+mod package;
 mod route;
 mod supervised;
 #[cfg(test)]
@@ -36,8 +37,9 @@ pub use approval::{
     state as approval_state,
 };
 pub use backend::{
-    ExternalBackend, SharedSecrets, backend_for, backend_with, check_settings, load_plugin,
-    resolve_settings, routed_backend_with, secret_account, supervised_backend_with,
+    ExternalBackend, SharedSecrets, backend_for, backend_with, check_settings,
+    configuration_manifest, load_plugin, package_backend_with, resolve_settings,
+    routed_backend_with, secret_account, supervised_backend_with,
 };
 pub use bridge::LegacyBridge;
 pub use command::{CommandRunner, ProcessOutput, RunError, install_native_runner, native_runner};
@@ -46,5 +48,6 @@ pub use manifest::{
     MANIFEST_FILE, ManifestError, ManifestWait, PluginManifest, RESERVED_IDS, SettingSpec,
     SettingType, load_all, valid_plugin_id,
 };
+pub use package::{PACKAGE_SETTING, installed_package, package_id};
 pub use route::{ClaimBackendRoute, install_lifetime_route, route_for};
 pub use supervised::BRIDGE_GRACE;

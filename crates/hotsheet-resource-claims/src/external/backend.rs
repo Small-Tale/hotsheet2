@@ -15,7 +15,8 @@ use super::exchange::{
     Context, Exchange, NoAnswer, OneShot, Operation, WireClaim, WireError, WireListed, clean,
 };
 use super::manifest::{ManifestWait, PluginManifest, SettingType, valid_plugin_id};
-use super::route::{ClaimBackendRoute, Routed, route_for};
+use super::package::{self, PackageGate};
+use super::route::{ClaimBackendRoute, Routed, lifetime_host, route_for};
 use super::supervised::Supervised;
 use crate::backend::ClaimBackend;
 use crate::cancel::WaitCancel;
@@ -71,7 +72,7 @@ pub fn check_settings(
     configuration: &BackendConfiguration,
 ) -> Result<(), ClaimError> {
     for (key, value) in &configuration.settings {
-        if key == "plugin" {
+        if key == "plugin" || key == package::PACKAGE_SETTING {
             continue;
         }
         let Some(spec) = manifest.setting(key) else {
@@ -188,6 +189,16 @@ pub fn backend_for(
     home: &Path,
     configuration: &BackendConfiguration,
 ) -> Result<Arc<dyn ClaimBackend>, ClaimError> {
+    if package::package_id(configuration).is_some() {
+        // HS2-SC7B2V: a package that is the backend itself, on the server's lifetime
+        // supervisor when there is one, else on this backend's own.
+        return package_backend_with(
+            home,
+            configuration,
+            SharedSecrets(Arc::new(hotsheet_ticketing::OsKeychain::at(home))),
+            lifetime_host(home),
+        );
+    }
     routed_backend_with(
         home,
         configuration,
@@ -280,6 +291,54 @@ fn supervised(
     }
 }
 
+/// HS2-SC7B2V: the backend of a configuration naming an approved third-party
+/// `claim_backend` package (`--setting package=<id>`), run on `host` or, without one, on a
+/// supervisor the backend owns. The package's `Describe` stands for the v1 manifest; every
+/// operation re-checks the package approval and goes through the shared supervisor with
+/// no `legacy` command.
+pub fn package_backend_with(
+    home: &Path,
+    configuration: &BackendConfiguration,
+    secrets: SharedSecrets,
+    host: Option<Arc<hotsheet_plugin_host::PluginHost>>,
+) -> Result<Arc<dyn ClaimBackend>, ClaimError> {
+    let (gate, manifest) = package::admit(home, configuration, host)?;
+    let settings = resolve_settings(&manifest, configuration, &secrets)?;
+    let keys: Option<Arc<dyn KeyProvider>> = match configuration.credential {
+        Some(_) => Some(Arc::new(CredentialKeyProvider::new(
+            secrets,
+            configuration,
+        )?)),
+        None => None,
+    };
+    let mut exchange = supervised(&manifest, &settings, Arc::clone(&gate.host), &gate.key);
+    exchange.legacy = None;
+    let mut backend = ExternalBackend::with_exchange(
+        home,
+        manifest,
+        &configuration.id,
+        settings,
+        keys,
+        Arc::new(exchange),
+    )
+    .with_offline(configuration.offline);
+    backend.gate = Gate::Package(Arc::new(gate));
+    Ok(Arc::new(backend))
+}
+
+/// The manifest a configuration's backend declares: a v1 directory's `manifest.toml`, or
+/// a package's `Describe` (HS2-SC7B2V), which runs the approved package once.
+pub fn configuration_manifest(
+    home: &Path,
+    configuration: &BackendConfiguration,
+) -> Result<PluginManifest, ClaimError> {
+    if package::package_id(configuration).is_some() {
+        return package::admit(home, configuration, lifetime_host(home))
+            .map(|(_, manifest)| manifest);
+    }
+    load_plugin(home, configuration)
+}
+
 fn build(
     home: &Path,
     configuration: &BackendConfiguration,
@@ -316,6 +375,16 @@ pub struct ExternalBackend {
     /// HS2-NYXQ3Y: the advisory fallback of a `provisional` configuration; `None` fails
     /// closed (the default).
     fallback: Option<LocalBackend>,
+    /// HS2-SC7B2V: which approval each operation re-checks first.
+    gate: Gate,
+}
+
+/// The approval an operation re-checks before it is sent.
+enum Gate {
+    /// A v1 `claim-backends/<id>/` directory's approval.
+    V1,
+    /// An installed package's machine approval, pinned to its approved digest.
+    Package(Arc<PackageGate>),
 }
 
 impl std::fmt::Debug for ExternalBackend {
@@ -364,6 +433,7 @@ impl ExternalBackend {
             keys,
             exchange,
             fallback: None,
+            gate: Gate::V1,
         }
     }
 
@@ -423,7 +493,11 @@ impl ExternalBackend {
         cancel: Option<&WaitCancel>,
     ) -> Result<Result<Value, ClaimError>, ClaimError> {
         // Refused before running: the plugin did nothing, as an answered failure.
-        if let Err(error) = approval::require(&self.home, &self.manifest.id, &self.manifest.dir) {
+        let approved = match &self.gate {
+            Gate::V1 => approval::require(&self.home, &self.manifest.id, &self.manifest.dir),
+            Gate::Package(gate) => gate.check(),
+        };
+        if let Err(error) = approved {
             return Ok(Err(error));
         }
         let context = Context {

@@ -195,3 +195,9 @@ impl Exchange for Routed {
         }
     }
 }
+
+/// HS2-SC7B2V: the lifetime supervisor installed for `home` (the server's), on which an
+/// approved third-party `claim_backend` package runs; `None` in a CLI or MCP process.
+pub(crate) fn lifetime_host(home: &Path) -> Option<Arc<PluginHost>> {
+    lifetime_route(home).map(|route| route.host)
+}

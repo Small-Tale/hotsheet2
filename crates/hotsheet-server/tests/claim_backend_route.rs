@@ -252,3 +252,110 @@ async fn hs2_epaefn_server_claims_through_the_trusted_package_only() {
         Some(PluginStatus::Running { .. })
     ));
 }
+
+/// HS2-SC7B2V: a namespace bound to a configuration naming a third-party `claim_backend`
+/// package claims through that package on the server's lifetime supervisor, only once the
+/// package is trusted over `POST /plugins/{id}/trust`, apart from the packaged bridge.
+#[tokio::test(flavor = "multi_thread")]
+async fn hs2_sc7b2v_server_claims_through_a_trusted_third_party_package() {
+    const ID: &str = "example-claim-backend";
+    // Synthetic credentials: the package declares a secret, and the native store is denied.
+    hotsheet_ticketing::secrets::enable_test_credentials().unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = hotsheet_sync::paths::canonicalize(temp.path()).unwrap();
+    let home = dir.join("machine-home");
+    let package = home.join("plugins").join(ID);
+    std::fs::create_dir_all(&package).unwrap();
+    let exe = workspace_bin::path("hs-example-claim-backend");
+    std::fs::copy(&exe, package.join(exe.file_name().unwrap())).unwrap();
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../hotsheet-ticket-source-sdk/example/claim-backend/manifest.toml"),
+        package.join("manifest.toml"),
+    )
+    .unwrap();
+    let mut configuration = BackendConfiguration::new("files", BackendKind::External).unwrap();
+    configuration.settings.insert("package".into(), ID.into());
+    Scope::Machine { home: home.clone() }
+        .update(|registry| {
+            registry.upsert_configuration(configuration.clone())?;
+            registry.bind_namespace("pkgs", "files");
+            Ok(())
+        })
+        .unwrap();
+    let store = FsStore::init_git(dir.join("demo.hs2"), &StoreMetadata::new("HS")).unwrap();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_default_codex_home(dir.join("no-codex-home"))
+        .with_machine_home(&home);
+    state
+        .register_bundled_claim_backends(&stage_package(&dir))
+        .unwrap();
+    let route = state.claim_backend_route().expect("registered route");
+    let router = app(state.clone());
+    let acquire = || {
+        call(
+            &router,
+            "POST",
+            "/resource-claims/pkgs/one/acquire",
+            Some(json!({"duration_ms": 60_000})),
+        )
+    };
+
+    let (status, refused) = acquire().await;
+    assert_ne!(status, StatusCode::OK, "{refused}");
+    assert!(
+        !home.join(PLUGIN_DATA_DIR).join(ID).exists(),
+        "never started"
+    );
+
+    let (_, plugins) = call(&router, "GET", "/plugins", None).await;
+    let listed = plugins["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|plugin| plugin["id"] == ID)
+        .cloned()
+        .expect("the installed package is listed");
+    assert_eq!(listed["packaged"], false, "{listed}");
+    let (status, _) = call(
+        &router,
+        "POST",
+        &format!("/plugins/{ID}/trust"),
+        Some(json!({"digest": listed["digest"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, acquired) = acquire().await;
+    assert_eq!(status, StatusCode::OK, "{acquired}");
+    assert_eq!(acquired["acquired"], true, "{acquired}");
+    assert_eq!(acquired["fencing_token"], 1, "{acquired}");
+    let keys = route.host().installed_package_keys("claim_backend");
+    assert_eq!(keys.len(), 1, "on the lifetime supervisor: {keys:?}");
+    let Some(PluginStatus::Running { pid, .. }) = route.host().status(&keys[0]) else {
+        panic!("the package runs on the lifetime supervisor");
+    };
+    let (status, held) = acquire().await;
+    assert_ne!(held["acquired"], true, "{status} {held}");
+    assert!(matches!(
+        route.host().status(&keys[0]),
+        Some(PluginStatus::Running { pid: again, .. }) if again == pid
+    ));
+    assert!(
+        !matches!(
+            route.host().status(PACKAGE),
+            Some(PluginStatus::Running { .. })
+        ),
+        "the packaged bridge is not involved"
+    );
+    let (status, _) = call(
+        &router,
+        "POST",
+        &format!("/plugins/{ID}/reset-circuit"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    state.stop_code_plugins();
+}

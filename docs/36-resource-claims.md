@@ -960,6 +960,12 @@ the backend:
 
 ## 36.16 External claim-backend plugins (HS2-322ZSZ)
 
+A code-bearing plugin package can also be the backend itself. It declares
+`claim_backend`, answers `claim_backend.Describe` in place of this manifest, and is
+selected with `--setting package=<id>` under the machine approval (HS2-SC7B2V,
+[38](38-plugin-protocol.md) §38.10.1). The v1 directory format below is deprecated
+(docs/38 §38.3).
+
 A third party adds a claim backend without changing Hot Sheet. The plugin is a directory
 `<HOTSHEET_HOME>/claim-backends/<id>/` whose name equals its manifest `id`:
 

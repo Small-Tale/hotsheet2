@@ -24,7 +24,10 @@ use crate::config::{
     key_next_step, test_configuration,
 };
 use crate::error::ClaimError;
-use crate::external::{ApprovalState, approval_state, approve_if_new, check_settings, load_plugin};
+use crate::external::{
+    ApprovalState, approval_state, approve_if_new, check_settings, configuration_manifest,
+    load_plugin, package_id,
+};
 use crate::model::Namespace;
 use crate::upstash::{TOKEN_SETTING, check_settings as check_upstash_settings};
 
@@ -269,7 +272,32 @@ impl<'a, S: SecretStore> BackendAdmin<'a, S> {
         if configuration.kind == BackendKind::UpstashRedis {
             check_upstash_settings(&configuration)?;
         }
-        let plugin = if configuration.kind == BackendKind::External {
+        // HS2-SC7B2V: a package is described by its approved code, and adding a
+        // configuration never approves it: `plugin install` or `plugin trust` showed the
+        // docs/38 §38.7 disclosure and recorded the consent.
+        let package = if configuration.kind == BackendKind::External
+            && package_id(&configuration).is_some()
+        {
+            configuration
+                .validate()
+                .map_err(|e| AdminError::invalid(e.to_string()))?;
+            let manifest =
+                configuration_manifest(self.home, &configuration).map_err(
+                    |error| match &error {
+                        ClaimError::Unsupported(why)
+                            if why.contains("not approved") || why.contains("changed since") =>
+                        {
+                            AdminError::new("plugin_not_approved", why.clone())
+                        }
+                        _ => error.into(),
+                    },
+                )?;
+            check_settings(&manifest, &configuration)?;
+            Some(manifest)
+        } else {
+            None
+        };
+        let plugin = if configuration.kind == BackendKind::External && package.is_none() {
             let manifest = load_plugin(self.home, &configuration)?;
             check_settings(&manifest, &configuration)?;
             if self.trust == PluginTrust::RequireApproved {
@@ -299,9 +327,15 @@ impl<'a, S: SecretStore> BackendAdmin<'a, S> {
                 if self.trust == PluginTrust::ApproveNew {
                     approve_if_new(self.home, &manifest.id, &manifest.dir)?;
                 }
-                Some(approval_state(self.home, &manifest.id, &manifest.dir)?)
+                Some(json!(approval_state(
+                    self.home,
+                    &manifest.id,
+                    &manifest.dir
+                )?))
             }
-            None => None,
+            None => package
+                .as_ref()
+                .map(|manifest| json!({ "state": "approved", "package": manifest.id })),
         };
         let (key, mut next_steps) = if request.credential {
             created_key(self.secrets, &configuration, change, request.no_key)
@@ -371,7 +405,7 @@ impl<'a, S: SecretStore> BackendAdmin<'a, S> {
         let (_, configuration, _) = self.find(id)?;
         match configuration.kind {
             BackendKind::External => {
-                let manifest = load_plugin(self.home, &configuration)?;
+                let manifest = configuration_manifest(self.home, &configuration)?;
                 let declared = manifest
                     .setting(key)
                     .is_some_and(|spec| spec.kind == crate::external::SettingType::Secret);

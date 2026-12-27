@@ -114,3 +114,30 @@ hotsheet-cli notify channel test log
 The notifier contract, the mapping from the legacy one-shot envelope, the JSON-only
 transport and the consent rules are in
 [docs/32 §32.6.2](../../docs/32-notifier-plugins.md).
+
+## Claim-backend sample
+
+`hs-example-claim-backend` is a third-party `claim_backend` package that is the
+backend itself (HS2-SC7B2V). It keeps claims in one locked JSON file per backend
+configuration in its plugin data directory. The file lock keeps acquire atomic across
+every Hot Sheet process that runs a copy. The sample owns the fencing counter and the
+clock. It sees only renewal-token digests and stores nothing from a request's settings.
+It answers `claim_backend.Describe` with `exclusive_with_fencing` and wait mechanism
+`none`. Its `redaction_probe` setting only demonstrates the host's log redaction.
+
+```sh
+cargo build -p hotsheet-ticket-source-sdk --bin hs-example-claim-backend
+mkdir claim-backend-sample
+cp crates/hotsheet-ticket-source-sdk/example/claim-backend/manifest.toml claim-backend-sample/
+cp target/debug/hs-example-claim-backend claim-backend-sample/
+hotsheet-cli plugin install ./claim-backend-sample
+hotsheet-cli plugin verify example-claim-backend
+hotsheet-cli resource backend add files --kind external --setting package=example-claim-backend
+hotsheet-cli resource namespace bind vms --backend files
+hotsheet-cli resource acquire vms/one --duration 60s
+```
+
+Every request carries a configuration context. Refuse a request without one with
+`invalid_argument`, and answer refused operations with a typed `failure` that uses the
+codes in [docs/36 §36.16](../../docs/36-resource-claims.md). The selection, consent and
+host rules are in [docs/38 §38.10.1](../../docs/38-plugin-protocol.md).

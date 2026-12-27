@@ -7316,6 +7316,226 @@ impl<'de> serde::Deserialize<'de> for ClaimBackendContext {
         deserializer.deserialize_struct("hotsheet.plugin.v1.ClaimBackendContext", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for ClaimBackendDescribeReply {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.display_name.is_empty() {
+            len += 1;
+        }
+        if !self.description.is_empty() {
+            len += 1;
+        }
+        if !self.guarantee.is_empty() {
+            len += 1;
+        }
+        if !self.wait.is_empty() {
+            len += 1;
+        }
+        if self.max_metadata_entries.is_some() {
+            len += 1;
+        }
+        if self.max_metadata_bytes.is_some() {
+            len += 1;
+        }
+        if self.max_lease_seconds.is_some() {
+            len += 1;
+        }
+        if !self.settings.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.ClaimBackendDescribeReply", len)?;
+        if !self.display_name.is_empty() {
+            struct_ser.serialize_field("displayName", &self.display_name)?;
+        }
+        if !self.description.is_empty() {
+            struct_ser.serialize_field("description", &self.description)?;
+        }
+        if !self.guarantee.is_empty() {
+            struct_ser.serialize_field("guarantee", &self.guarantee)?;
+        }
+        if !self.wait.is_empty() {
+            struct_ser.serialize_field("wait", &self.wait)?;
+        }
+        if let Some(v) = self.max_metadata_entries.as_ref() {
+            struct_ser.serialize_field("maxMetadataEntries", ToString::to_string(&v).as_str())?;
+        }
+        if let Some(v) = self.max_metadata_bytes.as_ref() {
+            struct_ser.serialize_field("maxMetadataBytes", ToString::to_string(&v).as_str())?;
+        }
+        if let Some(v) = self.max_lease_seconds.as_ref() {
+            struct_ser.serialize_field("maxLeaseSeconds", ToString::to_string(&v).as_str())?;
+        }
+        if !self.settings.is_empty() {
+            struct_ser.serialize_field("settings", &self.settings)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for ClaimBackendDescribeReply {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "display_name",
+            "displayName",
+            "description",
+            "guarantee",
+            "wait",
+            "max_metadata_entries",
+            "maxMetadataEntries",
+            "max_metadata_bytes",
+            "maxMetadataBytes",
+            "max_lease_seconds",
+            "maxLeaseSeconds",
+            "settings",
+        ];
+
+        enum GeneratedField {
+            DisplayName,
+            Description,
+            Guarantee,
+            Wait,
+            MaxMetadataEntries,
+            MaxMetadataBytes,
+            MaxLeaseSeconds,
+            Settings,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "displayName" | "display_name" => Ok(GeneratedField::DisplayName),
+                            "description" => Ok(GeneratedField::Description),
+                            "guarantee" => Ok(GeneratedField::Guarantee),
+                            "wait" => Ok(GeneratedField::Wait),
+                            "maxMetadataEntries" | "max_metadata_entries" => Ok(GeneratedField::MaxMetadataEntries),
+                            "maxMetadataBytes" | "max_metadata_bytes" => Ok(GeneratedField::MaxMetadataBytes),
+                            "maxLeaseSeconds" | "max_lease_seconds" => Ok(GeneratedField::MaxLeaseSeconds),
+                            "settings" => Ok(GeneratedField::Settings),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = ClaimBackendDescribeReply;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.ClaimBackendDescribeReply")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<ClaimBackendDescribeReply, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut display_name__ = None;
+                let mut description__ = None;
+                let mut guarantee__ = None;
+                let mut wait__ = None;
+                let mut max_metadata_entries__ = None;
+                let mut max_metadata_bytes__ = None;
+                let mut max_lease_seconds__ = None;
+                let mut settings__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::DisplayName => {
+                            if display_name__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("displayName"));
+                            }
+                            display_name__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Description => {
+                            if description__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("description"));
+                            }
+                            description__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Guarantee => {
+                            if guarantee__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("guarantee"));
+                            }
+                            guarantee__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Wait => {
+                            if wait__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("wait"));
+                            }
+                            wait__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::MaxMetadataEntries => {
+                            if max_metadata_entries__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("maxMetadataEntries"));
+                            }
+                            max_metadata_entries__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::MaxMetadataBytes => {
+                            if max_metadata_bytes__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("maxMetadataBytes"));
+                            }
+                            max_metadata_bytes__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::MaxLeaseSeconds => {
+                            if max_lease_seconds__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("maxLeaseSeconds"));
+                            }
+                            max_lease_seconds__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::Settings => {
+                            if settings__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("settings"));
+                            }
+                            settings__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ClaimBackendDescribeReply {
+                    display_name: display_name__.unwrap_or_default(),
+                    description: description__.unwrap_or_default(),
+                    guarantee: guarantee__.unwrap_or_default(),
+                    wait: wait__.unwrap_or_default(),
+                    max_metadata_entries: max_metadata_entries__,
+                    max_metadata_bytes: max_metadata_bytes__,
+                    max_lease_seconds: max_lease_seconds__,
+                    settings: settings__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.ClaimBackendDescribeReply", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for ClaimBackendFailure {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
@@ -8540,6 +8760,182 @@ impl<'de> serde::Deserialize<'de> for ClaimBackendRenewRequest {
             }
         }
         deserializer.deserialize_struct("hotsheet.plugin.v1.ClaimBackendRenewRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for ClaimBackendSettingField {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.key.is_empty() {
+            len += 1;
+        }
+        if !self.label.is_empty() {
+            len += 1;
+        }
+        if !self.kind.is_empty() {
+            len += 1;
+        }
+        if self.required {
+            len += 1;
+        }
+        if !self.choices.is_empty() {
+            len += 1;
+        }
+        if self.default.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.ClaimBackendSettingField", len)?;
+        if !self.key.is_empty() {
+            struct_ser.serialize_field("key", &self.key)?;
+        }
+        if !self.label.is_empty() {
+            struct_ser.serialize_field("label", &self.label)?;
+        }
+        if !self.kind.is_empty() {
+            struct_ser.serialize_field("kind", &self.kind)?;
+        }
+        if self.required {
+            struct_ser.serialize_field("required", &self.required)?;
+        }
+        if !self.choices.is_empty() {
+            struct_ser.serialize_field("choices", &self.choices)?;
+        }
+        if let Some(v) = self.default.as_ref() {
+            struct_ser.serialize_field("default", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for ClaimBackendSettingField {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "key",
+            "label",
+            "kind",
+            "required",
+            "choices",
+            "default",
+        ];
+
+        enum GeneratedField {
+            Key,
+            Label,
+            Kind,
+            Required,
+            Choices,
+            Default,
+            __SkipField__,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "key" => Ok(GeneratedField::Key),
+                            "label" => Ok(GeneratedField::Label),
+                            "kind" => Ok(GeneratedField::Kind),
+                            "required" => Ok(GeneratedField::Required),
+                            "choices" => Ok(GeneratedField::Choices),
+                            "default" => Ok(GeneratedField::Default),
+                            _ => Ok(GeneratedField::__SkipField__),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = ClaimBackendSettingField;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.ClaimBackendSettingField")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<ClaimBackendSettingField, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut key__ = None;
+                let mut label__ = None;
+                let mut kind__ = None;
+                let mut required__ = None;
+                let mut choices__ = None;
+                let mut default__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Key => {
+                            if key__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("key"));
+                            }
+                            key__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Label => {
+                            if label__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("label"));
+                            }
+                            label__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Kind => {
+                            if kind__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("kind"));
+                            }
+                            kind__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Required => {
+                            if required__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("required"));
+                            }
+                            required__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Choices => {
+                            if choices__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("choices"));
+                            }
+                            choices__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Default => {
+                            if default__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("default"));
+                            }
+                            default__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ClaimBackendSettingField {
+                    key: key__.unwrap_or_default(),
+                    label: label__.unwrap_or_default(),
+                    kind: kind__.unwrap_or_default(),
+                    required: required__.unwrap_or_default(),
+                    choices: choices__.unwrap_or_default(),
+                    default: default__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.ClaimBackendSettingField", FIELDS, GeneratedVisitor)
     }
 }
 impl serde::Serialize for ClaimBackendVerifyFencingReply {
