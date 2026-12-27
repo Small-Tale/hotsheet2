@@ -371,6 +371,13 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         Verdict::Resolved,
     ),
     (
+        // HS2-31MEVY: only the Windows build sets the sampler's working directory (to the
+        // temp dir); Unix spawns keep the inherited directory, so no fork path is added.
+        "hotsheet-server/src/host_health/source.rs",
+        "cwd=1",
+        Verdict::Safe("the cwd change is cfg(windows) only; Windows spawns never fork"),
+    ),
+    (
         "hotsheet-server/src/repository_browser.rs",
         "detached=1",
         Verdict::Spawned,
