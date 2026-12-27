@@ -5580,7 +5580,12 @@ test('changes a sole project source color in settings and inspector while cards 
   await appearance.locator('input[name="project-source-color"][value="#3b82f6"]').check();
   await expect(page.locator('[data-app-toast]')).toContainText('Ticket source color updated.');
   await expect(appearance.locator('input[name="project-source-color"][value="#3b82f6"]')).toBeChecked();
-  await page.locator('[data-ticket-source-setup-dialog]').getByRole('button', { name: 'Done' }).click();
+  // HS2-Q9ANG2: the toast is hosted over this viewport-tall dialog's action row, so a press on Done can land
+  // on it and leave the dialog open (HS2-60T84F). Let the toast go before pressing Done, then require the close.
+  const setupDialog = page.locator('[data-ticket-source-setup-dialog]');
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0);
+  await setupDialog.getByRole('button', { name: 'Done' }).click();
+  await expect(setupDialog).toBeHidden();
   await page.getByLabel('List View').click();
   await expect(ticketRow.locator('[data-component="ticket-source-icon"]')).toHaveCount(0);
   await ticketRow.click();
@@ -5592,7 +5597,10 @@ test('changes a sole project source color in settings and inspector while cards 
   await sourceRow.dblclick();
   await appearance.locator('input[name="project-source-color"][value="#6b7280"]').check();
   await expect(appearance.locator('input[name="project-source-color"][value="#6b7280"]')).toBeChecked();
-  await page.locator('[data-ticket-source-setup-dialog]').getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('[data-app-toast]')).toContainText('Ticket source color updated.');
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0);
+  await setupDialog.getByRole('button', { name: 'Done' }).click();
+  await expect(setupDialog).toBeHidden();
   await page.getByLabel('List View').click();
   await expect(ticketRow.locator('[data-component="ticket-source-icon"]')).toHaveCount(0);
 });
