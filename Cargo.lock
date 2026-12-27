@@ -1309,6 +1309,7 @@ dependencies = [
  "hotsheet-aitools",
  "hotsheet-http",
  "hotsheet-jobs",
+ "hotsheet-model",
  "hotsheet-plugin-host",
  "hotsheet-plugin-protocol",
  "hotsheet-plugins",

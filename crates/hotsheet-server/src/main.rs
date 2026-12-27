@@ -20,8 +20,6 @@ use time::OffsetDateTime;
 use tokio::net::TcpListener;
 use ulid::Ulid;
 
-mod opencode_v2_terminal;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 enum RemoteTransportMode {
     Http,
@@ -175,15 +173,18 @@ const DEFAULT_SHUTDOWN_DRAIN_MS: u64 = 5_000;
 async fn main() -> Result<()> {
     // HS2-RSRATT: time each startup step up to the listener's bind.
     let mut startup = hotsheet_server::startup_timing::StartupSteps::start();
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--opencode-v2-terminal"))
-    {
-        return opencode_v2_terminal::run(std::env::args_os().skip(2));
-    }
-    let cli = Cli::parse();
     // HS2-45SNE9: drive Claude-channel and app-server tools in process when no approved
     // ai_drive package takes the turn (the FDNC72 native fallback), and read their model
     // catalogs.
     hotsheet_ai_drive::install();
+    // HS2-THVXSE (HS2-W42KWS): a terminal launched through a session-push supervisor runs
+    // this executable with the supervisor's flag; the registry runs it instead of the server.
+    if let Some(supervised) =
+        hotsheet_aitools::session_push::run_supervisor(std::env::args_os().skip(1))
+    {
+        return supervised;
+    }
+    let cli = Cli::parse();
     // HS2-PT5ZYX: list and deliver the first-party notifiers, in process when no approved
     // `notifiers` package takes the delivery (the docs/32 §32.6.1 native fallback).
     hotsheet_notifiers::install();

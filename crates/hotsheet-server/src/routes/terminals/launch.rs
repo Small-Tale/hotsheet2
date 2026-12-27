@@ -133,7 +133,7 @@ async fn open_terminal_with(
     // reattach keeps the adapter (and port) its original launch registered.
     let push = launch.push;
     let broker_push = launch.broker_push;
-    let codex_bootstrap = launch.codex_bootstrap;
+    let startup_push = launch.startup_push;
     let kind = if req.connect.is_some() {
         hotsheet_terminals::TerminalKind::Ai
     } else {
@@ -191,8 +191,8 @@ async fn open_terminal_with(
                     );
                     if let Some(push) = push {
                         session_messages::register(&state, &id, push);
-                    } else if codex_bootstrap {
-                        session_messages::register_codex_bootstrap(&state, &id);
+                    } else if let Some(spec) = &startup_push {
+                        session_messages::register_startup_push(&state, &id, spec);
                     }
                 }
                 None => watch_broker_terminal_session_exit(
@@ -263,8 +263,8 @@ async fn open_terminal_with(
                 register_terminal_connection(&state, &id, tool, &connection_project, term.clone());
                 if let Some(push) = push {
                     session_messages::register(&state, &id, push);
-                } else if codex_bootstrap {
-                    session_messages::register_codex_bootstrap(&state, &id);
+                } else if let Some(spec) = &startup_push {
+                    session_messages::register_startup_push(&state, &id, spec);
                 }
             }
             None => {
@@ -310,7 +310,9 @@ struct PreparedTerminalLaunch {
     /// The session-push adapter for a push-capable AI launch (HS2-PEJ962).
     push: Option<std::sync::Arc<dyn hotsheet_aitools::session_push::SessionPush>>,
     broker_push: Option<hotsheet_terminals::BrokerPushState>,
-    codex_bootstrap: bool,
+    /// HS2-THVXSE (HS2-4R5MNJ): the manifest mechanism whose startup adapter a fresh session
+    /// gets until its hook reports.
+    startup_push: Option<hotsheet_plugins::SessionPushSpec>,
 }
 
 fn terminal_launch(
@@ -332,7 +334,7 @@ fn terminal_launch(
             command,
             push: None,
             broker_push: None,
-            codex_bootstrap: false,
+            startup_push: None,
         });
     }
     if let Some(command) = &req.command {
@@ -342,7 +344,7 @@ fn terminal_launch(
             env: terminal_session_env(state, req, terminal_id, command)?,
             push: None,
             broker_push: None,
-            codex_bootstrap: false,
+            startup_push: None,
         });
     }
     let Some(tool) = req.connect.as_deref() else {
@@ -353,7 +355,7 @@ fn terminal_launch(
             args: req.args.clone(),
             push: None,
             broker_push: None,
-            codex_bootstrap: false,
+            startup_push: None,
         });
     };
     let plugin = hotsheet_plugins::find_in(tool, &state.plugin_dirs)
@@ -472,12 +474,13 @@ fn terminal_launch(
         Some(program) => program,
         None => resolve_program()?,
     };
-    let opencode_v2 = plugin
-        .manifest
-        .session_push
-        .as_ref()
-        .is_some_and(|spec| spec.mechanism == hotsheet_ai_drive::session_push::OPENCODE_HTTP)
-        && opencode_major_version(&program)? == 2;
+    // HS2-THVXSE: a mechanism may run this program through a supervisor in this executable
+    // (OpenCode v2's private server beside its TUI, HS2-W42KWS), probing the program to decide.
+    let supervised = match plugin.manifest.session_push.as_ref() {
+        Some(spec) => hotsheet_aitools::session_push::supervised_launch(spec, &program)
+            .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?,
+        None => None,
+    };
     let mut env = terminal_permission_route_env(state, req, terminal_id);
     env.push(("HOTSHEET_AGENT".to_string(), tool.to_string()));
     // The session's worker id: its claims are released when the terminal exits (HS2-1VAW1C).
@@ -501,7 +504,7 @@ fn terminal_launch(
         env.push(("HOTSHEET_SESSION_ROLE".to_string(), role.code().to_string()));
         env.push(("HOTSHEET_ROLE_SKILL".to_string(), role.skill().to_string()));
     }
-    let mut args = if opencode_v2 {
+    let mut args = if supervised.is_some() {
         Vec::new()
     } else {
         plugin
@@ -526,42 +529,44 @@ fn terminal_launch(
         .unwrap_or_else(|| root.to_string_lossy().into_owned());
     let mut push =
         session_messages::prepare_session_push(&plugin, &directory, req.model.as_deref())?;
-    let codex_bootstrap = plugin
+    let startup_push = plugin
         .manifest
         .session_push
         .as_ref()
-        .is_some_and(|spec| spec.mechanism == hotsheet_ai_drive::session_push::CODEX_QUEUE);
+        .filter(|spec| hotsheet_aitools::session_push::has_startup_adapter(spec))
+        .cloned();
     if let Some(prepared) = &push {
         args.extend(prepared.args.iter().cloned());
         env.extend(prepared.env.iter().cloned());
     }
-    let command = if opencode_v2 {
+    let command = if let Some(supervised) = &supervised {
         let prepared = push.as_mut().ok_or_else(|| {
             ApiError::new(
                 StatusCode::BAD_REQUEST,
-                "OpenCode v2 requires session push wiring",
+                format!(
+                    "{} requires session push wiring",
+                    plugin.manifest.display_name
+                ),
             )
         })?;
-        let session_id = session_messages::prepare_opencode_v2(prepared);
-        args = vec![
-            "--opencode-v2-terminal".into(),
-            program.to_string_lossy().into_owned(),
-            prepared.broker_state.port.to_string(),
-            session_id,
-            req.model.clone().unwrap_or_default(),
-        ];
-        if let Some(prompt) = req
-            .initial_prompt
-            .as_deref()
-            .filter(|prompt| !prompt.trim().is_empty())
-        {
-            args.push(prompt.to_string());
-        }
+        session_messages::prepare_supervised(prepared, supervised);
+        args = hotsheet_aitools::session_push::supervised_args(
+            supervised,
+            &program,
+            prepared.broker_state.port,
+            req.model.as_deref(),
+            req.initial_prompt
+                .as_deref()
+                .filter(|prompt| !prompt.trim().is_empty()),
+        );
         std::env::current_exe()
             .map_err(|error| {
                 ApiError::new(
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("finding the OpenCode v2 supervisor: {error}"),
+                    format!(
+                        "finding the {} supervisor: {error}",
+                        plugin.manifest.display_name
+                    ),
                 )
             })?
             .to_string_lossy()
@@ -576,61 +581,8 @@ fn terminal_launch(
         env,
         broker_push: push.as_ref().map(|prepared| prepared.broker_state.clone()),
         push: push.map(|prepared| prepared.adapter),
-        codex_bootstrap,
+        startup_push,
     })
-}
-
-/// OpenCode v1 accepts the manifest's `--model` and `--port`; v2 needs a private server
-/// beside the TUI. Probe the binary itself before choosing either launch protocol.
-fn opencode_major_version(program: &FsPath) -> Result<u64, ApiError> {
-    let output = hotsheet_aitools::probe::run_probe(
-        hotsheet_ticketing::git::launch(program).arg("--version"),
-    )
-    .map_err(|error| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            format!("checking the OpenCode CLI version: {error}"),
-        )
-    })?;
-    if !output.status.success() {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "OpenCode did not report a usable CLI version",
-        ));
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let major = parse_opencode_major(&text);
-    match major {
-        Some(major @ (1 | 2)) => Ok(major),
-        _ => Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            format!("unsupported OpenCode CLI version: {}", text.trim()),
-        )),
-    }
-}
-
-fn parse_opencode_major(text: &str) -> Option<u64> {
-    text.split_whitespace()
-        .filter_map(|word| {
-            word.trim_start_matches('v')
-                .split('.')
-                .next()?
-                .parse::<u64>()
-                .ok()
-        })
-        .next()
-}
-
-#[cfg(test)]
-mod opencode_version_tests {
-    use super::parse_opencode_major;
-
-    #[test]
-    fn hs2_w42kws_selects_the_supported_v1_and_v2_protocols() {
-        assert_eq!(parse_opencode_major("opencode 1.17.18"), Some(1));
-        assert_eq!(parse_opencode_major("opencode v2.4.1"), Some(2));
-        assert_eq!(parse_opencode_major("opencode dev"), None);
-    }
 }
 
 fn user_default_shell() -> String {

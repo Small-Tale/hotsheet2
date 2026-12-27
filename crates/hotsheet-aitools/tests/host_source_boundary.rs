@@ -1,9 +1,10 @@
 //! HS2-1EWG1G (the server and CLI half of HS2-WXBD02): the host binaries' production code
-//! reaches the session-push mechanisms through the host's tool-neutral
-//! `hotsheet_aitools::session_push` registry, which `hotsheet_ai_drive::install()` fills,
-//! and the other `hotsheet_ai_drive::` items it still names are capped per file. The rest
-//! moves under HS2-THVXSE (HS2-RR7J5R moved billing and the status line, HS2-9ZZ01R the
-//! session follows and account readings).
+//! reaches the tool-specific code only through the host's tool-neutral registries
+//! (`hotsheet_aitools::session_push`, `billing_share`, `status_line`, `session_follow`,
+//! `account_readings`, `tool_transport`), which `hotsheet_ai_drive::install()` fills. That
+//! `install()` call is the only `hotsheet_ai_drive::` item it may name: HS2-RR7J5R moved
+//! billing and the status line, HS2-9ZZ01R the session follows and account readings, and
+//! HS2-THVXSE the supervised launch, the startup adapter and the session report.
 //!
 //! Std-only, so the local gate compiles it with rustc alone whenever any crate changes
 //! (`scripts/rust-workspace-policies.mjs`, HS2-ZC8BNC).
@@ -67,25 +68,6 @@ fn production_code(source: &str) -> String {
         .join("\n")
 }
 
-/// HS2-1EWG1G: the server and CLI production code reaches the session-push mechanisms
-/// through the host's tool-neutral `hotsheet_aitools::session_push` registry, and every
-/// other `hotsheet_ai_drive::` item it still names is pinned here per file. A host binary
-/// may always call `hotsheet_ai_drive::install()`, which registers the native fallback.
-/// These counts only decrease; the follow-ups named beside each entry move the rest behind
-/// plugin capabilities.
-const AI_DRIVE_REFERENCES: &[(&str, usize)] = &[
-    // HS2-RR7J5R moved billing behind `hotsheet_aitools::billing_share` and the status line
-    // behind `hotsheet_aitools::status_line`; HS2-9ZZ01R moved the transcript and rollout
-    // follows and the asked question behind `hotsheet_aitools::session_follow` and the
-    // account readings behind `hotsheet_aitools::account_readings`.
-    // HS2-THVXSE: the OpenCode v2 launch wrapper and the Codex bootstrap choice.
-    ("hotsheet-server/src/routes/terminals/launch.rs", 2),
-    // HS2-THVXSE: the OpenCode v2 launch wrapper and the hook's session report.
-    ("hotsheet-server/src/opencode_v2_terminal.rs", 1),
-    ("hotsheet-server/src/routes/session_messages.rs", 1),
-    ("hotsheet-cli/src/dispatch/setup.rs", 1),
-];
-
 /// The tool-neutral session-push contract `hotsheet_aitools::session_push` owns.
 const SESSION_PUSH_CONTRACT: &[&str] = &[
     "LaunchWiring",
@@ -126,6 +108,9 @@ fn contract_item_through_ai_drive(code: &str) -> Option<String> {
     None
 }
 
+/// HS2-1EWG1G, HS2-THVXSE: no server or CLI production file names a `hotsheet_ai_drive::`
+/// item other than `install()`, which registers the native fallback. The per-file caps this
+/// test kept while the follow-ups moved the rest are all zero now, so a new use fails here.
 #[test]
 fn hs2_1ewg1g_server_and_cli_name_no_ai_drive_item_but_install() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -155,25 +140,11 @@ fn hs2_1ewg1g_server_and_cli_name_no_ai_drive_item_but_install() {
             }
         }
     }
-    let allowed: BTreeMap<_, _> = AI_DRIVE_REFERENCES
-        .iter()
-        .map(|(path, cap)| ((*path).to_string(), *cap))
-        .collect();
-    for (path, count) in &counts {
-        let cap = allowed.get(path).copied().unwrap_or(0);
-        assert!(
-            *count <= cap,
-            "{path} names {count} hotsheet_ai_drive items (cap {cap}); reach the tool-specific \
-             code through a hotsheet_aitools capability registry instead (HS2-1EWG1G)"
-        );
-    }
-    for (path, cap) in &allowed {
-        let count = counts.get(path).copied().unwrap_or(0);
-        assert_eq!(
-            count, *cap,
-            "{path} now names {count} hotsheet_ai_drive items: lower its cap to match"
-        );
-    }
+    assert!(
+        counts.is_empty(),
+        "{counts:?} name hotsheet_ai_drive items other than install(); reach the tool-specific \
+         code through a hotsheet_aitools capability registry instead (HS2-1EWG1G, HS2-THVXSE)"
+    );
 }
 
 #[test]

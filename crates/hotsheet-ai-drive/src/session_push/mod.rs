@@ -18,13 +18,21 @@
 //! A **reported** mechanism ([`is_reported`]) learns its address after launch from the tool's
 //! `SessionStart` hook; the host builds its adapter with [`adapter_for_reported`] from a
 //! [`ReportedSession`] and registers it in the same per-terminal map.
+//!
+//! HS2-THVXSE: `opencode-http` runs a v2 program through the internal `opencode-v2-http`
+//! supervisor (the host executable's `--opencode-v2-terminal` wrapper), `codex-queue` gives
+//! a fresh TUI the one-shot `codex-pty-bootstrap` startup adapter ([`CodexStartupPush`]),
+//! and the Codex and Claude `SessionStart` report fields are this crate's reporters.
 
 mod claude;
 mod codex;
+mod codex_startup;
 mod http;
 mod mechanisms;
 mod opencode;
 mod opencode_v2;
+mod opencode_v2_launch;
+mod reporters;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,6 +54,7 @@ pub use codex::{
     CODEX_HOME_FIELD, CodexQueuePush, MECHANISM as CODEX_QUEUE, codex_error_line,
     codex_question_reply, queued_message_id,
 };
+pub use codex_startup::{CodexStartupPush, MECHANISM as CODEX_STARTUP};
 pub use http::{HttpPort, HttpRequest, HttpResponse, UreqHttp, basic_auth_header, query_escape};
 pub use opencode::{MECHANISM as OPENCODE_HTTP, OpenCodeHttpPush};
 pub use opencode_v2::{MECHANISM as OPENCODE_V2_HTTP, OpenCodeV2Push};

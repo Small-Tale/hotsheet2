@@ -529,7 +529,8 @@ adapter per **mechanism**. The push route stays mechanism-neutral. A mechanism i
 registers the first-party ones, HS2-1EWG1G), so the server selects, restores and replaces
 adapters without naming a tool. OpenCode terminal launch probes
 its CLI major version before selecting the v1 manifest launch or the v2 supervised launch
-(HS2-W42KWS).
+(HS2-W42KWS). That choice, the fresh Codex TUI's startup adapter and the `SessionStart`
+report fields are mechanism capabilities on the same registry too (HS2-THVXSE).
 
 ```toml
 [session_push]

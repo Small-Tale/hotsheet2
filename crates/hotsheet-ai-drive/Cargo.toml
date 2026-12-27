@@ -28,6 +28,8 @@ hotsheet-plugins.workspace = true
 hotsheet-ticketing.workspace = true
 hotsheet-http.workspace = true
 hotsheet-jobs.workspace = true
+# HS2-THVXSE: the OpenCode v2 supervisor assigns a fresh `ses_<ULID>` session id.
+hotsheet-model.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true

@@ -5,18 +5,59 @@
 //! Hot Sheet's allocated port, creates the selected-model session, then attaches the real
 //! TUI. The server child lives and dies with the TUI, including across a Hot Sheet server
 //! restart while the detached terminal broker keeps this wrapper alive.
+//!
+//! HS2-THVXSE moved it here from the server: the `opencode-http` mechanism chooses it for a
+//! v2 program ([`major_version`]) and the internal `opencode-v2-http` mechanism runs it
+//! ([`run`]) when the host executable is started with its supervisor flag.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use hotsheet_ai_drive::session_push::{
-    HttpPort, HttpRequest, OpenCodeV2Push, UreqHttp, basic_auth_header,
-};
 use hotsheet_aitools::session_push::{PushMessage, SessionPush};
 use serde_json::{Value, json};
+
+use super::{HttpPort, HttpRequest, OpenCodeV2Push, UreqHttp, basic_auth_header};
+
+/// The host-executable flag that runs [`run`]. Kept from the server's wrapper, so a detached
+/// terminal started before HS2-THVXSE restarts the same way.
+pub(super) const SUPERVISOR_FLAG: &str = "--opencode-v2-terminal";
+
+/// OpenCode v1 accepts the manifest's `--model` and `--port`; v2 needs a private server
+/// beside the TUI. Probe the binary itself before choosing either launch protocol.
+pub(super) fn major_version(program: &Path) -> Result<u64, String> {
+    let output = hotsheet_aitools::probe::run_probe(
+        hotsheet_ticketing::git::launch(program).arg("--version"),
+    )
+    .map_err(|error| format!("checking the OpenCode CLI version: {error}"))?;
+    if !output.status.success() {
+        return Err("OpenCode did not report a usable CLI version".into());
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    match parse_major(&text) {
+        Some(major @ (1 | 2)) => Ok(major),
+        _ => Err(format!("unsupported OpenCode CLI version: {}", text.trim())),
+    }
+}
+
+fn parse_major(text: &str) -> Option<u64> {
+    text.split_whitespace()
+        .filter_map(|word| {
+            word.trim_start_matches('v')
+                .split('.')
+                .next()?
+                .parse::<u64>()
+                .ok()
+        })
+        .next()
+}
+
+/// A fresh OpenCode session id, assigned before the TUI starts.
+pub(super) fn new_session_id() -> String {
+    format!("ses_{}", hotsheet_model::Ulid::new())
+}
 
 const STARTUP_DEADLINE: Duration = Duration::from_secs(20);
 
@@ -182,9 +223,23 @@ fn create_session(
 
 #[cfg(test)]
 mod tests {
+    use super::super::HttpResponse;
     use super::*;
-    use hotsheet_ai_drive::session_push::HttpResponse;
     use std::sync::Mutex;
+
+    #[test]
+    fn hs2_w42kws_selects_the_supported_v1_and_v2_protocols() {
+        assert_eq!(parse_major("opencode 1.17.18"), Some(1));
+        assert_eq!(parse_major("opencode v2.4.1"), Some(2));
+        assert_eq!(parse_major("opencode dev"), None);
+    }
+
+    #[test]
+    fn hs2_thvxse_v2_session_ids_are_fresh_opencode_ids() {
+        let (first, second) = (new_session_id(), new_session_id());
+        assert!(first.starts_with("ses_") && second.starts_with("ses_"));
+        assert_ne!(first, second);
+    }
 
     #[derive(Default)]
     struct RecordingHttp(Mutex<Vec<HttpRequest>>);

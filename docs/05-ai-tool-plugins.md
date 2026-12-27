@@ -2068,13 +2068,30 @@ the first-party `hs-ai-drive` executable:
   is chosen once per follow as before. A tool that nothing registered follows and reads
   nothing. Users see no change.
 
-- **Still in process.** One group is still called directly by `hotsheet-server` and
-  `hotsheet-cli`. HS2-THVXSE covers the OpenCode v2 launch wrapper, the Codex PTY bootstrap
-  choice and the CLI's `SessionStart` report body.
+- **Launch, startup and report go through the host (HS2-THVXSE).** Three more
+  session-push capabilities are tool-neutral in `hotsheet_aitools::session_push`:
+  - a _supervised launch_: a mechanism may run the tool through a supervisor in the host
+    executable. `opencode-http` probes `opencode --version` and runs a v2 program through
+    the internal `opencode-v2-http` supervisor (the `--opencode-v2-terminal` wrapper that
+    starts the private server beside the TUI, HS2-W42KWS), which assigns the session id;
+  - a _startup adapter_: `codex-queue` gives a freshly spawned TUI the one-shot
+    `codex-pty-bootstrap` adapter that holds the first prompt until the composer shows
+    (HS2-4R5MNJ). The server keeps the output watch and the replacement rule;
+  - a _session report_: the address fields a tool's `SessionStart` hook adds from its
+    environment (the Codex home; the Claude inbox socket, token and version), keyed by the
+    hook's agent name.
+
+  The wrapper code, the Codex screen markers and the per-tool environment names live in
+  `hotsheet-ai-drive`, and `install()` registers them, so `hotsheet-server` and
+  `hotsheet-cli` now name no `hotsheet_ai_drive` item but `install()`. Launch arguments,
+  error messages, the wrapper flag and the report body are unchanged.
+
 - **Policy (HS2-WXBD02).** `crates/hotsheet-aitools/tests/host_boundary.rs` pins three
   things:
   - `hotsheet-aitools` reaches no tool- or provider-specific crate;
-  - only `hotsheet-cli` and `hotsheet-server` link `hotsheet-ai-drive`;
+  - only `hotsheet-cli` and `hotsheet-server` link `hotsheet-ai-drive`, and
+    `host_source_boundary.rs` limits their production code to its `install()` call
+    (HS2-1EWG1G, HS2-THVXSE);
   - no aitools module or binary is named for a tool or provider.
 
   Items named for a tool inside generic host modules (the Codex and Antigravity allowance

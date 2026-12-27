@@ -283,6 +283,122 @@ fn hs2_1ewg1g_the_host_registry_selects_exactly_what_this_crate_does() {
     );
 }
 
+/// A stand-in tool that prints `version` for `--version`.
+#[cfg(unix)]
+fn versioned_tool(dir: &std::path::Path, version: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let program = dir.join(format!("tool-{}", version.replace([' ', '.'], "-")));
+    std::fs::write(&program, format!("#!/bin/sh\necho '{version}'\n")).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+/// HS2-THVXSE: the host registry reaches this crate's supervised launch, startup adapter
+/// and session reports exactly as the server and CLI chose them before: an OpenCode v2
+/// program runs through the `--opencode-v2-terminal` supervisor and v1 runs directly, only
+/// the Codex queue gives a fresh TUI the `codex-pty-bootstrap` adapter, and the Codex and
+/// Claude hooks report the same fields.
+#[cfg(unix)]
+#[test]
+fn hs2_thvxse_the_registry_reaches_this_crates_launch_startup_and_report_choices() {
+    use hotsheet_aitools::session_push as host;
+    crate::install();
+    let dir = tempfile::tempdir().unwrap();
+
+    let opencode = spec(OPENCODE_HTTP);
+    let v2 = host::supervised_launch(&opencode, &versioned_tool(dir.path(), "opencode v2.4.1"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (v2.mechanism, v2.flag),
+        (OPENCODE_V2_HTTP, "--opencode-v2-terminal")
+    );
+    assert!(v2.session_id.starts_with("ses_"));
+    assert_eq!(
+        host::supervised_launch(&opencode, &versioned_tool(dir.path(), "opencode 1.17.18")),
+        Ok(None)
+    );
+    assert_eq!(
+        host::supervised_launch(&opencode, &versioned_tool(dir.path(), "opencode 3.0.0")),
+        Err("unsupported OpenCode CLI version: opencode 3.0.0".into())
+    );
+    assert!(
+        host::supervised_launch(&opencode, &dir.path().join("missing"))
+            .unwrap_err()
+            .starts_with("checking the OpenCode CLI version: ")
+    );
+    // Only OpenCode's launch is supervised; the others never probe their program.
+    for name in [
+        OPENCODE_V2_HTTP,
+        CODEX_QUEUE,
+        CLAUDE_INBOX,
+        "carrier-pigeon",
+    ] {
+        assert_eq!(
+            host::supervised_launch(&spec(name), &dir.path().join("missing")),
+            Ok(None),
+            "{name}"
+        );
+    }
+    // The supervisor's flag runs the wrapper, which refuses incomplete arguments.
+    let error = host::run_supervisor(["--opencode-v2-terminal".into()].into_iter())
+        .unwrap()
+        .unwrap_err();
+    assert!(error.to_string().contains("OpenCode v2 launch"), "{error}");
+    assert!(host::run_supervisor(["--opencode-v1-terminal".into()].into_iter()).is_none());
+
+    // Only the Codex queue gives a fresh TUI the startup adapter.
+    assert!(host::has_startup_adapter(&spec(CODEX_QUEUE)));
+    for name in [
+        OPENCODE_HTTP,
+        OPENCODE_V2_HTTP,
+        CLAUDE_INBOX,
+        "carrier-pigeon",
+    ] {
+        assert!(!host::has_startup_adapter(&spec(name)), "{name}");
+    }
+    assert!(host::is_startup_mechanism(CODEX_STARTUP));
+    assert!(!host::is_startup_mechanism(CODEX_QUEUE));
+    let startup = host::startup_adapter(
+        &spec(CODEX_QUEUE),
+        host::StartupTerminal {
+            write: Box::new(|_| Ok(())),
+            now_ms: Box::new(|| 0),
+            hold: std::time::Duration::from_secs(60),
+        },
+    )
+    .unwrap();
+    assert_eq!(startup.mechanism(), CODEX_STARTUP);
+    assert!(!startup.observe(b"Ask Codex to do anything"));
+    assert!(startup.message(&prompt("go", None)).is_ok());
+    assert_eq!(startup.delivered_prompt().as_deref(), Some("go"));
+
+    // The hook reports: the Codex home, and the Claude inbox, token and version.
+    let env = |key: &str| {
+        match key {
+            "CODEX_HOME" => Some("/synthetic/codex-home"),
+            "CLAUDE_CODE_MESSAGING_SOCKET" => Some("/synthetic/inbox.sock"),
+            "CLAUDE_CODE_MESSAGING_TOKEN" => Some("synthetic-token"),
+            "AI_AGENT" => Some("claude-code_2-1-302_agent"),
+            _ => None,
+        }
+        .map(str::to_string)
+    };
+    assert_eq!(
+        host::report_fields(Some("codex"), &env),
+        [(CODEX_HOME_FIELD, "/synthetic/codex-home".to_string())]
+    );
+    assert_eq!(
+        host::report_fields(Some("claude"), &env),
+        [
+            (CLAUDE_SOCKET_FIELD, "/synthetic/inbox.sock".to_string()),
+            ("messaging_token", "synthetic-token".to_string()),
+            (CLAUDE_VERSION_FIELD, "2.1.302".to_string()),
+        ]
+    );
+    assert!(host::report_fields(Some("opencode"), &env).is_empty());
+}
+
 #[test]
 fn allocate_loopback_port_returns_a_bindable_port() {
     let port = allocate_loopback_port().unwrap();

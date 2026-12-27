@@ -4,9 +4,9 @@
 //!
 //! - `hotsheet-aitools` reaches no tool- or provider-specific crate through any dependency
 //!   kind or target.
-//! - Only the pinned host binaries' crates link `hotsheet-ai-drive`, to register its
-//!   transports as the native fallback and for the server and CLI features HS2-1EWG1G moves
-//!   behind plugins.
+//! - Only the pinned host binaries' crates link `hotsheet-ai-drive`, and only to call its
+//!   `install()`, which registers its transports and mechanisms as the native fallback
+//!   (HS2-1EWG1G, HS2-THVXSE).
 //! - No module, file or binary of `hotsheet-aitools` is named for a tool or provider, and
 //!   items named for one are capped per file until HS2-HSPDJM moves them.
 //! - The server and CLI side of the boundary is `host_source_boundary.rs` (HS2-1EWG1G).
@@ -39,10 +39,10 @@ const TOOL_CRATES: &[&str] = &[
 /// The crates that may link `hotsheet-ai-drive` directly. A new edge must be added here
 /// deliberately, with its reason.
 const AI_DRIVE_DEPENDENTS: &[&str] = &[
-    // The CLI and the server register its transports, session-push mechanisms, billing
-    // clients, status-line reader, session follows and account readings (the FDNC72 native
-    // fallback) and still use its OpenCode v2 launch wrapper, Codex bootstrap choice and
-    // hook session report in process (HS2-THVXSE).
+    // The CLI and the server only call its `install()`, which registers its transports,
+    // session-push mechanisms (with the supervised launch, startup adapter and session
+    // report, HS2-THVXSE), billing clients, status-line reader, session follows and account
+    // readings as the FDNC72 native fallback; `host_source_boundary.rs` pins that.
     "hotsheet-cli",
     "hotsheet-server",
 ];

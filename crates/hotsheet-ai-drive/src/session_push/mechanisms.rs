@@ -3,11 +3,13 @@
 //! so a host binary that links the crate keeps HS2-FDNC72's native in-process path while
 //! its own source names no tool.
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::sync::Arc;
 
 use hotsheet_aitools::session_push::{
-    PushLaunch, PushMechanism, ReportedSession, SessionPush, register as register_mechanism,
+    PushLaunch, PushMechanism, ReportedSession, SessionPush, StartupPush, StartupTerminal,
+    register as register_mechanism, register_reporter,
 };
 
 use super::{
@@ -21,6 +23,9 @@ pub(crate) fn register() {
     register_mechanism(&OpenCodeV2Http);
     register_mechanism(&CodexQueue);
     register_mechanism(&ClaudeInbox);
+    // HS2-THVXSE: the `SessionStart` report fields of the reported tools.
+    register_reporter(&super::reporters::CodexReporter);
+    register_reporter(&super::reporters::ClaudeReporter);
 }
 
 /// The OpenCode TUI's own HTTP server, wired into the launch.
@@ -33,6 +38,11 @@ impl PushMechanism for OpenCodeHttp {
 
     fn learns_session_id(&self) -> bool {
         true
+    }
+
+    /// HS2-W42KWS: a v2 program runs through the host's v2 supervisor.
+    fn supervised_by(&self, program: &Path) -> Result<Option<&'static str>, String> {
+        Ok((super::opencode_v2_launch::major_version(program)? == 2).then_some(OPENCODE_V2_HTTP))
     }
 
     fn launch_adapter(&self, launch: PushLaunch) -> Option<Arc<dyn SessionPush>> {
@@ -68,6 +78,18 @@ impl PushMechanism for OpenCodeV2Http {
         false
     }
 
+    fn supervisor_flag(&self) -> Option<&'static str> {
+        Some(super::opencode_v2_launch::SUPERVISOR_FLAG)
+    }
+
+    fn assign_session_id(&self) -> Option<String> {
+        Some(super::opencode_v2_launch::new_session_id())
+    }
+
+    fn supervise(&self, args: Vec<OsString>) -> anyhow::Result<()> {
+        super::opencode_v2_launch::run(args.into_iter())
+    }
+
     fn restored_adapter(
         &self,
         launch: PushLaunch,
@@ -97,6 +119,17 @@ impl PushMechanism for CodexQueue {
 
     fn needs_program(&self) -> bool {
         true
+    }
+
+    /// HS2-4R5MNJ: a fresh Codex TUI's first prompt is pasted once its composer shows.
+    fn startup_mechanism(&self) -> Option<&'static str> {
+        Some(super::codex_startup::MECHANISM)
+    }
+
+    fn startup_adapter(&self, terminal: StartupTerminal) -> Option<Arc<dyn StartupPush>> {
+        Some(Arc::new(super::codex_startup::CodexStartupPush::new(
+            terminal,
+        )))
     }
 
     fn reported_adapter(

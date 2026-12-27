@@ -2769,12 +2769,11 @@ pub(crate) fn report_terminal_session(
 }
 
 /// The `SessionStart` report body: the agent, its session id, and the address the server
-/// messages the session through (`docs/13` §13.12).
-/// - Codex queues messages per `CODEX_HOME`, so the server can reach the session only
-///   through the home it runs under (HS2-FKM97G). Unset means the default home.
-/// - Claude exports its session inbox (socket path and per-session token) to hooks; the
-///   report adds both plus the Claude version (HS2-M15CHN). The token stays in server memory
-///   and is never served back.
+/// messages the session through (`docs/13` §13.12). The address fields come from the
+/// reporter registered for the agent (HS2-THVXSE; `hotsheet_ai_drive::install()` registers
+/// the first-party ones). The tool-home field is always present, `null` when the agent
+/// reports none, so the body keeps its historical shape. A messaging token stays in server
+/// memory and is never served back (HS2-M15CHN).
 pub(crate) fn connection_body(
     agent: Option<&str>,
     session_id: Option<&str>,
@@ -2783,25 +2782,10 @@ pub(crate) fn connection_body(
     let mut body = serde_json::json!({
         "agent": agent,
         "session_id": session_id,
-        "codex_home": (agent == Some("codex"))
-            .then(|| env("CODEX_HOME"))
-            .flatten()
-            .filter(|home| !home.trim().is_empty()),
+        (hotsheet_aitools::session_push::TOOL_HOME_FIELD): null,
     });
-    if agent == Some("claude")
-        && let Some(socket) =
-            env("CLAUDE_CODE_MESSAGING_SOCKET").filter(|socket| !socket.trim().is_empty())
-    {
-        body["messaging_socket"] = socket.into();
-        if let Some(token) = env("CLAUDE_CODE_MESSAGING_TOKEN").filter(|token| !token.is_empty()) {
-            body["messaging_token"] = token.into();
-        }
-        if let Some(version) = hotsheet_ai_drive::session_push::claude_version_from_env(
-            env("AI_AGENT").as_deref(),
-            env("CLAUDE_CODE_EXECPATH").as_deref(),
-        ) {
-            body["tool_version"] = version.into();
-        }
+    for (field, value) in hotsheet_aitools::session_push::report_fields(agent, env) {
+        body[field] = value.into();
     }
     body
 }
