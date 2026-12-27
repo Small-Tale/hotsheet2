@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createDesktopDraftOwnership, type DesktopDraftOwnership } from './desktop-draft-ownership';
 import { DESKTOP_DRAFT_FILES_DIRECTORY, desktopStorageBridge } from './desktop-storage-bridge';
 import { DESKTOP_DRAFT_FILE_LIMIT, DESKTOP_DRAFT_FILES_PATH, DESKTOP_STORAGE_PATH } from './desktop-storage-contract';
 import { defined } from './test-defined';
@@ -22,8 +23,17 @@ vi.mock('node:fs/promises', async (original) => {
   };
 });
 
+// HS2-ZHRHKR: close every bridge's ownership index before its directory is removed; Windows refuses
+// to unlink the open SQLite file (EBUSY).
+const ownerships: DesktopDraftOwnership[] = [];
+function ownedBridge(directory: string) {
+  const ownership = createDesktopDraftOwnership(directory);
+  ownerships.push(ownership);
+  return desktopStorageBridge(directory, ownership);
+}
 const roots: string[] = [];
 afterEach(async () => {
+  await Promise.all(ownerships.splice(0).map((ownership) => ownership.close()));
   faults.rename = false;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -85,10 +95,8 @@ describe('private desktop draft files (HS2-791W19)', () => {
     const root = await directory(),
       bytes = new Uint8Array([0, 255, 128, 10, 13, 0xef, 0xbb, 0xbf]),
       key = 'composer:synthetic-project-1a2b:draft-one';
-    expect((await desktopStorageBridge(root).request(draftUrl(key), putDraft(bytes, 'résumé 证据.bin'))).status).toBe(
-      204,
-    );
-    const response = await desktopStorageBridge(root).request(draftUrl(key));
+    expect((await ownedBridge(root).request(draftUrl(key), putDraft(bytes, 'résumé 证据.bin'))).status).toBe(204);
+    const response = await ownedBridge(root).request(draftUrl(key));
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
@@ -96,7 +104,7 @@ describe('private desktop draft files (HS2-791W19)', () => {
     expect(decodeURIComponent(response.headers.get('x-hotsheet-draft-type')!)).toBe('application/x-synthetic');
     expect(response.headers.get('x-hotsheet-draft-modified')).toBe('1700000000000');
     // Preference listing ignores the draft directory; the record name never reveals the key.
-    expect(await (await desktopStorageBridge(root).request(`${origin}${DESKTOP_STORAGE_PATH}`)).json()).toEqual([]);
+    expect(await (await ownedBridge(root).request(`${origin}${DESKTOP_STORAGE_PATH}`)).json()).toEqual([]);
     const drafts = join(root, DESKTOP_DRAFT_FILES_DIRECTORY),
       names = await records(root);
     expect(names).toHaveLength(1);
@@ -107,12 +115,12 @@ describe('private desktop draft files (HS2-791W19)', () => {
 
   it('isolates projects, draft kinds, and storage roots, and removes the record', async () => {
     const root = await directory(),
-      app = desktopStorageBridge(root),
+      app = ownedBridge(root),
       key = 'composer:project-a:file';
     await app.request(draftUrl(key), putDraft(new Uint8Array([1])));
     for (const other of ['composer:project-b:file', 'not-working:project-a:file'])
       expect((await app.request(draftUrl(other))).status).toBe(404);
-    expect((await desktopStorageBridge(await directory()).request(draftUrl(key))).status).toBe(404);
+    expect((await ownedBridge(await directory()).request(draftUrl(key))).status).toBe(404);
     expect((await app.request(draftUrl(key), { method: 'DELETE' })).status).toBe(204);
     expect(await draft(app, key)).toBe(404);
     expect(await records(root)).toEqual([]);
@@ -121,7 +129,7 @@ describe('private desktop draft files (HS2-791W19)', () => {
 
   it('applies a removal sent while a slow save is still uploading after that save', async () => {
     const root = await directory(),
-      app = desktopStorageBridge(root),
+      app = ownedBridge(root),
       key = 'not-working:project-a:file',
       upload = heldBody(new Uint8Array([7, 7])),
       saving = app.request(draftUrl(key), streamed(upload.body, 2)),
@@ -147,7 +155,7 @@ describe('private desktop draft files (HS2-791W19)', () => {
 
   it('refuses a save without a declared length before buffering it', async () => {
     const root = await directory(),
-      app = desktopStorageBridge(root),
+      app = ownedBridge(root),
       key = 'composer:project-a:file',
       unknownLength = { ...putDraft(new Uint8Array([1])) };
     delete (unknownLength.headers as Partial<Record<string, string>>)['Content-Length'];
@@ -167,7 +175,7 @@ describe('private desktop draft files (HS2-791W19)', () => {
 
   it('keeps the complete previous record when an overwrite fails at its commit point', async () => {
     const root = await directory(),
-      app = desktopStorageBridge(root),
+      app = ownedBridge(root),
       key = 'composer:project-a:file';
     await app.request(draftUrl(key), putDraft(new Uint8Array([1, 1]), 'first.bin'));
     faults.rename = true;
@@ -186,7 +194,7 @@ describe('private desktop draft files (HS2-791W19)', () => {
 
   it('reports an upload aborted behind a slower save and keeps the earlier complete record', async () => {
     const root = await directory(),
-      app = desktopStorageBridge(root),
+      app = ownedBridge(root),
       key = 'composer:project-a:file',
       upload = heldBody(new Uint8Array([1, 2]));
     const aborted = new ReadableStream<Uint8Array>({
@@ -207,7 +215,7 @@ describe('private desktop draft files (HS2-791W19)', () => {
 
   it('rejects foreign origins, invalid keys and metadata, and files beyond the attachment limit', async () => {
     const root = await directory(),
-      app = desktopStorageBridge(root),
+      app = ownedBridge(root),
       key = 'composer:project-a:file',
       body = new Uint8Array([1]);
     expect((await app.request(draftUrl(key), putDraft(body, 'x', { Origin: 'https://attacker.invalid' }))).status).toBe(
@@ -245,7 +253,7 @@ describe('private desktop draft files (HS2-791W19)', () => {
 
   it('refuses truncated and corrupt records without serving part of them or their content', async () => {
     const root = await directory(),
-      app = desktopStorageBridge(root),
+      app = ownedBridge(root),
       key = 'composer:project-a:file';
     await app.request(draftUrl(key), putDraft(new Uint8Array([1])));
     const path = join(root, DESKTOP_DRAFT_FILES_DIRECTORY, defined((await records(root))[0])),

@@ -11,6 +11,7 @@ import {
   DESKTOP_DRAFT_FILES_DIRECTORY,
   DESKTOP_DRAFT_LEGACY_FILES_DIRECTORY,
   DESKTOP_DRAFT_OWNERSHIP_FILE,
+  type DesktopDraftOwnership,
   type DesktopDraftOwnershipOptions,
   type DesktopDraftSurvey,
   desktopRecordName,
@@ -24,8 +25,17 @@ import { DESKTOP_DRAFT_COLLECT_PATH, DESKTOP_DRAFT_FILES_PATH, DESKTOP_STORAGE_P
 import { DRAFT_FILE_SWEEP_DELAY_MS, PROJECT_SESSION_PREFIX } from './draft-file-collection';
 
 // HS2-K17CD0: synthetic app-data directories and bytes only; no customer content.
+// HS2-ZHRHKR: every ownership index connection a case opens is closed before its directory is
+// removed; Windows refuses to unlink the open SQLite file (EBUSY).
+const ownerships: DesktopDraftOwnership[] = [];
+function owned(directory: string, options?: DesktopDraftOwnershipOptions) {
+  const ownership = createDesktopDraftOwnership(directory, options);
+  ownerships.push(ownership);
+  return ownership;
+}
 const roots: string[] = [];
 afterEach(async () => {
+  await Promise.all(ownerships.splice(0).map((ownership) => ownership.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 async function appData() {
@@ -56,7 +66,7 @@ const session = (ids: string[]) =>
   JSON.stringify({ composer: { attachments: ids.map((id) => ({ id, name: `${id}.bin` })) } });
 /** A bridge whose owner lives in `pids`; `gone` lists pids the probe reports as ended. */
 function bridge(directory: string, pids: number[], gone: Set<number>, extra: DesktopDraftOwnershipOptions = {}) {
-  const ownership = createDesktopDraftOwnership(directory, {
+  const ownership = owned(directory, {
     pids,
     processMayRun: (pid) => !gone.has(pid),
     ...extra,
@@ -287,7 +297,7 @@ describe('desktop draft ownership index (HS2-K17CD0)', () => {
     // With its owner ended, nothing remains to collect.
     gone.add(5);
     const plan = planned(
-      await createDesktopDraftOwnership(directory, {
+      await owned(directory, {
         processMayRun: () => false,
         sweepDelayMs: DRAFT_FILE_SWEEP_DELAY_MS,
       }).inspect(),
@@ -321,7 +331,7 @@ describe('desktop draft collection (HS2-RR4PMF)', () => {
       preference(`${PROJECT_SESSION_PREFIX}project-a`, session(['kept'])),
     );
     await writer.ownership.close();
-    const collector = createDesktopDraftOwnership(directory, {
+    const collector = owned(directory, {
       pids: [43],
       processMayRun: (pid) => !gone.has(pid),
       now: () => clock,

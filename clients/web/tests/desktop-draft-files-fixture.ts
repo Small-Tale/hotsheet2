@@ -8,7 +8,11 @@ import { type BrowserContext, expect, type Page } from '@playwright/test';
 import { Hono } from 'hono';
 
 import type { FullTicket } from '../src/api';
-import { createDesktopDraftOwnership, desktopRecordName } from '../src/desktop-draft-ownership';
+import {
+  createDesktopDraftOwnership,
+  type DesktopDraftOwnership,
+  desktopRecordName,
+} from '../src/desktop-draft-ownership';
 import { DESKTOP_DRAFT_FILES_DIRECTORY, desktopStorageBridge } from '../src/desktop-storage-bridge';
 import { projectScopedServerPath } from '../src/project-bridge';
 import { defined } from '../src/test-defined';
@@ -63,7 +67,15 @@ export async function desktopApp(
       terminalControlServerId: TERMINAL_CONTROL,
     },
   ];
-  let bridge = desktopStorageBridge(preferences, createDesktopDraftOwnership(preferences, bridgeOptions)),
+  // HS2-ZHRHKR: every launch's ownership index connection, closed before the app data is removed.
+  // Windows refuses to unlink the SQLite file while a connection holds it open (EBUSY).
+  const ownerships: DesktopDraftOwnership[] = [];
+  const launchBridge = () => {
+    const ownership = createDesktopDraftOwnership(preferences, bridgeOptions);
+    ownerships.push(ownership);
+    return desktopStorageBridge(preferences, ownership);
+  };
+  let bridge = launchBridge(),
     fault: Fault = () => false,
     bridgeGate: (method: string, key: string) => Promise<void> = () => Promise.resolve(),
     apiGate: (method: string, path: string) => Promise<void> = () => Promise.resolve(),
@@ -314,7 +326,7 @@ export async function desktopApp(
     /** Quit and relaunch: a new loopback origin (fresh localStorage and IndexedDB) and a new bridge. */
     async launch(page?: Page) {
       await page?.close();
-      bridge = desktopStorageBridge(preferences, createDesktopDraftOwnership(preferences, bridgeOptions));
+      bridge = launchBridge();
       // Alternate listener ports so every launch is a different browser origin.
       const origin = origins[launches++ % 2];
       const next = await context.newPage();
@@ -351,6 +363,7 @@ export async function desktopApp(
         }),
       );
       await server.stop();
+      await Promise.all(ownerships.splice(0).map((ownership) => ownership.close()));
       await rm(appData, { recursive: true, force: true });
     },
   };

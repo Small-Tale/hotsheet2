@@ -210,9 +210,25 @@ interface Bridge {
   event(command: Record<string, unknown>): { event: Promise<void>; done: Promise<Record<string, unknown>> };
 }
 const children: ChildProcessWithoutNullStreams[] = [];
+/** A stand-in shell's own bridge child, which the test process did not spawn itself. */
+const grandchildren = new Set<number>();
 const roots: string[] = [];
 afterEach(async () => {
-  for (const child of children.splice(0)) child.kill('SIGKILL');
+  // HS2-ZHRHKR: a live bridge holds the ownership index open, and Windows refuses to remove an open
+  // file (EBUSY), so every process a case started is gone before its app data is removed.
+  const running = children.splice(0).filter((child) => child.exitCode === null && child.signalCode === null),
+    orphans = [...grandchildren];
+  grandchildren.clear();
+  const ended = running.map((child) => new Promise((resolve) => child.once('exit', resolve)));
+  for (const child of running) child.kill('SIGKILL');
+  for (const pid of orphans) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  }
+  await Promise.all([...ended, ...orphans.map((pid) => exited(pid))]);
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 async function appData() {
@@ -242,6 +258,7 @@ function launch(
     createInterface({ input: child.stdout }).on('line', (line) => {
       const message = JSON.parse(line) as Record<string, unknown>;
       if (message.ready) {
+        if (message.pid !== child.pid) grandchildren.add(message.pid as number);
         const bridge: Bridge = {
           pid: message.pid as number,
           ppid: message.ppid as number,

@@ -1,9 +1,11 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createDesktopDraftOwnership, type DesktopDraftOwnership } from './desktop-draft-ownership';
 import { desktopStorageBridge } from './desktop-storage-bridge';
 import {
   DESKTOP_STORAGE_BODY_LIMIT,
@@ -15,8 +17,17 @@ import { defined } from './test-defined';
 // HS2-R4XTCB: Windows has no POSIX modes; Node reports 0o666 for a writable private entry.
 const privateMode = (posix: number): number => (process.platform === 'win32' ? 0o666 : posix);
 
+// HS2-ZHRHKR: close every bridge's ownership index before its directory is removed; Windows refuses
+// to unlink the open SQLite file (EBUSY).
+const ownerships: DesktopDraftOwnership[] = [];
+function ownedBridge(directory: string) {
+  const ownership = createDesktopDraftOwnership(directory);
+  ownerships.push(ownership);
+  return desktopStorageBridge(directory, ownership);
+}
 const roots: string[] = [];
 afterEach(async () => {
+  await Promise.all(ownerships.splice(0).map((ownership) => ownership.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 async function directory() {
@@ -34,12 +45,12 @@ const put = (key: string, value: string | null) => ({
 describe('private desktop storage bridge (HS2-RKZKX7)', () => {
   it('survives bridge recreation with private atomic files and tombstones', async () => {
     const root = await directory(),
-      app = desktopStorageBridge(root);
+      app = ownedBridge(root);
     expect(await (await app.request(url)).json()).toEqual([]);
     expect((await app.request(url, put('hotsheet.open-projects', '["/synthetic/project"]'))).status).toBe(204);
     await app.request(url, put('hotsheet.layout', 'board'));
     await app.request(url, put('hotsheet.layout', null));
-    expect(await (await desktopStorageBridge(root).request(url)).json()).toEqual(
+    expect(await (await ownedBridge(root).request(url)).json()).toEqual(
       expect.arrayContaining([
         { key: 'hotsheet.layout', value: null },
         { key: 'hotsheet.open-projects', value: '["/synthetic/project"]' },
@@ -54,16 +65,16 @@ describe('private desktop storage bridge (HS2-RKZKX7)', () => {
   });
   it('preserves independent keys across concurrent bridges and isolates other roots', async () => {
     const root = await directory(),
-      one = desktopStorageBridge(root),
-      two = desktopStorageBridge(root);
+      one = ownedBridge(root),
+      two = ownedBridge(root);
     await Promise.all([one.request(url, put('hotsheet.one', '1')), two.request(url, put('hotsheet.two', '2'))]);
     expect(await (await one.request(url)).json()).toHaveLength(2);
     await one.request(url, put('hotsheet.one', 'last'));
     expect(await (await two.request(url)).json()).toContainEqual({ key: 'hotsheet.one', value: 'last' });
-    expect(await (await desktopStorageBridge(await directory()).request(url)).json()).toEqual([]);
+    expect(await (await ownedBridge(await directory()).request(url)).json()).toEqual([]);
   });
   it('rejects cross-origin/non-JSON writes, oversized values and invalid/traversal keys', async () => {
-    const app = desktopStorageBridge(await directory());
+    const app = ownedBridge(await directory());
     expect(
       (
         await app.request(url, {
@@ -91,13 +102,13 @@ describe('private desktop storage bridge (HS2-RKZKX7)', () => {
     expect(await (await app.request(url)).json()).toEqual([]);
   });
   it('accepts valid multibyte values whose UTF-8 JSON exceeds the former body limit', async () => {
-    const app = desktopStorageBridge(await directory()),
+    const app = ownedBridge(await directory()),
       value = '\u754c'.repeat(2 * 1024 * 1024);
     expect((await app.request(url, put('hotsheet.draft', value))).status).toBe(204);
   });
 
   it('keeps the latest revision when close-time retries and earlier writes arrive out of order', async () => {
-    const app = desktopStorageBridge(await directory());
+    const app = ownedBridge(await directory());
     const mutation = (revision: number, value: string) => ({
       ...put('hotsheet.layout', value),
       body: JSON.stringify({ key: 'hotsheet.layout', value, clientId: 'one-window', revision }),
@@ -113,7 +124,7 @@ describe('private desktop storage bridge (HS2-RKZKX7)', () => {
 
   it('ignores incomplete temporary files and refuses corrupt committed data', async () => {
     const root = await directory(),
-      app = desktopStorageBridge(root);
+      app = ownedBridge(root);
     await app.request(url);
     await writeFile(join(root, 'interrupted.tmp'), 'unfinished');
     expect(await (await app.request(url)).json()).toEqual([]);
@@ -124,5 +135,29 @@ describe('private desktop storage bridge (HS2-RKZKX7)', () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'Could not access desktop preferences.' });
     expect(await readFile(join(root, name), 'utf8')).toBe('{');
+  });
+});
+
+describe('HS2-ZHRHKR test bridges close their ownership index', () => {
+  it('builds no test or fixture bridge on an ownership it cannot close', () => {
+    // A bridge built with the default ownership keeps the SQLite index open with no way to close it, and
+    // Windows then refuses to remove the app data (EBUSY). Pass an ownership the case closes.
+    const webRoot = join(import.meta.dirname, '..'),
+      offenders: string[] = [];
+    const visit = (directory: string) => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) visit(path);
+        else if (/\.test\.tsx?$/.test(entry.name) || (directory.endsWith(`${sep}tests`) && entry.name.endsWith('.ts')))
+          readFileSync(path, 'utf8')
+            .split('\n')
+            .forEach((line, index) => {
+              if (/desktopStorageBridge\((?:[^(),]|\([^()]*\))*\)/.test(line))
+                offenders.push(`${relative(webRoot, path).split(sep).join('/')}:${index + 1}`);
+            });
+      }
+    };
+    for (const directory of ['src', 'tests']) visit(join(webRoot, directory));
+    expect(offenders).toEqual([]);
   });
 });

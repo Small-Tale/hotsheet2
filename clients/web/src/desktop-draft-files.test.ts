@@ -10,11 +10,21 @@ import {
   loadDesktopDraftFile,
   saveDesktopDraftFile,
 } from './desktop-draft-files';
+import { createDesktopDraftOwnership, type DesktopDraftOwnership } from './desktop-draft-ownership';
 import { DESKTOP_DRAFT_FILES_DIRECTORY, desktopStorageBridge } from './desktop-storage-bridge';
 import { collectDraftFiles, deleteDraftFiles, loadDraftFiles, saveDraftFile } from './workspace-session';
 
+// HS2-ZHRHKR: close every bridge's ownership index before its directory is removed; Windows refuses
+// to unlink the open SQLite file (EBUSY).
+const ownerships: DesktopDraftOwnership[] = [];
+function ownedBridge(directory: string) {
+  const ownership = createDesktopDraftOwnership(directory);
+  ownerships.push(ownership);
+  return desktopStorageBridge(directory, ownership);
+}
 const roots: string[] = [];
 afterEach(async () => {
+  await Promise.all(ownerships.splice(0).map((ownership) => ownership.close()));
   vi.unstubAllGlobals();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -27,7 +37,7 @@ let port = 40_000;
 /** The real bridge behind a same-origin fetch, as a desktop page at one ephemeral port sees it. */
 async function bridgeAt(existing?: string) {
   const directory = existing ?? (await appData()),
-    app = desktopStorageBridge(directory),
+    app = ownedBridge(directory),
     origin = `http://127.0.0.1:${String(++port)}`;
   const fetcher = vi.fn((input: string, init: RequestInit = {}) => {
     // A browser adds the page origin, and a File body's length, to each request it sends.
