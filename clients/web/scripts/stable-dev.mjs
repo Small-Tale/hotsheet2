@@ -1,14 +1,31 @@
 import { spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { nonBlank } from './non-blank.mjs';
 
 const scriptRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const excludedTopLevel = new Set(['coverage', 'dist', 'node_modules', 'playwright-report', 'target', 'test-results']);
+// HS2-RSZ3TW: top-level `tests` holds Playwright specs and harnesses that only the in-place Playwright
+// Vite server loads; the snapshot never serves them.
+const excludedTopLevel = new Set([
+  'coverage',
+  'dist',
+  'node_modules',
+  'playwright-report',
+  'target',
+  'test-results',
+  'tests',
+]);
+/** Sibling unit tests (`*.test.ts`, `*.spec.tsx`, ...). No browser entry or Vite config imports one (HS2-RSZ3TW). */
+const TEST_SOURCE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+/**
+ * Concurrent file copies (HS2-RSZ3TW). `fs.cp` awaits each entry in turn; Windows pays tens of
+ * milliseconds per new file, so a sequential walk of the web source took about 53 s there.
+ */
+const SNAPSHOT_COPY_CONCURRENCY = 32;
 
 const SNAPSHOT_PREFIX = 'hotsheet-web-stable-';
 const OWNER_FILE = '.stable-dev-owner.json';
@@ -68,6 +85,52 @@ export async function pruneStaleSnapshots(parent, { isAlive = processIsAlive, no
   return removed;
 }
 
+/** Whether the snapshot copies this entry, by its path relative to the web source root. */
+export function snapshotIncludes(relativePath, isDirectory) {
+  const [firstSegment, secondSegment] = relativePath.split(sep);
+  if (excludedTopLevel.has(firstSegment)) return false;
+  // HS2-R7T9XB: the native package's ignored Rust output can dwarf the web source.
+  // Keep adjacent native source and unrelated nested directories named target.
+  if (firstSegment === 'src-tauri' && secondSegment === 'target') return false;
+  return isDirectory || !TEST_SOURCE.test(relativePath);
+}
+
+async function forEachConcurrently(items, limit, action) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await action(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/**
+ * Copy the included web source into an existing snapshot directory (HS2-RSZ3TW): list the tree,
+ * create its directories, then copy files a bounded number at a time. Symbolic links keep
+ * `fs.cp`'s handling. Returns what it copied, for tests and diagnostics.
+ */
+export async function copySnapshotSource(sourceRoot, snapshotRoot, { concurrency = SNAPSHOT_COPY_CONCURRENCY } = {}) {
+  const directories = [];
+  const files = [];
+  const links = [];
+  for (let pending = ['']; pending.length;) {
+    const directory = pending.pop();
+    for (const entry of await readdir(join(sourceRoot, directory), { withFileTypes: true })) {
+      const path = directory ? join(directory, entry.name) : entry.name;
+      if (!snapshotIncludes(path, entry.isDirectory())) continue;
+      if (entry.isDirectory()) {
+        directories.push(path);
+        pending.push(path);
+      } else if (entry.isSymbolicLink()) links.push(path);
+      else if (entry.isFile()) files.push(path);
+    }
+  }
+  // Parents are listed before their children, so each directory's parent already exists.
+  for (const directory of directories) await mkdir(join(snapshotRoot, directory));
+  await forEachConcurrently(files, concurrency, (path) => copyFile(join(sourceRoot, path), join(snapshotRoot, path)));
+  for (const path of links) await cp(join(sourceRoot, path), join(snapshotRoot, path));
+  return { files: files.length, directories: directories.length, links: links.length };
+}
+
 export async function createStableSnapshot(
   sourceRoot = scriptRoot,
   temporaryRoot = stableSnapshotParent(),
@@ -75,16 +138,10 @@ export async function createStableSnapshot(
 ) {
   await mkdir(temporaryRoot, { recursive: true });
   const snapshotRoot = await mkdtemp(join(temporaryRoot, SNAPSHOT_PREFIX));
-  const filter = (source) => {
-    const [firstSegment, secondSegment] = relative(sourceRoot, source).split(sep);
-    // HS2-R7T9XB: the native package's ignored Rust output can dwarf the web source.
-    // Keep adjacent native source and unrelated nested directories named target.
-    return !excludedTopLevel.has(firstSegment) && !(firstSegment === 'src-tauri' && secondSegment === 'target');
-  };
   try {
     // Record the owner first so a concurrent pruner never mistakes a snapshot being copied for an orphan.
     await writeFile(join(snapshotRoot, OWNER_FILE), JSON.stringify({ pid: ownerPid }));
-    await cp(sourceRoot, snapshotRoot, { recursive: true, filter });
+    await copySnapshotSource(sourceRoot, snapshotRoot);
     await symlink(resolve(sourceRoot, 'node_modules'), resolve(snapshotRoot, 'node_modules'), 'dir');
     // Windows runners may supply an 8.3 short TEMP path. Vite refuses any file path containing
     // `~` before its allow-list check, so expand short names before spawning Vite.

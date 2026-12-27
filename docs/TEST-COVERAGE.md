@@ -1716,6 +1716,10 @@ HS2-R7T9XB's tiny natural-copy regression in `clients/web/scripts/stable-dev.tes
 checks exclusion of `src-tauri/target` while preserving adjacent native source and unrelated
 nested `target` source directories. Existing `scripts/stable-dev.e2e.test.mjs` real-process
 checks retain startup snapshots, shutdown, no-HMR and lazy dependency behavior.
+HS2-RSZ3TW's cases in the same unit file pin that the snapshot leaves out top-level `tests` and
+sibling test modules, keeps look-alike names and symbolic links, copies the same set with a
+pool of one, and that the real browser import graph reaches no test module. Native Windows
+timing comes from the HS1 import case's startup trace in the Platforms workflow.
 
 HS2-63ZK8W pins the shared isolated fixture build and required WebKit job's Rust/native
 prerequisites/build-before-test ordering in `scripts/platform-matrix.test.mjs # HS2-63ZK8W`.

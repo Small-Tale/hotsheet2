@@ -124,6 +124,8 @@ evidence in [TEST-COVERAGE.md](TEST-COVERAGE.md).
 `clients/web/scripts/stable-dev.mjs` snapshots web source while excluding top-level
 generated output and the exact native `src-tauri/target` build subtree; adjacent native
 source and unrelated nested `target` source directories remain included (HS2-R7T9XB).
+It also leaves out top-level `tests` and sibling `*.test.*`/`*.spec.*` modules, and copies
+files through a bounded concurrent pool (HS2-RSZ3TW).
 `clients/web/eslint.config.mjs` includes web Node scripts and itself in an untyped
 ESLint path; `clients/web/src/eslint-policy.test.ts` pins that route with real and
 invalid synthetic script checks (HS2-HK6KMT).

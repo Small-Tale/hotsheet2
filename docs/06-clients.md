@@ -992,7 +992,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   snapshot. Generated package-local `target` and nested native `src-tauri/target` output
   are excluded from the snapshot, like `dist`, test results, and dependency output
   (HS2-R7T9XB). Adjacent native source and unrelated nested source directories named
-  `target` remain included. Each stable process also owns a private Vite dependency cache inside its
+  `target` remain included. Tests are left out too: the top-level Playwright `tests`
+  directory and every sibling `*.test.*` / `*.spec.*` module, which no browser entry or Vite
+  config imports. The launcher copies the remaining files a bounded number at a time rather
+  than one by one, so a Windows host, which pays tens of milliseconds per new file, prepares
+  the snapshot in seconds instead of about a minute (HS2-RSZ3TW). Each stable process also owns a private Vite dependency cache inside its
   snapshot and disables runtime dependency discovery. A later route may therefore load a
   previously unseen ESM dependency without Vite optimizing it and forcing a document
   reload. Instead, at startup it walks the browser import graph from `src/main.tsx` and

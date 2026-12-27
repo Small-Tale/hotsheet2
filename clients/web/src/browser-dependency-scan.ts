@@ -38,6 +38,8 @@ export function scanBrowserDependencies(
   root: string,
   entries: readonly string[] = STABLE_DEV_BROWSER_ENTRIES,
   extra: readonly string[] = ['kerfjs/jsx-runtime', 'kerfjs/jsx-dev-runtime'],
+  // Called with each source module the graph reaches; the stable-dev snapshot test uses it (HS2-RSZ3TW).
+  onModule: (file: string) => void = () => {},
 ): string[] {
   const dependencies = new Set(extra);
   const visited = new Set<string>();
@@ -46,6 +48,7 @@ export function scanBrowserDependencies(
     const file = pending.pop()!;
     if (visited.has(file)) continue;
     visited.add(file);
+    onModule(file);
     const source = readFileSync(file, 'utf8');
     for (const match of source.matchAll(IMPORT_PATTERN)) {
       // Group 1 is a static import or re-export; group 2 a dynamic import(). Unmatched groups are undefined.

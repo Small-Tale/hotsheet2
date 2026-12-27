@@ -1,11 +1,13 @@
 import { EventEmitter } from 'node:events';
-import { lstat, mkdir, mkdtemp, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { scanBrowserDependencies, STABLE_DEV_BROWSER_ENTRIES } from '../src/browser-dependency-scan.ts';
 import {
+  copySnapshotSource,
   createStableSnapshot,
   pruneStaleSnapshots,
   removeStableSnapshot,
@@ -71,6 +73,59 @@ describe('stable dev snapshot', () => {
       if (!path.startsWith('src-tauri/target/')) expect(await readFile(resolve(snapshot, path), 'utf8')).toBe(body);
     }
     expect((await lstat(resolve(snapshot, 'node_modules'))).isSymbolicLink()).toBe(true);
+  });
+
+  it('HS2-RSZ3TW leaves tests out and copies every other file concurrently', async () => {
+    const source = await mkdtemp(resolve(tmpdir(), 'hotsheet-web-tests-source-'));
+    const parent = await mkdtemp(resolve(tmpdir(), 'hotsheet-web-tests-parent-'));
+    cleanup.push(source, parent);
+    const kept = {
+      'index.html': 'entry',
+      'src/main.tsx': 'app',
+      'src/test-support.ts': 'a module whose name only mentions test',
+      'src/contest.test-data.json': 'not a test module',
+      'scripts/remify-css.mjs': 'config helper',
+    };
+    const excluded = [
+      'src/main.test.tsx',
+      'src/deep/nested/widget.spec.ts',
+      'scripts/stable-dev.test.mjs',
+      'scripts/tool.e2e.test.mjs',
+      'tests/providers.spec.ts',
+      'tests/collection-pass-harness.tsx',
+    ];
+    // Enough files in enough directories that the bounded pool runs many rounds.
+    for (let index = 0; index < 120; index += 1) kept[`src/many/group-${index % 7}/file-${index}.ts`] = `${index}`;
+    await mkdir(resolve(source, 'node_modules'));
+    for (const [path, body] of [...Object.entries(kept), ...excluded.map((path) => [path, 'excluded'])]) {
+      await mkdir(resolve(source, path, '..'), { recursive: true });
+      await writeFile(resolve(source, path), body);
+    }
+    await symlink('main.tsx', resolve(source, 'src/main-link.tsx'));
+
+    const snapshot = await createStableSnapshot(source, parent);
+    for (const [path, body] of Object.entries(kept)) expect(await readFile(resolve(snapshot, path), 'utf8')).toBe(body);
+    for (const path of excluded) await expect(stat(resolve(snapshot, path))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(resolve(snapshot, 'tests'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect((await lstat(resolve(snapshot, 'src/main-link.tsx'))).isSymbolicLink()).toBe(true);
+    expect(await readFile(resolve(snapshot, 'src/main-link.tsx'), 'utf8')).toBe('app');
+
+    // A pool of one copies the same set as the default pool; directories holding only tests stay empty.
+    const sequential = await mkdtemp(resolve(parent, 'sequential-'));
+    expect(await copySnapshotSource(source, sequential, { concurrency: 1 })).toEqual({
+      files: Object.keys(kept).length,
+      directories: 12,
+      links: 1,
+    });
+  });
+
+  it('HS2-RSZ3TW serves no test module from the real browser import graph', () => {
+    const webRoot = resolve(import.meta.dirname, '..');
+    const reached = [];
+    // The scan records every bare package it reaches; a relative test-module import would be in the graph.
+    scanBrowserDependencies(webRoot, STABLE_DEV_BROWSER_ENTRIES, [], (file) => reached.push(file));
+    expect(reached.length).toBeGreaterThan(100);
+    expect(reached.filter((file) => /\.(?:test|spec)\.[cm]?[jt]sx?$|[\\/]tests[\\/]/.test(file))).toEqual([]);
   });
 
   it('keeps snapshots out of the swept OS temporary directory (HS2-ZJ6VN3)', () => {
