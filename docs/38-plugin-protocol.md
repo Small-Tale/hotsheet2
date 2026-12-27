@@ -717,7 +717,8 @@ everything a plugin must never see, and every rule:
 holder?}`, using the §36.16 codes. A protocol error is never a refusal, because it means
   no answer was read: a crash, a deadline or a broken stream. The host then treats the
   operation as possibly applied, as it does for a one-shot run with no result line.
-- **Built (stage 1).** The first-party `hs-claim-backend` executable (`hotsheet-resource-claims`)
+- **Built (stage 1).** The first-party `hs-claim-backend` executable (`hotsheet-claim-backends`
+  since HS2-4B8S1X)
   serves v1 `claim-backends/<id>/` directories over this capability. It is a bridge: each
   request's `legacy` field names the approved v1 command, and the bridge runs it once with
   the same one-shot exchange code the host runs in process. The v1 plugin therefore reads
@@ -725,7 +726,7 @@ holder?}`, using the §36.16 codes. A protocol error is never a refusal, because
   - **Host side.** `external::supervised_backend_with` builds the same `ExternalBackend`
     over a `PluginHost` exchange instead of the in-process runner. Only the transport
     differs; every host rule above is shared.
-  - **Conformance.** `crates/hotsheet-resource-claims/tests/external_plugin/plugin_route.rs`
+  - **Conformance.** `crates/hotsheet-claim-backends/tests/external_plugin/plugin_route.rs`
     runs the bridge under the real supervisor over JSON-RPC and protobuf. It checks:
     - the §36.16 conformance suite;
     - byte-equal v1 envelopes and equal answers against the in-process path;
@@ -738,7 +739,7 @@ holder?}`, using the §36.16 codes. A protocol error is never a refusal, because
     - secrets only on the v1 plugin's stdin;
     - provisional promotion.
 - **Route activation (HS2-EPAEFN).** `hs-claim-backend` ships as the first-party package
-  `claim-backends` (`crates/hotsheet-resource-claims/bundled/claim-backends/manifest.toml`,
+  `claim-backends` (`crates/hotsheet-claim-backends/bundled/claim-backends/manifest.toml`,
   `.exe` targets for both Windows architectures):
   - `share/hotsheet2/claim-backends/claim-backends/` in a headless prefix and under
     `runtime/` in the release archive;
@@ -783,10 +784,32 @@ holder?}`, using the §36.16 codes. A protocol error is never a refusal, because
   - **v1 deprecation.** Loading a `claim-backends/<id>/` directory logs one warning per
     directory per process naming this document (§38.3); the CLI shows it on stderr.
 
+- **Host boundary (HS2-4B8S1X).** The host crate `hotsheet-resource-claims` starts no
+  claim-backend process. Everything that does lives in the first-party crate
+  `crates/hotsheet-claim-backends`:
+  - the v1 runner (`runner.rs`: one process tree per run, `LiveRunner` and the bridge's
+    `BridgeRunner`);
+  - the Unix watchdog (`run_guard.rs`);
+  - the `hs-claim-backend` executable;
+  - `bundled/claim-backends/manifest.toml`.
+
+  The host keeps the envelope encoding (`one_shot`), `LegacyBridge` with an injected
+  runner, every host rule and the route. The in-process fallback above is unchanged: the
+  CLI, server and MCP entry points call `hotsheet_claim_backends::install()`, which
+  registers `LiveRunner` with `external::install_native_runner`. A program that installs
+  none fails each in-process run to start (no answer, nothing ran).
+  `crates/hotsheet-resource-claims/tests/host_boundary.rs` pins all of this:
+  - the host reaches no plugin crate and links `hotsheet-process-journal` only through the
+    supervisor;
+  - only the CLI, server and MCP link the plugin crate, each calling `install()`;
+  - the host has no binary or bundled manifest, and its production code names no
+    process-spawning API.
+
 - **Remaining.**
   - Third-party `claim_backend` packages that are the backend themselves (`Describe`):
     HS2-SC7B2V.
-  - Deleting the in-host runner and adding a boundary policy: HS2-4B8S1X.
+  - Removing the v1 `claim-backends/` directories and the in-process fallback after the
+    one-release deprecation window (§38.3): HS2-2KPKRD.
 
 ## 38.11 Conformance and SDK
 
@@ -839,7 +862,10 @@ and the source policies. `plugins/` holds the declarative AI-tool manifests that
 the HS2-WXBD02 policy keeps `hotsheet-aitools` free of it. The first-party `notifier`
 crate is `crates/hotsheet-notifiers` for the same reason (HS2-PT5ZYX). It builds
 `hs-notifier` and holds `bundled/notifiers/manifest.toml`, and the policy keeps
-`hotsheet-notify` free of it.
+`hotsheet-notify` free of it. The first-party `claim_backend` crate is
+`crates/hotsheet-claim-backends` (HS2-4B8S1X). It builds `hs-claim-backend`, holds
+`bundled/claim-backends/manifest.toml` and the v1 process runner, and its policy keeps
+`hotsheet-resource-claims` free of it.
 
 During extraction (HS2-5P32MR), `hotsheet-extsync` builds the three first-party
 ticket-source binaries and holds the matching `bundled/<id>/manifest.toml` files.
@@ -854,7 +880,7 @@ To assemble the standalone artifact from a matching release build, run these fro
 the checkout root. The staging directory must be new and its parent must exist.
 
 ```sh
-cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-ai-drive -p hotsheet-notifiers -p hotsheet-resource-claims --bins
+cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync -p hotsheet-ai-drive -p hotsheet-notifiers -p hotsheet-claim-backends --bins
 node scripts/stage-headless.mjs target/release /path/to/new-install-prefix
 ```
 
@@ -865,7 +891,7 @@ plugin (§38.9, HS2-FDNC72), which needs `-p hotsheet-ai-drive` in the build abo
 `share/hotsheet2/notifiers/notifiers/`, the packaged `notifier` plugin (§38.10,
 HS2-4JVJEV), which needs `-p hotsheet-notifiers` (HS2-PT5ZYX), and
 `share/hotsheet2/claim-backends/claim-backends/`, the packaged `claim_backend` bridge
-(§38.10.1, HS2-EPAEFN), which needs `-p hotsheet-resource-claims`.
+(§38.10.1, HS2-EPAEFN), which needs `-p hotsheet-claim-backends` (HS2-4B8S1X).
 The server finds that resource tree from the real path to its executable. To verify
 a staged provider explicitly, run `hotsheet-cli plugin install <provider-directory>`
 and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installation

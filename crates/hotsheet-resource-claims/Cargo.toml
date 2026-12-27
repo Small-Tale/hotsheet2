@@ -1,17 +1,12 @@
 [package]
 name = "hotsheet-resource-claims"
-description = "Hot Sheet 2 resource claims: a backend contract for leasing a named resource, with a local machine backend."
+description = "Hot Sheet 2 resource claims: a backend contract for leasing a named resource, with a local machine backend; the first-party claim-backend plugin lives in hotsheet-claim-backends (HS2-4B8S1X)."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-
-[[bin]]
-# HS2-DRMG92: the first-party claim_backend plugin executable (docs/38 §38.10.1).
-name = "hs-claim-backend"
-path = "src/bin/hs-claim-backend.rs"
 
 [dependencies]
 # HS2-DRMG92: the claim_backend plugin capability, host and plugin sides.
@@ -37,13 +32,8 @@ hotsheet-ticketing.workspace = true
 # HS2-GSAA65: provider ticket status and priority for claim-next eligibility.
 hotsheet-model.workspace = true
 
-# HS2-CYDK9Z: a plugin runs in the shared Windows job object that holds its process tree;
-# HS2-THBS8K: on Unix its group kill also ends members being started.
-hotsheet-process-journal.workspace = true
-
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-tracing-subscriber.workspace = true

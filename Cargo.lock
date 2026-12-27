@@ -1364,6 +1364,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotsheet-claim-backends"
+version = "2.0.0"
+dependencies = [
+ "hotsheet-model",
+ "hotsheet-plugin-host",
+ "hotsheet-plugin-protocol",
+ "hotsheet-process-journal",
+ "hotsheet-resource-claims",
+ "hotsheet-sync",
+ "hotsheet-ticketing",
+ "libc",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tracing",
+ "tracing-subscriber",
+ "ulid",
+]
+
+[[package]]
 name = "hotsheet-cli"
 version = "2.0.0"
 dependencies = [
@@ -1373,6 +1393,7 @@ dependencies = [
  "clap",
  "hotsheet-ai-drive",
  "hotsheet-aitools",
+ "hotsheet-claim-backends",
  "hotsheet-coordination",
  "hotsheet-extsync",
  "hotsheet-http",
@@ -1548,6 +1569,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "hotsheet-aitools",
+ "hotsheet-claim-backends",
  "hotsheet-coordination",
  "hotsheet-extsync",
  "hotsheet-http",
@@ -1767,7 +1789,6 @@ dependencies = [
  "hotsheet-model",
  "hotsheet-plugin-host",
  "hotsheet-plugin-protocol",
- "hotsheet-process-journal",
  "hotsheet-sync",
  "hotsheet-ticketing",
  "libc",
@@ -1780,7 +1801,6 @@ dependencies = [
  "time",
  "toml 0.8.23",
  "tracing",
- "tracing-subscriber",
  "ulid",
  "ureq",
 ]
@@ -1799,6 +1819,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hotsheet-ai-drive",
  "hotsheet-aitools",
+ "hotsheet-claim-backends",
  "hotsheet-coordination",
  "hotsheet-extsync",
  "hotsheet-http",

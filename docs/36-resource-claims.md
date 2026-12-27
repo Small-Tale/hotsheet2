@@ -1103,6 +1103,11 @@ either way, and on Unix a v1 run never outlives the bridge that started it. Load
 directory warns that the format is deprecated ([38](38-plugin-protocol.md) §38.3,
 §38.10.1).
 
+**Host boundary (HS2-4B8S1X).** `hotsheet-resource-claims` starts no plugin process. The v1
+runner, the bridge executable and its package live in the first-party crate
+`hotsheet-claim-backends`. The CLI, server and MCP install its runner at startup
+(`hotsheet_claim_backends::install()`) for the in-process run above, so behaviour is unchanged.
+
 `hotsheet-cli resource backend add <id> --kind external --setting plugin=<id> [--setting
 key=value]` configures one; `resource plugin list` shows each plugin's capabilities, settings
 and approval state; `resource plugin trust <id>` approves the current content; `resource

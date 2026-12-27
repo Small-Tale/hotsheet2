@@ -78,7 +78,7 @@ for (const extension of ['', '.exe']) {
     const bridgeExecutable = join(claimBackends, 'bin', `hs-claim-backend${extension}`);
     assert.equal(
       readFileSync(join(claimBackends, 'manifest.toml'), 'utf8'),
-      readFileSync(join(repo, 'crates/hotsheet-resource-claims/bundled/claim-backends/manifest.toml'), 'utf8'),
+      readFileSync(join(repo, 'crates/hotsheet-claim-backends/bundled/claim-backends/manifest.toml'), 'utf8'),
     );
     assert.equal(readFileSync(bridgeExecutable, 'utf8'), 'hs-claim-backend');
     if (process.platform !== 'win32') assert.equal(statSync(bridgeExecutable).mode & 0o111, 0o111);

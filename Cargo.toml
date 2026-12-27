@@ -24,6 +24,9 @@ members = [
     # HS2-PT5ZYX: the first-party notifier plugin crate (speak, ntfy, email, webhook, Slack,
     # Teams and Twilio clients) that hs-notifier and the host binaries link.
     "crates/hotsheet-notifiers",
+    # HS2-4B8S1X: the first-party claim-backend plugin crate (the v1 process runner, the
+    # hs-claim-backend bridge and its package) that the host binaries link.
+    "crates/hotsheet-claim-backends",
     "crates/hotsheet-resource-claims",
     "crates/hotsheet-jobs",
     "crates/hotsheet-http",
@@ -142,6 +145,7 @@ hotsheet-sync = { path = "crates/hotsheet-sync" }
 hotsheet-process-journal = { path = "crates/hotsheet-process-journal" }
 hotsheet-notify = { path = "crates/hotsheet-notify" }
 hotsheet-notifiers = { path = "crates/hotsheet-notifiers" }
+hotsheet-claim-backends = { path = "crates/hotsheet-claim-backends" }
 hotsheet-resource-claims = { path = "crates/hotsheet-resource-claims" }
 hotsheet-jobs = { path = "crates/hotsheet-jobs" }
 hotsheet-http = { path = "crates/hotsheet-http" }

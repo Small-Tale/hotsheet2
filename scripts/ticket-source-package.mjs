@@ -72,7 +72,7 @@ export function claimBackendPackage(root, binaries, resources, extension) {
   const destination = resolve(resources, 'claim-backends');
   return [
     {
-      source: resolve(root, 'crates/hotsheet-resource-claims/bundled/claim-backends/manifest.toml'),
+      source: resolve(root, 'crates/hotsheet-claim-backends/bundled/claim-backends/manifest.toml'),
       destination: resolve(destination, 'manifest.toml'),
     },
     {

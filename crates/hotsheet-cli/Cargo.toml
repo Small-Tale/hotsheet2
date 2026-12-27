@@ -31,6 +31,8 @@ hotsheet-plugin-protocol.workspace = true
 hotsheet-notify.workspace = true
 # HS2-PT5ZYX: the first-party notifiers, registered at startup as the native fallback.
 hotsheet-notifiers.workspace = true
+# HS2-4B8S1X: the in-process runner of v1 claim backends the packaged bridge does not take.
+hotsheet-claim-backends.workspace = true
 hotsheet-resource-claims.workspace = true
 hotsheet-aitools.workspace = true
 # HS2-45SNE9: the tool-specific drives (registered as the native fallback), readers,

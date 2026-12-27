@@ -39,6 +39,7 @@
     "clients/web/src-tauri/tauri.conf.json": ["release-version"],
     "crates/hotsheet-ai-drive/Cargo.toml": ["release-version"],
     "crates/hotsheet-aitools/Cargo.toml": ["release-version"],
+    "crates/hotsheet-claim-backends/Cargo.toml": ["release-version"],
     "crates/hotsheet-cli/Cargo.toml": ["release-version"],
     "crates/hotsheet-cli/src/broken_pipe.rs": ["gate-edge-plan"],
     "crates/hotsheet-coordination/Cargo.toml": ["release-version"],

@@ -698,6 +698,9 @@ impl AppState {
         // HS2-PT5ZYX: and every server, embedded ones included, lists the first-party
         // notifiers.
         hotsheet_notifiers::install();
+        // HS2-4B8S1X: and runs v1 claim backends in process when its packaged bridge does
+        // not take an operation.
+        hotsheet_claim_backends::install();
         let store = store.with_deferred_push().with_background_autocommit();
         let primary_instance_id = store
             .metadata()

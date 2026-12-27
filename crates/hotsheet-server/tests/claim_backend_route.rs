@@ -47,7 +47,7 @@ fn stage_package(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(package.join("bin")).unwrap();
     std::fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../hotsheet-resource-claims/bundled/claim-backends/manifest.toml"),
+            .join("../hotsheet-claim-backends/bundled/claim-backends/manifest.toml"),
         package.join("manifest.toml"),
     )
     .unwrap();

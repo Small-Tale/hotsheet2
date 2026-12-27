@@ -16,12 +16,11 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use hotsheet_claim_backends::runner::BRIDGE_ONLY_ENV;
 use hotsheet_plugin_host::{HostConfig, PLUGIN_DATA_DIR, PluginStatus};
 use hotsheet_plugin_protocol::Transport as Wire;
 use hotsheet_resource_claims::conformance::{self, Fixture};
-use hotsheet_resource_claims::external::{
-    self, BRIDGE_ONLY_ENV, ClaimBackendRoute, SharedSecrets, approve,
-};
+use hotsheet_resource_claims::external::{self, ClaimBackendRoute, SharedSecrets, approve};
 use hotsheet_resource_claims::{ClaimBackend, ClaimError};
 
 use super::plugin_route::{envelopes, script, workspace_bin};

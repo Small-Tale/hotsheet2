@@ -162,7 +162,7 @@ it('HS2-4JVJEV desktop prepare builds and stages the notifier executable', () =>
 });
 
 const claimBackendManifest = new URL(
-  '../../../crates/hotsheet-resource-claims/bundled/claim-backends/manifest.toml',
+  '../../../crates/hotsheet-claim-backends/bundled/claim-backends/manifest.toml',
   import.meta.url,
 );
 
@@ -177,8 +177,8 @@ it.each([
     const release = resolve(root, 'target/release');
     const resources = resolve(root, 'resources');
     mkdirSync(release, { recursive: true });
-    mkdirSync(resolve(root, 'crates/hotsheet-resource-claims/bundled/claim-backends'), { recursive: true });
-    cpSync(claimBackendManifest, resolve(root, 'crates/hotsheet-resource-claims/bundled/claim-backends/manifest.toml'));
+    mkdirSync(resolve(root, 'crates/hotsheet-claim-backends/bundled/claim-backends'), { recursive: true });
+    cpSync(claimBackendManifest, resolve(root, 'crates/hotsheet-claim-backends/bundled/claim-backends/manifest.toml'));
     const files = claimBackendPackage(
       root,
       release,
@@ -208,7 +208,7 @@ it.each([
 
 it('HS2-EPAEFN desktop prepare builds and stages the claim-backends bridge', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-resource-claims --bins/);
+  expect(pkg.scripts['desktop:prepare']).toMatch(/-p hotsheet-claim-backends --bins/);
   const prepare = readFileSync(new URL('./prepare-desktop.mjs', import.meta.url), 'utf8');
   expect(prepare).toContain('claimBackendPackage(');
   expect(prepare).toContain("resolve(resources, 'claim-backends')");

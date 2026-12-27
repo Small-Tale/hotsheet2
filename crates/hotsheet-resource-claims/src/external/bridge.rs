@@ -19,8 +19,8 @@ use hotsheet_plugin_protocol::claim_backend::{self, method};
 use hotsheet_plugin_protocol::serve::{CallContext, Handler};
 use hotsheet_plugin_protocol::{Payload, PluginError, code, v1};
 
+use super::command::CommandRunner;
 use super::exchange::{Context, NoAnswer, Operation, Reply, WireClaim, WireListed, one_shot};
-use super::runner::{CommandRunner, LiveRunner};
 use crate::cancel::WaitCancel;
 
 /// Serves v1 claim-backend directories over the plugin protocol.
@@ -29,12 +29,6 @@ pub struct LegacyBridge {
     /// Where a warning line goes. The executable writes it to stderr, which the host logs
     /// under the bridge's plugin id (docs/38 §38.5); this library never prints (HS2-74JG7Z).
     warn: Box<dyn Fn(&str) + Send + Sync>,
-}
-
-impl Default for LegacyBridge {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl std::fmt::Debug for LegacyBridge {
@@ -186,12 +180,9 @@ fn strings<'a>(map: impl IntoIterator<Item = (&'a String, &'a String)>) -> Value
 }
 
 impl LegacyBridge {
-    /// Serves with real processes; warnings are dropped until [`Self::warning_sink`].
-    pub fn new() -> Self {
-        Self::with_runner(Box::new(LiveRunner))
-    }
-
-    /// Serves with an injected runner (unit tests start no process).
+    /// Serves with `runner`: the bridge executable passes the real one
+    /// (`hotsheet-claim-backends`, HS2-4B8S1X), unit tests one that starts no process.
+    /// Warnings are dropped until [`Self::warning_sink`].
     pub fn with_runner(runner: Box<dyn CommandRunner>) -> Self {
         Self {
             runner,

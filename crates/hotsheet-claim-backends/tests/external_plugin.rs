@@ -16,9 +16,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
+use hotsheet_claim_backends::runner::LiveRunner;
 use hotsheet_resource_claims::conformance::{self, Fixture};
 use hotsheet_resource_claims::external::{
-    self, ExternalBackend, LiveRunner, PluginManifest, SharedSecrets, approve, load_all,
+    self, ExternalBackend, PluginManifest, SharedSecrets, approve, load_all,
 };
 use hotsheet_resource_claims::{
     AcquireRequest, ClaimBackend, ClaimError, Guarantee, Namespace, OfflinePolicy, ResourceRef,
@@ -408,6 +409,8 @@ fn install(id: &str, wait: &str, timeout: u64) -> Plugin {
 }
 
 fn install_with(id: &str, wait: &str, timeout: u64, secret: bool) -> Plugin {
+    // HS2-4B8S1X: the in-process v1 runner, as every host binary installs it at startup.
+    hotsheet_claim_backends::install();
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let plugin_dir = home.join("claim-backends").join(id);

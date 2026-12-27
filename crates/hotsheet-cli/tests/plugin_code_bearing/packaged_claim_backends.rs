@@ -57,7 +57,7 @@ impl Install {
         stage_bin::stage(&real_bridge, &program).expect("stage hs-claim-backend");
         fs::copy(
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../hotsheet-resource-claims/bundled/claim-backends/manifest.toml"),
+                .join("../hotsheet-claim-backends/bundled/claim-backends/manifest.toml"),
             package.join("manifest.toml"),
         )
         .expect("stage manifest");

@@ -10,12 +10,12 @@ use hotsheet_ticketing::claim_backends::BackendConfiguration;
 use hotsheet_ticketing::secrets::SecretStore;
 
 use super::approval::{self, plugin_root};
+use super::command::{CommandRunner, native_runner};
 use super::exchange::{
     Context, Exchange, NoAnswer, OneShot, Operation, WireClaim, WireError, WireListed, clean,
 };
 use super::manifest::{ManifestWait, PluginManifest, SettingType, valid_plugin_id};
 use super::route::{ClaimBackendRoute, Routed, route_for};
-use super::runner::{CommandRunner, LiveRunner};
 use super::supervised::Supervised;
 use crate::backend::ClaimBackend;
 use crate::cancel::WaitCancel;
@@ -206,7 +206,7 @@ pub fn routed_backend_with(
 ) -> Result<Arc<dyn ClaimBackend>, ClaimError> {
     build(home, configuration, secrets, |manifest, settings| {
         let native = OneShot {
-            runner: Arc::new(LiveRunner),
+            runner: native_runner(),
             program: manifest.program.clone(),
             args: manifest.args.clone(),
         };
@@ -234,7 +234,7 @@ pub fn backend_with(
 ) -> Result<Arc<dyn ClaimBackend>, ClaimError> {
     build(home, configuration, secrets, |manifest, _| {
         Arc::new(OneShot {
-            runner: Arc::new(LiveRunner),
+            runner: native_runner(),
             program: manifest.program.clone(),
             args: manifest.args.clone(),
         })

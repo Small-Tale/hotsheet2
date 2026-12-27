@@ -8,6 +8,10 @@
 //! (`hs-claim-backend`) runs the same [`one_shot`] code for the host when the operation
 //! goes through the plugin protocol instead (`super::supervised`).
 //!
+//! HS2-4B8S1X: this module encodes the envelope and reads the answer; it starts no
+//! process. The [`CommandRunner`] does, and the host's in-process one is the runner the
+//! program installed (`super::command::native_runner`).
+//!
 //! [`ExternalBackend`]: super::ExternalBackend
 
 use std::collections::BTreeMap;
@@ -17,7 +21,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::runner::{CommandRunner, RunError, tail};
+use super::command::{CommandRunner, RunError, tail};
 use crate::cancel::WaitCancel;
 
 /// The envelope protocol version Hot Sheet writes.

@@ -40,6 +40,9 @@ fn main() -> Result<()> {
     hotsheet_resource_claims::store_claims::install();
     // HS2-PT5ZYX: the serverless watch delivers through the first-party notifiers.
     hotsheet_notifiers::install();
+    // HS2-4B8S1X: run v1 claim backends in process when the packaged `claim-backends`
+    // bridge does not take an operation (the HS2-EPAEFN native fallback).
+    hotsheet_claim_backends::install();
     let cli = Cli::parse();
     let cwd = std::env::current_dir()?;
     if cli.project.is_some() && (cli.path.is_some() || cli.server.is_some() || cli.secret.is_some())

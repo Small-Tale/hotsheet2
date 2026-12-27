@@ -1,0 +1,38 @@
+[package]
+name = "hotsheet-claim-backends"
+description = "Hot Sheet 2 first-party claim-backend plugin: the v1 claim-backend process runner, the hs-claim-backend bridge executable and its claim-backends package (HS2-4B8S1X)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+# HS2-DRMG92: the first-party claim_backend plugin executable (docs/38 §38.10.1).
+name = "hs-claim-backend"
+path = "src/bin/hs-claim-backend.rs"
+
+[dependencies]
+# HS2-4B8S1X: the claim host whose v1 runs this crate starts, and the plugin protocol the
+# bridge serves.
+hotsheet-resource-claims.workspace = true
+hotsheet-plugin-protocol.workspace = true
+# HS2-CYDK9Z: a v1 run is in the shared Windows job object that holds its process tree;
+# HS2-THBS8K: on Unix its group kill also ends members being started.
+hotsheet-process-journal.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+hotsheet-plugin-host.workspace = true
+hotsheet-ticketing.workspace = true
+hotsheet-model.workspace = true
+hotsheet-sync.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+time.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+ulid.workspace = true

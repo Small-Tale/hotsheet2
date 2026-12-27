@@ -10,9 +10,11 @@
 
 use std::sync::Arc;
 
+use hotsheet_claim_backends::run_guard;
+use hotsheet_claim_backends::runner::BridgeRunner;
 use hotsheet_plugin_protocol::serve::{ServeOptions, serve};
 use hotsheet_plugin_protocol::{Transport, claim_backend, v1};
-use hotsheet_resource_claims::external::{BridgeRunner, LegacyBridge, run_guard};
+use hotsheet_resource_claims::external::LegacyBridge;
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some(run_guard::WATCHDOG_ARG) {

@@ -1,5 +1,9 @@
-//! Runs a plugin command once (HS2-322ZSZ): the envelope on stdin, one result line on
-//! stdout, killed when it outlives its timeout. No shell is involved.
+//! Runs a v1 claim-backend command once (HS2-322ZSZ): the envelope on stdin, one result
+//! line on stdout, killed when it outlives its timeout. No shell is involved.
+//!
+//! HS2-4B8S1X: this is the only code that starts a v1 claim-backend process. The bridge
+//! `hs-claim-backend` runs it as [`BridgeRunner`]; a host binary installs [`LiveRunner`]
+//! for its in-process fallback through [`crate::install`].
 //!
 //! HS2-P234BH: a [`WaitCancel`] ends a run early the same way a timeout does: the process is
 //! killed and reaped, and nothing it printed is read.
@@ -21,62 +25,10 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::run_guard::RunGuard;
-use crate::cancel::WaitCancel;
+use hotsheet_resource_claims::WaitCancel;
+use hotsheet_resource_claims::external::{CommandRunner, ProcessOutput, RunError};
 
-/// What a finished plugin process left behind.
-#[derive(Debug, Clone)]
-pub struct ProcessOutput {
-    pub success: bool,
-    pub code: Option<i32>,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
-    /// HS2-BR14FM: the plugin exited but something it started still held its output
-    /// open after [`DRAIN_GRACE`]; that process tree was ended.
-    pub left_running: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum RunError {
-    #[error("could not start '{program}': {message}")]
-    Spawn { program: String, message: String },
-    #[error("'{program}' did not finish within {seconds}s and was stopped")]
-    Timeout { program: String, seconds: u64 },
-    #[error("waiting for '{program}': {message}")]
-    Wait { program: String, message: String },
-    /// HS2-P234BH: the caller's cancel ended the run; the process was stopped.
-    #[error("'{program}' was stopped because the wait was cancelled")]
-    Cancelled { program: String },
-}
-
-/// Injected so unit tests never start a process.
-pub trait CommandRunner: Send + Sync {
-    fn run(
-        &self,
-        program: &str,
-        args: &[String],
-        stdin: &[u8],
-        timeout: Duration,
-    ) -> Result<ProcessOutput, RunError>;
-
-    /// HS2-P234BH: [`Self::run`] that `cancel` ends early with [`RunError::Cancelled`]. The
-    /// default honours only a cancel made before the run starts.
-    fn run_cancellable(
-        &self,
-        program: &str,
-        args: &[String],
-        stdin: &[u8],
-        timeout: Duration,
-        cancel: &WaitCancel,
-    ) -> Result<ProcessOutput, RunError> {
-        if cancel.is_cancelled() {
-            return Err(RunError::Cancelled {
-                program: program.to_owned(),
-            });
-        }
-        self.run(program, args, stdin, timeout)
-    }
-}
+use crate::run_guard::RunGuard;
 
 /// Spawns real processes.
 #[derive(Debug, Default, Clone, Copy)]
@@ -472,9 +424,10 @@ fn kill_group(child: &std::process::Child) {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{CommandRunner, LiveRunner, RunError};
-    use crate::cancel::WaitCancel;
+    use super::LiveRunner;
     use hotsheet_process_journal::group_kill::{group_drains, kill_group, spawning_leader_script};
+    use hotsheet_resource_claims::WaitCancel;
+    use hotsheet_resource_claims::external::{CommandRunner, RunError};
     use std::time::{Duration, Instant};
 
     /// HS2-THBS8K: cancelling a plugin run while the plugin is starting processes ends
@@ -531,18 +484,4 @@ mod tests {
             );
         }
     }
-}
-
-/// The last `max` bytes of a process stream as lossy text, for error messages.
-pub(crate) fn tail(bytes: &[u8], max: usize) -> String {
-    let text = String::from_utf8_lossy(bytes);
-    let text = text.trim();
-    if text.len() <= max {
-        return text.to_owned();
-    }
-    let mut start = text.len() - max;
-    while !text.is_char_boundary(start) {
-        start += 1;
-    }
-    format!("…{}", &text[start..])
 }
