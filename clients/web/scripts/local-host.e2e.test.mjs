@@ -975,7 +975,14 @@ it(
       const pinnedExited = new Promise((resolveExit) => pinned.once('exit', resolveExit));
       pinned.kill('SIGTERM');
       await pinnedExited;
-      await expect(readFile(leasePath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+      // HS2-KMHHJD: POSIX delivers SIGTERM and the host removes its lease on that clean exit.
+      // Windows terminates the process outright, so the lease stays behind naming a dead pid,
+      // which no reader treats as live; the stop below proves the protection ended either way.
+      if (process.platform === 'win32') {
+        const left = JSON.parse(await readFile(leasePath, 'utf8'));
+        expect(left.pid).toBe(pinned.pid);
+        expect(() => process.kill(left.pid, 0)).toThrow();
+      } else await expect(readFile(leasePath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
       expect((await machineServer(home))?.pid).toBe(owned.pid);
       const afterOwnerExit = await run(
         workingTreeBinaries.HOTSHEET_CLI_BIN,
