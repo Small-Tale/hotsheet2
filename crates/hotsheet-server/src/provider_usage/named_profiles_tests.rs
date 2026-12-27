@@ -3,7 +3,7 @@ use crate::provider_usage::{snapshot, unavailable_codex};
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{Request, StatusCode};
-use hotsheet_ai_drive::codex::CodexAllowanceReading;
+use hotsheet_aitools::account_readings::AllowanceReading;
 use hotsheet_ticketing::provider_usage::{AllowanceBucket, AllowanceWindow, ProviderUsageSnapshot};
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 use http_body_util::BodyExt;
@@ -24,9 +24,9 @@ fn profile(directory: &tempfile::TempDir, name: &str) -> std::path::PathBuf {
     hotsheet_sync::paths::canonicalize(path).unwrap()
 }
 
-fn reading(left: f64) -> CodexAccountReadings {
-    CodexAccountReadings {
-        subscription: CodexAllowanceReading {
+fn reading(left: f64) -> AccountReadings {
+    AccountReadings {
+        subscription: AllowanceReading {
             availability: UsageAvailability::Available,
             allowance: SubscriptionAllowance {
                 buckets: [(
@@ -49,7 +49,7 @@ fn reading(left: f64) -> CodexAccountReadings {
                 .into(),
                 reset_credits: None,
             },
-            chatgpt_authenticated: true,
+            subscription_authenticated: true,
             sequence: 1,
         },
         activity: AccountTokenActivity::empty(UsageAvailability::Unavailable),
@@ -303,6 +303,7 @@ mod daemon {
                                 &context.profile.directory,
                             )
                             .ok()
+                            .map(|app| Box::new(app) as Box<dyn AccountConnection>)
                         })
                     },
                     || None,

@@ -1354,6 +1354,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       tests/host_boundary.rs #   HS2-WXBD02 policy (named for HS2-FR0PAE): no tool/provider crate in the aitools graph, pinned hotsheet-ai-drive dependents, no tool-named module or binary, capped tool-named items per file (HS2-HSPDJM)
     hotsheet-ai-drive/       # first-party ai_drive plugin crate (HS2-45SNE9): the tool-specific code moved out of hotsheet-aitools; linked by hs-ai-drive and, as the FDNC72 native fallback, by hotsheet-cli/hotsheet-server (install() registers its transports)
       src/transports.rs      #   install(): the claude-channel and app-server ToolTransports (live connection, shared daemon, isolated CODEX_HOME launch home)
+      src/session_follows.rs # the Claude transcript and Codex rollout follows registered by install() as hotsheet_aitools::session_follow follows; codex/allowance/source.rs registers the app-server account readings as hotsheet_aitools::account_readings (HS2-9ZZ01R)
       src/codex_home.rs      #   IsolatedCodexHome (create / create_for_daemon / create_persistent_for_daemon, linked-store writable roots, MCP home pinning; HS2-YRDQNX, HS2-B7C66H)
       src/serve.rs           #   AiDriveHandler: the plugin side of ai_drive (Info/Run/Interrupt/AnswerPermission and the usage readers; per-turn forwarding permission bridge, HS2-MP8ZRQ)
       src/anthropic_billing/, src/openai_billing/, src/billing.rs # provider billing clients, registered by install() as hotsheet_aitools::billing_share clients (HS2-RR7J5R)

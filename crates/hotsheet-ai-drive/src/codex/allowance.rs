@@ -2,13 +2,12 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hotsheet_sync::LockExt;
-use hotsheet_ticketing::provider_usage::account_activity::AccountTokenActivity;
-use hotsheet_ticketing::provider_usage::{SubscriptionAllowance, UsageAvailability};
+use hotsheet_ticketing::provider_usage::UsageAvailability;
 use serde_json::{Value, json};
 
 use super::{
@@ -16,92 +15,38 @@ use super::{
     codex_control_socket_path,
 };
 use hotsheet_aitools::provider_usage::{
-    CodexAllowanceAuth, CodexAllowanceUpdate, codex_allowance_auth, codex_allowance_read,
-    codex_allowance_update,
+    CodexAllowanceAuth, codex_allowance_auth, codex_allowance_read, codex_allowance_update,
 };
 
 mod activity;
+mod source;
+pub(crate) use source::CodexAccounts;
 
 const MAX_QUEUED_UPDATES: usize = 64;
 const REQUEST_LIMIT: Duration = Duration::from_secs(3);
 const PROBE_LIMIT: Duration = Duration::from_secs(13);
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct CodexAllowanceReading {
-    pub availability: UsageAvailability,
-    pub allowance: SubscriptionAllowance,
-    /// Whether this connection positively observed ChatGPT authentication on this scope.
-    pub chatgpt_authenticated: bool,
-    /// Ignore previously queued observations at or before this RPC reader position.
-    pub sequence: u64,
-}
+/// The host's tool-neutral account reading shapes (HS2-9ZZ01R), under this module's names.
+pub use hotsheet_aitools::account_readings::{
+    AccountReadings as CodexAccountReadings, AllowanceEvent as CodexAllowanceEvent,
+    AllowanceEventKind as CodexAllowanceEventKind, AllowanceReading as CodexAllowanceReading,
+    AllowanceUpdates as CodexAllowanceUpdates,
+};
 
-impl CodexAllowanceReading {
-    fn from_rate_limits_reply(reply: RpcReply) -> Self {
-        // The reader also timestamps sparse notifications. A delayed caller must
-        // not make the earlier reply appear fresher than those notifications.
-        let allowance = codex_allowance_read(&reply.body, reply.allowance_observed_at_ms);
-        Self {
-            availability: if allowance.is_empty() {
-                UsageAvailability::Unavailable
-            } else {
-                UsageAvailability::Available
-            },
-            allowance,
-            chatgpt_authenticated: true,
-            sequence: reply.allowance_sequence,
-        }
-    }
-
-    fn empty(availability: UsageAvailability, sequence: u64) -> Self {
-        Self {
-            availability,
-            allowance: SubscriptionAllowance::default(),
-            chatgpt_authenticated: false,
-            sequence,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CodexAccountReadings {
-    pub subscription: CodexAllowanceReading,
-    pub activity: AccountTokenActivity,
-}
-
-impl CodexAccountReadings {
-    fn unavailable(sequence: u64) -> Self {
-        Self {
-            subscription: CodexAllowanceReading::empty(UsageAvailability::Unavailable, sequence),
-            activity: AccountTokenActivity::empty(UsageAvailability::Unavailable),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CodexAllowanceEvent {
-    pub sequence: u64,
-    pub kind: CodexAllowanceEventKind,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum CodexAllowanceEventKind {
-    Updated(CodexAllowanceUpdate),
-    /// Invalidate the current scope before reading again. The notification's auth
-    /// metadata is deliberately discarded.
-    AccountChanged,
-}
-
-pub struct CodexAllowanceUpdates {
-    pub events: Receiver<CodexAllowanceEvent>,
-    lost: Arc<AtomicBool>,
-}
-
-impl CodexAllowanceUpdates {
-    /// If the observer fell behind, discard queued partial updates until after the next
-    /// authoritative read. The RPC reader never waits for the telemetry consumer.
-    pub fn take_loss(&self) -> bool {
-        self.lost.swap(false, Ordering::AcqRel)
+/// The reading of a rate-limits reply.
+fn reading_from_rate_limits_reply(reply: RpcReply) -> CodexAllowanceReading {
+    // The reader also timestamps sparse notifications. A delayed caller must
+    // not make the earlier reply appear fresher than those notifications.
+    let allowance = codex_allowance_read(&reply.body, reply.allowance_observed_at_ms);
+    CodexAllowanceReading {
+        availability: if allowance.is_empty() {
+            UsageAvailability::Unavailable
+        } else {
+            UsageAvailability::Available
+        },
+        allowance,
+        subscription_authenticated: true,
+        sequence: reply.allowance_sequence,
     }
 }
 
@@ -203,7 +148,7 @@ impl CodexAppServer {
                 lost: lost.clone(),
             });
         }
-        CodexAllowanceUpdates { events, lost }
+        CodexAllowanceUpdates::new(events, lost)
     }
 
     /// Read the current authentication discriminator and ChatGPT subscription allowance.
@@ -275,7 +220,7 @@ impl CodexAppServer {
                 auth.allowance_sequence,
             );
         }
-        CodexAllowanceReading::from_rate_limits_reply(reply)
+        reading_from_rate_limits_reply(reply)
     }
 }
 
@@ -348,7 +293,7 @@ mod tests {
 
     #[test]
     fn hs2_zdx4wa_rate_limits_reply_keeps_its_reader_observation_time() {
-        let mut read = CodexAllowanceReading::from_rate_limits_reply(RpcReply {
+        let mut read = reading_from_rate_limits_reply(RpcReply {
             body: json!({
                 "rateLimits": {"limitId": "codex", "primary": {"usedPercent": 10}}
             }),

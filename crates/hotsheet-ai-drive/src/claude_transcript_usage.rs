@@ -298,16 +298,9 @@ fn categories_from_usage(usage: &Value) -> Option<ClaudeTokenCategories> {
     })
 }
 
-/// One main-chain assistant message's final numeric usage (HS2-SSMDQ1).
-#[derive(Debug, Clone, PartialEq)]
-pub struct MessageUsage {
-    /// Claude's message id: the identity that keeps a message counted once.
-    pub message_id: String,
-    /// The transcript row's timestamp, as written (may be empty).
-    pub timestamp: String,
-    pub usage: Usage,
-    pub categories: Option<ClaudeTokenCategories>,
-}
+/// One main-chain assistant message's final numeric usage (HS2-SSMDQ1): the host's
+/// tool-neutral shape (HS2-9ZZ01R).
+pub use hotsheet_aitools::session_follow::MessageUsage;
 
 struct PendingMessage {
     /// Byte offset of the line that first named this message; a resume reads from here.

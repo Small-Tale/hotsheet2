@@ -23,6 +23,8 @@ hotsheet-tls.workspace = true
 hotsheet-plugins.workspace = true
 # Every launched AI tool drops inherited repository-locating GIT_* vars (git::launch, HS2-J79CZF).
 hotsheet-ticketing.workspace = true
+# The session follows' watch handle takes a test's in-process notification stream (HS2-9ZZ01R).
+hotsheet-jobs.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true

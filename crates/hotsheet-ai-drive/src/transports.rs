@@ -23,14 +23,17 @@ use crate::codex::{
 use crate::codex_home::IsolatedCodexHome;
 
 /// Register this crate's transports, session-push mechanisms (HS2-1EWG1G), billing clients
-/// and status-line reader (HS2-RR7J5R) so the host can drive, message, bill and read
-/// through them. Idempotent.
+/// and status-line reader (HS2-RR7J5R), and its session follows and account readings
+/// (HS2-9ZZ01R) so the host can drive, message, bill, follow and read through them.
+/// Idempotent.
 pub fn install() {
     hotsheet_aitools::tool_transport::register(&ClaudeChannelTransport);
     hotsheet_aitools::tool_transport::register(&AppServerTransport);
     crate::session_push::register_mechanisms();
     crate::billing::register_clients();
     hotsheet_aitools::status_line::register(&crate::claude_status_line::ClaudeStatusLine);
+    crate::session_follows::register();
+    hotsheet_aitools::account_readings::register(&crate::codex::CodexAccounts);
 }
 
 /// Persistent channel: a turn injected into a running `claude` stream-json session.

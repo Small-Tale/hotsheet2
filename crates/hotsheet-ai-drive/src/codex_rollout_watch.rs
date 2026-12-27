@@ -67,63 +67,16 @@ use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// What an appended rollout record means for the terminal running the session.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RolloutSignal {
-    /// A turn ended on an error Codex will not retry; the session waits for the user.
-    Halted { error_type: String, message: String },
-    /// A new turn started, so an earlier halt is over.
-    Resumed,
-    /// One model response's numeric usage.
-    Usage(ResponseUsage),
-    /// The session's latest context reading (HS2-1F2YAB).
-    Context(ContextReading),
-    /// The agent asked the user a question it waits on asynchronously (HS2-D0QTGB).
-    Question(AskedQuestion),
-    /// User input reached the session, answering or superseding an asked question.
-    UserInput,
-    /// A completed command, file change, or MCP tool call, or a turn that ended normally, as an
-    /// item `hotsheet_ticketing::activity::codex_activity` maps (HS2-WH40WD). Only metadata is
-    /// projected: the command line, changed paths, the tool's server and name.
-    Activity(serde_json::Value),
-}
-
-/// A question the agent asked, bounded like a Claude `AskUserQuestion` (HS2-D0QTGB).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AskedQuestion {
-    /// The rollout item id, unique per question within the session.
-    pub id: String,
-    /// The verified rollout record's own time, stable when the session is replayed.
-    pub at: OffsetDateTime,
-    /// One to [`MAX_QUESTIONS`] questions, each with its offered option labels.
-    pub questions: Vec<AskedPrompt>,
-    /// The verified rollout identifies a Codex release that parses native text replies.
-    pub structured_reply: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct AskedPrompt {
-    pub title: String,
-    #[serde(default)]
-    pub options: Vec<String>,
-}
+// The host's tool-neutral session signal shapes (HS2-9ZZ01R), under this module's names.
+pub use hotsheet_aitools::session_follow::{
+    AskedPrompt, AskedQuestion, ContextReading, ResponseUsage, SessionSignal as RolloutSignal,
+};
 
 /// The most questions one prompt carries, matching Claude's `AskUserQuestion`.
 pub const MAX_QUESTIONS: usize = 4;
 const MAX_TITLE_CHARS: usize = 500;
 const MAX_OPTIONS: usize = 8;
 const MAX_OPTION_CHARS: usize = 200;
-
-/// The latest active context of a Codex session, from a `token_count` record (HS2-1F2YAB).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ContextReading {
-    /// The record's own timestamp, in milliseconds since the Unix epoch.
-    pub observed_at_ms: u64,
-    /// The last response's total tokens: the context the next turn starts from.
-    pub used_tokens: u64,
-    /// The model's context window, only when Codex reports it.
-    pub context_window_tokens: Option<u64>,
-}
 
 #[derive(Deserialize)]
 struct TokenCountEvent {
@@ -142,17 +95,6 @@ struct TokenCountInfo {
 #[derive(Deserialize)]
 struct LastTokenUsage {
     total_tokens: u64,
-}
-
-/// The numeric usage of one Codex model response, keyed for deduplication by `response_id`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResponseUsage {
-    pub response_id: String,
-    pub model: Option<String>,
-    pub tokens_in: u64,
-    pub tokens_out: u64,
-    /// The cached subset of `tokens_in` (HS2-ZBP3G1).
-    pub cache_read_in: u64,
 }
 
 #[derive(Deserialize)]

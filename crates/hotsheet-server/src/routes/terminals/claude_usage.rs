@@ -20,9 +20,8 @@ use crate::{ApiError, AppState};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use hotsheet_ai_drive::UsageReaders;
-use hotsheet_ai_drive::claude_transcript_usage::{
-    MessageUsage, TranscriptFollower, TranscriptWatch, watch_transcript,
+use hotsheet_aitools::session_follow::{
+    FollowWatch, MessageCursor, MessageUsage, TranscriptFollow, TranscriptReaders,
 };
 use hotsheet_model::Timestamp;
 use hotsheet_sync::LockExt;
@@ -39,6 +38,14 @@ const TRANSCRIPT_FLUSH_WAIT: Duration = Duration::from_secs(1);
 const TRANSCRIPT_FLUSH_RETRY: Duration = Duration::from_millis(50);
 /// Machine-home directory of persisted follows, one `<terminal>.json` each.
 const FOLLOW_DIR: &str = "claude-usage";
+/// The tool whose transcripts these follows read, through the host's session-follow
+/// registry (HS2-9ZZ01R).
+const TOOL: &str = "claude";
+
+/// The transcript follow `hotsheet_ai_drive::install()` registered for Claude.
+fn transcripts() -> &'static dyn TranscriptFollow {
+    hotsheet_aitools::session_follow::transcript(TOOL)
+}
 
 /// One terminal's live follow of its Claude session's transcript. Dropping it stops the
 /// watcher; the persisted record stays until the session or terminal ends.
@@ -46,19 +53,19 @@ pub struct ClaudeUsageFollow {
     session_id: String,
     transcript: PathBuf,
     inner: Arc<Mutex<FollowInner>>,
-    _watch: Option<TranscriptWatch>,
+    _watch: Option<FollowWatch>,
 }
 
 struct FollowInner {
     terminal: String,
     session_id: String,
     transcript: PathBuf,
-    reader: TranscriptFollower,
-    /// One follower per background subagent transcript, by agent id (HS2-JW6N67).
-    subagents: BTreeMap<String, TranscriptFollower>,
+    reader: Box<dyn MessageCursor>,
+    /// One cursor per background subagent transcript, by agent id (HS2-JW6N67).
+    subagents: BTreeMap<String, Box<dyn MessageCursor>>,
     /// HS2-K6GW4E: where the transcript rows are read, in process or by the approved
     /// `ai-drive` plugin; chosen when the follow starts.
-    readers: UsageReaders,
+    readers: Box<dyn TranscriptReaders>,
     usage_checkout: Option<String>,
     /// The current turn's project store and unique claim snapshot (HS2-B4EQ87); `None`
     /// until a prompt sets it or a resumed follow first records.
@@ -412,15 +419,15 @@ fn message_ts(message: &MessageUsage) -> String {
 /// at their end, like the main transcript, because their earlier rows belong to turns this
 /// server did not attribute (HS2-JW6N67).
 fn subagents_at_end(
-    readers: &UsageReaders,
+    readers: &dyn TranscriptReaders,
     transcript: &FilePath,
-) -> BTreeMap<String, TranscriptFollower> {
+) -> BTreeMap<String, Box<dyn MessageCursor>> {
     readers
-        .claude_subagent_transcripts(transcript)
+        .subagent_transcripts(transcript)
         .into_iter()
         .map(|(agent, path)| {
             let end = path.metadata().map(|meta| meta.len()).unwrap_or(0);
-            (agent, TranscriptFollower::subagent(end))
+            (agent, readers.subagent_cursor(end))
         })
         .collect()
 }
@@ -449,7 +456,7 @@ fn record_ready(
     let prices = hotsheet_ticketing::pricing::load_prices(&target.store);
     inner
         .reader
-        .read_appended_with(&inner.readers, &inner.transcript, Some(&prices))?;
+        .read_appended(&inner.transcript, Some(&prices))?;
     // HS2-HZ294D: Claude runs no Stop hook when a person interrupts a turn; the transcript's
     // interrupt marker ends it. Usage keeps its rules: a late row of the interrupted message
     // can still follow the marker, so the next prompt makes that message final.
@@ -461,14 +468,14 @@ fn record_ready(
         );
     }
     let mut subagent_ready = Vec::new();
-    for (agent, path) in inner.readers.claude_subagent_transcripts(&inner.transcript) {
+    for (agent, path) in inner.readers.subagent_transcripts(&inner.transcript) {
         // A transcript not followed yet appeared after the follow began: read it from the
         // start (HS2-JW6N67).
         let reader = inner
             .subagents
             .entry(agent.clone())
-            .or_insert_with(|| TranscriptFollower::subagent(0));
-        reader.read_appended_with(&inner.readers, &path, Some(&prices))?;
+            .or_insert_with(|| inner.readers.subagent_cursor(0));
+        reader.read_appended(&path, Some(&prices))?;
         let ready = reader.ready(false);
         if !ready.is_empty() {
             subagent_ready.push((agent, ready));
@@ -556,16 +563,17 @@ fn start_follow(state: &AppState, inner: FollowInner) -> ClaudeUsageFollow {
         }
     };
     // HS2-1Z17A4: a test's in-process stream, when set, stands in for the platform's.
-    let watch = match &state.transcript_stream {
-        Some(stream) => hotsheet_ai_drive::claude_transcript_usage::watch_transcript_with(
+    let watch = transcripts()
+        .watch(
             &transcript,
-            on_change,
-            stream.start_stream(),
-        ),
-        None => watch_transcript(&transcript, on_change),
-    }
-    .inspect_err(|error| tracing::warn!(%error, "watching a Claude transcript failed"))
-    .ok();
+            Box::new(on_change),
+            state
+                .transcript_stream
+                .as_ref()
+                .map(|stream| stream.start_stream()),
+        )
+        .inspect_err(|error| tracing::warn!(%error, "watching a Claude transcript failed"))
+        .ok();
     ClaudeUsageFollow {
         session_id,
         transcript,
@@ -592,15 +600,15 @@ fn ensure_follow(
     // this server may already have recorded under other identities. A file not created
     // yet starts at byte zero.
     let offset = transcript.metadata().map(|meta| meta.len()).unwrap_or(0);
-    let readers = UsageReaders::admitted(state.ai_drive_route().as_ref());
+    let readers = transcripts().readers(state.ai_drive_route().as_ref());
     let follow = start_follow(
         state,
         FollowInner {
             terminal: terminal.to_owned(),
             session_id: session_id.to_owned(),
             transcript: transcript.to_path_buf(),
-            reader: TranscriptFollower::new(offset),
-            subagents: subagents_at_end(&readers, transcript),
+            reader: readers.cursor(offset),
+            subagents: subagents_at_end(readers.as_ref(), transcript),
             readers,
             usage_checkout: super::usage_store::terminal_usage_checkout(state, terminal),
             target: None,
@@ -788,16 +796,16 @@ pub fn resume_claude_usage_follows(state: &AppState, alive: &[String]) {
             continue;
         };
         let terminal = record.terminal.clone();
-        let readers = UsageReaders::admitted(state.ai_drive_route().as_ref());
+        let readers = transcripts().readers(state.ai_drive_route().as_ref());
         // Subagent transcripts missing from the record appeared after it was last written,
         // so the first read starts them at byte zero; a record from before HS2-JW6N67 starts
         // the existing ones at their end.
         let subagents = match &record.subagents {
             Some(offsets) => offsets
                 .iter()
-                .map(|(agent, offset)| (agent.clone(), TranscriptFollower::subagent(*offset)))
+                .map(|(agent, offset)| (agent.clone(), readers.subagent_cursor(*offset)))
                 .collect(),
-            None => subagents_at_end(&readers, &record.transcript),
+            None => subagents_at_end(readers.as_ref(), &record.transcript),
         };
         let follow = start_follow(
             state,
@@ -805,7 +813,7 @@ pub fn resume_claude_usage_follows(state: &AppState, alive: &[String]) {
                 terminal: record.terminal,
                 session_id: record.session_id,
                 transcript: record.transcript,
-                reader: TranscriptFollower::new(record.offset),
+                reader: readers.cursor(record.offset),
                 subagents,
                 readers,
                 usage_checkout: record.usage_checkout,
@@ -882,13 +890,15 @@ mod tests {
         .unwrap()
         .with_machine_home(root.path().join("home"));
         let transcript = root.path().join("projects").join("p").join("s.jsonl");
+        hotsheet_ai_drive::install();
+        let readers = transcripts().readers(None);
         let mut inner = FollowInner {
             terminal: "t1".into(),
             session_id: "s".into(),
             transcript,
-            reader: TranscriptFollower::new(0),
+            reader: readers.cursor(0),
             subagents: BTreeMap::new(),
-            readers: UsageReaders::native(),
+            readers,
             usage_checkout: None,
             target: None,
             turn_start: None,

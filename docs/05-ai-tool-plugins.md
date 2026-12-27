@@ -2054,11 +2054,23 @@ the first-party `hs-ai-drive` executable:
   and replaces adapters only through that registry. The Codex structured question reply
   comes from the adapter (`SessionPush::question_reply`). A mechanism that nothing
   registered is unsupported, like a tool without `[session_push]`. Users see no change.
-- **Still in process.** Three groups are still called directly by `hotsheet-server` and
-  `hotsheet-cli`:
-  - HS2-RR7J5R: Codex account readings, the usage follows and billing;
-  - HS2-THVXSE: the OpenCode v2 launch wrapper, the Codex PTY bootstrap choice and the
-    CLI's `SessionStart` report body.
+- **Follows and account readings go through the host (HS2-9ZZ01R).** The usage follows'
+  data shapes (`MessageUsage`, `SessionSignal` with its response usage, context reading and
+  asked question) and two registries are tool-neutral in `hotsheet_aitools::session_follow`:
+  - a `TranscriptFollow` gives each follow its readers and message cursors and the
+    transcript watch;
+  - a `SignalFollow` watches a session's record file and delivers its signals.
+
+  Account allowance and activity readings, the update stream and an `AccountReadingSource`
+  are in `hotsheet_aitools::account_readings`. `install()` registers the Claude transcript
+  follow, the Codex rollout follow and the Codex app-server readings. The server keeps the
+  cursors, attribution, metrics and reconnect loop, and the plugin read routing (HS2-K6GW4E)
+  is chosen once per follow as before. A tool that nothing registered follows and reads
+  nothing. Users see no change.
+
+- **Still in process.** One group is still called directly by `hotsheet-server` and
+  `hotsheet-cli`. HS2-THVXSE covers the OpenCode v2 launch wrapper, the Codex PTY bootstrap
+  choice and the CLI's `SessionStart` report body.
 - **Policy (HS2-WXBD02).** `crates/hotsheet-aitools/tests/host_boundary.rs` pins three
   things:
   - `hotsheet-aitools` reaches no tool- or provider-specific crate;

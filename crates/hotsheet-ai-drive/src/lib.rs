@@ -8,10 +8,12 @@
 //!   ([`codex_home`]);
 //! - the readers of those tools' own session files ([`claude_transcript_usage`],
 //!   [`codex_rollout_watch`], [`claude_status_line`]) and their host-side routing through
-//!   the approved package ([`UsageReaders`]);
+//!   the approved package ([`UsageReaders`]), which `install()` registers as the host's
+//!   `hotsheet_aitools::session_follow` follows (HS2-9ZZ01R);
 //! - session push into a running tool ([`session_push`]) and the provider billing clients
 //!   ([`anthropic_billing`], [`openai_billing`]), which `install()` registers as the host's
-//!   `hotsheet_aitools::billing_share` clients (HS2-RR7J5R);
+//!   `hotsheet_aitools::billing_share` clients (HS2-RR7J5R), and the Codex account readings
+//!   (`hotsheet_aitools::account_readings`, HS2-9ZZ01R);
 //! - the plugin side of the `ai_drive` capability ([`AiDriveHandler`]), served by the
 //!   `hs-ai-drive` executable.
 //!
@@ -34,6 +36,7 @@ pub mod openai_billing;
 mod reader_wire;
 mod readers;
 mod serve;
+mod session_follows;
 pub mod session_push;
 mod transports;
 

@@ -512,7 +512,7 @@ pub(crate) fn record_codex_question(
     id: &str,
     session_id: &str,
     codex_home: Option<&std::path::Path>,
-    asked: hotsheet_ai_drive::codex_rollout_watch::AskedQuestion,
+    asked: hotsheet_aitools::session_follow::AskedQuestion,
 ) {
     let Ok(at) = asked.at.to_offset(time::UtcOffset::UTC).format(&Rfc3339) else {
         return;

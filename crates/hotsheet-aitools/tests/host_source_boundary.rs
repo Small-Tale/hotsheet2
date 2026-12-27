@@ -2,7 +2,8 @@
 //! reaches the session-push mechanisms through the host's tool-neutral
 //! `hotsheet_aitools::session_push` registry, which `hotsheet_ai_drive::install()` fills,
 //! and the other `hotsheet_ai_drive::` items it still names are capped per file. The rest
-//! moves under HS2-9ZZ01R and HS2-THVXSE (HS2-RR7J5R moved billing and the status line).
+//! moves under HS2-THVXSE (HS2-RR7J5R moved billing and the status line, HS2-9ZZ01R the
+//! session follows and account readings).
 //!
 //! Std-only, so the local gate compiles it with rustc alone whenever any crate changes
 //! (`scripts/rust-workspace-policies.mjs`, HS2-ZC8BNC).
@@ -74,13 +75,9 @@ fn production_code(source: &str) -> String {
 /// plugin capabilities.
 const AI_DRIVE_REFERENCES: &[(&str, usize)] = &[
     // HS2-RR7J5R moved billing behind `hotsheet_aitools::billing_share` and the status line
-    // behind `hotsheet_aitools::status_line`. HS2-9ZZ01R: the transcript and rollout follows,
-    // the Codex question and the Codex account readings.
-    ("hotsheet-server/src/provider_usage.rs", 1),
-    ("hotsheet-server/src/provider_usage/named_profiles.rs", 1),
-    ("hotsheet-server/src/routes/terminals/claude_usage.rs", 3),
-    ("hotsheet-server/src/routes/terminals/codex_watch.rs", 3),
-    ("hotsheet-server/src/routes/terminals/signals.rs", 1),
+    // behind `hotsheet_aitools::status_line`; HS2-9ZZ01R moved the transcript and rollout
+    // follows and the asked question behind `hotsheet_aitools::session_follow` and the
+    // account readings behind `hotsheet_aitools::account_readings`.
     // HS2-THVXSE: the OpenCode v2 launch wrapper and the Codex bootstrap choice.
     ("hotsheet-server/src/routes/terminals/launch.rs", 2),
     // HS2-THVXSE: the OpenCode v2 launch wrapper and the hook's session report.

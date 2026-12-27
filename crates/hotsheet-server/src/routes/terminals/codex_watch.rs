@@ -2,7 +2,8 @@
 //!
 //! Hot Sheet's Codex terminals host their own session (`--no-daemon`, HS2-4J7WCV), so the
 //! server follows the session's own rollout file under the reported `CODEX_HOME`
-//! ([`hotsheet_ai_drive::codex_rollout_watch`]). A turn that completed with an error records the
+//! (`hotsheet_ai_drive::codex_rollout_watch`, reached through the host's tool-neutral
+//! [`hotsheet_aitools::session_follow`] registry, HS2-9ZZ01R). A turn that completed with an error records the
 //! same terminal halt Claude's `StopFailure` hook reports; the next turn clears it. Each model
 //! response's numeric usage is recorded once, attributed to the terminal session's unique live
 //! claim at turn start.
@@ -28,8 +29,7 @@ use super::signals::{
 };
 use super::usage_store::{UsageTarget, terminal_usage_checkout, usage_target_for_checkout};
 use crate::{AppState, now};
-use hotsheet_ai_drive::UsageReaders;
-use hotsheet_ai_drive::codex_rollout_watch::{RolloutSignal, RolloutWatch, watch_rollout_with};
+use hotsheet_aitools::session_follow::{ContextReading, FollowWatch, SessionSignal};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::{FsStore, metrics};
 use serde::{Deserialize, Serialize};
@@ -47,7 +47,7 @@ pub struct CodexSessionWatch {
     /// When the session reported, in Unix milliseconds: a restored watch's readings start
     /// there (HS2-1BK0TS).
     reported_at_ms: u64,
-    _watch: RolloutWatch,
+    _watch: FollowWatch,
 }
 
 /// The persisted part of a watch: identifiers and paths only, never a credential or content.
@@ -162,13 +162,12 @@ fn start_watch(state: &AppState, mut record: WatchRecord) -> bool {
     let mut registration = Some(registration);
     // HS2-K6GW4E: the rollout's records are read by the approved `ai-drive` plugin when there
     // is one; the watcher, attribution and metrics stay here.
-    let readers = UsageReaders::admitted(state.ai_drive_route().as_ref());
-    let watch = watch_rollout_with(
+    let watch = hotsheet_aitools::session_follow::signals(ROLLOUT_PROVIDER).watch(
+        state.ai_drive_route().as_ref(),
         &record.codex_home,
         &record.session_id,
         live_after,
-        readers,
-        move |signals| {
+        Box::new(move |signals| {
             // Sent once registered, or disconnected when the watch was never registered.
             if let Some(registration) = registration.take() {
                 let _ = registration.recv();
@@ -218,7 +217,7 @@ fn start_watch(state: &AppState, mut record: WatchRecord) -> bool {
             };
             for signal in signals {
                 match signal {
-                    RolloutSignal::Halted {
+                    SessionSignal::Halted {
                         error_type,
                         message,
                     } => {
@@ -237,7 +236,7 @@ fn start_watch(state: &AppState, mut record: WatchRecord) -> bool {
                             Some("codex".to_owned()),
                         );
                     }
-                    RolloutSignal::Resumed => {
+                    SessionSignal::Resumed => {
                         flush(&mut batches);
                         // HS2-2AN9C8: `task_started` opens the turn.
                         super::note_hook_turn(
@@ -257,7 +256,7 @@ fn start_watch(state: &AppState, mut record: WatchRecord) -> bool {
                         );
                         turn_target = Some(started);
                     }
-                    RolloutSignal::Activity(item) => {
+                    SessionSignal::Activity(item) => {
                         flush(&mut batches);
                         // HS2-2AN9C8: `task_complete` without an error ends the turn.
                         if item.get("type").and_then(serde_json::Value::as_str) == Some("turn_end")
@@ -271,7 +270,7 @@ fn start_watch(state: &AppState, mut record: WatchRecord) -> bool {
                         let target = turn_target.get_or_insert_with(target).clone();
                         narrate_codex(&signal_state, &signal_id, &signal_session, &target, &item);
                     }
-                    RolloutSignal::Question(asked) => {
+                    SessionSignal::Question(asked) => {
                         record_codex_question(
                             &signal_state,
                             &signal_id,
@@ -280,10 +279,10 @@ fn start_watch(state: &AppState, mut record: WatchRecord) -> bool {
                             asked,
                         );
                     }
-                    RolloutSignal::UserInput => {
+                    SessionSignal::UserInput => {
                         clear_codex_question_on_input(&signal_state, &signal_id, &signal_session);
                     }
-                    RolloutSignal::Context(reading) => {
+                    SessionSignal::Context(reading) => {
                         // HS2-1F2YAB: only the terminal's current `codex` binding to this native
                         // session takes the reading, through the authorized terminal usage read.
                         super::provider_usage::record_session_usage(
@@ -294,7 +293,7 @@ fn start_watch(state: &AppState, mut record: WatchRecord) -> bool {
                             codex_context_observation(&reading),
                         );
                     }
-                    RolloutSignal::Usage(usage) => {
+                    SessionSignal::Usage(usage) => {
                         let target = turn_target.get_or_insert_with(target).clone();
                         let event = metrics::UsageEvent {
                             ts: now().as_str().to_owned(),
@@ -319,7 +318,7 @@ fn start_watch(state: &AppState, mut record: WatchRecord) -> bool {
                 }
             }
             flush(&mut batches);
-        },
+        }),
     );
     // No Codex home, or it cannot be watched: nothing to follow.
     let Ok(watch) = watch else { return false };
@@ -489,7 +488,7 @@ fn is_uuid(id: &str) -> bool {
 /// A Codex rollout context reading as a session usage observation: the used tokens and, only
 /// when Codex reports it, the window. No percentage is inferred (HS2-1F2YAB).
 pub(super) fn codex_context_observation(
-    reading: &hotsheet_ai_drive::codex_rollout_watch::ContextReading,
+    reading: &ContextReading,
 ) -> hotsheet_ticketing::provider_usage::session::SessionUsageObservation {
     use hotsheet_ticketing::provider_usage::UsageAvailability;
     use hotsheet_ticketing::provider_usage::session::{

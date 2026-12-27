@@ -7,8 +7,8 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use axum::{Extension, Json, extract::State, http::StatusCode};
-use hotsheet_ai_drive::codex::{
-    CodexAccountReadings, CodexAllowanceEventKind, CodexAllowanceReading, CodexAppServer,
+use hotsheet_aitools::account_readings::{
+    AccountConnection, AccountReadingSource, AccountReadings, AllowanceEventKind,
 };
 use hotsheet_aitools::api_throughput::{self, ApiProvider};
 use hotsheet_aitools::provider_usage::{antigravity_allowance, merge_codex_allowance_update};
@@ -29,6 +29,14 @@ use crate::{AppState, ChangeEvent, api_error::ApiError, routes::auth::Caller};
 // Ambient observations use the default account. Named profiles come from the separate
 // machine registry, never from orchestration's scheduler account labels.
 const DEFAULT_ACCOUNT: &str = "default";
+/// The tool whose app-server account readings `hotsheet_ai_drive::install()` registers with
+/// the host's tool-neutral registry (HS2-9ZZ01R).
+const APP_SERVER_TOOL: &str = "codex";
+
+/// The registered app-server account readings.
+fn app_server_accounts() -> Option<&'static dyn AccountReadingSource> {
+    hotsheet_aitools::account_readings::source(APP_SERVER_TOOL)
+}
 
 mod named_profiles;
 const MAX_API_ACCOUNTS: usize = 64;
@@ -273,17 +281,15 @@ fn observe(state: &AppState, plugin: &Plugin, source: SubscriptionAllowanceSourc
     };
     match source {
         SubscriptionAllowanceSource::CodexAppServer => {
+            let Some(accounts) = app_server_accounts() else {
+                return;
+            };
             let profile = hotsheet_sync::env_path::default_codex_home();
             drop(observe_codex(
                 state,
                 plugin.id(),
-                move || CodexAppServer::connect_existing_allowance(&profile),
-                || {
-                    CodexAppServer::probe_account_readings(
-                        &drive.program,
-                        drive.model_catalog_identity.as_deref(),
-                    )
-                },
+                move || accounts.connect_existing(&profile),
+                || accounts.probe(&drive.program, drive.model_catalog_identity.as_deref()),
                 watch_codex,
             ));
         }
@@ -314,7 +320,7 @@ fn observe_codex<C: Send + 'static>(
     state: &AppState,
     provider: &str,
     connect: impl Fn() -> Option<C> + Send + 'static,
-    initial_probe: impl FnOnce() -> Option<CodexAccountReadings>,
+    initial_probe: impl FnOnce() -> Option<AccountReadings>,
     watch: impl Fn(&AppState, &str, C) + Send + 'static,
 ) -> tokio::task::JoinHandle<()> {
     let mut next = connect();
@@ -362,9 +368,9 @@ fn reconnect_codex<C>(
     None
 }
 
-fn watch_codex(state: &AppState, provider: &str, app: CodexAppServer) {
+fn watch_codex(state: &AppState, provider: &str, app: Box<dyn AccountConnection>) {
     watch_codex_readings(
-        &app,
+        app.as_ref(),
         || !state.is_stopping(),
         |snapshot| {
             record_codex(state, provider, snapshot);
@@ -373,12 +379,12 @@ fn watch_codex(state: &AppState, provider: &str, app: CodexAppServer) {
 }
 
 fn watch_codex_readings(
-    app: &CodexAppServer,
+    app: &dyn AccountConnection,
     active: impl Fn() -> bool,
-    mut publish: impl FnMut(&CodexAccountReadings),
+    mut publish: impl FnMut(&AccountReadings),
 ) {
-    let updates = app.subscribe_allowance_updates();
-    let mut snapshot = app.read_account_readings();
+    let updates = app.subscribe_updates();
+    let mut snapshot = app.read();
     let mut last_read = Instant::now();
     publish(&snapshot);
     while active() {
@@ -392,23 +398,23 @@ fn watch_codex_readings(
         }
         if updates.take_loss()
             || (event.sequence > snapshot.subscription.sequence
-                && event.kind == CodexAllowanceEventKind::AccountChanged)
+                && event.kind == AllowanceEventKind::AccountChanged)
         {
             publish(&unavailable_codex(event.sequence));
             if !active() {
                 break;
             }
-            snapshot = app.read_account_readings();
+            snapshot = app.read();
             last_read = Instant::now();
             publish(&snapshot);
             continue;
         }
         if event.sequence <= snapshot.subscription.sequence
-            || !snapshot.subscription.chatgpt_authenticated
+            || !snapshot.subscription.subscription_authenticated
         {
             continue;
         }
-        let CodexAllowanceEventKind::Updated(update) = event.kind else {
+        let AllowanceEventKind::Updated(update) = event.kind else {
             continue;
         };
         let allowance_changed =
@@ -422,7 +428,7 @@ fn watch_codex_readings(
         if snapshot.activity.availability != UsageAvailability::Unsupported
             && last_read.elapsed() >= ACTIVITY_REFRESH_INTERVAL
         {
-            if let Some(activity) = app.refresh_account_token_activity(event.sequence) {
+            if let Some(activity) = app.refresh_token_activity(event.sequence) {
                 snapshot.activity = activity;
                 publish(&snapshot);
             }
@@ -438,19 +444,11 @@ fn watch_codex_readings(
     publish(&snapshot);
 }
 
-fn unavailable_codex(sequence: u64) -> CodexAccountReadings {
-    CodexAccountReadings {
-        subscription: CodexAllowanceReading {
-            availability: UsageAvailability::Unavailable,
-            allowance: SubscriptionAllowance::default(),
-            chatgpt_authenticated: false,
-            sequence,
-        },
-        activity: AccountTokenActivity::empty(UsageAvailability::Unavailable),
-    }
+fn unavailable_codex(sequence: u64) -> AccountReadings {
+    AccountReadings::unavailable(sequence)
 }
 
-fn record_codex(state: &AppState, provider: &str, snapshot: &CodexAccountReadings) {
+fn record_codex(state: &AppState, provider: &str, snapshot: &AccountReadings) {
     record_with_activity(
         state,
         provider,
@@ -536,7 +534,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use hotsheet_ai_drive::codex::CodexAllowanceReading;
+    use hotsheet_aitools::account_readings::AllowanceReading;
 
     fn fixture() -> (tempfile::TempDir, AppState) {
         let directory = tempfile::tempdir().unwrap();
@@ -657,11 +655,11 @@ mod tests {
             "codex",
             connect,
             || {
-                Some(CodexAccountReadings {
-                    subscription: CodexAllowanceReading {
+                Some(AccountReadings {
+                    subscription: AllowanceReading {
                         availability: UsageAvailability::Available,
                         allowance: allowance(first_probe_at, 90.0),
-                        chatgpt_authenticated: true,
+                        subscription_authenticated: true,
                         sequence: 1,
                     },
                     activity: activity(first_probe_at, 100),

@@ -35,6 +35,7 @@ use hotsheet_aitools::procio::StreamChild;
 
 mod allowance;
 mod turn_limit;
+pub(crate) use allowance::CodexAccounts;
 pub use allowance::{
     CodexAccountReadings, CodexAllowanceEvent, CodexAllowanceEventKind, CodexAllowanceReading,
     CodexAllowanceUpdates,

@@ -11,6 +11,7 @@
 //! transports through [`tool_transport`] (HS2-45SNE9). This crate names no tool or
 //! provider (HS2-WXBD02, pinned by `tests/host_boundary.rs`).
 
+pub mod account_readings;
 pub mod acp;
 pub mod ai_drive_plugin;
 pub mod api_throughput;
@@ -49,6 +50,7 @@ pub mod procio;
 pub mod provider_usage;
 pub mod registry;
 pub mod safe_trigger;
+pub mod session_follow;
 pub mod session_push;
 pub mod spawn;
 pub mod spawn_output;

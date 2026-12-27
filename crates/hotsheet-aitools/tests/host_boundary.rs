@@ -40,9 +40,9 @@ const TOOL_CRATES: &[&str] = &[
 /// deliberately, with its reason.
 const AI_DRIVE_DEPENDENTS: &[&str] = &[
     // The CLI and the server register its transports, session-push mechanisms, billing
-    // clients and status-line reader (the FDNC72 native fallback) and still use its
-    // transcript and rollout follows and Codex account readings in process (HS2-9ZZ01R,
-    // HS2-THVXSE).
+    // clients, status-line reader, session follows and account readings (the FDNC72 native
+    // fallback) and still use its OpenCode v2 launch wrapper, Codex bootstrap choice and
+    // hook session report in process (HS2-THVXSE).
     "hotsheet-cli",
     "hotsheet-server",
 ];

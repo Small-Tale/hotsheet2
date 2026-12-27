@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use hotsheet_ai_drive::codex::{CodexAccountReadings, CodexAppServer};
+use hotsheet_aitools::account_readings::{AccountConnection, AccountReadings};
 use hotsheet_jobs::watch::{BackgroundWatcher, RecursiveMode};
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;
@@ -17,7 +17,7 @@ use hotsheet_ticketing::provider_usage::{
     ProviderAccountUsage, SubscriptionAllowance, UsageAvailability, UsageScope,
 };
 
-use super::{emit, reconnect_codex, watch_codex_readings};
+use super::{app_server_accounts, emit, reconnect_codex, watch_codex_readings};
 use crate::AppState;
 
 type ProfileKey = (NativeAuthProvider, String);
@@ -177,7 +177,7 @@ impl NamedProfiles {
         &self,
         state: &AppState,
         context: &ObservationContext,
-        snapshot: &CodexAccountReadings,
+        snapshot: &AccountReadings,
     ) {
         if !self.current(state, context) {
             return;
@@ -283,12 +283,15 @@ pub(super) fn monitor(state: &AppState, codex: Option<CodexProbe>) {
 }
 
 fn observe_codex_profile(state: &AppState, context: &ObservationContext, probe: CodexProbe) {
+    let Some(accounts) = app_server_accounts() else {
+        return;
+    };
     observe_codex_profile_with(
         state,
         context,
-        || CodexAppServer::connect_verified_allowance(&context.profile.directory),
+        || accounts.connect_verified(&context.profile.directory),
         || {
-            CodexAppServer::probe_verified_account_readings(
+            accounts.probe_verified(
                 &probe.program,
                 probe.identity.as_deref(),
                 &context.profile.directory,
@@ -300,12 +303,12 @@ fn observe_codex_profile(state: &AppState, context: &ObservationContext, probe: 
 fn observe_codex_profile_with(
     state: &AppState,
     context: &ObservationContext,
-    connect: impl Fn() -> Option<CodexAppServer>,
-    initial_probe: impl FnOnce() -> Option<CodexAccountReadings>,
+    connect: impl Fn() -> Option<Box<dyn AccountConnection>>,
+    initial_probe: impl FnOnce() -> Option<AccountReadings>,
 ) {
     let profiles = &state.provider_usage.named_profiles;
     let active = || profiles.current(state, context);
-    let publish = |snapshot: &CodexAccountReadings| {
+    let publish = |snapshot: &AccountReadings| {
         profiles.publish_codex(state, context, snapshot);
     };
     if !active() {
@@ -328,7 +331,7 @@ fn observe_codex_profile_with(
         if !active() {
             return;
         }
-        watch_codex_readings(&app, active, publish);
+        watch_codex_readings(app.as_ref(), active, publish);
     }
 }
 
