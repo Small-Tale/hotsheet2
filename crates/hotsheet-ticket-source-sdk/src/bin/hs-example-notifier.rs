@@ -84,7 +84,7 @@ impl ExampleNotifier {
         let token = string_setting(request, "token");
         if request.settings.get("redaction_probe").map(String::as_str) == Some("true") {
             let shown = token.as_deref().unwrap_or("");
-            let _ = ctx.log("warn", format!("redaction probe token={shown}"));
+            let _ = ctx.log("warn", format!("redaction probe token={shown}")); // host log is best-effort
             eprintln!("redaction probe token={shown}");
         }
         match string_setting(request, "fail").as_deref() {
@@ -118,7 +118,7 @@ impl ExampleNotifier {
         let _ = ctx.log(
             "info",
             format!("delivered to channel {}", request.channel_id),
-        );
+        ); // host log is best-effort; the delivery already succeeded
         Ok(v1::NotifierDeliverReply {
             message_id: Some(format!("example-{n}")),
             failure: None,
