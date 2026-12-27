@@ -23,9 +23,10 @@ use crate::codex::{
 use crate::codex_home::IsolatedCodexHome;
 
 /// Register this crate's transports, session-push mechanisms (HS2-1EWG1G), billing clients
-/// and status-line reader (HS2-RR7J5R), and its session follows and account readings
-/// (HS2-9ZZ01R) so the host can drive, message, bill, follow and read through them.
-/// Idempotent.
+/// and status-line reader (HS2-RR7J5R), its session follows and account readings
+/// (HS2-9ZZ01R), and its native activity vocabularies and probe scratch setting
+/// (HS2-HSPDJM) so the host can drive, message, bill, follow, read and classify through
+/// them. Idempotent.
 pub fn install() {
     hotsheet_aitools::tool_transport::register(&ClaudeChannelTransport);
     hotsheet_aitools::tool_transport::register(&AppServerTransport);
@@ -34,6 +35,9 @@ pub fn install() {
     hotsheet_aitools::status_line::register(&crate::claude_status_line::ClaudeStatusLine);
     crate::session_follows::register();
     hotsheet_aitools::account_readings::register(&crate::codex::CodexAccounts);
+    crate::activity_sources::register();
+    // HS2-Q6MEYE: Claude Code's own scratch root, kept inside a probe workspace.
+    hotsheet_aitools::probe::register_scratch_env(crate::claude::CLAUDE_SCRATCH_ENV);
 }
 
 /// Persistent channel: a turn injected into a running `claude` stream-json session.
@@ -45,7 +49,7 @@ impl ToolTransport for ClaudeChannelTransport {
     }
 
     fn drive(&self, _spec: &DriveSpec) -> Box<dyn Drive> {
-        // Uses the injected `ClaudeChannelClient`; `program`/`args` aren't its launch line.
+        // Uses the injected `ChannelClient`; `program`/`args` aren't its launch line.
         Box::new(ClaudeChannelDrive)
     }
 

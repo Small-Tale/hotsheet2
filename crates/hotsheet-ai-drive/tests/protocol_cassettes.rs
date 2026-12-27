@@ -29,7 +29,7 @@ fn recorded_claude_21241_result_matches_the_production_parser() {
 fn opencode_acp_v1_contract_matches_the_live_client() {
     let messages: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("fixtures/opencode-acp-v1-contract.json")).unwrap();
-    hotsheet_aitools::validate_opencode_transcript(&messages).unwrap();
+    hotsheet_aitools::validate_acp_transcript(&messages).unwrap();
     let usage = hotsheet_aitools::acp_usage(messages.last().unwrap()).unwrap();
     assert_eq!((usage.tokens_in, usage.tokens_out), (4, 1));
 }
@@ -100,6 +100,7 @@ fn recorded_claude_21258_hooks_match_the_activity_mapper() {
 fn synthetic_claude_subagent_stream_maps_results_and_attributes_sub_agent_work() {
     use hotsheet_aitools::TurnEvent;
     use hotsheet_aitools::tool_progress::{ToolTransition, tool_transition};
+    hotsheet_ai_drive::install();
     let records: Vec<serde_json::Value> = serde_json::from_str(include_str!(
         "fixtures/claude-stream-subagent-synthetic.json"
     ))
@@ -262,6 +263,7 @@ fn recorded_codex_01621_session_queue_matches_the_push_adapter() {
 fn recorded_claude_21302_subagent_stream_maps_results_and_attributes_sub_agent_work() {
     use hotsheet_aitools::TurnEvent;
     use hotsheet_aitools::tool_progress::{ToolTransition, tool_transition};
+    hotsheet_ai_drive::install();
     let records: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("fixtures/claude-2.1.302-stream-subagent.json")).unwrap();
     let events = hotsheet_ai_drive::claude_stream_events(&records);

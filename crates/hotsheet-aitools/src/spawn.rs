@@ -69,53 +69,6 @@ impl SpawnDrive {
         Self { cfg }
     }
 
-    /// A `codex exec <prompt>` drive (the spawn *fallback*; Codex's real drive is the
-    /// app-server — see `AppServerDrive`).
-    pub fn codex() -> Self {
-        Self::new(SpawnConfig {
-            program: "codex".into(),
-            args: vec!["exec".into()],
-            content: ContentMode::Arg,
-            interrupt: true,
-            resume_flag: None,
-            model_flag: None,
-            effort_flag: None,
-            model_catalog: None,
-            error_line: None,
-            output: None,
-        })
-    }
-
-    /// An `agy … --print=<prompt>` drive with `--conversation <id>` resume — the best a
-    /// no-daemon tool can do (`docs/13` §13.0). Mirrors `plugins/antigravity/manifest.toml`.
-    pub fn agy() -> Self {
-        Self::new(SpawnConfig {
-            program: "agy".into(),
-            args: vec![
-                "--output-format".into(),
-                "stream-json".into(),
-                "--print".into(),
-            ],
-            content: ContentMode::Flag,
-            interrupt: true,
-            resume_flag: Some("--conversation".into()),
-            model_flag: Some("--model".into()),
-            effort_flag: Some("--effort".into()),
-            model_catalog: Some(
-                CommandModelCatalog::new(
-                    "agy".into(),
-                    vec!["models".into()],
-                    // HS2-1W3FKC: every agy model id names its own effort.
-                    Vec::new(),
-                    None,
-                )
-                .with_identity_policy(Some("native-default-install".into())),
-            ),
-            error_line: Some("AGY_ERROR: ".into()),
-            output: Some(SpawnOutput::StepStreamJson),
-        })
-    }
-
     /// The exact command this drive would run for `content`, resuming `resume` if the
     /// config declares a resume flag (§13.7 asserts this).
     pub fn spec(&self, content: &str, cwd: &Path, resume: Option<&str>) -> SpawnSpec {

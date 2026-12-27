@@ -1343,6 +1343,8 @@ mod tests {
     }
 
     fn tool_start(name: &str, id: Option<&str>) -> TurnEvent {
+        // The Claude hook vocabulary is the plugin crate's registered source (HS2-HSPDJM).
+        hotsheet_ai_drive::install();
         let mut payload = serde_json::json!({"hook_event_name": "PreToolUse", "tool_name": name});
         if let Some(id) = id {
             payload["tool_use_id"] = id.into();
@@ -1354,6 +1356,7 @@ mod tests {
     }
 
     fn tool_finish(name: Option<&str>, id: Option<&str>) -> TurnEvent {
+        hotsheet_ai_drive::install();
         let mut payload = serde_json::json!({"hook_event_name": "PostToolUse"});
         if let Some(name) = name {
             payload["tool_name"] = name.into();
@@ -1449,6 +1452,8 @@ mod tests {
     /// matched by item id even when another call of the same kind is open.
     #[test]
     fn turn_timing_tracks_codex_items_by_id() {
+        // The Codex item vocabularies are the plugin crate's registered sources (HS2-HSPDJM).
+        hotsheet_ai_drive::install();
         let codex = |source: &str, id: &str, kind: &str| TurnEvent::NativeActivity {
             source: source.into(),
             payload: serde_json::json!({"type": kind, "id": id, "tool": "hotsheet_get"}),

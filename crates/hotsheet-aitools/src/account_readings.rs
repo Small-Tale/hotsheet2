@@ -20,7 +20,7 @@ use hotsheet_sync::RwLockExt;
 use hotsheet_ticketing::provider_usage::account_activity::AccountTokenActivity;
 use hotsheet_ticketing::provider_usage::{SubscriptionAllowance, UsageAvailability};
 
-use crate::provider_usage::CodexAllowanceUpdate as AllowanceUpdate;
+use crate::provider_usage::AllowanceUpdate;
 
 /// One read of the account's subscription allowance.
 #[derive(Debug, Clone, PartialEq)]

@@ -7,8 +7,9 @@
 //! - Only the pinned host binaries' crates link `hotsheet-ai-drive`, and only to call its
 //!   `install()`, which registers its transports and mechanisms as the native fallback
 //!   (HS2-1EWG1G, HS2-THVXSE).
-//! - No module, file or binary of `hotsheet-aitools` is named for a tool or provider, and
-//!   items named for one are capped per file until HS2-HSPDJM moves them.
+//! - No module, file, binary or item of `hotsheet-aitools` is named for a tool or provider:
+//!   HS2-HSPDJM moved the last such items into `hotsheet-ai-drive` behind the host's
+//!   tool-neutral registries, or renamed them for the shape they describe.
 //! - The server and CLI side of the boundary is `host_source_boundary.rs` (HS2-1EWG1G).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,18 +46,6 @@ const AI_DRIVE_DEPENDENTS: &[&str] = &[
     // readings as the FDNC72 native fallback; `host_source_boundary.rs` pins that.
     "hotsheet-cli",
     "hotsheet-server",
-];
-
-/// Items named for a tool or provider that remain in host modules whose names are generic,
-/// per file. These counts only decrease; HS2-HSPDJM moves the rest.
-const TOOL_NAMED_ITEMS: &[(&str, usize)] = &[
-    ("acp.rs", 1),
-    ("drive.rs", 1),
-    ("launch_safety.rs", 1),
-    ("probe.rs", 1),
-    ("provider_usage.rs", 11),
-    ("spawn.rs", 2),
-    ("tool_progress.rs", 5),
 ];
 
 #[derive(Deserialize)]
@@ -236,28 +225,17 @@ fn hs2_wxbd02_aitools_has_no_tool_or_provider_modules() {
         if file == "tests.rs" || file.ends_with("_tests.rs") || path.contains("/tests/") {
             continue;
         }
-        let count = declared_names(source)
+        let items: Vec<_> = declared_names(source)
             .into_iter()
             .filter(|name| names_a_tool(name))
-            .count();
-        if count > 0 {
-            named.insert(path.as_str(), count);
+            .collect();
+        if !items.is_empty() {
+            named.insert(path.as_str(), items);
         }
     }
-    let allowed: BTreeMap<_, _> = TOOL_NAMED_ITEMS.iter().copied().collect();
-    for (path, count) in &named {
-        let cap = allowed.get(path).copied().unwrap_or(0);
-        assert!(
-            *count <= cap,
-            "{path} declares {count} tool- or provider-named items (cap {cap}); move them to \
-             hotsheet-ai-drive (HS2-HSPDJM)"
-        );
-    }
-    for (path, cap) in &allowed {
-        let count = named.get(path).copied().unwrap_or(0);
-        assert_eq!(
-            count, *cap,
-            "{path} now declares {count} tool- or provider-named items: lower its cap to match"
-        );
-    }
+    assert!(
+        named.is_empty(),
+        "host modules declare tool- or provider-named items; move them to hotsheet-ai-drive \
+         behind a tool-neutral registry, or name them for their shape (HS2-HSPDJM): {named:?}"
+    );
 }

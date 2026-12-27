@@ -272,7 +272,7 @@ pub fn prepare_trigger_with_home(
         let source = mcp_config
             .as_ref()
             .context("Claude MCP config is missing")?;
-        let file = launch_safety::pin_claude_mcp_home(
+        let file = launch_safety::pin_json_mcp_home(
             source,
             &plugin.manifest.mcp.server_name,
             &hotsheet_home,

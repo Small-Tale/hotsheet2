@@ -22,6 +22,7 @@
 //! generic [`hotsheet_aitools::tool_transport`] registry, which keeps FDNC72's native
 //! in-process fallback. `hotsheet-aitools` itself never names a tool (HS2-WXBD02).
 
+pub mod activity_sources;
 pub mod anthropic_billing;
 pub mod appserver;
 mod billing;

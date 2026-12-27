@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use hotsheet_aitools::drive::{
-    ClaudeChannelClient, DoneReason, Drive, DriveCtx, DriveError, DriveInfo, Target, Transport,
+    ChannelClient, DoneReason, Drive, DriveCtx, DriveError, DriveInfo, Target, Transport,
     TurnControl, TurnEvent, TurnHandle,
 };
 use hotsheet_aitools::ports::{ProcessSignals, RpcReader, RpcTransport, RpcWriter};
@@ -35,6 +35,12 @@ const BACKGROUND_TURN_TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// How long a stopped `claude` process gets to exit after SIGTERM before SIGKILL.
 const TERMINATE_GRACE: Duration = Duration::from_secs(5);
+
+/// Claude Code's setting for its own scratch root. Without it, Claude makes a per-cwd
+/// tree under its system temp root for every run, and nothing removes it (HS2-Q6MEYE).
+/// [`crate::install`] registers it with the host's probes, which point it at the probe
+/// workspace; Claude requires that directory to be private, which it is (HS2-HSPDJM).
+pub const CLAUDE_SCRATCH_ENV: &str = "CLAUDE_CODE_TMPDIR";
 
 // ---- the channel engine ----------------------------------------------------------
 
@@ -191,9 +197,9 @@ impl Default for ChannelTiming {
     }
 }
 
-// ---- the ClaudeChannelClient over the engine -------------------------------------
+// ---- the ChannelClient over the engine -------------------------------------
 
-/// A live, persistent `claude` stream-json session, implementing [`ClaudeChannelClient`]:
+/// A live, persistent `claude` stream-json session, implementing [`ChannelClient`]:
 /// each `start_turn` injects one user message and returns a streaming [`TurnHandle`].
 pub struct ClaudeChannel {
     inner: Arc<Inner>,
@@ -252,7 +258,7 @@ impl ClaudeChannel {
     }
 }
 
-impl ClaudeChannelClient for ClaudeChannel {
+impl ChannelClient for ClaudeChannel {
     fn session_id(&self) -> Option<String> {
         self.inner.session_id.lock_or_recover().clone()
     }
@@ -499,7 +505,7 @@ fn claude_native(mut payload: Value, v: &Value) -> TurnEvent {
         payload["parent_tool_use_id"] = Value::String(parent.to_string());
     }
     TurnEvent::NativeActivity {
-        source: hotsheet_aitools::tool_progress::CLAUDE_HOOKS_SOURCE.into(),
+        source: crate::activity_sources::CLAUDE_HOOKS_SOURCE.into(),
         payload,
     }
 }
@@ -976,7 +982,7 @@ pub struct ClaudeChannelDrive;
 impl Drive for ClaudeChannelDrive {
     fn info(&self) -> DriveInfo {
         DriveInfo {
-            transport: Transport::ClaudeChannel,
+            transport: Transport::Channel,
         }
     }
 
@@ -1430,6 +1436,32 @@ pub(crate) mod scripted {
 mod usage_tests {
     use super::*;
     use serde_json::json;
+
+    /// HS2-Q6MEYE through HS2-HSPDJM: installing the crate keeps a probe's Claude scratch
+    /// root inside its probe workspace, and a caller's explicit setting still wins.
+    #[test]
+    fn hs2_hspdjm_install_confines_claude_scratch_to_the_probe_workspace() {
+        crate::install();
+        let scratch = |command: &std::process::Command| {
+            command
+                .get_envs()
+                .find(|(key, _)| *key == CLAUDE_SCRATCH_ENV)
+                .and_then(|(_, value)| value.map(std::path::PathBuf::from))
+        };
+        let workspace = hotsheet_aitools::probe::probe_workspace().unwrap();
+        let mut command = std::process::Command::new("claude");
+        command.current_dir(workspace.path());
+        hotsheet_aitools::probe::confine_tool_scratch(&mut command);
+        assert_eq!(scratch(&command).as_deref(), Some(workspace.path()));
+
+        let other = tempfile::tempdir().unwrap();
+        let mut explicit = std::process::Command::new("claude");
+        explicit
+            .current_dir(workspace.path())
+            .env(CLAUDE_SCRATCH_ENV, other.path());
+        hotsheet_aitools::probe::confine_tool_scratch(&mut explicit);
+        assert_eq!(scratch(&explicit).as_deref(), Some(other.path()));
+    }
 
     #[test]
     fn headless_stream_marks_pre_tool_permission_bridging_except_in_auto_mode() {

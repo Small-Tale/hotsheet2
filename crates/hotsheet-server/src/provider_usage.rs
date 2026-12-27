@@ -11,7 +11,7 @@ use hotsheet_aitools::account_readings::{
     AccountConnection, AccountReadingSource, AccountReadings, AllowanceEventKind,
 };
 use hotsheet_aitools::api_throughput::{self, ApiProvider};
-use hotsheet_aitools::provider_usage::{antigravity_allowance, merge_codex_allowance_update};
+use hotsheet_aitools::provider_usage::{merge_allowance_update, quota_bucket_allowance};
 use hotsheet_plugins::{Plugin, SubscriptionAllowanceSource};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::provider_usage::account_activity::AccountTokenActivity;
@@ -304,7 +304,7 @@ fn observe(state: &AppState, plugin: &Plugin, source: SubscriptionAllowanceSourc
                 )
             {
                 let observed = now_ms();
-                let allowance = antigravity_allowance(&buckets, observed);
+                let allowance = quota_bucket_allowance(&buckets, observed);
                 record(
                     state,
                     plugin.id(),
@@ -418,7 +418,7 @@ fn watch_codex_readings(
             continue;
         };
         let allowance_changed =
-            merge_codex_allowance_update(&mut snapshot.subscription.allowance, update);
+            merge_allowance_update(&mut snapshot.subscription.allowance, update);
         snapshot.subscription.sequence = event.sequence;
         snapshot.subscription.availability =
             snapshot.subscription.allowance.availability_at(now_ms());

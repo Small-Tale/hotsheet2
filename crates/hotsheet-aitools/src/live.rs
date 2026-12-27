@@ -467,7 +467,7 @@ mod pump_tests {
             project: "/p".into(),
             tool: "fake".into(),
             role: Role::Main,
-            transport: Transport::ClaudeChannel,
+            transport: Transport::Channel,
             pid: None,
             started_at_ms: 0,
         });

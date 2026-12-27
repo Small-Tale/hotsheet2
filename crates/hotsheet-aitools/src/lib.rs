@@ -67,10 +67,10 @@ pub mod usage_resets;
 #[doc(hidden)]
 pub mod vnode_watch;
 
-pub use acp::{AcpDrive, AcpSession, AcpStdio, usage as acp_usage, validate_opencode_transcript};
+pub use acp::{AcpDrive, AcpSession, AcpStdio, usage as acp_usage, validate_acp_transcript};
 pub use drive::{
-    BackingService, ClaudeChannelClient, ConversationContext, DoneReason, Drive, DriveCtx,
-    DriveError, DriveInfo, PermReq, Target, Transport, TurnControl, TurnEvent, TurnHandle, Usage,
+    BackingService, ChannelClient, ConversationContext, DoneReason, Drive, DriveCtx, DriveError,
+    DriveInfo, PermReq, Target, Transport, TurnControl, TurnEvent, TurnHandle, Usage,
 };
 pub use host::{TriggerError, TriggerRequest, Triggered, drive_for, trigger};
 pub use live::{

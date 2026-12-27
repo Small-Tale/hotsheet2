@@ -330,7 +330,7 @@ fn hs2_8q4k4s_a_claude_channel_turn_streams_output_usage_and_session() {
     );
     assert_eq!(
         observed.connection,
-        Some(("faketool".to_string(), Transport::ClaudeChannel, Role::Main))
+        Some(("faketool".to_string(), Transport::Channel, Role::Main))
     );
 
     let failed = conformance(

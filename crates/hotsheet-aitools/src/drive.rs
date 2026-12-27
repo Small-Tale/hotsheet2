@@ -17,8 +17,9 @@ use crate::ports::{AcpClient, AppServerClient, ProcessSpawner};
 /// to the right drive; it does not carry behavior.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transport {
-    /// A long-lived session driven by injecting a `<channel>` event (Claude).
-    ClaudeChannel,
+    /// A long-lived session driven by injecting each turn as a user message into a running
+    /// stream process (the `claude-channel` transport; renamed for its shape, HS2-HSPDJM).
+    Channel,
     /// A one-shot process per turn (Codex `exec`, Antigravity `--print`).
     Spawn,
     /// A long-lived backing daemon driven over JSON-RPC (Codex app-server).
@@ -56,9 +57,9 @@ pub struct DriveCtx<'a> {
     pub env: Vec<(String, String)>,
     /// Present for the app-server (persistent daemon) drive; other transports ignore it.
     pub app_server: Option<&'a dyn AppServerClient>,
-    /// Present for the Claude channel drive (a turn on a running `claude` stream-json
-    /// session); other transports ignore it.
-    pub channel: Option<&'a dyn ClaudeChannelClient>,
+    /// Present for the channel drive (a turn on a running stream session); other
+    /// transports ignore it.
+    pub channel: Option<&'a dyn ChannelClient>,
     /// Present for an ACP subprocess/session (OpenCode); other transports ignore it.
     pub acp: Option<&'a dyn AcpClient>,
 }
@@ -285,11 +286,11 @@ pub enum DriveError {
     Protocol(String),
 }
 
-/// A live, persistent `claude` session driven by the channel transport — a turn is one
-/// user message injected into the running stream-json process (`docs/13` §13.6, the
-/// interface's acceptance shape). Injected into [`DriveCtx`] so `hotsheet_ai_drive::ClaudeChannelDrive` is
-/// testable against a scripted claude, never a real process.
-pub trait ClaudeChannelClient {
+/// A live, persistent session driven by the channel transport: a turn is one user message
+/// injected into the running stream process (`docs/13` §13.6, the interface's acceptance
+/// shape). Injected into [`DriveCtx`] so a plugin crate's channel drive is testable
+/// against a scripted tool, never a real process (HS2-HSPDJM names it for the shape).
+pub trait ChannelClient {
     /// The running session id (from the `system/init` event), for `Target`/resume; `None`
     /// until it's been observed.
     fn session_id(&self) -> Option<String>;

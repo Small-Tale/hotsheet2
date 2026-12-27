@@ -839,8 +839,9 @@ pub fn usage(value: &Value) -> Option<Usage> {
     })
 }
 
-/// Validate the version-pinned OpenCode ACP wire landmarks used by the live client.
-pub fn validate_opencode_transcript(messages: &[Value]) -> Result<(), String> {
+/// Validate the ACP v1 wire landmarks the live client relies on in a recorded transcript
+/// (initialize, `session/new`, `session/update` and the prompt's stop reason).
+pub fn validate_acp_transcript(messages: &[Value]) -> Result<(), String> {
     let has = |f: &dyn Fn(&Value) -> bool| messages.iter().any(f);
     if !has(&|v| v.pointer("/result/protocolVersion").and_then(Value::as_u64) == Some(1)) {
         return Err("missing ACP v1 initialize response".into());

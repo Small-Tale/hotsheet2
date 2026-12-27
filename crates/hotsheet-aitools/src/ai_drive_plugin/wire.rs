@@ -48,7 +48,7 @@ pub fn drive_spec(declaration: &v1::AiDriveDeclaration) -> Result<DriveSpec, Str
 
 pub fn transport_name(transport: Transport) -> &'static str {
     match transport {
-        Transport::ClaudeChannel => "claude_channel",
+        Transport::Channel => "claude_channel",
         Transport::Spawn => "spawn",
         Transport::AppServer => "app_server",
         Transport::Acp => "acp",
@@ -58,7 +58,7 @@ pub fn transport_name(transport: Transport) -> &'static str {
 
 pub fn parse_transport(name: &str) -> Option<Transport> {
     [
-        Transport::ClaudeChannel,
+        Transport::Channel,
         Transport::Spawn,
         Transport::AppServer,
         Transport::Acp,
@@ -748,7 +748,7 @@ effort_flag = "--effort"
         bad.role = "boss".into();
         assert!(live_trigger(&bad).is_err());
         for transport in [
-            Transport::ClaudeChannel,
+            Transport::Channel,
             Transport::Spawn,
             Transport::AppServer,
             Transport::Acp,

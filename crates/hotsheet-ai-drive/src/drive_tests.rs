@@ -275,7 +275,7 @@ fn claude_is_drivable_via_the_channel_transport() {
     crate::install();
     let claude = hotsheet_plugins::find_in("claude", &[]).expect("claude plugin");
     let drive = drive_for(&claude).expect("claude declares a channel drive");
-    assert_eq!(drive.info().transport, Transport::ClaudeChannel);
+    assert_eq!(drive.info().transport, Transport::Channel);
     assert!(
         drive.supports_interrupt(),
         "Stop ends the per-turn claude process (HS2-V0SWSM)"
@@ -385,6 +385,7 @@ fn codex_client_reads_the_paginated_visible_runtime_model_catalog() {
 
 #[test]
 fn codex_client_streams_native_activity_and_agent_output_before_done() {
+    crate::install();
     let cx = CodexAppServer::connect(ScriptedDaemon::new(TurnMode::AutoComplete)).unwrap();
     let thread = cx.open_thread(None, std::path::Path::new("/w")).unwrap();
     let mut turn = cx.start_turn(&thread, "work", None, None).unwrap();
@@ -460,6 +461,7 @@ fn codex_client_maps_a_failed_turn() {
 
 #[test]
 fn codex_client_reports_a_long_running_command_as_in_flight_until_interrupted() {
+    crate::install();
     // HS2-90FMR2: a command that never completes is in flight from its `item/started`.
     let cx = CodexAppServer::connect(ScriptedDaemon::new(TurnMode::ToolUntilInterrupt)).unwrap();
     let thread = cx.open_thread(None, std::path::Path::new("/w")).unwrap();
@@ -1547,7 +1549,7 @@ fn trigger_claude_uses_the_channel_and_registers_a_connection() {
 
     let c = reg.get("sess-1").unwrap();
     assert_eq!(c.tool, "claude");
-    assert_eq!(c.transport, Transport::ClaudeChannel);
+    assert_eq!(c.transport, Transport::Channel);
     assert!(reg.is_busy("sess-1", 1_000));
 
     let mut turn = out.turn;
@@ -1782,7 +1784,19 @@ interrupt = true
 #[test]
 fn spawn_and_channel_drives_have_no_backing_service() {
     // A generic caller sees `None` and warms nothing — the process is owned per turn.
-    assert!(SpawnDrive::codex().service().is_none());
+    let spawn = SpawnDrive::new(SpawnConfig {
+        program: "codex".into(),
+        args: vec!["exec".into()],
+        content: ContentMode::Arg,
+        interrupt: true,
+        resume_flag: None,
+        model_flag: None,
+        effort_flag: None,
+        model_catalog: None,
+        error_line: None,
+        output: None,
+    });
+    assert!(spawn.service().is_none());
     assert!(ClaudeChannelDrive.service().is_none());
     assert!(AppServerDrive::new().service().is_none());
 }
@@ -2026,7 +2040,7 @@ fn controlled_claude_turn_stops_its_process_while_waiting_for_events() {
         project: "/p".into(),
         tool: "fake".into(),
         role: Role::Main,
-        transport: Transport::ClaudeChannel,
+        transport: Transport::Channel,
         pid: None,
         started_at_ms: 0,
     });

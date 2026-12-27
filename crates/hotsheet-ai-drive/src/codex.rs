@@ -840,7 +840,7 @@ fn started_tool_item(
     turn_id: Option<&str>,
 ) -> Option<Value> {
     turn_item(notification, "item/started", thread_id, turn_id)
-        .filter(|item| hotsheet_aitools::tool_progress::codex_tool_name(item).is_some())
+        .filter(|item| crate::activity_sources::codex_tool_name(item).is_some())
 }
 
 /// The `item` of a `method` notification routed to this thread and, when known, this turn.
@@ -938,7 +938,7 @@ impl CodexTurn {
             if let Some(payload) = started_tool_item(n, &self.thread_id, self.turn_id.as_deref()) {
                 self.pending
                     .push_back(hotsheet_aitools::drive::TurnEvent::NativeActivity {
-                        source: hotsheet_aitools::tool_progress::CODEX_ITEM_STARTED_SOURCE.into(),
+                        source: crate::activity_sources::CODEX_ITEM_STARTED_SOURCE.into(),
                         payload,
                     });
             }
@@ -959,7 +959,7 @@ impl CodexTurn {
                 } else {
                     self.pending
                         .push_back(hotsheet_aitools::drive::TurnEvent::NativeActivity {
-                            source: "codex-transcript".into(),
+                            source: crate::activity_sources::CODEX_TRANSCRIPT_SOURCE.into(),
                             payload,
                         });
                 }

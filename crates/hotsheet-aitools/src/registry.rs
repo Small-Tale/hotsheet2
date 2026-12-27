@@ -193,7 +193,7 @@ mod tests {
             project: "/proj".into(),
             tool: "claude".into(),
             role: Role::Main,
-            transport: Transport::ClaudeChannel,
+            transport: Transport::Channel,
             pid: Some(42),
             started_at_ms: 1_000,
         }

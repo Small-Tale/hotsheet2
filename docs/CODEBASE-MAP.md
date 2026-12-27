@@ -21,8 +21,9 @@ for replay across CLI, server, and MCP.
 Checkout summaries expose `remote_active` alongside total `active`; indexed and provider summaries classify claims relative to the serving host. `active-ticket-work.ts` maintains both during cached expiry, and `hot-sheet-shell.tsx` subtracts remote activity for tab rings only (HS2-J5HH6J).
 
 Provider subscription readings are defined in `crates/hotsheet-ticketing/src/provider_usage.rs`.
-`crates/hotsheet-aitools/src/provider_usage.rs` maps sanitized provider values, and
-`codex/allowance.rs` handles the read/update RPC sequence. The server cache and live
+`crates/hotsheet-aitools/src/provider_usage.rs` holds the tool-neutral bucket update, its merge and
+the usage-query bucket allowance; `crates/hotsheet-ai-drive/src/codex/allowance/parse.rs` maps the
+sanitized Codex values (HS2-HSPDJM), and `codex/allowance.rs` handles the read/update RPC sequence. The server cache and live
 invalidation are in `crates/hotsheet-server/src/provider_usage.rs` (HS2-81BSTR).
 `provider_usage/named_profiles.rs` reconciles the machine registry and owns each generation-fenced
 Codex observer and the verified named-account snapshot (HS2-62M866).
@@ -1338,22 +1339,23 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/live.rs            #   run_trigger/run_trigger_controlled → TurnDone{reason, session_id}: drive a REAL tool per its [drive] transport, pump events/busy state, and marshal thread-safe client interrupt requests onto the turn-owner thread (HS2-5DGFG2)
       src/launch_safety.rs   #   HS2-103 safety: cross-platform hotsheet->real sibling hotsheet-cli PATH shim, executable resolution, absolute hotsheet-mcp path and the Claude-format MCP config pin (the isolated Codex homes moved to hotsheet-ai-drive src/codex_home.rs, HS2-45SNE9) — shared by CLI + server
       src/safe_trigger.rs    #   SafeTrigger + prepare_trigger: resolve a tool + assemble launch safety once, run ordinary or externally controlled turns; shared by CLI, autonomous server work, and client-owned connections
-      src/spawn.rs           #   SpawnDrive (spawn-per-run, Codex `exec` shape) + SpawnDrive::codex(); a declared `[drive] error_line` types a failed turn's DoneReason (HS2-86MK1Y)
+      src/spawn.rs           #   SpawnDrive (spawn-per-run, Codex `exec` shape); a declared `[drive] error_line` types a failed turn's DoneReason (HS2-86MK1Y)
       src/structured_failure.rs # HS2-86MK1Y: reads a spawn tool's last `<prefix>{json}` stderr line (agy `AGY_ERROR:`) by typed members only; RESOURCE_EXHAUSTED/429/gRPC 8 → `rate_limit` (retryable) or `usage_limit_exceeded`
       src/usage_resets.rs # HS2-JM0GVB: parses a tool usage report (agy `/usage` JSON command.data.groups[].buckets[]) by typed members; latest reset of a spent bucket; one bounded query under the model-catalog identity check
       src/ports.rs           #   ProcessSpawner/SpawnedProcess + AcpClient + AppServerClient/Turn + RpcTransport/Reader/Writer (injected) + SpawnSpec
       src/system.rs          #   SystemSpawner (real std::process adapter); keeps a bounded stderr tail, passed through, when a spec asks (HS2-86MK1Y)
-      src/tool_progress.rs   #   provider-neutral tool start/finish classification of native turn activity for the in-flight tool (Claude hooks, Codex `item/started`/`item/completed`; HS2-XV1VCR, HS2-90FMR2)
+      src/tool_progress.rs   #   provider-neutral tool start/finish classification of native turn activity for the in-flight tool through registered `ActivitySource`s (hotsheet-ai-drive's activity_sources.rs reads Claude hooks and Codex `item/started`/`item/completed`; HS2-XV1VCR, HS2-90FMR2, HS2-HSPDJM)
       src/registry.rs        #   ConnectionRegistry: live connections + sliding-window busy tracking; registration generations keep an old terminal monitor from removing a replacement
       src/permission.rs      #   FIFO permission queue + allow-rules (chat > project > ask precedence, identical-ask cascade, revoke, HS2-JNHAYB) + route-back; keyed in-memory rule identities with exact actions and reviewed patterns retained for encrypted persistence, source-scoped legacy count/discard (HS2-AFSF4X), fixed-vocabulary descriptions, and persistence-before-approval (HS2-1S4QEX); reviewed-rule continuation after an Allow Once persists and cascades separately (HS2-WZK2QK); production rules live under ${HOTSHEET_HOME}/permissions/<primary-store-id>.json and Claude/Codex share a 24-hour safe-deny guard
       src/permission_pattern.rs # versioned, bounded whole-action template and constrained regex matchers
       src/permission_suggestions.rs # deterministic review-only secret-span classifier; bounded UTF-16 offsets and fixed labels on authenticated pending permission responses (HS2-5ZRSJW)
       src/permission_vault.rs #   v4 AES-256-GCM whole-rule envelope, shared OS credential-store master with per-file derived keys, v3 migration, atomic owner-only writes, cross-process lock, legacy discard, and fail-closed reads (HS2-1S4QEX, HS2-BBC2NW)
       src/permission.rs (2)  #   SharedPermissionBridge: thread-safe request_blocking (blocks a tool until a human resolve() over the route-back) + pending() + resolve() + set_on_pending (event-bus nudge) + reseed_rules; durable rule storage load_rules/append_rule (StoredRule) — the human-round-trip transport (docs/05 §5.7, HS2-9R9YZW) + request_blocking_timeout (block for a human, safe fallback); HS2-XHQ1EH `enqueue_orchestrator`/`settle_orchestrator` hold detached `orchestrator` requests with no waiter; codex is activated through the drive (HS2-Q1F6HV); Claude PreToolUse hook adapter pending (HS2-YMR9HE)
-      tests/host_boundary.rs #   HS2-WXBD02 policy (named for HS2-FR0PAE): no tool/provider crate in the aitools graph, pinned hotsheet-ai-drive dependents, no tool-named module or binary, capped tool-named items per file (HS2-HSPDJM)
+      tests/host_boundary.rs #   HS2-WXBD02 policy (named for HS2-FR0PAE): no tool/provider crate in the aitools graph, pinned hotsheet-ai-drive dependents, no tool-named module, binary or declared item (HS2-HSPDJM)
       tests/host_source_boundary.rs # HS2-1EWG1G/HS2-THVXSE policy: server and CLI production code names no `hotsheet_ai_drive::` item but `install()`
     hotsheet-ai-drive/       # first-party ai_drive plugin crate (HS2-45SNE9): the tool-specific code moved out of hotsheet-aitools; linked by hs-ai-drive and, as the FDNC72 native fallback, by hotsheet-cli/hotsheet-server (install() registers its transports)
       src/transports.rs      #   install(): the claude-channel and app-server ToolTransports (live connection, shared daemon, isolated CODEX_HOME launch home)
+      src/activity_sources.rs #  the Claude hook and Codex item native activity vocabularies, registered by install() as hotsheet_aitools::tool_progress sources (HS2-HSPDJM)
       src/session_follows.rs # the Claude transcript and Codex rollout follows registered by install() as hotsheet_aitools::session_follow follows; codex/allowance/source.rs registers the app-server account readings as hotsheet_aitools::account_readings (HS2-9ZZ01R)
       src/codex_home.rs      #   IsolatedCodexHome (create / create_for_daemon / create_persistent_for_daemon, linked-store writable roots, MCP home pinning; HS2-YRDQNX, HS2-B7C66H)
       src/serve.rs           #   AiDriveHandler: the plugin side of ai_drive (Info/Run/Interrupt/AnswerPermission and the usage readers; per-turn forwarding permission bridge, HS2-MP8ZRQ)

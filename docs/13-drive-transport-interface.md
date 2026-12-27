@@ -445,7 +445,9 @@ Claude stream-json and Codex app-server transports can show that a limit came be
 envelope with `at_ms` and no `in_flight_tool` means no call is open. A busy connection also
 reports `turn_started_at_ms`, `last_event_at_ms`, and `in_flight_tool`, so a reload or a second
 client seeds the same state; an idle one omits all three. Tool lifecycle edges are read
-provider-neutrally by `hotsheet_aitools::tool_progress::tool_transition`: a Claude
+provider-neutrally by `hotsheet_aitools::tool_progress::tool_transition`, which reads each
+native activity source through the `ActivitySource` that `hotsheet_ai_drive::install()`
+registered for it (HS2-HSPDJM): a Claude
 `PreToolUse` record (with its `tool_use_id`) opens a call and `PostToolUse` /
 `PostToolUseFailure` closes it; sub-agent records (`parent_tool_use_id`) never open their own
 call, and `Done` closes every call. Codex driven turns map a tool-like `item/started`

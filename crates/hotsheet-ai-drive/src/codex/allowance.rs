@@ -14,11 +14,12 @@ use super::{
     CodexAppServer, Inner, RpcReply, RpcTransport, StdioTransport, UdsWsTransport,
     codex_control_socket_path,
 };
-use hotsheet_aitools::provider_usage::{
+use parse::{
     CodexAllowanceAuth, codex_allowance_auth, codex_allowance_read, codex_allowance_update,
 };
 
 mod activity;
+mod parse;
 mod source;
 pub(crate) use source::CodexAccounts;
 
@@ -289,7 +290,7 @@ mod tests {
 
     use super::*;
     use crate::codex::scripted::{AllowanceMode, ScriptedDaemon};
-    use hotsheet_aitools::provider_usage::merge_codex_allowance_update;
+    use hotsheet_aitools::provider_usage::merge_allowance_update;
 
     #[test]
     fn hs2_zdx4wa_rate_limits_reply_keeps_its_reader_observation_time() {
@@ -315,18 +316,15 @@ mod tests {
             read.allowance.buckets["codex"].windows["primary"].observed_at_ms,
             1_000
         );
-        assert!(merge_codex_allowance_update(
+        assert!(merge_allowance_update(
             &mut read.allowance,
             update(25, 1_001)
         ));
-        assert!(!merge_codex_allowance_update(
+        assert!(!merge_allowance_update(
             &mut read.allowance,
             update(25, 1_001)
         ));
-        assert!(!merge_codex_allowance_update(
-            &mut read.allowance,
-            update(5, 999)
-        ));
+        assert!(!merge_allowance_update(&mut read.allowance, update(5, 999)));
         assert_eq!(
             read.allowance.buckets["codex"].windows["primary"].percent_remaining,
             Some(75.0)
@@ -380,7 +378,7 @@ mod tests {
         let CodexAllowanceEventKind::Updated(update) = event.kind else {
             panic!("expected a sanitized update")
         };
-        assert!(merge_codex_allowance_update(&mut read.allowance, update));
+        assert!(merge_allowance_update(&mut read.allowance, update));
         assert_eq!(
             read.allowance.buckets["codex"].windows["primary"].percent_remaining,
             Some(75.0)

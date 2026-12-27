@@ -186,10 +186,11 @@ pub(crate) fn sweep_orphaned_mcp_configs(
     removed
 }
 
-/// Copy Claude's selected MCP config into a launch-scoped file with an explicit
-/// Hot Sheet home. The project config stays portable; the child cannot fall back
-/// to a different machine registry if Claude filters its environment (HS2-2KNVV0).
-pub fn pin_claude_mcp_home(
+/// Copy a tool's selected `mcpServers` JSON MCP config (the manifest's `claude-json` MCP
+/// format) into a launch-scoped file with an explicit Hot Sheet home. The project config
+/// stays portable; the child cannot fall back to a different machine registry if the tool
+/// filters its environment (HS2-2KNVV0). Named for the format, not a tool (HS2-HSPDJM).
+pub fn pin_json_mcp_home(
     source: &Path,
     server_name: &str,
     home: &Path,
@@ -417,7 +418,7 @@ mod tests {
             r#"{"mcpServers":{"hotsheet":{"command":"hotsheet-mcp"}}}"#,
         )
         .unwrap();
-        let file = pin_claude_mcp_home(&source, "hotsheet", dir.path(), "claude").unwrap();
+        let file = pin_json_mcp_home(&source, "hotsheet", dir.path(), "claude").unwrap();
         let name = file
             .path()
             .file_name()

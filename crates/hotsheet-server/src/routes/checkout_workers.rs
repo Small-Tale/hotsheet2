@@ -526,7 +526,7 @@ async fn observe_connections(
                     connection_id: connection.id.clone(),
                     tool: connection.tool.clone(),
                     kind: match connection.transport {
-                        hotsheet_aitools::Transport::ClaudeChannel => "claude_channel",
+                        hotsheet_aitools::Transport::Channel => "claude_channel",
                         hotsheet_aitools::Transport::Spawn => "spawn",
                         hotsheet_aitools::Transport::AppServer => "app_server",
                         hotsheet_aitools::Transport::Acp => "acp",

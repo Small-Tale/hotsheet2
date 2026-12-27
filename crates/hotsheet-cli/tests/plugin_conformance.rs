@@ -160,10 +160,18 @@ fn check_drive(p: &Plugin, id: &str) {
             drive.transport
         )
     });
-    let got = format!("{:?}", resolved.info().transport).to_lowercase();
-    let want = drive.transport.replace('-', "");
+    // The transport tag is named for its shape, not the manifest's tool-named transport
+    // (`claude-channel` is the `Channel` shape, HS2-HSPDJM), so map the names explicitly.
+    let got = resolved.info().transport;
+    let want = match drive.transport.as_str() {
+        "spawn" => hotsheet_aitools::Transport::Spawn,
+        "claude-channel" => hotsheet_aitools::Transport::Channel,
+        "app-server" => hotsheet_aitools::Transport::AppServer,
+        "acp" => hotsheet_aitools::Transport::Acp,
+        other => panic!("[{id}] no host transport shape for '{other}'"),
+    };
     assert!(
-        got.contains(&want),
+        got == want,
         "[{id}] host Drive transport {got:?} doesn't match the declared '{}'",
         drive.transport
     );

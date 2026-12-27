@@ -2092,11 +2092,27 @@ the first-party `hs-ai-drive` executable:
   - only `hotsheet-cli` and `hotsheet-server` link `hotsheet-ai-drive`, and
     `host_source_boundary.rs` limits their production code to its `install()` call
     (HS2-1EWG1G, HS2-THVXSE);
-  - no aitools module or binary is named for a tool or provider.
+  - no aitools module, binary or declared item is named for a tool or provider.
 
-  Items named for a tool inside generic host modules (the Codex and Antigravity allowance
-  adapters, the activity-source parsers, a few drive-interface names) are capped per file,
-  and the counts only decrease. HS2-HSPDJM moves them.
+  HS2-HSPDJM moved or renamed the last tool-named items in generic host modules, so the
+  per-file allowlist is gone and none may return:
+  - the Codex ChatGPT allowance parsers now live in `hotsheet-ai-drive`'s `codex::allowance`.
+    The host keeps the tool-neutral bucket update and its merge
+    (`provider_usage::{AllowanceUpdate, merge_allowance_update}`) and
+    `quota_bucket_allowance`, which builds an allowance from the manifest-selected
+    usage-query buckets;
+  - each native activity vocabulary is an `ActivitySource` that `install()` registers with
+    `tool_progress` (Claude hooks, and Codex `item/started` and `item/completed`). A source
+    that nothing registered reports no tool lifecycle;
+  - `install()` registers a tool's scratch-root setting (Claude's `CLAUDE_CODE_TMPDIR`)
+    with `probe::register_scratch_env`;
+  - the drive interface's names now describe the transport shape: `ChannelClient` and
+    `Transport::Channel`. The `claude-channel` and `claude_channel` wire names are unchanged;
+  - other renames: `validate_acp_transcript`, and `launch_safety::pin_json_mcp_home` for
+    the `claude-json` MCP format. The spawn presets moved into test fixtures.
+
+  The `ApiProvider` rate-limit header families in `api_throughput.rs` are enum variants,
+  which the scan doesn't count, and remain (HS2-YAV483).
 
 ## 5.6 Connection registry & busy tracking (list connections; track busy-ness)
 

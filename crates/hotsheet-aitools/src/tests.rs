@@ -8,6 +8,55 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+// ---- spawn shapes of the shipped tools (test fixtures, HS2-HSPDJM) ---------------
+
+/// A `codex exec <prompt>` drive: the spawn fallback shape (Codex's real drive is the
+/// app-server in `hotsheet-ai-drive`).
+fn codex_exec_drive() -> SpawnDrive {
+    SpawnDrive::new(SpawnConfig {
+        program: "codex".into(),
+        args: vec!["exec".into()],
+        content: ContentMode::Arg,
+        interrupt: true,
+        resume_flag: None,
+        model_flag: None,
+        effort_flag: None,
+        model_catalog: None,
+        error_line: None,
+        output: None,
+    })
+}
+
+/// An `agy ... --print=<prompt>` drive with `--conversation <id>` resume, the best a
+/// no-daemon tool can do (`docs/13` §13.0). Mirrors `plugins/antigravity/manifest.toml`.
+fn agy_print_drive() -> SpawnDrive {
+    SpawnDrive::new(SpawnConfig {
+        program: "agy".into(),
+        args: vec![
+            "--output-format".into(),
+            "stream-json".into(),
+            "--print".into(),
+        ],
+        content: ContentMode::Flag,
+        interrupt: true,
+        resume_flag: Some("--conversation".into()),
+        model_flag: Some("--model".into()),
+        effort_flag: Some("--effort".into()),
+        model_catalog: Some(
+            CommandModelCatalog::new(
+                "agy".into(),
+                vec!["models".into()],
+                // HS2-1W3FKC: every agy model id names its own effort.
+                Vec::new(),
+                None,
+            )
+            .with_identity_policy(Some("native-default-install".into())),
+        ),
+        error_line: Some("AGY_ERROR: ".into()),
+        output: Some(crate::spawn::SpawnOutput::StepStreamJson),
+    })
+}
+
 // ---- a fake spawner + process ----------------------------------------------------
 
 struct FakeProc {
@@ -75,7 +124,7 @@ fn ctx<'a>(spawner: &'a FakeSpawner, cwd: &str) -> DriveCtx<'a> {
 #[test]
 fn spawn_drive_reports_the_exact_command_and_completes() {
     let spawner = FakeSpawner::new(0);
-    let drive = SpawnDrive::codex();
+    let drive = codex_exec_drive();
     assert_eq!(drive.info().transport, Transport::Spawn);
     assert!(drive.supports_interrupt());
 
@@ -107,7 +156,7 @@ fn spawn_drive_applies_runtime_model_and_effort_before_the_prompt() {
     let mut selected = ctx(&spawner, "/work");
     selected.model = Some("gemini-helium-high".into());
     selected.effort = Some("high".into());
-    let _turn = SpawnDrive::agy()
+    let _turn = agy_print_drive()
         .run(&Target::default(), "work", &selected)
         .unwrap();
     // HS2-EX0RKJ: agy's `--print` takes the prompt attached and last, so it never reads
@@ -174,7 +223,7 @@ fn hs2_ex0rkj_flag_content_is_attached_after_every_per_turn_flag() {
 }
 
 /// HS2-EX0RKJ: the bundled Antigravity manifest builds the same command as
-/// [`SpawnDrive::agy`] through the production manifest-to-drive mapping.
+/// the `agy_print_drive` fixture through the production manifest-to-drive mapping.
 #[test]
 fn hs2_ex0rkj_bundled_antigravity_manifest_attaches_the_prompt_to_print() {
     let plugin = hotsheet_plugins::builtin_plugins()
@@ -206,7 +255,7 @@ fn hs2_ex0rkj_bundled_antigravity_manifest_attaches_the_prompt_to_print() {
 #[test]
 fn a_nonzero_exit_is_failed() {
     let spawner = FakeSpawner::new(3);
-    let mut turn = SpawnDrive::codex()
+    let mut turn = codex_exec_drive()
         .run(&Target::default(), "x", &ctx(&spawner, "/w"))
         .unwrap();
     assert_eq!(
@@ -223,7 +272,7 @@ fn a_nonzero_exit_is_failed() {
 #[test]
 fn interrupt_kills_the_turn() {
     let spawner = FakeSpawner::new(0);
-    let mut turn = SpawnDrive::codex()
+    let mut turn = codex_exec_drive()
         .run(&Target::default(), "x", &ctx(&spawner, "/w"))
         .unwrap();
     assert!(turn.is_busy());
@@ -264,7 +313,7 @@ fn content_via_stdin_and_absent_interrupt_cap() {
 
 #[test]
 fn agy_drive_resumes_a_conversation() {
-    let drive = SpawnDrive::agy();
+    let drive = agy_print_drive();
     assert_eq!(drive.info().transport, Transport::Spawn);
     // Fresh conversation → no --conversation.
     let fresh = drive.spec("do it", std::path::Path::new("/w"), None);
@@ -753,7 +802,7 @@ fn hs2_93ycv5_stop_reaches_a_turn_blocked_on_stdout() {
     }
     let killed = Rc::new(Cell::new(false));
     let spawner = QuietSpawner(killed.clone(), RefCell::new(None));
-    let drive = SpawnDrive::agy();
+    let drive = agy_print_drive();
     let ctx = DriveCtx {
         cwd: PathBuf::from("/w"),
         model: None,

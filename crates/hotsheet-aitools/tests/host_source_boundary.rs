@@ -1,10 +1,12 @@
 //! HS2-1EWG1G (the server and CLI half of HS2-WXBD02): the host binaries' production code
 //! reaches the tool-specific code only through the host's tool-neutral registries
 //! (`hotsheet_aitools::session_push`, `billing_share`, `status_line`, `session_follow`,
-//! `account_readings`, `tool_transport`), which `hotsheet_ai_drive::install()` fills. That
-//! `install()` call is the only `hotsheet_ai_drive::` item it may name: HS2-RR7J5R moved
-//! billing and the status line, HS2-9ZZ01R the session follows and account readings, and
-//! HS2-THVXSE the supervised launch, the startup adapter and the session report.
+//! `account_readings`, `tool_transport`, `tool_progress`, `probe`), which
+//! `hotsheet_ai_drive::install()` fills. That `install()` call is the only
+//! `hotsheet_ai_drive::` item it may name: HS2-RR7J5R moved billing and the status line,
+//! HS2-9ZZ01R the session follows and account readings, HS2-THVXSE the supervised launch,
+//! the startup adapter and the session report, and HS2-HSPDJM the activity vocabularies
+//! and the probe scratch setting.
 //!
 //! Std-only, so the local gate compiles it with rustc alone whenever any crate changes
 //! (`scripts/rust-workspace-policies.mjs`, HS2-ZC8BNC).

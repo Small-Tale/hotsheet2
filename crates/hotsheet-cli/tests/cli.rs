@@ -168,7 +168,7 @@ fn hs2_2knvv0_mcp_child_cli_registers_only_in_its_pinned_home() {
         r#"{"mcpServers":{"hotsheet":{"command":"hotsheet-mcp","args":[],"env":{"HOTSHEET_ACTOR_ROLE":"ai"}}}}"#,
     )
     .unwrap();
-    let pinned = hotsheet_aitools::launch_safety::pin_claude_mcp_home(
+    let pinned = hotsheet_aitools::launch_safety::pin_json_mcp_home(
         &claude_config,
         "hotsheet",
         &isolated_home,

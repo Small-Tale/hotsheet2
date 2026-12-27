@@ -8,7 +8,7 @@
 //! can kill them all and refuse new ones ([`stop_probes`]) instead of orphaning them.
 
 use hotsheet_process_journal::{ExitReason, LaunchMeta, ProcessJournal, Purpose};
-use hotsheet_sync::LockExt;
+use hotsheet_sync::{LockExt, RwLockExt};
 use std::collections::HashMap;
 use std::io::Read;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
@@ -343,14 +343,25 @@ pub fn probe_workspace() -> std::io::Result<tempfile::TempDir> {
 /// The name prefix of every [`probe_workspace`].
 pub const PROBE_WORKSPACE_PREFIX: &str = "hotsheet-ai-probe-";
 
-/// Claude Code's setting for its own scratch root. Without it, Claude makes a per-cwd
-/// tree under its system temp root for every run, and nothing removes it (HS2-Q6MEYE).
-const CLAUDE_SCRATCH_ENV: &str = "CLAUDE_CODE_TMPDIR";
+/// The environment settings with which tools take their own scratch root, registered by a
+/// first-party plugin crate (`hotsheet-ai-drive`'s `install()`, HS2-HSPDJM). Without one, a
+/// tool may make a per-cwd tree under its system temp root for every run, and nothing
+/// removes it (HS2-Q6MEYE).
+static SCRATCH_ENVS: std::sync::RwLock<Vec<&'static str>> = std::sync::RwLock::new(Vec::new());
+
+/// Point a tool's own scratch root at the probe workspace through `name`. Registering a
+/// name again keeps one.
+pub fn register_scratch_env(name: &'static str) {
+    let mut names = SCRATCH_ENVS.write_or_recover();
+    if !names.contains(&name) {
+        names.push(name);
+    }
+}
 
 /// Keep a tool's scratch files inside the probe workspace it runs in, so they go when
 /// the workspace does (HS2-Q6MEYE). Only a command whose working directory is a
-/// [`probe_workspace`] is changed, and a caller's explicit setting wins. Claude
-/// requires the directory to be private, which a probe workspace already is.
+/// [`probe_workspace`] is changed, and a caller's explicit setting wins. A tool that
+/// requires the directory to be private gets one: a probe workspace already is.
 pub fn confine_tool_scratch(command: &mut Command) {
     let Some(directory) = command.get_current_dir().map(std::path::Path::to_path_buf) else {
         return;
@@ -359,11 +370,16 @@ pub fn confine_tool_scratch(command: &mut Command) {
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.starts_with(PROBE_WORKSPACE_PREFIX));
-    let explicit = command
-        .get_envs()
-        .any(|(key, _)| key == std::ffi::OsStr::new(CLAUDE_SCRATCH_ENV));
-    if in_workspace && !explicit {
-        command.env(CLAUDE_SCRATCH_ENV, directory);
+    if !in_workspace {
+        return;
+    }
+    for name in SCRATCH_ENVS.read_or_recover().iter() {
+        let explicit = command
+            .get_envs()
+            .any(|(key, _)| key == std::ffi::OsStr::new(name));
+        if !explicit {
+            command.env(name, &directory);
+        }
     }
 }
 
@@ -963,44 +979,62 @@ fn hs2_yydtgs_cleanup_does_not_report_success_without_a_leader_status() {
 mod hs2_q6meye_tests {
     use std::process::Command;
 
-    use super::{CLAUDE_SCRATCH_ENV, confine_tool_scratch, probe_workspace};
+    use super::{confine_tool_scratch, probe_workspace, register_scratch_env};
+
+    /// A synthetic scratch setting; the real ones are the plugin crate's (HS2-HSPDJM).
+    const SCRATCH_ENV: &str = "HS2_Q6MEYE_TOOL_TMPDIR";
 
     fn scratch(command: &Command) -> Option<std::path::PathBuf> {
+        register_scratch_env(SCRATCH_ENV);
         command
             .get_envs()
-            .find(|(key, _)| *key == CLAUDE_SCRATCH_ENV)
+            .find(|(key, _)| *key == SCRATCH_ENV)
             .and_then(|(_, value)| value.map(std::path::PathBuf::from))
     }
 
+    fn tool() -> Command {
+        register_scratch_env(SCRATCH_ENV);
+        register_scratch_env(SCRATCH_ENV);
+        Command::new("tool")
+    }
+
     #[test]
-    fn hs2_q6meye_a_probe_in_its_workspace_keeps_claude_scratch_there() {
+    fn hs2_q6meye_a_probe_in_its_workspace_keeps_tool_scratch_there() {
         let workspace = probe_workspace().unwrap();
-        let mut command = Command::new("claude");
+        let mut command = tool();
         command.current_dir(workspace.path());
         confine_tool_scratch(&mut command);
         assert_eq!(scratch(&command).as_deref(), Some(workspace.path()));
         // Applying it again is harmless.
         confine_tool_scratch(&mut command);
         assert_eq!(scratch(&command).as_deref(), Some(workspace.path()));
+        assert_eq!(
+            command
+                .get_envs()
+                .filter(|(key, _)| *key == SCRATCH_ENV)
+                .count(),
+            1,
+            "a name registered twice is set once"
+        );
     }
 
     #[test]
     fn hs2_q6meye_other_directories_and_explicit_settings_are_left_alone() {
         let other = tempfile::tempdir().unwrap();
-        let mut elsewhere = Command::new("claude");
+        let mut elsewhere = tool();
         elsewhere.current_dir(other.path());
         confine_tool_scratch(&mut elsewhere);
         assert_eq!(scratch(&elsewhere), None);
 
-        let mut no_directory = Command::new("claude");
+        let mut no_directory = tool();
         confine_tool_scratch(&mut no_directory);
         assert_eq!(scratch(&no_directory), None);
 
         let workspace = probe_workspace().unwrap();
-        let mut explicit = Command::new("claude");
+        let mut explicit = tool();
         explicit
             .current_dir(workspace.path())
-            .env(CLAUDE_SCRATCH_ENV, other.path());
+            .env(SCRATCH_ENV, other.path());
         confine_tool_scratch(&mut explicit);
         assert_eq!(scratch(&explicit).as_deref(), Some(other.path()));
     }
