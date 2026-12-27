@@ -598,8 +598,10 @@ the first eligible configured backup. It queues one ticket and makes one optiona
 notification attempt with that provider's settings (HS2-3WZT3W, [client behavior](06-clients.md)).
 A chat whose provider is at its limit, and a terminal's limit halt, offer "Continue with" the next
 available provider in the saved order: a new seeded chat or a new AI shell, never automatic. The
-offer and the limit failure hide once the provider reads Available again (HS2-NAR3Y0, shipped;
-terminal transcript seeding is HS2-7NSYRN, [05](05-ai-tool-plugins.md), [06](06-clients.md)).
+offer and the limit failure hide once the provider reads Available again (HS2-NAR3Y0, shipped).
+The new AI shell is seeded, as context only, with the halted terminal's transcript, read from
+the Claude transcript or Codex rollout. A tool without one opens unseeded, and the toast says so
+(HS2-7NSYRN, shipped; [05](05-ai-tool-plugins.md), [06](06-clients.md)).
 Drive with no provider override walks the saved order past a limited default, to each provider's
 idle message-capable terminal, then its Drive chat. A new default chat's, or new Drive chat's,
 first turn that the provider refused before any work moves, unchanged, to the next available

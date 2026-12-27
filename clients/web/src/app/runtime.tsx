@@ -2002,15 +2002,24 @@ export async function startHotSheetWebClient(
       else openTerminalInProject(`${episode.projectId}:${episode.sessionId}`);
     },
     // HS2-NAR3Y0: Continue goes to the halted session's project, then opens a new session on the
-    // named provider: a chat seeded with the transcript, or a new AI shell (seeding it is HS2-7NSYRN).
-    // The original stays.
+    // named provider, seeded with the transcript: a chat, or a new AI shell whose session the server
+    // seeds from the halted terminal's own session record (HS2-7NSYRN). The original stays.
     continueElsewhere: (episode) => {
       const tool = episode.continueWith?.tool;
       if (!tool) return;
       if (episode.kind === 'chat') openGridAIChat(episode.projectId, episode.sessionId);
       else openTerminalInProject(`${episode.projectId}:${episode.sessionId}`);
       if (episode.kind === 'chat' && episode.connectionId) void continueConversation(episode.connectionId, tool);
-      else void createProjectTerminal(normalizedAiSelection({ tool }));
+      else {
+        const halted = terminalGroups
+          .peek()
+          .find((group) => group.projectId === episode.projectId)
+          ?.sessions.find((session) => session.id === episode.sessionId);
+        void createProjectTerminal(normalizedAiSelection({ tool }), undefined, {
+          terminalId: episode.sessionId,
+          ...(halted?.tool ? { tool: halted.tool } : {}),
+        });
+      }
     },
     answer: async (episode, answers) => {
       const current = projects.peek().find((item) => item.id === episode.projectId);

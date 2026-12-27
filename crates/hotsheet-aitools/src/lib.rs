@@ -50,6 +50,7 @@ pub mod procio;
 pub mod provider_usage;
 pub mod registry;
 pub mod safe_trigger;
+pub mod session_conversation;
 pub mod session_follow;
 pub mod session_push;
 pub mod spawn;

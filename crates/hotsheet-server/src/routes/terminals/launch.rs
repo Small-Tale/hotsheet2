@@ -43,7 +43,68 @@ pub(crate) async fn open_terminal(
 /// shell is opened interactively.
 pub(crate) async fn open_terminal_impl(
     State(state): State<AppState>,
-    Json(req): Json<OpenTerminalReq>,
+    Json(mut req): Json<OpenTerminalReq>,
+) -> Result<Json<TerminalInfo>, ApiError> {
+    match req.continue_from.take() {
+        Some(source) => open_continued_terminal(state, req, source).await,
+        None => open_terminal_checked(state, req).await,
+    }
+}
+
+/// HS2-7NSYRN: "Continue with <next>" on terminal `source`'s limit halt. The new terminal
+/// opens as any other; its tool's first pushed message is the halted session's transcript,
+/// framed as context only, when that session's record can be read and the new tool takes
+/// messages. The reply's `seed` says which.
+async fn open_continued_terminal(
+    state: AppState,
+    mut req: OpenTerminalReq,
+    source: String,
+) -> Result<Json<TerminalInfo>, ApiError> {
+    // The seed is held under the new terminal's id before it opens, so a readiness event
+    // that lands during the launch delivers it.
+    let id = req
+        .id
+        .get_or_insert_with(|| Ulid::new().to_string())
+        .clone();
+    let target = req.connect.clone();
+    let read_state = state.clone();
+    let (text, seed) =
+        tokio::task::spawn_blocking(move || super::continue_seed::prepare(&read_state, &source))
+            .await
+            .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    if let Some(text) = &text {
+        crate::routes::ticket_terminals::hold(&state, &id, text);
+    }
+    let Json(mut info) = match open_terminal_checked(state.clone(), req).await {
+        Ok(info) => info,
+        Err(error) => {
+            crate::routes::ticket_terminals::forget(&state, &id);
+            return Err(error);
+        }
+    };
+    let receives = info
+        .tool
+        .as_deref()
+        .or(target.as_deref())
+        .is_some_and(|tool| super::continue_seed::can_receive(&state, tool));
+    info.seed = Some(match text {
+        Some(_) if receives => {
+            crate::routes::ticket_terminals::retry(&state, &info.id);
+            seed
+        }
+        Some(_) => {
+            crate::routes::ticket_terminals::forget(&state, &id);
+            seed.undeliverable()
+        }
+        None => seed,
+    });
+    Ok(Json(info))
+}
+
+/// [`open_terminal_impl`] once any continuation is resolved.
+async fn open_terminal_checked(
+    state: AppState,
+    req: OpenTerminalReq,
 ) -> Result<Json<TerminalInfo>, ApiError> {
     if req.native_auth_profile.is_some()
         && (req

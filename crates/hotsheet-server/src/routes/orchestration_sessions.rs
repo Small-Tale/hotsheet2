@@ -64,6 +64,7 @@ impl SessionHost for ServerSessions {
             initial_prompt: Some(launch.role_prompt.clone()),
             // The in-process host waits for its own launch, so nothing is fenced.
             launch_within_ms: None,
+            continue_from: None,
         };
         self.runtime
             .block_on(crate::open_terminal_impl(

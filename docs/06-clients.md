@@ -5573,7 +5573,10 @@ Unavailable banner (Kerf `StateBanner`) and gains one secondary pill action, "Co
 Code", naming the next available provider in the saved order. The halt popup (`HaltedSessionPopup`)
 of a limit halt, or of that chat's failed turn, offers the same secondary action before its primary
 **Open session**. Continue opens a new chat seeded with the transcript (or a new AI shell for a
-terminal) and leaves the original as it is. It is never automatic, and the composer stays enabled,
+terminal) and leaves the original as it is. A terminal's new shell receives the halted session's
+transcript as context, read by the server from the tool's own session record (HS2-7NSYRN). One
+toast says "Continued on <next> with the <tool> transcript." (naming only the latest turns when
+earlier ones were left out). Otherwise it says the shell opened without the transcript, and why. It is never automatic, and the composer stays enabled,
 so the original chat can always be retried. The client reads the project's launch availability
 only while a chat shows a failure or a terminal shows a limit halt, then only on `tool_capacity`
 change events and stream resyncs. One local timer covers the earliest known reset. When the

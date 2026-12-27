@@ -34,6 +34,7 @@ pub fn install() {
     crate::billing::register_clients();
     hotsheet_aitools::status_line::register(&crate::claude_status_line::ClaudeStatusLine);
     crate::session_follows::register();
+    crate::session_conversations::register();
     hotsheet_aitools::account_readings::register(&crate::codex::CodexAccounts);
     crate::activity_sources::register();
     // HS2-Q6MEYE: Claude Code's own scratch root, kept inside a probe workspace.

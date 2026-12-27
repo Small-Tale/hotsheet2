@@ -1544,6 +1544,20 @@ export interface LaunchOutcome {
   /** Every provider looked limited, so the default started anyway. */
   all_limited: boolean;
 }
+/**
+ * HS2-7NSYRN: whether a terminal opened by "Continue with" was seeded with the halted terminal's
+ * transcript (`POST /terminals` with `continue_from`).
+ */
+export interface TerminalContinueSeed {
+  status: 'seeded' | 'unseeded';
+  /** The halted terminal's tool, when its session record was found. */
+  source_tool?: string;
+  /** The turns the seed carries. */
+  turns: number;
+  /** The earliest turns left out so the seed fits. */
+  omitted_turns: number;
+  reason?: 'no_session_record' | 'transcript_unavailable' | 'transcript_empty' | 'target_cannot_receive';
+}
 /** A launch selection; `fallback` lets the server start a backup when the person picked no provider. */
 export type AiLaunchSelection = AiToolDefaults & { fallback?: boolean };
 export interface ToolConnection {
@@ -1603,6 +1617,8 @@ export interface TerminalInfo {
   tool?: string;
   /** Only on a default AI shell launch's reply (HS2-3NE8RA). */
   launch?: LaunchOutcome;
+  /** Only on the reply to a launch with `continue_from` (HS2-7NSYRN). */
+  seed?: TerminalContinueSeed;
   alive: boolean;
   /** Nonzero AI startup exit status, when known (HS2-JRQG1T). */
   exit_code?: number;
@@ -4555,6 +4571,8 @@ export class Api {
       connect?: string;
       model?: string;
       effort?: string;
+      /** HS2-7NSYRN: seed the new session with this halted terminal's transcript. */
+      continue_from?: string;
     } = {},
     signal?: AbortSignal,
   ) => this.parsed(parseTerminalInfo, '/terminals', { method: 'POST', body: JSON.stringify(value), signal });

@@ -3868,6 +3868,7 @@ mod terminal_permission_route_tests {
             session_role: None,
             initial_prompt: None,
             launch_within_ms: None,
+            continue_from: None,
         }
     }
 

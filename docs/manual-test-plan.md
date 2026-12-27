@@ -3129,7 +3129,12 @@ Use a real account that is at its usage limit, or a synthetic tool as in
   the original chat. Once the turn succeeds, or the reset passes, the banner, the tab's failure
   indicator and the Continue action disappear without a reload.
 - **A terminal limit halt.** A limit halt of an AI terminal offers Continue in the halt popup. It
-  opens a new AI shell on the backup; the halted terminal stays.
+  opens a new AI shell on the backup; the halted terminal stays. Once the backup's TUI is ready, its
+  first message is the halted session's transcript, framed as context only (HS2-7NSYRN). It holds
+  only prompts and replies, with no tool output. The backup waits for your next message. The toast
+  says "Continued on <backup> with the <tool> transcript.". Continue from a terminal whose tool
+  keeps no readable transcript, or onto a tool that cannot take messages. The shell opens anyway,
+  and the toast says why it is unseeded.
 - **No backup available.** When every provider is limited, the banner has no action.
 
 Check 1440, 900 and 390 widths in both color schemes, in Chromium and Safari/WebKit.

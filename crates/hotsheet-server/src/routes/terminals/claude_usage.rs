@@ -9,6 +9,8 @@
 //! session, transcript path, and usage checkout persist under the machine home, so a
 //! restarted server resumes following terminals the broker kept alive. Only message ids,
 //! timestamps, models, and counters are read; no transcript content enters server state.
+//! (Continue on a limit halt reads the followed transcript's prose once, on request, to seed
+//! the next provider's session; `continue_seed`, HS2-7NSYRN.)
 //!
 //! Background subagents write their own transcripts under `<session>/subagents/`
 //! (HS2-JW6N67). The follow reads those too, so a session that mostly waits on its agents
@@ -736,6 +738,24 @@ pub(crate) async fn report_claude_turn(
 /// them persists again (HS2-2XHKMZ).
 fn stop_follow(follow: ClaudeUsageFollow) {
     follow.inner.lock_or_recover().stopped = true;
+}
+
+/// The session and transcript `terminal`'s follow reads, if any: the record "Continue with"
+/// seeds a new session from (HS2-7NSYRN).
+pub(crate) fn session_record(
+    state: &AppState,
+    terminal: &str,
+) -> Option<super::continue_seed::SourceRecord> {
+    state
+        .claude_usage_follows
+        .lock_or_recover()
+        .get(terminal)
+        .map(|follow| super::continue_seed::SourceRecord {
+            tool: TOOL,
+            session: follow.session_id.clone(),
+            transcript: Some(follow.transcript.clone()),
+            home: None,
+        })
 }
 
 /// The session or terminal ended: stop following and forget the persisted follow. The

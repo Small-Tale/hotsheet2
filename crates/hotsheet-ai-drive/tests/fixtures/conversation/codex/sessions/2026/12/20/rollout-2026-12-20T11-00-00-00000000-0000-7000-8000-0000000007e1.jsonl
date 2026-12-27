@@ -1,0 +1,14 @@
+{"timestamp":"2026-12-20T11:00:00.000Z","type":"session_meta","payload":{"id":"00000000-0000-7000-8000-0000000007e1","session_id":"00000000-0000-7000-8000-0000000007e1","originator":"codex-tui","source":"cli","cli_version":"0.177.0"}}
+{"timestamp":"2026-12-20T11:00:00.100Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"synthetic injected instructions"}]}}
+{"timestamp":"2026-12-20T11:00:01.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1","root_turn_id":"t1"}}
+{"timestamp":"2026-12-20T11:00:01.050Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"synthetic codex prompt one"}]}}
+{"timestamp":"2026-12-20T11:00:01.100Z","type":"event_msg","payload":{"type":"user_message","message":"synthetic codex prompt one","images":[]}}
+{"timestamp":"2026-12-20T11:00:02.000Z","type":"event_msg","payload":{"type":"agent_reasoning","text":"synthetic reasoning"}}
+{"timestamp":"2026-12-20T11:00:02.100Z","type":"event_msg","payload":{"type":"agent_message","message":"synthetic codex reply one"}}
+{"timestamp":"2026-12-20T11:00:03.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"cmd-1","command":["/bin/zsh","-lc","synthetic"],"exit_code":0,"aggregated_output":"synthetic command output"}}}
+{"timestamp":"2026-12-20T11:00:03.100Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"synthetic command output"}}
+{"timestamp":"2026-12-20T11:00:04.000Z","type":"event_msg","payload":{"type":"agent_message","message":"synthetic codex reply two"}}
+{"timestamp":"2026-12-20T11:00:04.100Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1","last_agent_message":"synthetic codex reply two"}}
+{"timestamp":"2026-12-20T11:00:05.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2","root_turn_id":"t2"}}
+{"timestamp":"2026-12-20T11:00:05.100Z","type":"event_msg","payload":{"type":"user_message","message":"synthetic codex prompt two","images":[]}}
+{"timestamp":"2026-12-20T11:00:06.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t2","error":{"codex_error_info":"usage_limit_exceeded","message":"Synthetic limit reached."}}}

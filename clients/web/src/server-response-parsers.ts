@@ -121,6 +121,7 @@ import type {
   SettingScope,
   SourceDetach,
   SystemsMachineCapacity,
+  TerminalContinueSeed,
   TerminalInfo,
   TerminalLimits,
   TerminalName,
@@ -177,6 +178,7 @@ import {
   remoteChangeTestReportSchema,
 } from './remote-change-response-schema';
 import { developmentStrategyReportSchema, integrationStrategyReportSchema } from './strategy-response-schema';
+import { parseContinueSeed } from './terminal-continue-seed';
 import { type ProjectedTicketRow, ticketRowReplySchema, ticketRowResponseSchema } from './ticket-row-response-schema';
 
 /**
@@ -1640,6 +1642,7 @@ export const parseToolSession = shape<ToolSession>('tool session', {
 
 const terminalOptional: Record<string, Check> = {
   launch: (value: unknown): value is LaunchOutcome => parseLaunchOutcome(value) !== undefined,
+  seed: (value: unknown): value is TerminalContinueSeed => parseContinueSeed(value) !== undefined,
   exit_code: isNumber,
   kind: isString,
   tool: isString,

@@ -43721,6 +43721,13 @@ components:
             - type: integer
               minimum: 0
             - type: 'null'
+        continue_from:
+          description:
+            '"Continue with" on this terminal''s limit halt (HS2-7NSYRN): the new session is seeded, as context only,
+            with the conversation the named terminal''s tool recorded. The reply''s `seed` says whether it was.'
+          anyOf:
+            - type: string
+            - type: 'null'
       additionalProperties: false
     TerminalHalt:
       type: object
@@ -43814,6 +43821,37 @@ components:
             Only on a `connect: default` launch (HS2-3NE8RA): the providers passed over, and whether every provider
             looked limited so the default started anyway.
           $ref: '#/components/schemas/DriveLaunchOutcome'
+        seed:
+          description: >-
+            Only on a launch with `continue_from` (HS2-7NSYRN): whether the new session was seeded with the halted
+            terminal's transcript, and why not.
+          type: object
+          required:
+            - status
+            - turns
+            - omitted_turns
+          properties:
+            status:
+              type: string
+              enum:
+                - seeded
+                - unseeded
+            source_tool:
+              type: string
+            turns:
+              type: integer
+              minimum: 0
+            omitted_turns:
+              type: integer
+              minimum: 0
+            reason:
+              type: string
+              enum:
+                - no_session_record
+                - transcript_unavailable
+                - transcript_empty
+                - target_cannot_receive
+          additionalProperties: false
         halt:
           $ref: '#/components/schemas/TerminalHalt'
         question:

@@ -29,6 +29,7 @@ import {
 import type { PendingOrchestratorAsk } from '../orchestration-validation-steps';
 import { type DrawerAIChat, projectConnections } from '../project-drive';
 import { revealClippedTab } from '../tab-reveal';
+import { type ContinuedTerminal, continueSeedToast } from '../terminal-continue-seed';
 import type { TerminalFocusRequest } from '../terminal-viewport';
 import { hideNewTerminalInNamedGroups, type parseTerminalVisibilityState } from '../terminal-visibility';
 
@@ -424,11 +425,20 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     terminalCreateChain = next.catch(() => undefined);
     return next;
   }
-  async function createProjectTerminal(selection?: AiLaunchSelection, requestedId = browserRandomId()) {
+  /**
+   * Open a project terminal (an AI shell with `selection`). `continued` is the halted terminal a
+   * "Continue with" opens it from: the server seeds the new session with that terminal's transcript,
+   * and one toast says whether it did (HS2-7NSYRN).
+   */
+  async function createProjectTerminal(
+    selection?: AiLaunchSelection,
+    requestedId = browserRandomId(),
+    continued?: ContinuedTerminal,
+  ) {
     const current = project();
     if (!current) return;
     const pending = beginPendingTab(current.id, selection ? aiToolLabel(selection.tool) : 'Terminal', 'terminal');
-    pendingRetries.set(pending.tab.id, () => void createProjectTerminal(selection, requestedId));
+    pendingRetries.set(pending.tab.id, () => void createProjectTerminal(selection, requestedId, continued));
     await queueTerminalCreate(async () => {
       if (project()?.id !== current.id) {
         updatePendingTab(current.id, pending.tab.id, undefined);
@@ -451,6 +461,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
                 : selection
                   ? { connect: selection.tool, model: selection.model, effort: selection.effort }
                   : {}),
+              ...(continued ? { continue_from: continued.terminalId } : {}),
             },
             signal,
           ),
@@ -460,6 +471,15 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
             ? launchFallbackToast(created.tool, created.launch, aiToolLabel)
             : undefined;
         if (fallbackToast) showToast(fallbackToast);
+        const sourceLabel = (tool: string | undefined) => (tool ? aiToolLabel(tool) : 'AI session');
+        if (continued)
+          showToast(
+            continueSeedToast(
+              created.seed,
+              aiToolLabel(created.tool ?? selection?.tool ?? ''),
+              sourceLabel(created.seed?.source_tool ?? continued.tool),
+            ),
+          );
         if (project()?.id !== current.id) {
           updatePendingTab(current.id, pending.tab.id, undefined);
           pendingRetries.delete(pending.tab.id);

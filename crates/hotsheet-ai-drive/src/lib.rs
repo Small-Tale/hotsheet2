@@ -37,6 +37,7 @@ pub mod openai_billing;
 mod reader_wire;
 mod readers;
 mod serve;
+mod session_conversations;
 mod session_follows;
 pub mod session_push;
 mod transports;

@@ -7,6 +7,7 @@ mod attach;
 mod broker_error_tests;
 pub(crate) mod claude_usage;
 pub(crate) mod codex_watch;
+pub(crate) mod continue_seed;
 pub(crate) mod hook_turns;
 pub(crate) mod launch;
 mod native_profile_launch;
@@ -90,6 +91,10 @@ pub(crate) struct OpenTerminalReq {
     /// records. Omitted, the launch waits as long as its setup takes.
     #[serde(default)]
     pub(crate) launch_within_ms: Option<u64>,
+    /// HS2-7NSYRN: "Continue with <next>" on this terminal's limit halt. The new session is
+    /// seeded, as context only, with the conversation the named terminal's tool recorded.
+    #[serde(default)]
+    pub(crate) continue_from: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -600,6 +605,10 @@ pub(crate) struct TerminalInfo {
     /// Only on a default AI launch's reply (HS2-3NE8RA): how the server chose its provider.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) launch: Option<crate::routes::launch_provider_order::LaunchOutcome>,
+    /// Only on the reply to a launch with `continue_from` (HS2-7NSYRN): whether the new
+    /// session was seeded with the halted terminal's transcript.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) seed: Option<continue_seed::ContinueSeed>,
     /// An interactive question from the AI session awaiting an answer in this terminal.
     #[serde(skip_serializing_if = "Option::is_none")]
     question: Option<TerminalQuestion>,
@@ -967,6 +976,7 @@ pub(crate) fn term_info(term: &hotsheet_terminals::Terminal, id: &str) -> Termin
         name: None,
         halt: None,
         launch: None,
+        seed: None,
         question: None,
         ai_connection: None,
         last_hook_report: None,
@@ -998,6 +1008,7 @@ pub(crate) fn broker_info(bi: hotsheet_terminals::BrokerTermInfo) -> TerminalInf
         name: None,
         halt: None,
         launch: None,
+        seed: None,
         question: None,
         ai_connection: None,
         last_hook_report: None,

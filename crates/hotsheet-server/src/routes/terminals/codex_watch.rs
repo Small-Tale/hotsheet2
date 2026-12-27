@@ -112,6 +112,20 @@ pub(crate) fn watched_session(state: &AppState, id: &str) -> Option<(String, Pat
         .map(|watch| (watch.session_id.clone(), watch.codex_home.clone()))
 }
 
+/// The session and Codex home `id`'s watch follows, if any: the record "Continue with"
+/// seeds a new session from (HS2-7NSYRN).
+pub(crate) fn session_record(
+    state: &AppState,
+    id: &str,
+) -> Option<super::continue_seed::SourceRecord> {
+    watched_session(state, id).map(|(session, home)| super::continue_seed::SourceRecord {
+        tool: ROLLOUT_PROVIDER,
+        session,
+        transcript: None,
+        home: Some(home),
+    })
+}
+
 /// The provider whose rollout format these watches read; a watch's readings are this
 /// provider's (HS2-1BK0TS).
 const ROLLOUT_PROVIDER: &str = "codex";

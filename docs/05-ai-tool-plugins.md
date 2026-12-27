@@ -5340,8 +5340,23 @@ with its plausible reset time. The client uses the reading this way:
   Limited; Degraded and Unknown count. With none, there is no action.
 - **Continue.** Continue opens a new session on that provider, never automatically. A chat gets a
   new chat seeded with the transcript, the same seed as the provider switch (HS2-PRBGRB). A
-  terminal gets a new AI shell; seeding a terminal's transcript is HS2-7NSYRN. The original chat or
+  terminal gets a new AI shell, seeded as described below (HS2-7NSYRN). The original chat or
   terminal stays as it is.
+- **Terminal seed (HS2-7NSYRN).** The client opens the new shell with `POST /terminals`
+  `continue_from: <halted terminal id>`. The server reads the halted terminal's conversation from
+  the tool's own session record, as its hooks reported it: the Claude transcript its follow reads,
+  or the Codex rollout under the reported `CODEX_HOME`. It reads through the host's tool-neutral
+  `hotsheet_aitools::session_conversation` registry, which `hotsheet-ai-drive` fills. Only prose
+  is read: the person's prompts and the agent's text replies. Tool calls, tool outputs, reasoning,
+  injected instructions, meta and subagent records are never read. The newest turns that fit
+  (24,000 characters in all, each turn cut to 4,000) are framed as context only, with the chat
+  seed's wording and a line naming how many earlier turns were left out. The framed text is held
+  as the new terminal's first message and delivered through its session-push `message` adapter
+  once the tool is ready, on the readiness events of an automation rule's ticket terminal prompt
+  (HS2-NEHY0F). It is never persisted or logged. The reply's `seed` is `{status: "seeded" |
+"unseeded", source_tool?, turns, omitted_turns, reason?}`. `reason` is `no_session_record`,
+  `transcript_unavailable`, `transcript_empty` or `target_cannot_receive` (the new tool declares
+  no `[session_push]`). An unseeded shell opens anyway, and the toast says why.
 - **Recovery.** Retrying the original chat is never blocked. Once the provider reads Available
   again (its reset passed, a later turn succeeded, or a recovery signal arrived), the offer hides,
   and so does the failure of a chat that failed while its provider read Limited.

@@ -196,6 +196,7 @@ pub(crate) async fn start_ai_terminal_for_ticket(
             session_role: None,
             initial_prompt: at_launch.then(|| start.prompt.to_owned()),
             launch_within_ms: None,
+            continue_from: None,
         };
         if crate::open_terminal_impl(State(state.clone()), Json(request))
             .await
