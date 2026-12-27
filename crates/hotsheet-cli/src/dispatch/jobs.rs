@@ -50,7 +50,8 @@ impl TestOwner {
         let Some(value) = value else {
             return Ok(None);
         };
-        if !cfg!(unix) {
+        // HS2-NBWVMQ: Windows monitors honour the owner too, through the native probe.
+        if !cfg!(any(unix, windows)) {
             return Ok(None);
         }
         let pid: i32 = value
@@ -70,8 +71,14 @@ impl TestOwner {
         result == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
 
-    /// Off Unix no owner is ever parsed.
-    #[cfg(not(unix))]
+    /// HS2-NBWVMQ: the shared native probe; `parse` guarantees a positive pid.
+    #[cfg(windows)]
+    fn alive(self) -> bool {
+        u32::try_from(self.0).is_ok_and(hotsheet_process_journal::process_liveness::pid_alive)
+    }
+
+    /// Elsewhere no owner is ever parsed.
+    #[cfg(not(any(unix, windows)))]
     fn alive(self) -> bool {
         let Self(_) = self;
         true
@@ -820,7 +827,7 @@ fn register_sources(monitor: &mut Monitor, home: &Path) {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod test_owner_tests {
     use super::TestOwner;
 
@@ -834,10 +841,19 @@ mod test_owner_tests {
         let own = std::process::id().to_string();
         assert!(TestOwner::parse(Some(&own)).is_err());
 
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        // HS2-NBWVMQ: one process with no children on both platforms.
+        let mut child = if cfg!(windows) {
+            let mut command = std::process::Command::new("ping");
+            command.args(["-n", "30", "127.0.0.1"]);
+            command
+        } else {
+            let mut command = std::process::Command::new("sleep");
+            command.arg("30");
+            command
+        }
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
         let pid = child.id().to_string();
         let owner = TestOwner::parse(Some(&pid)).unwrap().unwrap();
         assert!(owner.alive());

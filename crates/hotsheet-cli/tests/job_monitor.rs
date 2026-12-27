@@ -2,9 +2,11 @@
 //! `hotsheet-cli` against a temporary machine home and drives a file-backed fixture
 //! source, so nothing touches the network or the developer's own Job store.
 //!
-//! The fixture source exists only in debug builds of the CLI.
+//! The fixture source exists only in debug builds of the CLI. HS2-NBWVMQ: the suite runs on
+//! Windows too, so the detached spawn, the `LockFileEx` slot lock and the Windows root
+//! watch are exercised natively; only the kill and the stand-in owner differ per platform.
 
-#![cfg(all(unix, debug_assertions))]
+#![cfg(debug_assertions)]
 
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
@@ -162,7 +164,7 @@ impl Drop for Fixture {
         // Never leave a monitor behind, whatever the test did.
         let _ = self.cli(&["job", "watch", "stop"]);
         if let Some(pid) = self.monitor_pid() {
-            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+            let _ = kill_monitor(pid);
         }
     }
 }
@@ -243,18 +245,8 @@ fn start_and_stop_are_idempotent() {
 fn hs2_j8zvcy_a_monitor_exits_when_its_machine_home_is_deleted() {
     let fx = Fixture::new();
     // Idle exit is far away, as for a monitor with Jobs to watch: only the deletion can stop it.
-    let pid = fx.start(&["--idle-exit-ms", "600000"])["monitor"]["pid"]
-        .as_u64()
-        .unwrap()
-        .to_string();
-    let alive = || {
-        Command::new("kill")
-            .args(["-0", &pid])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap()
-            .success()
-    };
+    let pid = monitor_pid_of(&fx.start(&["--idle-exit-ms", "600000"]));
+    let alive = || process_alive(pid);
     assert!(alive());
 
     // An owner killed before its cleanup leaves only the deleted home behind.
@@ -271,19 +263,51 @@ fn hs2_j8zvcy_a_monitor_exits_when_its_machine_home_is_deleted() {
     assert!(!fx.slot.dir().join(".monitor.json").exists());
 }
 
-/// Whether process `pid` still exists.
-fn process_alive(pid: &str) -> bool {
-    Command::new("kill")
-        .args(["-0", pid])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .unwrap()
-        .success()
+/// Whether process `pid` still exists, by the native probe the CLI itself uses.
+fn process_alive(pid: u32) -> bool {
+    hotsheet_process_journal::process_liveness::pid_alive(pid)
 }
 
-/// A stand-in test runner: a child this test can kill outright, as a runner is killed.
+/// The pid a `job watch start` reported.
+fn monitor_pid_of(started: &Value) -> u32 {
+    u32::try_from(started["monitor"]["pid"].as_u64().unwrap()).unwrap()
+}
+
+/// End the detached monitor outright: no release, no outcome, no cleanup. The test does
+/// not own it (the CLI that started it has exited) and it starts no children, so it is
+/// ended by pid. HS2-NBWVMQ: on Windows `taskkill /F` is `TerminateProcess`, the
+/// counterpart of SIGKILL. Whether the kill was delivered.
+fn kill_monitor(pid: u32) -> bool {
+    let pid = pid.to_string();
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("taskkill");
+        command.args(["/F", "/PID", &pid]);
+        command
+    } else {
+        let mut command = Command::new("kill");
+        command.args(["-9", &pid]);
+        command
+    };
+    command
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// A stand-in test runner: a child this test can kill outright, as a runner is killed. It
+/// is one process with no children on both platforms.
 fn owner_process() -> std::process::Child {
-    Command::new("sleep").arg("600").spawn().unwrap()
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("ping");
+        command.args(["-n", "600", "127.0.0.1"]);
+        command
+    } else {
+        let mut command = Command::new("sleep");
+        command.arg("600");
+        command
+    };
+    command.stdout(std::process::Stdio::null()).spawn().unwrap()
 }
 
 /// HS2-PGA8Z8: a test killed before its cleanup (a nextest timeout, a cancelled run)
@@ -318,18 +342,18 @@ fn hs2_pga8z8_a_monitor_exits_when_its_test_owner_dies() {
         String::from_utf8_lossy(&output.stderr)
     );
     let started: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let pid = started["monitor"]["pid"].as_u64().unwrap().to_string();
+    let pid = monitor_pid_of(&started);
     let attached = fx.until_job(&job.id, "the monitor to attach", |job| {
         job.status == Status::Running
     });
     let lease = attached.lease.unwrap();
-    assert!(process_alive(&pid));
+    assert!(process_alive(pid));
 
     // Killed and reaped: none of the owner's cleanup runs.
     owner.kill().unwrap();
     owner.wait().unwrap();
     let deadline = Instant::now() + DEADLINE;
-    while process_alive(&pid) {
+    while process_alive(pid) {
         assert!(
             Instant::now() < deadline,
             "the monitor outlived its test owner"
@@ -414,6 +438,10 @@ fn racing_starts_leave_exactly_one_monitor() {
 /// pipe another thread was creating while this process was spawned) is not passed on to
 /// the monitor. Before, the monitor kept the racing test's output pipe open, so that
 /// start's output ended only when the monitor idled out 30 s later.
+///
+/// Unix only: it leaks a descriptor through `fcntl` close-on-exec flags, which Windows
+/// does not have (HS2-NBWVMQ).
+#[cfg(unix)]
 #[test]
 fn the_monitor_inherits_no_descriptor_from_its_starter() {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -578,14 +606,7 @@ fn a_killed_monitor_leaves_the_job_stalled_then_lost_and_a_new_monitor_reattache
     });
 
     // Kill it outright: no release, no outcome, no cleanup.
-    let pid = first["monitor"]["pid"].as_u64().unwrap().to_string();
-    assert!(
-        Command::new("kill")
-            .args(["-9", &pid])
-            .status()
-            .unwrap()
-            .success()
-    );
+    assert!(kill_monitor(monitor_pid_of(&first)));
     fx.until_free();
     let orphaned = fx.job(&job.id);
     assert_eq!(orphaned.status, Status::Running, "a crash reports nothing");

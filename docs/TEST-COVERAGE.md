@@ -220,7 +220,10 @@ Job reported to its outcome followed by idle exit, a monitor killed with
 release and immediate resume across stop and start, a monitor that exits once its
 machine home is deleted (HS2-J8ZVCY), a monitor holding a never-finishing watch that
 exits and releases its lease when its killed test owner dies, a dead or invalid test
-owner that claims nothing (HS2-PGA8Z8), and the read commands. The CLI and server
+owner that claims nothing (HS2-PGA8Z8), and the read commands. HS2-NBWVMQ runs the
+suite on Windows too (Platforms workflow): the kill there is `taskkill /F`, the
+stand-in owner is `ping`, liveness is the shared native `pid_alive` probe, and only
+the `fcntl` descriptor-leak case stays Unix-only. The CLI and server
 test fixtures pass their own process id as the monitor's test owner, and the browser
 fixture passes its worker's. The
 process tests passed 20 consecutive runs with retries disabled. Fixtures use
