@@ -395,9 +395,9 @@ fn hs2_drmg92_a_v1_timeout_is_stopped_and_reported_by_the_bridge() {
 
 /// A bridge killed mid-call fails the call closed (no answer, so the possibly-granted claim
 /// is withdrawn or reported as possibly held), the supervisor respawns it, and claims held
-/// before the crash renew and release through the new process.
-#[cfg(unix)]
-// HS2-DRMG92: kills the bridge by pid; supervisor crash handling on Windows is covered by hotsheet-plugin-host's own suite.
+/// before the crash renew and release through the new process. HS2-995FNQ: on every
+/// platform; Windows kills the bridge with `TerminateProcess`, and its hung v1 run ends with
+/// the bridge's job object.
 #[test]
 fn hs2_drmg92_a_crashed_bridge_fails_closed_and_the_next_call_replays_on_a_new_process() {
     for wire in WIRES {
@@ -421,13 +421,7 @@ fn hs2_drmg92_a_crashed_bridge_fails_closed_and_the_next_call_replays_on_a_new_p
         let hung = plugin.until_running("acquire", 2);
         let _hung = KillOnDrop(hung);
         let began = Instant::now();
-        assert!(
-            std::process::Command::new("kill")
-                .args(["-9", &first.to_string()])
-                .status()
-                .unwrap()
-                .success()
-        );
+        assert!(super::kill_now(first), "{wire:?}: the bridge was killed");
         let error = result.recv_timeout(PROMPT).unwrap().unwrap_err();
         assert!(began.elapsed() < PROMPT, "{wire:?}: failed at once");
         assert_eq!(error.code(), "backend_unreachable", "{wire:?}: {error}");

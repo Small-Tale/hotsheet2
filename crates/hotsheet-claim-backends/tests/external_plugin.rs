@@ -720,6 +720,24 @@ fn process_alive(pid: u32) -> bool {
         .success()
 }
 
+/// HS2-995FNQ: end `pid` at once, as a crash would: `kill -9` on Unix, `taskkill /F` (which
+/// calls `TerminateProcess`) on Windows. Whether the signal was delivered.
+fn kill_now(pid: u32) -> bool {
+    #[cfg(unix)]
+    let mut command = std::process::Command::new("kill");
+    #[cfg(unix)]
+    command.args(["-9", &pid.to_string()]);
+    #[cfg(windows)]
+    let mut command = std::process::Command::new("taskkill");
+    #[cfg(windows)]
+    command.args(["/F", "/PID", &pid.to_string()]);
+    command
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
 /// HS2-XQHTXC: whether `pid` is in the process list, through `tasklist` (a local read of
 /// the process table, as `kill -0` is on Unix).
 #[cfg(windows)]
