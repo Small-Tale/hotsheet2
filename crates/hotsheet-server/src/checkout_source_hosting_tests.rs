@@ -274,7 +274,14 @@ async fn hs2_7cs248_rehosting_a_returned_store_retries_its_missing_watcher() {
 
     // Hosting publishes the entry before looking up permission rules. Hold that lock
     // to move the actual store after publication and before watcher startup.
-    std::thread::scope(|scope| {
+    //
+    // HS2-EPHH39: publication also starts the corrupt-ticket prewarm thread, which walks
+    // the store's ticket tree under the entry's corrupt-cache lock. Windows refuses to
+    // rename a directory while a handle inside it is open (os error 5), so hold that lock
+    // as well until every rename below is done. The prewarm then either finished before
+    // the moves or scans the returned store after them, never mid-rename.
+    let corrupt_cache = std::sync::OnceLock::new();
+    let prewarm_held = std::thread::scope(|scope| {
         let held = fixture.state.permission_rule_paths.lock_or_recover();
         let hosting = scope.spawn(|| fixture.state.host_store(linked.clone()));
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -282,9 +289,13 @@ async fn hs2_7cs248_rehosting_a_returned_store_retries_its_missing_watcher() {
             assert!(Instant::now() < deadline, "the store was not registered");
             std::thread::sleep(Duration::from_millis(5));
         }
+        let prewarm_held = corrupt_cache
+            .get_or_init(|| Arc::clone(&fixture.state.host.get(&id).unwrap().corrupt))
+            .lock_or_recover();
         std::fs::rename(linked.root(), &away).unwrap();
         drop(held);
         assert!(hosting.join().unwrap().unwrap());
+        prewarm_held
     });
     assert!(!linked.root().exists());
     assert_eq!(fixture.watchers(), 0);
@@ -296,6 +307,7 @@ async fn hs2_7cs248_rehosting_a_returned_store_retries_its_missing_watcher() {
     assert_eq!(fixture.watchers(), 0);
     std::fs::rename(linked.root(), fixture.root.join("replacement.hs2")).unwrap();
     std::fs::rename(&away, linked.root()).unwrap();
+    drop(prewarm_held);
     let restored = FsStore::open(linked.root()).unwrap();
     let original = fixture.state.host.get(&id).unwrap();
 
