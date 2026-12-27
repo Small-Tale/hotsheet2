@@ -5432,6 +5432,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `crates/hotsheet-terminals/src/terminal.rs # hs2_q7ywc2_a_kill_releases_the_childs_working_directory` (Windows only).
 - End to end: `clients/web/tests/host-terminal-channel-changes.spec.ts # HS2-C47C43` removes its checkout right after the terminal's DELETE (Platforms Windows browser shards).
 
+### The migration lock helper runs outside the served directory (HS2-TBD9H2)
+
+- Behavior: The bridge starts a migration job's `hotsheet-migrate --hold-job-lock` helper in the OS temporary directory. The binary is resolved against the bridge's directory first, as its existence preflight resolves it. Under stable dev, the bridge's directory is the removable `hotsheet-web-stable-*` snapshot. A helper that outlived a terminated Vite on Windows kept that directory busy, and removing the snapshot failed with EBUSY.
+- Unit: `clients/web/src/migration-lock.test.ts # acquireMigrationLock working directory (HS2-TBD9H2)`, with the child-process boundary mocked.
+- End to end: `clients/web/scripts/stable-dev.e2e.test.mjs # starts an HS1 import job from the cache snapshot with the checkout migrator` removes its snapshot while the import may still hold its lock (native evidence comes from the Platforms Windows targets).
+
 ### Provider outbox dispatch leases (HS2-NJQVQF)
 
 - Behavior: A claimed Jira outbox row carries its dispatcher's id and a wall-clock lease. Opening the outbox, repeatedly or from another process, and each dispatch pass requeue only `sending` rows whose lease expired (or that predate leases), once. Only the holder renews, confirms, defers, marks attention, or records a conflict; a stalled holder whose row was taken over cannot write or settle, and its later provider error yields quietly instead of failing the dispatch pass (HS2-N1987W). Dropping an outbox releases only its own rows; a crash releases nothing until the lease expires.

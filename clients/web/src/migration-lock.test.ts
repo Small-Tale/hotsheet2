@@ -1,10 +1,28 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
+import { PassThrough } from 'node:stream';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { acquireMigrationLock, migrationLockBinary } from './migration-lock';
+
+// The lock helper's spawn, observed at the one child-process boundary (HS2-TBD9H2).
+const childProcess = vi.hoisted(() => ({ spawn: vi.fn() }));
+vi.mock('./child-process', () => childProcess);
+
+/** A helper child that reports the lock as held and exits once its stdin closes. */
+function fakeLockHolder() {
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+  });
+  child.stdin.on('finish', () => child.emit('close', 0));
+  queueMicrotask(() => child.stdout.write('locked\n'));
+  return child;
+}
 
 describe('migrationLockBinary (HS2-KFKE8W)', () => {
   it('follows the checkout root instead of the running module location', () => {
@@ -83,6 +101,39 @@ describe('acquireMigrationLock preflight (HS2-KFKE8W)', () => {
       await expect(acquireMigrationLock([resolve(directory, 'a')])).rejects.toThrow(
         `Hot Sheet migrator is not built at ${missing}. Run cargo build -p hotsheet-cli --bin hotsheet-migrate.`,
       );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('acquireMigrationLock working directory (HS2-TBD9H2)', () => {
+  const previous = process.env.HOTSHEET_MIGRATE_BIN;
+  afterEach(() => {
+    if (previous === undefined) delete process.env.HOTSHEET_MIGRATE_BIN;
+    else process.env.HOTSHEET_MIGRATE_BIN = previous;
+    childProcess.spawn.mockReset();
+  });
+
+  it('runs the helper outside the serving directory, from the binary the preflight found', async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), 'migration-lock-cwd-'));
+    try {
+      const binary = resolve(directory, 'hotsheet-migrate');
+      await writeFile(binary, '');
+      // A relative override names the file relative to this process, as the preflight checks it.
+      process.env.HOTSHEET_MIGRATE_BIN = relative(process.cwd(), binary);
+      childProcess.spawn.mockImplementation(fakeLockHolder);
+      const lockPaths = [resolve(directory, 'locks/store-b'), resolve(directory, 'locks/project-a')];
+
+      const release = await acquireMigrationLock(lockPaths);
+
+      expect(childProcess.spawn).toHaveBeenCalledTimes(1);
+      const [command, args, options] = childProcess.spawn.mock.calls[0] as [string, string[], { cwd?: string }];
+      expect(command).toBe(binary);
+      expect(args).toEqual(['--hold-job-lock', ...[...lockPaths].sort()]);
+      // Not the bridge's directory, which under stable dev is the removable snapshot.
+      expect(options.cwd).toBe(tmpdir());
+      await release();
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

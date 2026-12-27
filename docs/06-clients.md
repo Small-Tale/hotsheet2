@@ -982,7 +982,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   module or the snapshot's working directory: the migration lock used to resolve
   `hotsheet-migrate` beside the snapshot's parent, so every HS1 import on the stable host
   failed with a spawn ENOENT before the migrator ran (HS2-KFKE8W). A missing migrator now
-  reports "Hot Sheet migrator is not built at …" instead of a raw spawn error. The launcher
+  reports "Hot Sheet migrator is not built at …" instead of a raw spawn error. The lock
+  helper, which lives as long as a running job, runs in the OS temporary directory rather
+  than the snapshot. On Windows, a helper that outlived a terminated Vite kept the snapshot
+  busy, so the snapshot could not be removed (HS2-TBD9H2). The launcher
   also exits, stopping Vite, when the process that started it dies without signalling it
   (it notices the reparenting with a local check, no network request), and force-kills a
   Vite child that ignores the shutdown signal after five seconds (HS2-4SSWV5), so an
