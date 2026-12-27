@@ -200,6 +200,23 @@ fn hs2_5p32mr_installed_server_reads_jira_details_after_exact_approval_and_resta
         "approved Jira detail starts the packaged subprocess"
     );
 
+    // HS2-FBJNBD: stop the server the way its owner does, by closing stdin, so it ends
+    // the packaged provider and waits for it to exit. A hard kill only closes the
+    // provider's job, which Windows finishes asynchronously; meanwhile the provider still
+    // holds `data` as its working directory, and removing it fails with os error 32.
+    let provider = plugin_pid(&test_agent(Duration::from_secs(30)), &url, "jira");
+    let mut running = running;
+    drop(running.0.stdin.take());
+    assert!(
+        running.0.wait().expect("reap the stopped server").success(),
+        "the server stops cleanly when its owner closes stdin"
+    );
+    assert!(
+        !hotsheet_process_journal::process_liveness::pid_alive(
+            u32::try_from(provider).expect("provider pid")
+        ),
+        "server shutdown ended the packaged provider"
+    );
     drop(running);
     fs::remove_dir_all(&data).expect("clear the isolated subprocess marker");
     connection.settings["base_url"] = format!("{base}/next").into();
