@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::manifest::{MANIFEST_FILE, SettingKind};
+use crate::project::ProjectPlugin;
 use crate::{CodePluginManifest, HostConfig, PluginHost, TrustError, TrustStore};
 use anyhow::{Context, Result, bail};
 use hotsheet_plugin_protocol::diagnostics::{self, method};
@@ -309,6 +310,26 @@ pub struct Verification {
 /// protobuf is optional. Supported capabilities get their own read-only conformance
 /// checks on each negotiated transport.
 pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Verification {
+    verify_registered(home, dir, manifest, &|host| host.register(dir))
+}
+
+/// HS2-4V38T2: [`verify_live`] for project `project`'s package, registered through
+/// [`PluginHost::register_project`] so it runs only under this machine's project approval.
+pub fn verify_project_live(home: &Path, project: &Path, plugin: &ProjectPlugin) -> Verification {
+    let id = plugin.manifest.id.clone();
+    verify_registered(home, &plugin.dir, &plugin.manifest, &|host| {
+        host.register_project(project, &id)
+    })
+}
+
+type Register<'a> = &'a dyn Fn(&PluginHost) -> Result<String, String>;
+
+fn verify_registered(
+    home: &Path,
+    dir: &Path,
+    manifest: &CodePluginManifest,
+    register: Register<'_>,
+) -> Verification {
     let mut out = Verification::default();
     if let Err(e) = manifest.resolve_program(dir) {
         out.issues.push(e);
@@ -342,12 +363,15 @@ pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Ve
         config.transports = vec![transport];
         config.default_deadline = Duration::from_secs(10);
         let host = PluginHost::new(config);
-        if let Err(e) = host.register(dir) {
-            out.issues.push(e);
-            return out;
-        }
+        let key = match register(&host) {
+            Ok(key) => key,
+            Err(e) => {
+                out.issues.push(e);
+                return out;
+            }
+        };
         let result = if let Some((_, check)) = conformance {
-            match host.start(&manifest.id) {
+            match host.start(&key) {
                 Ok(_) => {}
                 Err(error) => {
                     if transport == Transport::Json {
@@ -360,15 +384,15 @@ pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Ve
                     continue;
                 }
             }
-            check(&host, &manifest.id).and_then(|()| {
+            check(&host, &key).and_then(|()| {
                 if has_diagnostics {
-                    check_transport(&host, &manifest.id, true)
+                    check_transport(&host, &key, true)
                 } else {
                     Ok(())
                 }
             })
         } else {
-            check_transport(&host, &manifest.id, has_diagnostics)
+            check_transport(&host, &key, has_diagnostics)
         };
         match (result, conformance) {
             (Ok(()), Some((name, _))) => out.notes.push(format!(

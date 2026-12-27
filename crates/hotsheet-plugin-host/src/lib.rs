@@ -8,6 +8,7 @@ pub mod code_plugin;
 mod connection;
 mod host;
 pub mod manifest;
+pub mod project;
 mod stderr;
 pub mod ticket_source_mapping;
 mod ticket_source_provider;
@@ -20,9 +21,10 @@ pub mod trust;
 pub use host::{
     ALLOWED_ENV, CallCanceller, CallStream, HostConfig, NOTIFIER_SESSION_ENV, PLUGIN_DATA_DIR,
     PluginHost, PluginStatus, inherits_host_environment, installed_package_key,
-    installed_ticket_source_key, plugin_inherits,
+    installed_ticket_source_key, plugin_inherits, project_plugin_key,
 };
 pub use manifest::CodePluginManifest;
+pub use project::{ProjectDiscovery, ProjectPlugin, ProjectTrustStore};
 pub use ticket_source_provider::RuntimeTicketProvider;
 pub use ticket_source_scope::ScopedTicketSourceRequest;
 pub use ticket_source_session::TicketSourceSession;

@@ -23,6 +23,8 @@ use super::{Ctx, misrouted};
 mod guidance_commit;
 #[path = "guidance_commit_safety.rs"]
 mod guidance_commit_safety;
+#[path = "project_plugins.rs"]
+mod project_plugins;
 
 #[path = "ai_tool_compatibility.rs"]
 mod compatibility;
@@ -1791,7 +1793,24 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
     use hotsheet_plugin_host::TrustStore;
     use hotsheet_plugins::{PluginSource, all_plugins, default_dirs, machine_plugins_dir};
     match cmd {
-        PluginCmd::List => {
+        PluginCmd::List {
+            project: Some(project),
+        } => project_plugins::list(&project)?,
+        PluginCmd::Info {
+            id,
+            project: Some(project),
+        } => project_plugins::info(&project, &id)?,
+        PluginCmd::Verify {
+            id,
+            project: Some(project),
+        } => project_plugins::verify(&project, &id)?,
+        PluginCmd::Trust {
+            id,
+            yes,
+            project: Some(project),
+        } => project_plugins::trust(&project, &id, yes)?,
+        PluginCmd::Untrust { id, project } => project_plugins::untrust(&project, &id)?,
+        PluginCmd::List { project: None } => {
             for p in all_plugins(&default_dirs()) {
                 let src = match &p.source {
                     PluginSource::BuiltIn => "built-in".to_string(),
@@ -1845,7 +1864,7 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
                 }
             }
         }
-        PluginCmd::Info { id } => {
+        PluginCmd::Info { id, project: None } => {
             if let Some((dir, m)) = code_plugin::find(&machine_plugins_dir(), &id) {
                 let store = TrustStore::new(&hotsheet_plugins::hotsheet_home());
                 let trust = code_plugin::trust_state(&store, &id, &dir);
@@ -1864,7 +1883,7 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
                 }
             }
         }
-        PluginCmd::Verify { id } => {
+        PluginCmd::Verify { id, project: None } => {
             if let Some((dir, m)) = code_plugin::find(&machine_plugins_dir(), &id) {
                 let home = hotsheet_plugins::hotsheet_home();
                 if let Err(e) = TrustStore::new(&home).check(&id, &dir) {
@@ -1952,7 +1971,11 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
             let store = TrustStore::new(&hotsheet_plugins::hotsheet_home());
             store.revoke(&id).map_err(|e| anyhow::anyhow!("{e}"))?;
         }
-        PluginCmd::Trust { id, yes } => {
+        PluginCmd::Trust {
+            id,
+            yes,
+            project: None,
+        } => {
             let (dir, m) = code_plugin::find(&machine_plugins_dir(), &id)
                 .with_context(|| format!("no installed code-bearing plugin '{id}'"))?;
             let store = TrustStore::new(&hotsheet_plugins::hotsheet_home());
@@ -2363,9 +2386,19 @@ pub(crate) struct WorkArgs {
 #[derive(Subcommand)]
 pub(crate) enum PluginCmd {
     /// List built-in + installed plugins, with provenance and whether each is detected.
-    List,
+    List {
+        /// List the code-bearing packages this project carries under
+        /// `.hotsheet2/plugins/` instead, with this machine's trust in each (HS2-4V38T2).
+        #[arg(long, value_name = "DIR")]
+        project: Option<PathBuf>,
+    },
     /// Show what a plugin declares it will write + launch (the trust disclosure).
-    Info { id: String },
+    Info {
+        id: String,
+        /// A package from this project's `.hotsheet2/plugins/` (HS2-4V38T2).
+        #[arg(long, value_name = "DIR")]
+        project: Option<PathBuf>,
+    },
     /// Install an external plugin from a directory into the machine plugin dir.
     Install {
         dir: PathBuf,
@@ -2375,7 +2408,13 @@ pub(crate) enum PluginCmd {
     },
     /// Verify a plugin: AI-tool plugins structurally (loads, known MCP format, safe write
     /// targets); code-bearing plugins also by starting them over each transport.
-    Verify { id: String },
+    Verify {
+        id: String,
+        /// A package from this project's `.hotsheet2/plugins/`; it must be trusted for
+        /// this checkout (HS2-4V38T2).
+        #[arg(long, value_name = "DIR")]
+        project: Option<PathBuf>,
+    },
     /// Remove an installed external plugin by id (and its trust approval).
     Remove { id: String },
     /// Trust a code-bearing plugin as its files are now (docs/38 §38.7). Needed after
@@ -2385,6 +2424,18 @@ pub(crate) enum PluginCmd {
         /// Skip the confirmation prompt.
         #[arg(long)]
         yes: bool,
+        /// Trust a package from this project's `.hotsheet2/plugins/`, for this checkout
+        /// on this machine only. A collaborator's change to its files needs this again
+        /// (HS2-4V38T2).
+        #[arg(long, value_name = "DIR")]
+        project: Option<PathBuf>,
+    },
+    /// Remove this machine's approval of a project's package (HS2-4V38T2).
+    Untrust {
+        id: String,
+        /// The project whose `.hotsheet2/plugins/` holds it.
+        #[arg(long, value_name = "DIR")]
+        project: PathBuf,
     },
 }
 

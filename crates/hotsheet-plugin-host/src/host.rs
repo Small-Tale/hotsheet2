@@ -18,6 +18,7 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use crate::connection::{Connection, Event, LaunchSpec, StartError, lock};
 use crate::manifest::{CodePluginManifest, installed_ticket_source_root, is_valid_plugin_id};
+use crate::project::{self, ProjectTrustStore};
 use crate::ticket_source_session::{TicketSourceSession, start_pinned_call};
 use crate::trust::{TrustError, TrustStore};
 
@@ -171,6 +172,9 @@ struct Slot {
     dir: PathBuf,
     manifest: CodePluginManifest,
     expected_digest: Option<String>,
+    /// HS2-4V38T2: the canonical project root of a project-scoped package. Its trust is
+    /// the project approval of this root and id, never a machine approval.
+    project: Option<PathBuf>,
     state: Mutex<SlotState>,
     changed: Condvar,
     configuration: Mutex<()>,
@@ -189,6 +193,14 @@ struct SlotState {
 }
 
 const INSTALLED_KEY_PREFIX: &str = "installed:";
+const PROJECT_KEY_PREFIX: &str = "project:";
+
+/// HS2-4V38T2: the registration key of project `project`'s package `id`. It contains `:`
+/// and `#`, which no plugin id may, so it never equals a machine or packaged registration,
+/// and two projects' packages of one id never share a slot.
+pub fn project_plugin_key(project: &Path, id: &str) -> String {
+    format!("{PROJECT_KEY_PREFIX}{}#{id}", project.display())
+}
 
 /// HS2-GGZB37: the registration key of a separately installed package attached to a
 /// checkout and pinned to `digest`. It contains `:` and `@`, which no plugin id may, so it
@@ -216,6 +228,7 @@ pub fn installed_package_key(capability: &str, id: &str, digest: &str) -> String
 pub struct PluginHost {
     config: HostConfig,
     trust: TrustStore,
+    project_trust: ProjectTrustStore,
     slots: Mutex<HashMap<String, Arc<Slot>>>,
     stopping: AtomicBool,
     on_status_change: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -240,6 +253,7 @@ impl PluginHost {
     ) -> Arc<Self> {
         Arc::new(PluginHost {
             trust: TrustStore::new(&config.home),
+            project_trust: ProjectTrustStore::new(&config.home),
             config,
             slots: Mutex::default(),
             stopping: AtomicBool::new(false),
@@ -390,6 +404,43 @@ impl PluginHost {
             .collect()
     }
 
+    /// HS2-4V38T2: register project `project`'s package `id` from
+    /// `<project>/.hotsheet2/plugins/<id>` and return its key, [`project_plugin_key`].
+    /// Discovery's refusals apply (a shadowed id, a link out of the project, a malformed
+    /// manifest), and every launch needs this machine's project approval of the package's
+    /// current digest. Registering grants nothing.
+    pub fn register_project(&self, project: &Path, id: &str) -> Result<String, String> {
+        let found = project::discover(project, &self.config.home);
+        let root = found
+            .project
+            .clone()
+            .ok_or_else(|| format!("project {} does not exist", project.display()))?;
+        let Some(plugin) = found.find(id) else {
+            return Err(match found.skipped_reason(id) {
+                Some(reason) => format!("project plugin {id} is refused: {reason}"),
+                None => match found.skipped.first() {
+                    Some(skipped) if skipped.path.ends_with(project::PROJECT_PLUGINS_DIR) => {
+                        format!("project plugins are refused: {}", skipped.reason)
+                    }
+                    _ => format!("project {} has no plugin {id}", root.display()),
+                },
+            });
+        };
+        let key = project_plugin_key(&root, id);
+        self.insert_slot(
+            key,
+            plugin.dir.clone(),
+            plugin.manifest.clone(),
+            None,
+            Some(root),
+        )
+    }
+
+    /// The project approvals this host checks.
+    pub fn project_trust_store(&self) -> &ProjectTrustStore {
+        &self.project_trust
+    }
+
     fn register_package(
         &self,
         dir: &Path,
@@ -408,12 +459,30 @@ impl PluginHost {
             (Some(digest), Some(capability)) => installed_package_key(capability, &id, digest),
             _ => id.clone(),
         };
-        let slot = Arc::new(Slot {
-            id: id.clone(),
-            key: key.clone(),
-            dir: dir.to_path_buf(),
+        self.insert_slot(
+            key,
+            dir.to_path_buf(),
             manifest,
-            expected_digest: digest.map(str::to_owned),
+            digest.map(str::to_owned),
+            None,
+        )
+    }
+
+    fn insert_slot(
+        &self,
+        key: String,
+        dir: PathBuf,
+        manifest: CodePluginManifest,
+        expected_digest: Option<String>,
+        project: Option<PathBuf>,
+    ) -> Result<String, String> {
+        let slot = Arc::new(Slot {
+            id: manifest.id.clone(),
+            key: key.clone(),
+            dir,
+            manifest,
+            expected_digest,
+            project,
             state: Mutex::new(SlotState {
                 conn: None,
                 starting: false,
@@ -437,6 +506,7 @@ impl PluginHost {
                 existing.dir == slot.dir
                     && existing.manifest == slot.manifest
                     && existing.expected_digest == slot.expected_digest
+                    && existing.project == slot.project
             }) {
                 return Ok(key);
             }
@@ -464,6 +534,11 @@ impl PluginHost {
     }
 
     fn trusted(&self, slot: &Slot) -> Result<(), TrustError> {
+        // HS2-4V38T2: a project package is never first-party and never satisfied by a
+        // machine approval; only this machine's approval of its current digest counts.
+        if let Some(project) = slot.project.as_deref() {
+            return self.project_trust.check(project, &slot.id, &slot.dir);
+        }
         if let Some(expected) = slot.expected_digest.as_deref() {
             return self
                 .trust
@@ -976,7 +1051,21 @@ impl PluginHost {
             .manifest
             .resolve_program(&slot.dir)
             .map_err(|e| Launch::Failed(PluginError::unavailable(e)))?;
-        let data_dir = self.config.home.join(PLUGIN_DATA_DIR).join(&slot.id);
+        let data_dir = match slot.project.as_deref() {
+            // HS2-4V38T2: each project's package keeps its own data, so one repository's
+            // package never reads another's state under the same id.
+            Some(project) => self
+                .config
+                .home
+                .join(PLUGIN_DATA_DIR)
+                .join("projects")
+                .join(
+                    hotsheet_ticketing::checkouts::checkout_id(project)
+                        .map_err(|e| Launch::Failed(PluginError::unavailable(e.to_string())))?,
+                )
+                .join(&slot.id),
+            None => self.config.home.join(PLUGIN_DATA_DIR).join(&slot.id),
+        };
         let whole = inherits_host_environment(&slot.id, &slot.manifest.capabilities);
         let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
             .filter(|(name, _)| {

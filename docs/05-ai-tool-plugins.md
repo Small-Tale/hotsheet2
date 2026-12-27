@@ -5096,6 +5096,13 @@ a search path: **bundled built-ins → `${HOTSHEET_HOME:-~/.hotsheet2}/plugins/`
 `.hotsheet2/plugins/`**. Both binaries load the same registry, which is what lets a
 headless CLI set up a project for a plugin the user dropped in.
 
+> **Project directory (HS2-4V38T2).** Only code-bearing packages are discovered from a
+> project's `.hotsheet2/plugins/` ([38](38-plugin-protocol.md) §38.7.1). Each one needs this
+> machine's approval of its digest for that checkout, and it can never shadow a built-in,
+> first-party or machine-installed id. AI-tool data plugins there are reported and not
+> loaded, and `default_dirs()` stays machine-only. Which runtime consumers load project
+> packages is pending the CHOICE on HS2-4V38T2.
+
 **Path safety at load (HS2-80JHZD).** A manifest `id` names the plugin's install
 directory, so it must be 1-64 lowercase ASCII letters, digits, or hyphens, starting with
 a letter or digit (`[a-z0-9][a-z0-9-]{0,63}`). The loader also refuses any declared write

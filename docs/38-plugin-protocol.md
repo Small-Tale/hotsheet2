@@ -302,6 +302,51 @@ configuration data. Local clients use the existing replay cursor and fetch
 the current list on receipt. The login’s host-access grant is rechecked for
 event delivery (HS2-2RZVFF).
 
+## 38.7.1 Project-scoped packages (HS2-4V38T2)
+
+A project may carry code-bearing packages under `<project>/.hotsheet2/plugins/<id>/`.
+Such a package arrives with a clone, so it is a collaborator's code that the person never
+installed.
+
+- **Discovery.** `hotsheet_plugin_host::project::discover` reads only that directory. It
+  never merges project packages into machine discovery.
+- **Refusals.** Discovery refuses each of these and reports it with a reason:
+  - the `.hotsheet2` or `plugins` directory is a symbolic link or not a directory;
+  - a package directory is a symbolic link, or resolves outside the project;
+  - the package holds any symbolic link, or its program resolves outside the package;
+  - the manifest is malformed, or its id does not match the directory name;
+  - the manifest is an AI-tool data plugin (no `[executable]`).
+- **Precedence.** A project package can never shadow an existing id. Built-in AI-tool ids
+  and first-party code ids (`github`, `gitlab`, `jira`, `ai-drive`, `notifiers`,
+  `claim-backends`) win first. Ids installed under `${HOTSHEET_HOME}` win next, from
+  `plugins/`, `notifiers/` and `claim-backends/`. A shadowing package is reported as
+  `shadows …` and cannot be registered or trusted.
+- **Consent.**
+  - Approval is per machine, for one checkout, bound to the digest. It is stored in
+    `${HOTSHEET_HOME}/plugins/project-approvals.json`, keyed by the canonical project
+    directory and the id, and never in the repository.
+  - A machine approval of the same id or bytes never satisfies it, and approving one
+    checkout never trusts another.
+  - The disclosure labels the package `project-provided`, names its directory, and says
+    it is a collaborator's unsigned code that the person did not install.
+  - Approval records exactly the reviewed digest (HS2-CVX05G).
+- **Spawn.** `PluginHost::register_project(project, id)` registers under the key
+  `project_plugin_key` and grants nothing.
+  - Before every spawn, the host rechecks that the package holds only real files and that
+    its digest matches the project approval. A collaborator's change therefore refuses to
+    start until it is trusted again.
+  - The package's data directory is
+    `${HOTSHEET_HOME}/plugin-data/projects/<checkout-id>/<id>`.
+- **Headless CLI.** `hotsheet-cli plugin list --project <dir>` lists project packages.
+  The other commands take the same `--project <dir>` flag:
+  - `plugin info <id>`;
+  - `plugin trust <id> [--yes]`;
+  - `plugin verify <id>`, which runs the same capability conformance over both transports;
+  - `plugin untrust <id>`.
+- **Not yet wired.** No runtime consumer loads a project package yet. Ticket sources,
+  notifiers, claim backends and AI drives load none, pending the capability and
+  consent-scope CHOICE on HS2-4V38T2 (follow-up HS2-4ZTPJP).
+
 ## 38.8 Capability: `ticket_source`
 
 The IDL in

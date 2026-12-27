@@ -17,6 +17,8 @@ mod packaged_claim_backends;
 mod packaged_notifiers;
 #[path = "plugin_code_bearing/packaged_ticket_source.rs"]
 mod packaged_ticket_source;
+#[path = "plugin_code_bearing/project_plugins.rs"]
+mod project_plugins;
 #[path = "../../test-support/stage_bin.rs"]
 mod stage_bin;
 #[path = "../../test-support/workspace_bin.rs"]
