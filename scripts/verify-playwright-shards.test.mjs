@@ -128,7 +128,11 @@ test('HS2-ZZ17V8 keeps the workflow label, duration plan and preflight on the sa
   assert.match(workflow, /shard: \[1, 2, 3, 4, 5, 6\]/);
   assert.match(workflow, /name: Full Playwright suite \(shard \$\{\{ matrix\.shard \}\}\/6\)/);
   // Playwright's count-based `--shard` is gone; each shard runs its duration-planned selection.
-  assert.doesNotMatch(workflow, /--shard=/);
+  // HS2-PSHGVZ: only the full suite's jobs; the required WebKit job's two halves (HS2-B0VRFA)
+  // use it on purpose.
+  const fullSuite = workflow.match(/\n {2}browser-full:[\s\S]*?(?=\n {2}[a-z][a-z-]*:)/u)?.[0] ?? '';
+  assert.ok(fullSuite.includes('Full Playwright suite'), 'the browser-full job is found');
+  assert.doesNotMatch(fullSuite, /--shard=/);
   assert.match(
     workflow,
     /playwright-shard-plan\.mjs plan --list "\$PLAYWRIGHT_JSON_OUTPUT_FILE" \\\n\s+--timings \.\.\/\.\.\/\.github\/playwright-shard-timings\.json --total 6 --shard \$\{\{ matrix\.shard \}\}/,
