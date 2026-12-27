@@ -172,10 +172,56 @@ fn platform_volume_name(mount: &Path) -> Option<String> {
         .map(|label| linux_decode_label(&label))
 }
 
+/// Windows (HS2-6581GT): the volume label from `GetVolumeInformationW`'s name buffer, read in
+/// process. A volume without a label keeps the fallback.
+#[cfg(windows)]
+fn platform_volume_name(mount: &Path) -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+    let wide = windows_wide(mount);
+    let mut root = vec![0u16; WINDOWS_PATH_CAPACITY];
+    // SAFETY: `wide` is NUL-terminated and `root` is writable for the length passed.
+    if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
+        return None;
+    }
+    // MAX_PATH + 1, the documented largest volume name buffer.
+    let mut name = [0u16; 261];
+    // SAFETY: `root` is NUL-terminated, `name` is writable for the length passed, and every
+    // other output is omitted with a null pointer or a zero length.
+    let ok = unsafe {
+        GetVolumeInformationW(
+            root.as_ptr(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    windows_volume_label(&name)
+}
+
 /// Elsewhere the mount point names the volume.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn platform_volume_name(_mount: &Path) -> Option<String> {
     None
+}
+
+/// A `GetVolumeInformationW` name buffer as a label: the text before its first NUL, or `None`
+/// when that is blank (a volume without a label). Tested on every host (HS2-6581GT).
+#[cfg(any(test, windows))]
+pub(crate) fn windows_volume_label(buffer: &[u16]) -> Option<String> {
+    let end = buffer
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(buffer.len());
+    let label = String::from_utf16_lossy(&buffer[..end]);
+    let label = label.trim();
+    (!label.is_empty()).then(|| label.to_string())
 }
 
 /// The device mounted at `mount` in `/proc/self/mounts`; the last mount over it wins.
@@ -880,6 +926,46 @@ tmpfs /run tmpfs rw 0 0
         assert_eq!(linux_mount_device(mounts, Path::new("/srv")), None);
         assert_eq!(linux_decode_label("Work\\x20Disk"), "Work Disk");
         assert_eq!(linux_decode_label("plain\\xZZ"), "plain\\xZZ");
+    }
+
+    #[test]
+    fn hs2_6581gt_windows_volume_labels_come_from_the_name_buffer() {
+        let wide = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        let mut buffer = wide("Work Disk");
+        buffer.extend([0, u16::from(b'x'), 0]);
+        assert_eq!(windows_volume_label(&buffer).as_deref(), Some("Work Disk"));
+        // Non-ASCII labels survive; surrounding blanks are not part of the name.
+        let mut accented = wide(" Daten \u{e4} ");
+        accented.push(0);
+        assert_eq!(
+            windows_volume_label(&accented).as_deref(),
+            Some("Daten \u{e4}")
+        );
+        // A buffer filled to its end without a NUL is still read whole.
+        assert_eq!(windows_volume_label(&wide("USB")).as_deref(), Some("USB"));
+        // No label: the caller keeps today's fallback.
+        assert_eq!(windows_volume_label(&[0; 261]), None);
+        assert_eq!(windows_volume_label(&[u16::from(b' '), 0]), None);
+        assert_eq!(windows_volume_label(&[]), None);
+    }
+
+    /// HS2-6581GT: on Windows the store's volume shows its label, or the fallback without one.
+    #[cfg(windows)]
+    #[test]
+    fn hs2_6581gt_windows_volume_name_resolves_a_real_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let name = volume_name(directory.path());
+        assert!(!name.trim().is_empty());
+        assert!(!name.contains('\0'));
+        let mount = volume_mount(directory.path()).expect("a temp dir is on some volume");
+        assert_eq!(
+            name,
+            platform_volume_name(&mount).unwrap_or_else(|| mount_label(&mount))
+        );
+        assert_eq!(
+            volume_name(&directory.path().join("missing")),
+            UNNAMED_VOLUME_LABEL
+        );
     }
 
     #[cfg(unix)]

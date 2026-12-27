@@ -191,8 +191,9 @@ also watches other disks the user chooses (HS2-NHK8V8):
   volume's `label` is its name, never its role (HS2-E335AQ). The store's volume uses the OS volume
   name, looked up once per server: `diskutil`'s Volume Name on macOS, where the startup disk's
   hidden Data volume takes the startup disk's name (for example "Macintosh HD"), or the file-system
-  label on Linux. Without one it uses the mount point's last component, and `Local disk` for `/`
-  or when nothing is reported. Windows uses the fallback for now (HS2-6581GT). A remote host reports its own names,
+  label on Linux, or the volume label on Windows, read in process from `GetVolumeInformationW`
+  (HS2-6581GT). Without one it uses the mount point's last component, and `Local disk` for a
+  drive root such as `/` or `C:\` or when nothing is reported. A remote host reports its own names,
   so its Host Stats shows them unchanged. `hotsheet-cli host-disks list` uses the same name.
 - **Events.** When a volume appears, leaves, or its decision changes, the sampler emits one
   `host_health` change event with `id: "disks"` and `slug: "changed"`. A saved choice emits the
