@@ -5,8 +5,8 @@ use std::io::IsTerminal;
 
 use anyhow::{Result, anyhow};
 use clap::Args as ClapArgs;
-use hotsheet_ai_drive::{anthropic_billing, billing_share, openai_billing};
 use hotsheet_aitools::api_throughput::ApiProvider;
+use hotsheet_aitools::billing_share::{self, BillingRequest};
 use hotsheet_sync::secret::SecretString;
 use hotsheet_ticketing::{OsKeychain, SecretStore};
 
@@ -68,34 +68,30 @@ impl AdminProvider {
 }
 
 pub(super) fn run(args: Args) -> Result<()> {
-    let output = if let Some(reference) = &args.anthropic_admin_key_ref {
-        let query = anthropic_billing::BillingQuery::new(
-            args.binding,
-            args.workspace_id,
-            args.start_time,
-            args.end_time,
-            anthropic_billing::now_seconds(),
-        )?;
-        let billing = with_admin_key(&OsKeychain, AdminProvider::Anthropic, reference, |key| {
-            anthropic_billing::collect(&query, key)
-        })?;
-        serde_json::to_string_pretty(&billing)?
+    let (provider, reference, scope_id) = if let Some(reference) = args.anthropic_admin_key_ref {
+        (AdminProvider::Anthropic, reference, args.workspace_id)
     } else {
         let reference = args
             .openai_admin_key_ref
             .ok_or_else(|| anyhow!("select an Admin billing credential reference"))?;
-        let query = openai_billing::BillingQuery::new(
-            args.binding,
-            args.project_id,
-            args.start_time,
-            args.end_time,
-        )?;
-        let billing = with_admin_key(&OsKeychain, AdminProvider::OpenAi, &reference, |key| {
-            openai_billing::collect(&query, key)
-        })?;
-        serde_json::to_string_pretty(&billing)?
+        (AdminProvider::OpenAi, reference, args.project_id)
     };
-    println!("{output}");
+    // HS2-RR7J5R: the provider's registered billing client checks the query before any
+    // credential is read, and reads it with the resolved key.
+    let request = BillingRequest {
+        provider: provider.api(),
+        binding: args.binding,
+        scope_id,
+        start_time: args.start_time,
+        end_time: args.end_time,
+        now: billing_share::now_seconds(),
+    };
+    billing_share::check(&request)?;
+    let billing = with_admin_key(&OsKeychain, provider, &reference, |key| {
+        billing_share::collect(&request, key)
+    })?
+    .ok_or_else(|| anyhow!("could not read {} for this request", provider.label()))?;
+    println!("{}", serde_json::to_string_pretty(&billing)?);
     Ok(())
 }
 

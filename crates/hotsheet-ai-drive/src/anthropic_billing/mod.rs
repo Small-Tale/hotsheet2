@@ -15,7 +15,8 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use ureq::http::HeaderValue;
 
-use crate::openai_billing::{BillingReading, BillingReason, http_reason, opaque_label};
+use crate::openai_billing::{BillingReading, BillingReason, http_reason};
+use hotsheet_aitools::billing_share::opaque_label;
 
 mod wire;
 
@@ -121,11 +122,6 @@ pub fn collect(query: &BillingQuery, key: &SecretString) -> BillingSnapshot {
         let api_key = api_key.as_ref().ok_or(BillingReason::InvalidCredential)?;
         get(&agent, api_key, &request)
     })
-}
-
-/// Unix seconds now, for [`BillingQuery::new`].
-pub fn now_seconds() -> u64 {
-    now_ms() / 1000
 }
 
 fn now_ms() -> u64 {

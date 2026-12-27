@@ -30,7 +30,9 @@ Codex observer and the verified named-account snapshot (HS2-62M866).
 and daily buckets. `crates/hotsheet-ai-drive/src/codex/allowance/activity.rs` parses the Codex
 account activity RPC under the observer's auth scope (HS2-R9N7D0).
 Session context and gateway spend types are in `provider_usage/session.rs` beside the account
-contract. The Claude parser lives in `crates/hotsheet-ai-drive/src/claude_status_line.rs`. The CLI
+contract. The Claude parser lives in `crates/hotsheet-ai-drive/src/claude_status_line.rs`, which
+registers it with the tool-neutral `crates/hotsheet-aitools/src/status_line.rs` registry
+(HS2-RR7J5R) that the CLI and server call. The CLI
 wrapper is in `crates/hotsheet-cli/src/dispatch/claude_status_line.rs`, and terminal session
 reads and ingestion share `crates/hotsheet-server/src/routes/terminals/provider_usage.rs`
 (HS2-B93V1H). `routes/terminals/native_profile_launch.rs` resolves explicit native aliases before spawn.
@@ -44,8 +46,10 @@ Reported API throughput uses the exact header parser in `crates/hotsheet-aitools
 the local command in `crates/hotsheet-cli/src/dispatch/provider_usage.rs`, and the additive
 `provider_usage/api.rs` snapshot type in ticketing (HS2-CAJY7Q). The provider usage cache
 serves both API and subscription observations through the existing read.
-Machine-local billing-share configuration uses `crates/hotsheet-ai-drive/src/billing_share.rs`
-and its sibling tests, with headless commands in the same CLI module (HS2-CAJY7Q).
+Machine-local billing-share configuration uses `crates/hotsheet-aitools/src/billing_share.rs`
+and its sibling tests, with headless commands in the same CLI module (HS2-CAJY7Q). The same
+module holds the provider-neutral `BillingClient` registry; `crates/hotsheet-ai-drive/src/billing.rs`
+registers the OpenAI and Anthropic clients from `install()` (HS2-RR7J5R).
 The bounded registry serializes atomic writes and gives replacements fresh generations.
 The host's startup and explicit billing refresh is `crates/hotsheet-server/src/provider_billing.rs`
 (`provider_billing_tests.rs`, real server and CLI in `crates/hotsheet-server/tests/provider_billing_refresh.rs`);
@@ -1352,7 +1356,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/transports.rs      #   install(): the claude-channel and app-server ToolTransports (live connection, shared daemon, isolated CODEX_HOME launch home)
       src/codex_home.rs      #   IsolatedCodexHome (create / create_for_daemon / create_persistent_for_daemon, linked-store writable roots, MCP home pinning; HS2-YRDQNX, HS2-B7C66H)
       src/serve.rs           #   AiDriveHandler: the plugin side of ai_drive (Info/Run/Interrupt/AnswerPermission and the usage readers; per-turn forwarding permission bridge, HS2-MP8ZRQ)
-      src/anthropic_billing/, src/openai_billing/, src/billing_share.rs # provider billing clients and share links
+      src/anthropic_billing/, src/openai_billing/, src/billing.rs # provider billing clients, registered by install() as hotsheet_aitools::billing_share clients (HS2-RR7J5R)
       src/readers.rs # UsageReaders (HS2-K6GW4E): Claude transcript rows, subagent listing, Codex rollout signals and status-line readings through the approved package (stateless calls; host keeps watchers, cursors, pricing, attribution), in process otherwise or on any plugin failure; reader_wire.rs (their contract conversions)
       tests/fixtures/usage/ # shared synthetic usage and limit fixtures (HS2-K6GW4E): Claude session + subagents, Codex parent/child rollouts with a limit halt, status-line inputs, prices
       src/bin/hs-ai-drive.rs #   the first-party ai_drive plugin executable (HS2-8Q4K4S), packaged as `ai-drive` from bundled/ai-drive/manifest.toml (HS2-FDNC72)

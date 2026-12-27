@@ -175,15 +175,106 @@ fn hs2_cajy7q_admin_credentials_are_purpose_bound_per_provider() {
     }
 }
 
+/// A synthetic OpenAI client: it refuses a binding called `refused` and records each read.
+struct Recording;
+
+static READS: std::sync::Mutex<Vec<BillingRequest>> = std::sync::Mutex::new(Vec::new());
+
+impl BillingClient for Recording {
+    fn provider(&self) -> ApiProvider {
+        ApiProvider::OpenAi
+    }
+
+    fn check(&self, request: &BillingRequest) -> Result<(), String> {
+        if request.binding == "refused" {
+            Err("synthetic query rule".into())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn collect(&self, request: &BillingRequest, _key: &SecretString) -> Option<ApiBillingReport> {
+        self.check(request).ok()?;
+        READS.lock().unwrap().push(request.clone());
+        None
+    }
+}
+
+/// A second client for the same provider; registering it must not replace the first.
+struct Shadow;
+
+impl BillingClient for Shadow {
+    fn provider(&self) -> ApiProvider {
+        ApiProvider::OpenAi
+    }
+
+    fn check(&self, _request: &BillingRequest) -> Result<(), String> {
+        Err("the shadowing client answered".into())
+    }
+
+    fn collect(&self, _request: &BillingRequest, _key: &SecretString) -> Option<ApiBillingReport> {
+        panic!("the shadowing client was read")
+    }
+}
+
 #[test]
-fn hs2_cajy7q_a_share_that_no_longer_forms_a_query_is_not_read() {
-    // Each case fails before any transport exists, so no provider can be contacted.
-    let key = hotsheet_sync::secret::SecretString::from("synthetic-admin-key");
-    let mut share = config("openai", "one");
-    share.provider = "github".into();
-    assert!(collect_share(&share, &key, 20_000 * 86_400).is_none());
-    // Too early for any complete seven-day range.
-    assert!(collect_share(&config("openai", "one"), &key, 86_400).is_none());
-    // Anthropic analytics serve nothing before 2026-01-01.
-    assert!(collect_share(&config("anthropic", "one"), &key, 1_700_000_000).is_none());
+fn hs2_rr7j5r_billing_reads_route_to_the_registered_provider_client() {
+    let key = SecretString::from("synthetic-admin-key");
+    let request = |provider, binding: &str| BillingRequest {
+        provider,
+        binding: binding.into(),
+        scope_id: None,
+        start_time: 0,
+        end_time: 86_400,
+        now: 20_000 * 86_400,
+    };
+    // Nothing registered: neither provider is checked or read.
+    assert_eq!(
+        check(&request(ApiProvider::OpenAi, "one")),
+        Err(BillingError::Unsupported(ApiProvider::OpenAi))
+    );
+    assert!(collect_share(&config("openai", "one"), &key, 20_000 * 86_400).is_none());
+    register_client(&Recording);
+    register_client(&Shadow);
+    assert_eq!(check(&request(ApiProvider::OpenAi, "one")), Ok(()));
+    assert_eq!(
+        check(&request(ApiProvider::OpenAi, "refused"))
+            .unwrap_err()
+            .to_string(),
+        "synthetic query rule"
+    );
+    assert_eq!(
+        check(&request(ApiProvider::Anthropic, "one"))
+            .unwrap_err()
+            .to_string(),
+        "anthropic billing is not available in this build"
+    );
+    // A share reads the seven completed days before `now` with its binding and scope.
+    let mut scoped = config("openai", "east");
+    scoped.scope_id = Some("proj_synthetic".into());
+    assert!(collect_share(&scoped, &key, 20_000 * 86_400 + 5).is_none());
+    // Too early for a complete range, or an unknown provider: no client is asked.
+    assert!(collect_share(&config("openai", "early"), &key, 86_400).is_none());
+    let mut unknown = config("openai", "one");
+    unknown.provider = "github".into();
+    assert!(collect_share(&unknown, &key, 20_000 * 86_400).is_none());
+    assert_eq!(
+        *READS.lock().unwrap(),
+        vec![BillingRequest {
+            provider: ApiProvider::OpenAi,
+            binding: "east".into(),
+            scope_id: Some("proj_synthetic".into()),
+            start_time: 19_993 * 86_400,
+            end_time: 20_000 * 86_400,
+            now: 20_000 * 86_400 + 5,
+        }]
+    );
+}
+
+#[test]
+fn hs2_rr7j5r_opaque_labels_are_bounded_ascii_words() {
+    assert!(opaque_label("east-1_b", 8));
+    for invalid in ["", "east.1", "east 1", "\u{e9}ast", "toolong12"] {
+        assert!(!opaque_label(invalid, 8), "{invalid}");
+    }
 }

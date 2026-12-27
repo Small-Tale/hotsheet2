@@ -10,7 +10,8 @@
 //!   [`codex_rollout_watch`], [`claude_status_line`]) and their host-side routing through
 //!   the approved package ([`UsageReaders`]);
 //! - session push into a running tool ([`session_push`]) and the provider billing clients
-//!   ([`anthropic_billing`], [`openai_billing`], [`billing_share`]);
+//!   ([`anthropic_billing`], [`openai_billing`]), which `install()` registers as the host's
+//!   `hotsheet_aitools::billing_share` clients (HS2-RR7J5R);
 //! - the plugin side of the `ai_drive` capability ([`AiDriveHandler`]), served by the
 //!   `hs-ai-drive` executable.
 //!
@@ -21,7 +22,7 @@
 
 pub mod anthropic_billing;
 pub mod appserver;
-pub mod billing_share;
+mod billing;
 pub mod claude;
 pub mod claude_status_line;
 pub mod claude_transcript_usage;

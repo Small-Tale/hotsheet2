@@ -14,6 +14,7 @@
 pub mod acp;
 pub mod ai_drive_plugin;
 pub mod api_throughput;
+pub mod billing_share;
 pub mod catalog_diagnostics;
 pub mod drive;
 pub mod host;
@@ -51,6 +52,7 @@ pub mod safe_trigger;
 pub mod session_push;
 pub mod spawn;
 pub mod spawn_output;
+pub mod status_line;
 pub mod structured_failure;
 pub mod system;
 #[doc(hidden)]

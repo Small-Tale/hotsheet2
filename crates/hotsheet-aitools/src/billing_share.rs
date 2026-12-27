@@ -1,18 +1,27 @@
 //! HS2-CAJY7Q: machine-local billing configuration, containing references, never keys.
 //! Configuration performs no credential lookup or provider request. Writers serialize
 //! the entire read-modify-write; readers see an atomic, bounded, validated registry.
+//!
+//! HS2-RR7J5R: the provider billing reads themselves are provider-specific, so each
+//! provider's client is a [`BillingClient`] that a first-party plugin crate registers here
+//! (`hotsheet-ai-drive`'s `install()`, which keeps HS2-FDNC72's native in-process
+//! fallback). A provider whose client nothing registered is not read. This module never
+//! names a provider's client.
 
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::RwLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use hotsheet_sync::RwLockExt;
+use hotsheet_sync::secret::SecretString;
 use hotsheet_ticketing::FileLock;
 use hotsheet_ticketing::provider_usage::billing::ApiBillingReport;
 use serde::{Deserialize, Serialize};
 
-use crate::openai_billing::opaque_label;
-use hotsheet_aitools::api_throughput::ApiProvider;
+use crate::api_throughput::ApiProvider;
 
 const FILE: &str = "provider-billing-shares.json";
 const MAX_BYTES: u64 = 64 * 1024;
@@ -213,41 +222,112 @@ pub fn admin_key_account(provider: ApiProvider, reference: &str) -> Option<Strin
     Some(format!("{namespace}:{reference}"))
 }
 
+/// An opaque local label: 1 to `max_len` ASCII letters, digits, hyphens or underscores.
+pub fn opaque_label(value: &str, max_len: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max_len
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+/// Unix seconds now, for a [`BillingRequest`].
+pub fn now_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs())
+}
+
+/// One billing read: a binding and optional provider scope over `[start_time, end_time)`
+/// (Unix seconds).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BillingRequest {
+    pub provider: ApiProvider,
+    pub binding: String,
+    pub scope_id: Option<String>,
+    pub start_time: u64,
+    pub end_time: u64,
+    /// Unix seconds now; a provider whose range rules depend on today bounds them with it.
+    pub now: u64,
+}
+
+/// One provider's billing client, served by a plugin crate (HS2-RR7J5R).
+pub trait BillingClient: Send + Sync {
+    /// The provider this client reads.
+    fn provider(&self) -> ApiProvider;
+    /// Why the provider's query rules refuse `request`, before any credential is read.
+    fn check(&self, request: &BillingRequest) -> Result<(), String>;
+    /// A bounded read with `key`, or `None` when `request` does not form a valid query.
+    fn collect(&self, request: &BillingRequest, key: &SecretString) -> Option<ApiBillingReport>;
+}
+
+static CLIENTS: RwLock<Vec<&'static dyn BillingClient>> = RwLock::new(Vec::new());
+
+/// Make `client` available in this process. Registering a provider again keeps the first.
+pub fn register_client(client: &'static dyn BillingClient) {
+    let mut clients = CLIENTS.write_or_recover();
+    if !clients
+        .iter()
+        .any(|known| known.provider() == client.provider())
+    {
+        clients.push(client);
+    }
+}
+
+/// The registered client for `provider`.
+pub fn client(provider: ApiProvider) -> Option<&'static dyn BillingClient> {
+    CLIENTS
+        .read_or_recover()
+        .iter()
+        .copied()
+        .find(|client| client.provider() == provider)
+}
+
+/// Why a billing request cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BillingError {
+    /// The provider's query rules refuse the request; the message says which rule.
+    #[error("{0}")]
+    Query(String),
+    /// No client for the provider is registered in this process.
+    #[error("{} billing is not available in this build", .0.as_str())]
+    Unsupported(ApiProvider),
+}
+
+/// Check `request` against its provider's query rules without reading a credential.
+pub fn check(request: &BillingRequest) -> Result<(), BillingError> {
+    client(request.provider)
+        .ok_or(BillingError::Unsupported(request.provider))?
+        .check(request)
+        .map_err(BillingError::Query)
+}
+
+/// Read `request` with `key` through its provider's registered client; `None` when no
+/// client is registered or the request does not form a valid query.
+pub fn collect(request: &BillingRequest, key: &SecretString) -> Option<ApiBillingReport> {
+    client(request.provider)?.collect(request, key)
+}
+
 /// Read one configured share for the trailing completed days with its resolved key.
-/// `None` when the stored configuration no longer forms a valid provider query.
+/// `None` when the stored configuration no longer forms a valid provider query or no
+/// client for its provider is registered.
 pub fn collect_share(
     share: &BillingShare,
-    key: &hotsheet_sync::secret::SecretString,
+    key: &SecretString,
     now: u64,
 ) -> Option<ApiBillingReport> {
-    let (start, end) = share_range(now)?;
-    match ApiProvider::parse(&share.provider)? {
-        ApiProvider::OpenAi => {
-            let query = crate::openai_billing::BillingQuery::new(
-                share.binding.clone(),
-                share.scope_id.clone(),
-                start,
-                end,
-            )
-            .ok()?;
-            Some(ApiBillingReport::OpenAi(crate::openai_billing::collect(
-                &query, key,
-            )))
-        }
-        ApiProvider::Anthropic => {
-            let query = crate::anthropic_billing::BillingQuery::new(
-                share.binding.clone(),
-                share.scope_id.clone(),
-                start,
-                end,
-                now,
-            )
-            .ok()?;
-            Some(ApiBillingReport::Anthropic(
-                crate::anthropic_billing::collect(&query, key),
-            ))
-        }
-    }
+    let (start_time, end_time) = share_range(now)?;
+    collect(
+        &BillingRequest {
+            provider: ApiProvider::parse(&share.provider)?,
+            binding: share.binding.clone(),
+            scope_id: share.scope_id.clone(),
+            start_time,
+            end_time,
+            now,
+        },
+        key,
+    )
 }
 
 #[cfg(test)]

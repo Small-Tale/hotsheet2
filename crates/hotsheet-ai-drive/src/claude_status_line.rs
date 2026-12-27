@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use hotsheet_aitools::ai_drive_plugin::AiDriveRoute;
+use hotsheet_aitools::status_line::{StatusLineReader, StatusLineReport};
 use hotsheet_ticketing::provider_usage::session::{
     ContextTokenUsage, GatewaySpendLimit, GatewaySpendPeriod, SessionContextUsage,
     SessionUsageObservation,
@@ -11,6 +13,8 @@ use hotsheet_ticketing::provider_usage::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::UsageReaders;
 
 /// Each permitted report field has a typed value. The session id is solely a route binding.
 #[derive(Deserialize, Serialize)]
@@ -91,6 +95,40 @@ fn profile_home_matches(input: &[u8], expected: &std::path::Path) -> bool {
         .filter(|directory| directory.is_absolute())
         .and_then(|directory| hotsheet_sync::paths::canonicalize(directory).ok())
         .is_some_and(|directory| directory == expected && directory.is_dir())
+}
+
+/// Claude Code's status line as the host's [`StatusLineReader`] (HS2-RR7J5R), registered
+/// by [`crate::install`] for the `claude` tool.
+pub(crate) struct ClaudeStatusLine;
+
+impl StatusLineReader for ClaudeStatusLine {
+    fn tool(&self) -> &'static str {
+        "claude"
+    }
+
+    fn report_body(
+        &self,
+        route: Option<&AiDriveRoute>,
+        input: &[u8],
+        observed_at_ms: u64,
+    ) -> Option<Vec<u8>> {
+        let report =
+            UsageReaders::admitted(route).parse_claude_status_line(input, observed_at_ms)?;
+        serde_json::to_vec(&report).ok()
+    }
+
+    fn decode(&self, body: Value) -> Result<StatusLineReport, String> {
+        let report: ClaudeStatusLineReport =
+            serde_json::from_value(body).map_err(|error| error.to_string())?;
+        Ok(StatusLineReport {
+            session_id: report.session_id.clone(),
+            observation: report.into_observation(),
+        })
+    }
+
+    fn verify_native_profile(&self, program: &std::path::Path, expected: &std::path::Path) -> bool {
+        verify_native_profile(program, expected)
+    }
 }
 
 pub fn parse_status_line(input: &[u8], observed_at_ms: u64) -> Option<ClaudeStatusLineReport> {
@@ -215,6 +253,40 @@ fn nonnegative(value: &Value) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_rr7j5r_the_registered_reader_posts_and_decodes_the_same_report() {
+        use hotsheet_aitools::status_line;
+        crate::install();
+        let input = serde_json::json!({
+            "session_id": "synthetic-session",
+            "session_name": "never published",
+            "rate_limits": {"five_hour": {"used_percentage": 25, "resets_at": 1_700_000_000}},
+            "context_window": {"context_window_size": 200_000, "used_percentage": 10}
+        })
+        .to_string();
+        let body = status_line::report_body("claude", None, input.as_bytes(), 1_700).unwrap();
+        // The body is the typed report itself, byte for byte, with no input text.
+        let typed = parse_status_line(input.as_bytes(), 1_700).unwrap();
+        assert_eq!(body, serde_json::to_vec(&typed).unwrap());
+        assert!(!String::from_utf8_lossy(&body).contains("never published"));
+        let decoded =
+            status_line::decode("claude", serde_json::from_slice(&body).unwrap()).unwrap();
+        assert_eq!(decoded.session_id, "synthetic-session");
+        assert_eq!(decoded.observation, typed.into_observation());
+        // Not a status line, an unknown field, or another tool: nothing is reported.
+        assert_eq!(
+            status_line::report_body("claude", None, b"not json", 1),
+            None
+        );
+        let mut extra: Value = serde_json::from_slice(&body).unwrap();
+        extra["account"] = "synthetic".into();
+        assert!(status_line::decode("claude", extra).is_err());
+        assert_eq!(
+            status_line::report_body("other", None, input.as_bytes(), 1),
+            None
+        );
+    }
 
     #[test]
     fn hs2_62m866_claude_auth_status_proves_only_the_expected_native_directory() {

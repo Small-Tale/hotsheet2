@@ -33,8 +33,6 @@ thiserror.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
-# Billing share links use random tokens.
-getrandom.workspace = true
 # The isolated CODEX_HOME is a throwaway directory at runtime, not just in tests.
 tempfile.workspace = true
 # The isolated CODEX_HOME's `config.toml` (MCP-free) for a driven codex.

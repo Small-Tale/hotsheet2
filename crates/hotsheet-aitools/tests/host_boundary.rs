@@ -39,9 +39,10 @@ const TOOL_CRATES: &[&str] = &[
 /// The crates that may link `hotsheet-ai-drive` directly. A new edge must be added here
 /// deliberately, with its reason.
 const AI_DRIVE_DEPENDENTS: &[&str] = &[
-    // The CLI and the server register its transports and session-push mechanisms (the
-    // FDNC72 native fallback) and still use its readers and billing clients in process
-    // (HS2-RR7J5R, HS2-THVXSE).
+    // The CLI and the server register its transports, session-push mechanisms, billing
+    // clients and status-line reader (the FDNC72 native fallback) and still use its
+    // transcript and rollout follows and Codex account readings in process (HS2-9ZZ01R,
+    // HS2-THVXSE).
     "hotsheet-cli",
     "hotsheet-server",
 ];

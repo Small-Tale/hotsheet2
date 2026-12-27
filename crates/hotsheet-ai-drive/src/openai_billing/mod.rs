@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use hotsheet_aitools::billing_share::opaque_label;
 use hotsheet_sync::secret::SecretString;
 use ureq::http::HeaderValue;
 
@@ -58,14 +59,6 @@ impl BillingQuery {
             BillingScope::Organization
         }
     }
-}
-
-pub(crate) fn opaque_label(value: &str, max_len: usize) -> bool {
-    !value.is_empty()
-        && value.len() <= max_len
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 #[derive(Debug, thiserror::Error)]

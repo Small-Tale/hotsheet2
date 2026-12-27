@@ -7,8 +7,6 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::Result;
-use hotsheet_ai_drive::UsageReaders;
-use hotsheet_ai_drive::claude_status_line::ClaudeStatusLineReport;
 use hotsheet_aitools::ai_drive_plugin::AiDriveRoute;
 use hotsheet_cli::launched_env;
 use hotsheet_terminals::native_profile::{
@@ -52,11 +50,17 @@ pub(crate) fn run(command: &[OsString]) -> Result<()> {
     // HS2-K6GW4E: the input is reduced only when a Hot Sheet terminal can take the
     // report, after the chained command, so the displayed line never waits on it. The
     // approved `ai-drive` package reads it when there is one; otherwise it is read here.
+    // HS2-RR7J5R: the tool's registered status-line reader reduces it to the report body.
     if bounded
         && let Some(endpoint) = report_endpoint()
-        && let Some(reading) = status_line_readers().parse_claude_status_line(&prefix, observed_at)
+        && let Some(body) = hotsheet_aitools::status_line::report_body(
+            "claude",
+            status_line_route().as_ref(),
+            &prefix,
+            observed_at,
+        )
     {
-        report(endpoint, &reading);
+        report(endpoint, &body);
     }
     if let Some(status) = status
         && !status.success()
@@ -66,16 +70,13 @@ pub(crate) fn run(command: &[OsString]) -> Result<()> {
     Ok(())
 }
 
-/// The packaged `ai-drive` beside this executable on a supervisor of this command's own,
-/// when it is approved; in process otherwise (HS2-K6GW4E).
-fn status_line_readers() -> UsageReaders {
-    UsageReaders::admitted(
-        AiDriveRoute::beside_executable(
-            &hotsheet_plugins::hotsheet_home(),
-            "hotsheet-cli",
-            env!("CARGO_PKG_VERSION"),
-        )
-        .as_ref(),
+/// The packaged `ai-drive` beside this executable on a supervisor of this command's own;
+/// the reader uses it when it is approved and reads in process otherwise (HS2-K6GW4E).
+fn status_line_route() -> Option<AiDriveRoute> {
+    AiDriveRoute::beside_executable(
+        &hotsheet_plugins::hotsheet_home(),
+        "hotsheet-cli",
+        env!("CARGO_PKG_VERSION"),
     )
 }
 
@@ -90,7 +91,7 @@ fn report_endpoint() -> Option<(String, String)> {
         })
 }
 
-fn report((url, secret): (String, String), reading: &ClaudeStatusLineReport) {
+fn report((url, secret): (String, String), body: &[u8]) {
     let client = hotsheet_http::build(
         hotsheet_http::config()
             .max_redirects(0)
@@ -98,17 +99,15 @@ fn report((url, secret): (String, String), reading: &ClaudeStatusLineReport) {
     );
     // Delivery is best effort. Keep the credential in this request header and the
     // report out of output so telemetry never changes the displayed status line.
-    if let Ok(body) = serde_json::to_vec(reading) {
-        // A delivery failure affects this sample only. Each invocation reports independently.
-        let mut request = client
-            .post(url)
-            .header("X-Hotsheet-Secret", &secret)
-            .header("Content-Type", "application/json");
-        if let Some(token) = profile_token_for_report() {
-            request = request.header(PROFILE_TOKEN_HEADER, &token);
-        }
-        let _ = request.send(body.as_slice()); // Best-effort delivery must never change the user status line.
+    // A delivery failure affects this sample only. Each invocation reports independently.
+    let mut request = client
+        .post(url)
+        .header("X-Hotsheet-Secret", &secret)
+        .header("Content-Type", "application/json");
+    if let Some(token) = profile_token_for_report() {
+        request = request.header(PROFILE_TOKEN_HEADER, &token);
     }
+    let _ = request.send(body); // Best-effort delivery must never change the user status line.
 }
 
 /// A named launch's proof is usable only while the status-line process still inherits

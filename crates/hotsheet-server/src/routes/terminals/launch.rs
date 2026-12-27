@@ -378,7 +378,12 @@ fn terminal_launch(
                 &plugin,
                 alias,
                 &program,
-                hotsheet_ai_drive::claude_status_line::verify_native_profile,
+                // HS2-RR7J5R: the tool's registered status-line reader proves the profile.
+                |program, expected| {
+                    hotsheet_aitools::status_line::verify_native_profile(
+                        "claude", program, expected,
+                    )
+                },
             )?;
             (Some(program), env)
         }

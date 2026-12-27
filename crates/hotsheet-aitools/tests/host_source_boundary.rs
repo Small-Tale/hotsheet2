@@ -2,7 +2,7 @@
 //! reaches the session-push mechanisms through the host's tool-neutral
 //! `hotsheet_aitools::session_push` registry, which `hotsheet_ai_drive::install()` fills,
 //! and the other `hotsheet_ai_drive::` items it still names are capped per file. The rest
-//! moves under HS2-RR7J5R and HS2-THVXSE.
+//! moves under HS2-9ZZ01R and HS2-THVXSE (HS2-RR7J5R moved billing and the status line).
 //!
 //! Std-only, so the local gate compiles it with rustc alone whenever any crate changes
 //! (`scripts/rust-workspace-policies.mjs`, HS2-ZC8BNC).
@@ -73,20 +73,16 @@ fn production_code(source: &str) -> String {
 /// These counts only decrease; the follow-ups named beside each entry move the rest behind
 /// plugin capabilities.
 const AI_DRIVE_REFERENCES: &[(&str, usize)] = &[
-    // HS2-RR7J5R: the readers, follows, Codex account readings and billing.
-    ("hotsheet-cli/src/dispatch/claude_status_line.rs", 2),
-    ("hotsheet-cli/src/dispatch/provider_billing.rs", 1),
-    ("hotsheet-cli/src/dispatch/provider_usage.rs", 1),
-    ("hotsheet-server/src/provider_billing.rs", 1),
+    // HS2-RR7J5R moved billing behind `hotsheet_aitools::billing_share` and the status line
+    // behind `hotsheet_aitools::status_line`. HS2-9ZZ01R: the transcript and rollout follows,
+    // the Codex question and the Codex account readings.
     ("hotsheet-server/src/provider_usage.rs", 1),
     ("hotsheet-server/src/provider_usage/named_profiles.rs", 1),
     ("hotsheet-server/src/routes/terminals/claude_usage.rs", 3),
     ("hotsheet-server/src/routes/terminals/codex_watch.rs", 3),
-    ("hotsheet-server/src/routes/terminals/provider_usage.rs", 1),
     ("hotsheet-server/src/routes/terminals/signals.rs", 1),
-    // HS2-RR7J5R: the status-line profile check; HS2-THVXSE: the OpenCode v2 launch wrapper
-    // and the Codex bootstrap choice.
-    ("hotsheet-server/src/routes/terminals/launch.rs", 3),
+    // HS2-THVXSE: the OpenCode v2 launch wrapper and the Codex bootstrap choice.
+    ("hotsheet-server/src/routes/terminals/launch.rs", 2),
     // HS2-THVXSE: the OpenCode v2 launch wrapper and the hook's session report.
     ("hotsheet-server/src/opencode_v2_terminal.rs", 1),
     ("hotsheet-server/src/routes/session_messages.rs", 1),

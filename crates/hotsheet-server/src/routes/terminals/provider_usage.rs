@@ -8,7 +8,6 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
 };
-use hotsheet_ai_drive::claude_status_line::ClaudeStatusLineReport;
 use hotsheet_sync::LockExt;
 use hotsheet_terminals::native_profile::{NativeProfileLaunch, PROFILE_TOKEN_HEADER};
 use hotsheet_ticketing::provider_usage::session::{SessionUsageObservation, SessionUsageSnapshot};
@@ -184,8 +183,12 @@ pub(crate) async fn report_claude_status_line(
     Path(id): Path<String>,
     Extension(caller): Extension<Caller>,
     headers: HeaderMap,
-    Json(report): Json<ClaudeStatusLineReport>,
+    Json(body): Json<serde_json::Value>,
 ) -> Result<StatusCode, ApiError> {
+    // HS2-RR7J5R: the tool's registered status-line reader decodes the report, before any
+    // other check, as the typed body extractor did.
+    let report = hotsheet_aitools::status_line::decode("claude", body)
+        .map_err(|why| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, why))?;
     if caller != Caller::LocalBearer {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -199,13 +202,12 @@ pub(crate) async fn report_claude_status_line(
         .get(PROFILE_TOKEN_HEADER)
         .map(|value| value.to_str().unwrap_or("unverified"));
     let scope = AllowanceScope::claude(launch.as_ref(), token).ok_or_else(session_unavailable)?;
-    let session_id = report.session_id.clone();
     if !record_session_usage_with_scope(
         &state,
         &id,
         "claude",
-        &session_id,
-        report.into_observation(),
+        &report.session_id,
+        report.observation,
         scope,
     ) {
         return Err(session_unavailable());
