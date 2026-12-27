@@ -6,7 +6,27 @@ $directory = Join-Path $env:RUNNER_TEMP 'gas-preprocessor'
 $script = Join-Path $directory 'gas-preprocessor.pl'
 
 New-Item -ItemType Directory -Path $directory -Force | Out-Null
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/libav/gas-preprocessor/$commit/gas-preprocessor.pl" -OutFile $script
+# HS2-J2NV0Y: raw.githubusercontent.com answered `503 Backend.max_conn reached` once and skipped
+# the whole ARM64 job (run 52111712236). Retry only transient failures (HTTP 5xx, 408, 429, or no
+# response at all) with bounded exponential backoff; any other status fails at once. The SHA-256
+# checks below still verify whichever attempt succeeded.
+$uri = "https://raw.githubusercontent.com/libav/gas-preprocessor/$commit/gas-preprocessor.pl"
+$maxAttempts = 5
+for ($attempt = 1; ; $attempt++) {
+  try {
+    Invoke-WebRequest -Uri $uri -OutFile $script -TimeoutSec 60
+    break
+  } catch {
+    $status = $null
+    if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+    $transient = ($null -eq $status) -or ($status -ge 500) -or ($status -eq 408) -or ($status -eq 429)
+    if (-not $transient -or $attempt -ge $maxAttempts) { throw }
+    $delay = [int][math]::Pow(2, $attempt)
+    $reason = if ($null -eq $status) { $_.Exception.Message } else { "HTTP $status" }
+    Write-Warning "gas-preprocessor download attempt $attempt of $maxAttempts failed ($reason); retrying in $delay s"
+    Start-Sleep -Seconds $delay
+  }
+}
 $digest = (Get-FileHash -Algorithm SHA256 -Path $script).Hash.ToLowerInvariant()
 if ($digest -ne $expectedSha256) {
   throw 'Downloaded gas-preprocessor does not match the pinned upstream SHA-256'

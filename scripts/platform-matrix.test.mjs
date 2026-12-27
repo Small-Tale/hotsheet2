@@ -407,6 +407,23 @@ test('HS2-BCCF8J installs a verified gas-preprocessor for both native Windows ar
   assert.match(gasPreprocessor, /\$env:GITHUB_PATH/);
 });
 
+test('HS2-J2NV0Y retries only transient gas-preprocessor download failures, boundedly', ROOT_TEST_OPTIONS, () => {
+  assert.equal(gasPreprocessor.match(/Invoke-WebRequest/g)?.length, 1, 'one download call, inside the retry loop');
+  assert.match(gasPreprocessor, /\$maxAttempts = 5\n/);
+  const loop = gasPreprocessor.slice(gasPreprocessor.indexOf('for ($attempt = 1;'), gasPreprocessor.indexOf('$digest ='));
+  assert.match(loop, /Invoke-WebRequest -Uri \$uri -OutFile \$script -TimeoutSec \d+\n\s+break/);
+  assert.match(
+    loop,
+    /\$transient = \(\$null -eq \$status\) -or \(\$status -ge 500\) -or \(\$status -eq 408\) -or \(\$status -eq 429\)/,
+  );
+  // A permanent status, or the last attempt, rethrows the original error.
+  assert.match(loop, /if \(-not \$transient -or \$attempt -ge \$maxAttempts\) \{ throw \}/);
+  assert.match(loop, /\$delay = \[int\]\[math\]::Pow\(2, \$attempt\)\n/);
+  assert.match(loop, /Start-Sleep -Seconds \$delay/);
+  // Verification still follows the loop, so a retried download is checked like the first.
+  assert.ok(gasPreprocessor.indexOf('for ($attempt = 1;') < gasPreprocessor.indexOf('Get-FileHash -Algorithm SHA256'));
+});
+
 test('HS2-MX0N0G patches the pinned converter to resolve tbz and tbnz numeric targets', ROOT_TEST_OPTIONS, () => {
   const oldPattern = /\$oldBranchPattern = '([^']+)'/.exec(gasPreprocessor)?.[1];
   const newPattern = /\$newBranchPattern = '([^']+)'/.exec(gasPreprocessor)?.[1];
