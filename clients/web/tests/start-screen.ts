@@ -1,5 +1,7 @@
 import { expect, type Page, type Request } from '@playwright/test';
 
+import { SOCKET_RESOURCE_ERRORS, windowsTcpDiagnostics } from './tcp-port-diagnostics';
+
 /**
  * HS2-C10P75: a fresh page that never reaches the start screen. macOS Platforms runs left pages on the
  * static launch screen (the entry never ran) or with an empty `#app`, and the failed attempt recorded
@@ -97,8 +99,17 @@ export function watchBootNetworkChanges(page: Page): void {
   });
 }
 
-/** What the page's boot did: its launch state, page errors, console errors and unfinished requests. */
-export async function bootDiagnostics(page: Page): Promise<string> {
+/**
+ * What the page's boot did: its launch state, page errors, console errors and unfinished requests.
+ * A Windows boot that failed for want of a socket adds the host's TCP table (HS2-BHXWGP).
+ */
+export async function bootDiagnostics(
+  page: Page,
+  {
+    platform = process.platform,
+    tcp = windowsTcpDiagnostics,
+  }: { platform?: string; tcp?: () => Promise<string[]> } = {},
+): Promise<string> {
   const lines: string[] = ['Boot diagnostics (HS2-C10P75):'];
   const state = await bounded(
     page.evaluate(() => {
@@ -180,6 +191,11 @@ export async function bootDiagnostics(page: Page): Promise<string> {
   lines.push(`- error responses: ${errored.length}`);
   for (const request of tail(errored))
     lines.push(`  - ${requestLine(request)}: ${request.existingResponse()?.status()}`);
+  const socketStarved = [
+    ...console.map((message) => message.text()),
+    ...failed.map((request) => request.failure()?.errorText ?? ''),
+  ].some((text) => SOCKET_RESOURCE_ERRORS.some((code) => text.includes(code)));
+  if (socketStarved && platform === 'win32') lines.push(...(await tcp()));
   return lines.join('\n');
 }
 

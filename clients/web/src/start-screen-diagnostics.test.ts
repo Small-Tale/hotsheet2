@@ -127,3 +127,32 @@ test('HS2-R6WQ64 omits the network change line when no load was aborted by one',
   expect(diagnostics).toContain('  - error: Failed to load resource: net::ERR_ABORTED @ not a url');
   expect(diagnostics).not.toContain('host network change');
 });
+
+test('HS2-BHXWGP adds the host TCP table only to a Windows boot that ran out of sockets', async () => {
+  const starved = {
+    evaluate: async () => undefined,
+    pageErrors: async () => [],
+    consoleMessages: async () => [consoleMessage('error', 'Failed to load resource: net::ERR_NO_BUFFER_SPACE')],
+    requests: async () => [request('dep.js', -1, undefined, 'net::ERR_NO_BUFFER_SPACE')],
+  } as unknown as Page;
+  let reads = 0;
+  const tcp = async () => {
+    reads += 1;
+    return ['- HS2-BHXWGP host TCP connections: 3 (TIME_WAIT 3)'];
+  };
+  expect(await bootDiagnostics(starved, { platform: 'win32', tcp })).toMatch(
+    /- error responses: 0\n- HS2-BHXWGP host TCP connections: 3 \(TIME_WAIT 3\)$/u,
+  );
+  expect(reads).toBe(1);
+  expect(await bootDiagnostics(starved, { platform: 'darwin', tcp })).not.toContain('HS2-BHXWGP');
+  const aborted = {
+    ...starved,
+    consoleMessages: async () => [],
+    requests: async () => [request('dep.js', -1, undefined, 'net::ERR_ABORTED')],
+  } as unknown as Page;
+  expect(await bootDiagnostics(aborted, { platform: 'win32', tcp })).not.toContain('HS2-BHXWGP');
+  // A failed request alone, without its console line, is enough.
+  const failedOnly = { ...starved, consoleMessages: async () => [] } as unknown as Page;
+  expect(await bootDiagnostics(failedOnly, { platform: 'win32', tcp })).toContain('HS2-BHXWGP host TCP');
+  expect(reads).toBe(2);
+});
