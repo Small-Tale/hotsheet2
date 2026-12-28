@@ -7,6 +7,13 @@ import { printThenEcho } from './terminal-fixture-command';
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 const TERMINAL_ID = 'bulk-input';
+/**
+ * The emulator's own reports to the program, never typed input: focus in/out, cursor position and
+ * device attributes. Windows ConPTY enables focus reporting (DECSET 1004) at startup, so opening the
+ * Prepare Terminal Text dialog sends `ESC [ O` to the PTY there (HS2-955F0Z, HS2-0GZZHV).
+ */
+const ESC = String.fromCharCode(0x1b);
+const EMULATOR_REPORT = new RegExp(`^(?:${ESC}\\[[IO]|${ESC}\\[\\??[\\d;]*[Rcn])+$`, 'u');
 
 async function routeProject(page: Page, server: Server, input: string[]) {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
@@ -40,7 +47,8 @@ async function routeProject(page: Page, server: Server, input: string[]) {
       if (!upstream) return;
       const pending: (string | Buffer)[] = [];
       route.onMessage((message) => {
-        if (typeof message === 'string' && !message.startsWith('{')) input.push(message);
+        if (typeof message === 'string' && !message.startsWith('{') && !EMULATOR_REPORT.test(message))
+          input.push(message);
         if (upstream.readyState === WebSocket.OPEN) upstream.send(message);
         else pending.push(message);
       });
