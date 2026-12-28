@@ -20591,8 +20591,13 @@ test('keeps an empty command group across reloads, populating, and emptying it (
   // 4. Remove the command: the group stays, empty again, and survives another reload.
   // HS2-8VAEM7: right-click selects the row and opens the Commands selection menu.
   await runChecks.click({ button: 'right' });
+  // HS2-MVP4PM: wait for the delete's own save. The drag's debounced save is not awaited above, so on
+  // a slow runner it lands here first; a reload then reads the dragged list, not the emptied one.
   const commandsSaved2 = page.waitForResponse(
-    (response) => response.url().endsWith('/commands') && response.request().method() === 'PUT',
+    (response) =>
+      response.url().endsWith('/commands') &&
+      response.request().method() === 'PUT' &&
+      !(response.request().postDataJSON() as { id: string }[]).some((command) => command.id === 'check'),
   );
   await page.locator('[data-command-settings-menu] [data-action="delete-command-setting"]').click();
   await expect(editor.locator('.command-settings-editor__row')).toHaveCount(0);
