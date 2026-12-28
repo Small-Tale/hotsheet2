@@ -291,9 +291,10 @@ pub use watcher::{WatchHandle, spawn_polling_watcher_for_test, spawn_watcher};
 mod checkout_source_hosting_tests;
 #[cfg(test)]
 mod request_performance_tests;
-// HS2-DM0ES8: the real inotify watcher behind the change ring, so Linux only.
-#[cfg(all(test, target_os = "linux"))]
-mod repository_watch_linux_tests;
+// HS2-DM0ES8, HS2-YVGXYA: the real native watcher (inotify, ReadDirectoryChangesW) behind
+// the change ring. macOS FSEvents keeps its own monitor tests in watcher.rs.
+#[cfg(all(test, any(target_os = "linux", windows)))]
+mod repository_watch_native_tests;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use time::OffsetDateTime;

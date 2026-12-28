@@ -62,7 +62,7 @@ pub(crate) struct RepositoryWatchHandle {
     catch_up: RepositoryCatchUp,
     /// HS2-DM0ES8: what the monitor this handle keeps alive has done, so a route-level test
     /// can wait for the checkout's live stream that production registration started.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", windows)))]
     probe: Arc<RepositoryMonitorProbe>,
 }
 
@@ -74,8 +74,9 @@ impl RepositoryWatchHandle {
         self.catch_up.request();
     }
 
-    /// HS2-DM0ES8: the probe of the monitor this handle keeps alive (the Linux route test).
-    #[cfg(all(test, target_os = "linux"))]
+    /// HS2-DM0ES8: the probe of the monitor this handle keeps alive (the Linux and Windows
+    /// route tests, HS2-YVGXYA).
+    #[cfg(all(test, any(target_os = "linux", windows)))]
     pub(crate) fn probe(&self) -> Arc<RepositoryMonitorProbe> {
         Arc::clone(&self.probe)
     }
@@ -1853,7 +1854,7 @@ fn spawn_repository_monitor(
     let milestone_settings = signals.milestone_settings.clone();
     let registries = signals.registries.clone();
     let catch_up = signals.catch_up.clone();
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", windows)))]
     let probe = signals.probe.clone();
     std::thread::Builder::new()
         .name(format!("hotsheet-repository-{checkout_id}"))
@@ -1864,7 +1865,7 @@ fn spawn_repository_monitor(
         milestone_settings,
         registries,
         catch_up,
-        #[cfg(all(test, target_os = "linux"))]
+        #[cfg(all(test, any(target_os = "linux", windows)))]
         probe,
     })
 }
@@ -2171,8 +2172,9 @@ impl RepositoryMonitorProbe {
         }
     }
 
-    // HS2-DNVWQT: only the Unix measurement still reads the raw delivery count.
-    #[cfg(all(test, unix))]
+    // HS2-DNVWQT: the Unix measurement and the native route tests (HS2-YVGXYA) read the
+    // raw delivery count.
+    #[cfg(all(test, any(unix, windows)))]
     pub(crate) fn delivered(&self) -> u64 {
         self.delivered.load(Ordering::SeqCst)
     }

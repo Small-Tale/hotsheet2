@@ -1,15 +1,21 @@
-//! HS2-DM0ES8: repository invalidation through the real Linux inotify watcher, end to end.
+//! HS2-DM0ES8, HS2-YVGXYA: repository invalidation through the real native watcher (Linux
+//! inotify, Windows ReadDirectoryChangesW through `notify`), end to end.
 //!
 //! A checkout registered through `POST /checkouts` gets its repository monitor from the
 //! production registration path (`AppState::watch_checkout_repository`). Once that monitor's
-//! native stream is live and its first comparison has finished, a working-tree edit, a
-//! commit and a branch switch each reach an ordinary `tickets` channel long poll as a
-//! checkout-scoped `repository_changed` event with a later change-ring cursor (HS2-WFNQKA).
+//! native stream is live and its first comparison has finished, a working-tree edit, an
+//! index-only change, a commit and a branch switch each reach an ordinary `tickets` channel
+//! long poll as a checkout-scoped `repository_changed` event with a later change-ring cursor
+//! (HS2-WFNQKA). The cursor is what the client resumes from, so the client reconciles from
+//! these events and never polls repository status on a timer.
 //!
-//! Only an inotify delivery can wake the monitor here: the start-up Git-status bridge stops
+//! Only a native delivery can wake the monitor here: the start-up Git-status bridge stops
 //! once the stream is live (asserted through the monitor's probe), the polls carry no
 //! checkout scope so they request no catch-up comparison, nothing reads the repository
 //! status route, and the checkout ignores nothing, so no exclusion replacement stream starts.
+//!
+//! macOS is left out: FSEvents delivery is shared with `fseventsd` and its monitor keeps its
+//! own tests in `watcher.rs`.
 
 use super::*;
 use crate::watcher::RepositoryMonitorProbe;
@@ -23,8 +29,8 @@ use std::time::Duration;
 use tower::ServiceExt;
 
 const SECRET: &str = "synthetic-dm0es8-secret";
-/// Fails only a delivery or comparison that never comes; inotify reports within
-/// milliseconds, and the monitor compares about 175 ms after events pause.
+/// Fails only a delivery or comparison that never comes; inotify and
+/// ReadDirectoryChangesW report within milliseconds, and the monitor compares about 175 ms after events pause.
 const BOUND: Duration = Duration::from_secs(60);
 
 struct Fixture {
@@ -179,7 +185,7 @@ impl Fixture {
         );
         assert!(
             probe.delivered() > delivered,
-            "{what}: announced without an inotify delivery"
+            "{what}: announced without a native delivery"
         );
         assert_eq!(
             probe.bridge_reads(),
@@ -230,7 +236,7 @@ fn committed_repository(root: &Path) {
 }
 
 #[tokio::test]
-async fn hs2_dm0es8_linux_inotify_announces_repository_changes_through_the_long_poll() {
+async fn hs2_dm0es8_native_watcher_announces_repository_changes_through_the_long_poll() {
     let fixture = Fixture::new();
     let checkout = fixture.root.join("app");
     committed_repository(&checkout);
@@ -242,9 +248,15 @@ async fn hs2_dm0es8_linux_inotify_announces_repository_changes_through_the_long_
             std::fs::write(checkout.join("tracked.txt"), "edited\n").unwrap();
         })
         .await;
+    // HS2-YVGXYA: staging changes only `.git/index`; the working tree is untouched.
+    cursor = fixture
+        .expect_announced("an index-only change", &id, &probe, cursor, || {
+            git(&checkout, &["add", "tracked.txt"]);
+        })
+        .await;
     cursor = fixture
         .expect_announced("a commit", &id, &probe, cursor, || {
-            git(&checkout, &["commit", "--quiet", "-am", "second"]);
+            git(&checkout, &["commit", "--quiet", "-m", "second"]);
         })
         .await;
     fixture
@@ -258,7 +270,7 @@ async fn hs2_dm0es8_linux_inotify_announces_repository_changes_through_the_long_
 /// A linked worktree keeps its HEAD and index in a Git directory outside the checkout (its
 /// `.git` is a file), so a branch switch reaches the monitor only through the outside watch.
 #[tokio::test]
-async fn hs2_dm0es8_linux_inotify_announces_linked_worktree_changes_through_the_long_poll() {
+async fn hs2_dm0es8_native_watcher_announces_linked_worktree_changes_through_the_long_poll() {
     let fixture = Fixture::new();
     let main = fixture.root.join("main");
     committed_repository(&main);
@@ -297,6 +309,70 @@ async fn hs2_dm0es8_linux_inotify_announces_linked_worktree_changes_through_the_
         .expect_announced("a linked branch switch", &id, &probe, cursor, || {
             git(&linked, &["switch", "--quiet", "-c", "linked-feature"]);
         })
+        .await;
+    assert_eq!(probe.streams(), 1, "no replacement stream started");
+}
+
+/// HS2-YVGXYA: Windows names one directory in many spellings: `/` or `\` separators, any
+/// letter case, a trailing separator and the `\\?\` verbatim prefix. Registering a checkout
+/// in another spelling resolves to the same checkout, root and monitor, and the monitor
+/// (watching the canonical root) still announces a change made through the spelling the
+/// client used.
+#[cfg(windows)]
+#[tokio::test]
+async fn hs2_yvgxya_windows_path_spellings_resolve_to_one_checkout_and_monitor() {
+    let fixture = Fixture::new();
+    let checkout = fixture.root.join("App");
+    committed_repository(&checkout);
+    let (id, probe) = fixture.register(&checkout).await;
+    let canonical = checkout.to_str().unwrap().to_owned();
+    assert!(
+        !canonical.starts_with(r"\\?\"),
+        "the registered root is the ordinary spelling: {canonical}"
+    );
+    let spellings = [
+        canonical.replace('\\', "/"),
+        canonical.to_lowercase(),
+        canonical.to_uppercase(),
+        format!(r"\\?\{canonical}"),
+        format!(r"{canonical}\"),
+    ];
+    for spelling in &spellings {
+        let (status, entry) = fixture
+            .send(
+                "POST",
+                "/checkouts",
+                Some(serde_json::json!({ "root": spelling })),
+            )
+            .await;
+        assert!(status.is_success(), "{spelling}: {status} {entry}");
+        assert_eq!(entry["id"], id.as_str(), "{spelling}: {entry}");
+        assert_eq!(entry["root"], canonical.as_str(), "{spelling}: {entry}");
+    }
+    let same_monitor = fixture
+        .state
+        .repository_watchers
+        .with_lock(|watchers| Arc::ptr_eq(&watchers[&id].probe(), &probe));
+    assert!(same_monitor, "re-registration kept the running monitor");
+
+    let mut cursor = fixture.state.event_cursor();
+    let forward = std::path::PathBuf::from(canonical.replace('\\', "/"));
+    cursor = fixture
+        .expect_announced("an edit through a / spelling", &id, &probe, cursor, || {
+            std::fs::write(forward.join("tracked.txt"), "edited\n").unwrap();
+        })
+        .await;
+    let lower = std::path::PathBuf::from(canonical.to_lowercase());
+    fixture
+        .expect_announced(
+            "a commit through a lower-case spelling",
+            &id,
+            &probe,
+            cursor,
+            || {
+                git(&lower, &["commit", "--quiet", "-am", "second"]);
+            },
+        )
         .await;
     assert_eq!(probe.streams(), 1, "no replacement stream started");
 }

@@ -3839,8 +3839,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   as a bridge. If the native watcher cannot start at all, it falls back to that poll with a
   two-second idle backoff. Changes are announced as checkout-scoped `repository_changed`
   invalidations over the existing WebSocket/long-poll stream; on Linux the inotify stream
-  delivers them, including a linked worktree's HEAD changes in its outside Git directory
-  (HS2-DM0ES8). The active client then fetches one authoritative
+  and on Windows the ReadDirectoryChangesW stream deliver them, including index-only changes
+  and a linked worktree's HEAD changes in its outside Git directory (HS2-DM0ES8,
+  HS2-YVGXYA). Every Windows spelling of a checkout root registers one checkout and one
+  monitor. The active client then fetches one authoritative
   snapshot; activating a project also loads its status once. Ticket collection refreshes,
   including live ticket invalidations and batch operations, preserve the current repository
   snapshot without requesting Git status. The status surface never introduces simple polling.
