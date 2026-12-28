@@ -317,7 +317,11 @@ export async function syntheticTool(
  * prompt as failed and the scheduler acts on it at once. Once it listens it reports its session start the way a
  * `SessionStart` hook does (`POST /terminals/{id}/ai-connection`), which is the host's cue to try a prompt it
  * could not deliver yet. Only its own fixture files and the server's documented routes; nothing in the server
- * is test-only. POSIX only, like the browser suite's other spawned fixtures.
+ * is test-only.
+ *
+ * HS2-SME5VG: the launch program is one file the host can start on its own (it also runs it with `--version`),
+ * so it wraps the Node script: a `#!/bin/sh` file on Unix and a `.cmd` file on Windows, which cannot start an
+ * extensionless shell script. The standard library and ConPTY start a `.cmd` file through `cmd.exe`.
  */
 async function refusingAgent(plugin: string) {
   const script = join(plugin, 'refusing-agent.cjs');
@@ -344,11 +348,25 @@ async function refusingAgent(plugin: string) {
       '',
     ].join('\n'),
   );
-  const program = join(plugin, 'refusing-agent');
-  await writeFile(program, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`, {
+  return nodeScriptProgram(join(plugin, 'refusing-agent'), script);
+}
+
+/**
+ * HS2-SME5VG HS2-Q5BQZR: a program file at `base` that runs `script` in the Node binary running this spec with
+ * every argument it is given: `base` itself, a `#!/bin/sh` wrapper, on Unix, and `base.cmd` on Windows. A host
+ * that starts a configured program with no arguments of its own (a launch's version probe, a stream-json channel)
+ * can then start a Node script on every platform. Returns the program's path.
+ */
+export async function nodeScriptProgram(base: string, script: string) {
+  if (process.platform === 'win32') {
+    const program = `${base}.cmd`;
+    await writeFile(program, `@"${process.execPath}" "${script}" %*\r\n`);
+    return program;
+  }
+  await writeFile(base, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`, {
     mode: 0o755,
   });
-  return program;
+  return base;
 }
 
 /**
