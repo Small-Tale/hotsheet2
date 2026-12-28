@@ -280,35 +280,52 @@ fn store_stale_run(home: &Path, checkout: &str, sha: &str, hours: i64) -> i64 {
 /// starting another watch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hs2_7psbhq_a_restart_rechecks_a_run_left_in_flight_past_the_follow_window() {
+    // HS2-AK5M5H: one native Windows ARM64 run hung here until nextest's 600 s limit with
+    // no panic, so it stopped outside every bounded `next_ci` wait. Each step is marked
+    // (HS2-TT8E7S: a timed-out test's output is printed) and the servers are dropped
+    // explicitly, so a hang names the synchronous call or teardown step it stopped in.
+    let started = std::time::Instant::now();
+    let step = |name: &str| {
+        eprintln!(
+            "HS2-AK5M5H step: {name} +{}ms",
+            started.elapsed().as_millis()
+        )
+    };
     assert!(hotsheet_aitools::test_permission_vault_available());
     hotsheet_aitools::enable_test_permission_vault();
     let provider = Provider::default();
     let url = provider.start();
     let fx = fixture();
+    step("fixture ready");
     let sha = "3".repeat(40);
     provider.run(9, &sha, Some("success"));
     store_stale_run(&fx.home, &fx.checkout, &sha, 36);
 
     let restarted = state(&fx.source, &fx.home)
         .with_ci_follow(CiFollow::new(Some(monitor(&url)), Arc::new(Token(true))));
-    let _router = app(restarted.clone());
+    let router = app(restarted.clone());
     let mut events = restarted.subscribe();
+    step("first server built");
     restarted.spawn_ci_follow_recovery();
     let ci = next_ci(&mut events, |ci| ci["status"] == "success").await;
+    step("first verdict pushed");
     assert_eq!(ci["sha"], sha.as_str());
     assert_eq!(ci["finished_at_ms"], UPDATED_MS);
     let jobs = JobStore::at(&fx.home).list(&fx.checkout).unwrap().jobs;
     assert_eq!(jobs.len(), 1, "one re-check watch");
+    step("first watch listed");
 
     // The same stale report again (an older server wrote it back): the retained green
     // watch settles it at once, and no second watch starts.
     store_stale_run(&fx.home, &fx.checkout, &sha, 36);
     let again = state(&fx.source, &fx.home)
         .with_ci_follow(CiFollow::new(Some(monitor(&url)), Arc::new(Token(true))));
-    let _router = app(again.clone());
-    let mut events = again.subscribe();
+    let again_router = app(again.clone());
+    let mut again_events = again.subscribe();
+    step("second server built");
     again.spawn_ci_follow_recovery();
-    let ci = next_ci(&mut events, |ci| ci["status"] == "success").await;
+    let ci = next_ci(&mut again_events, |ci| ci["status"] == "success").await;
+    step("second verdict pushed");
     assert_eq!(ci["sha"], sha.as_str());
     assert_eq!(
         JobStore::at(&fx.home)
@@ -319,6 +336,13 @@ async fn hs2_7psbhq_a_restart_rechecks_a_run_left_in_flight_past_the_follow_wind
         1
     );
     assert_eq!(again.ci_follow().following(), 0);
+    step("second watch listed");
+    drop((again_events, again_router, again));
+    step("second server dropped");
+    drop((events, router, restarted));
+    step("first server dropped");
+    drop(fx);
+    step("fixture removed");
 }
 
 /// HS2-7PSBHQ: `DELETE /checkouts/{reference}/ci-status` forgets the stored run the caller
