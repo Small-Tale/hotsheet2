@@ -288,7 +288,13 @@ for (const width of [1280, 390])
     }
 
     // The Workspace Grid composition: hide the drawer, and the Workspace Grid tile hosts the instance.
+    // The hidden drawer unmounts after its 220 ms transition and parks the instance, which detaches
+    // its I/O (HS2-WGTQ6X). Wait for that park: a Workspace Grid click inside the transition adopts
+    // the instance in the same pass with its socket, one after it reattaches it, and which one a
+    // test got depended on runner speed (Windows ARM64, HS2-Z5BGAE).
     await drawer.getByRole('button', { name: 'Hide Terminal Drawer' }).click();
+    await expect(page.locator('[data-terminal-viewport-parking] [data-terminal-id="demo-one"]')).toBeAttached();
+    expect(await socketsFor(page, 'demo-one'), 'parking opens no socket').toBe(sockets);
     await page.getByRole('button', { name: 'Workspace Grid', exact: true }).first().click();
     const workspace = page.getByRole('region', { name: 'Workspace Grid' }),
       workspaceTile = workspace.locator('[data-component="terminal-tile"][data-terminal-key="demo-checkout:demo-one"]');
@@ -298,7 +304,9 @@ for (const width of [1280, 390])
     expect(await emulatorOf(page, 'demo-one')).toEqual([
       { tag: defined(opened).tag, inTile: true, inSession: false, presentation: 'tile', mode: 'interactive' },
     ]);
-    expect(await socketsFor(page, 'demo-one')).toBe(sockets);
+    // The same emulator reattaches once from the park and keeps that one socket from here on.
+    const reattached = sockets + 1;
+    expect(await socketsFor(page, 'demo-one')).toBe(reattached);
     await workspaceTile.click();
     const magnified = page.getByRole('dialog', { name: /Magnified Demo One/i }),
       magnifiedViewport = magnified.locator('[data-terminal-id="demo-one"][data-display-mode="interactive"]');
@@ -306,14 +314,14 @@ for (const width of [1280, 390])
     await expect(magnifiedViewport).toHaveAttribute('data-geometry-ready', 'true');
     await expect(magnifiedViewport).toHaveAttribute('data-grid-size', '80x24');
     expect(await magnifiedViewport.locator('.xterm').getAttribute('data-move-tag')).toBe(defined(opened).tag);
-    expect(await socketsFor(page, 'demo-one')).toBe(sockets);
+    expect(await socketsFor(page, 'demo-one')).toBe(reattached);
     await magnified.screenshot({ path: `target/visual-captures/hs2-sa08xa-workspace-magnified-${String(width)}.png` });
     if (width === 390) await magnified.getByRole('button', { name: 'Close Demo One' }).click();
     else await magnified.click({ position: { x: 2, y: 2 } });
     await expect(magnified).toBeHidden();
     await expect(workspaceTile.locator('[data-presentation="tile"]')).toHaveCount(1);
     expect((await emulatorOf(page, 'demo-one'))[0]?.tag).toBe(defined(opened).tag);
-    expect(await socketsFor(page, 'demo-one')).toBe(sockets);
+    expect(await socketsFor(page, 'demo-one')).toBe(reattached);
     // Grid to magnified to grid: the tile claims its scaled 80×24 again.
     await expectScaled80x24Tile(page, workspaceTile, 'demo-one');
     await page.screenshot({
