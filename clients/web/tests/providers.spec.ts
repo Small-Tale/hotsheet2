@@ -46364,6 +46364,26 @@ test('paints magnified terminals above every surface from the workspace grid and
   await expect(page.getByRole('dialog', { name: 'Magnified Codex Main' })).toHaveCount(0);
 });
 
+/**
+ * HS2-3T5K89: prove ten minutes of fake app time issue no permission read, and return the count the
+ * window held. Opening the tab, the tickets channel's initial resync and the host channel's `welcome`
+ * each reconcile permissions once, coalescing behind a read already in flight, so the startup reads
+ * number two or three and the last can land after the count first looks settled: a slow host (Windows
+ * ARM64 CI) processes a channel's `welcome` after the baseline was taken. Those reads are real-time
+ * network work, not timers. Each attempt takes a fresh baseline and advances the clock a full ten
+ * minutes; a polling timer reads in every such window, so it fails every attempt, while a startup
+ * straggler only fails the window it lands in.
+ */
+async function expectIdlePermissionWindow(page: Page, reads: () => number): Promise<number> {
+  let baseline = reads();
+  await expect(async () => {
+    baseline = reads();
+    await page.clock.runFor(600_000);
+    expect(reads(), 'permission reads during ten idle minutes').toBe(baseline);
+  }).toPass({ timeout: 30_000 });
+  return baseline;
+}
+
 test('reconciles permissions from the change stream with no polling timer, backing off on auth errors (HS2-NKCXW4)', async ({
   page,
 }) => {
@@ -46384,9 +46404,7 @@ test('reconciles permissions from the change stream with no polling timer, backi
   await expect.poll(() => permissionGets.length).toBeGreaterThan(0);
 
   // Idle: ten minutes of app time issue no permission request at all.
-  const idleBaseline = permissionGets.length;
-  await page.clock.runFor(600_000);
-  expect(permissionGets.length).toBe(idleBaseline);
+  const idleBaseline = await expectIdlePermissionWindow(page, () => permissionGets.length);
   await expect(page.locator('[data-component="permission-request-popup"]')).toHaveCount(0);
 
   // A permission event is the trigger: exactly one reconciliation shows the popup.
@@ -46463,9 +46481,7 @@ test('surfaces a real server permission request through the live stream with no 
     const permissionGets = () => forwarded.filter((entry) => entry === 'GET /permissions').length;
     // HS2-28MKZJ: opening the project and the change stream's initial resync each read permissions.
     await expect.poll(permissionGets).toBeGreaterThanOrEqual(2);
-    const idleBaseline = permissionGets();
-    await page.clock.runFor(600_000);
-    expect(permissionGets()).toBe(idleBaseline);
+    const idleBaseline = await expectIdlePermissionWindow(page, permissionGets);
 
     // A hook asks the real server; it blocks until answered, and the server's event wakes the app.
     const ask = fetch(`${server.url}/permissions/ask`, {
