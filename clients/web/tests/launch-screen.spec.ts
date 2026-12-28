@@ -1,7 +1,7 @@
 import { expect, type Page, type Route, test } from '@playwright/test';
 
 import { proxyFetch } from './proxy-fetch';
-import { waitForStartScreen } from './start-screen';
+import { waitForAppShell, waitForStartScreen } from './start-screen';
 
 /**
  * HS2-EXADES: a fresh launch shows the launch screen from the document's first paint, through the
@@ -294,4 +294,21 @@ test('HS2-R6WQ64 a start screen wait names the entry module whose load was abort
   expect(message).toContain('launch failure: Could not load /src/main.tsx');
   expect(message).toMatch(/ {2}- error: Failed to load resource: net::ERR_\w+ @ \/src\/main\.tsx/u);
   expect(message).not.toContain('host network change');
+});
+
+test('HS2-TV2DBE an app shell wait names the boot failure that kept the shell away', async ({ page }) => {
+  // The windows-arm64 Workspace Grid attempt failed this way: a module load in the entry graph failed,
+  // and a bare app-shell wait recorded only the fallback text.
+  await page.route('**/src/main.tsx*', (route) => route.abort('connectionfailed'));
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toHaveAttribute('data-launch-phase', 'failed');
+  const failure = await waitForAppShell(page, 500).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(Error);
+  const message = (failure as Error).message;
+  expect(message).toContain('The app shell did not appear within 500 ms (HS2-C10P75)');
+  expect(message).toContain('launch failure: Could not load /src/main.tsx');
+  expect(message).toMatch(/ {2}- error: Failed to load resource: net::ERR_\w+ @ \/src\/main\.tsx/u);
 });

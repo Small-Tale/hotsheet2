@@ -4,6 +4,7 @@ import type { LiveStoreState, SourceCompletion } from '../src/api';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { appRequests } from './app-requests';
 import { mockProjectChannels } from './project-channels-fixture';
+import { waitForAppShell } from './start-screen';
 import { ticketsJson } from './ticket-page-fixture';
 
 const capabilities = {
@@ -139,7 +140,7 @@ test('counts a project open in two tabs once in All projects (HS2-AZX4H6)', asyn
   for (const project of ['demo-checkout', 'twin-checkout']) await mockProjectChannels(page, { project });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await expect(page.locator('[data-component="app-shell"]')).toBeVisible({ timeout: 10_000 });
+  await waitForAppShell(page);
   await page.getByRole('button', { name: 'Workspace Grid' }).click();
   const operations = page.getByRole('region', { name: 'Terminal operations sidebar' }),
     completion = operations.locator('[data-grid-sidebar-page="completion"]'),

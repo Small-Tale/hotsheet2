@@ -9,6 +9,7 @@ import { appRequests } from './app-requests';
 import { mockHostChannel } from './host-channel-fixture';
 import { mockProjectChannels } from './project-channels-fixture';
 import { showProjectSidebarAt } from './project-sidebar-layout';
+import { waitForAppShell } from './start-screen';
 import { ticketsJson } from './ticket-page-fixture';
 
 test.use({ deviceScaleFactor: 2 });
@@ -192,7 +193,7 @@ async function openMockedProjects(page: Page, beforeLoad?: () => Promise<void>) 
   await mockProjectChannels(page, { project: 'quiet-checkout', channels: ['tickets'] });
   await beforeLoad?.();
   await page.goto('/');
-  await expect(page.locator('[data-component="app-shell"]')).toBeVisible({ timeout: 10_000 });
+  await waitForAppShell(page);
 }
 
 const storedPage = (page: Page) => page.evaluate(() => localStorage.getItem('hotsheet.terminals.sidebar-page'));
@@ -551,7 +552,7 @@ test('pages the workspace grid sidebar by dot, arrow key, and trackpad scroll an
 
   // The page persists for this viewer across a reload.
   await page.reload();
-  await expect(page.locator('[data-component="app-shell"]')).toBeVisible({ timeout: 10_000 });
+  await waitForAppShell(page);
   await page.getByRole('button', { name: 'Workspace Grid' }).click();
   await expect(page.locator('#grid-sidebar-pages')).toHaveAttribute('data-page', 'gauges');
   await expect(

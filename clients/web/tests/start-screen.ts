@@ -1,4 +1,4 @@
-import { expect, type Page, type Request } from '@playwright/test';
+import { expect, type Locator, type Page, type Request } from '@playwright/test';
 
 import { SOCKET_RESOURCE_ERRORS, windowsTcpDiagnostics } from './tcp-port-diagnostics';
 
@@ -21,13 +21,25 @@ export const startScreenOpenProject = (page: Page) => page.getByRole('button', {
 
 /** Wait for the start screen; on timeout, fail with the boot's diagnostics. */
 export async function waitForStartScreen(page: Page, timeout = START_SCREEN_WAIT_MS): Promise<void> {
+  await waitForBoot(page, startScreenOpenProject(page), "The start screen's Open Project button", timeout);
+}
+
+/**
+ * Wait for the project shell of a page that opens straight into remembered projects; on timeout, fail
+ * with the boot's diagnostics. HS2-TV2DBE: a windows-arm64 attempt that waited here bare showed only
+ * "Could not load /src/main.tsx", without the failed module or its socket error (HS2-BHXWGP).
+ */
+export async function waitForAppShell(page: Page, timeout = START_SCREEN_WAIT_MS): Promise<void> {
+  await waitForBoot(page, page.locator('[data-component="app-shell"]'), 'The app shell', timeout);
+}
+
+async function waitForBoot(page: Page, booted: Locator, name: string, timeout: number): Promise<void> {
   try {
-    await expect(startScreenOpenProject(page)).toBeVisible({ timeout });
+    await expect(booted).toBeVisible({ timeout });
   } catch (error) {
-    throw new Error(
-      `The start screen's Open Project button did not appear within ${timeout} ms (HS2-C10P75).\n${await bootDiagnostics(page)}`,
-      { cause: error },
-    );
+    throw new Error(`${name} did not appear within ${timeout} ms (HS2-C10P75).\n${await bootDiagnostics(page)}`, {
+      cause: error,
+    });
   }
 }
 
