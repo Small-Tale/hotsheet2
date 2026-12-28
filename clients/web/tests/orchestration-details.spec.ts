@@ -2457,6 +2457,15 @@ test('HS2-GPABYY a Done card whose review asks for changes reads as needing repa
 });
 
 /**
+ * HS2-W5TFGE: the synthetic deploy script, one the host's platform can start: a shell script on Unix and a batch
+ * file on Windows, which starts no shell script.
+ */
+const [DEPLOY_SCRIPT, DEPLOY_SCRIPT_BODY] =
+  process.platform === 'win32'
+    ? ['scripts/deploy.cmd', '@exit /b 0\r\n']
+    : ['scripts/deploy.sh', '#!/bin/sh\nexit 0\n'];
+
+/**
  * HS2-V7C7MM: HS2-GPABYY's deployment path through a real server. The project is a git checkout that tracks a
  * synthetic deploy script, its commit's CI passes through the real Job monitor against the loopback GitHub
  * Actions fake, and the ticket is completed: plainly Done. A production deployment asks a person, who denies it,
@@ -2476,8 +2485,10 @@ test('HS2-V7C7MM a Done card whose deployment failed reads as needing repair, CI
       const git = async (...args: string[]) => (await execute('git', args, { cwd: root, env })).stdout.trim();
       await git('init', '-q', '-b', 'main');
       await mkdir(join(root, 'scripts'), { recursive: true });
-      await writeFile(join(root, 'scripts', 'deploy.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-      await git('add', 'scripts/deploy.sh');
+      await writeFile(join(root, ...DEPLOY_SCRIPT.split('/')), DEPLOY_SCRIPT_BODY, { mode: 0o755 });
+      // HS2-W5TFGE: only a script tracked as executable runs. Git on Windows records no executable bit from the
+      // file system, so the mode is staged explicitly on every platform.
+      await git('add', '--chmod=+x', DEPLOY_SCRIPT);
       for (const message of ['Synthetic release', 'Synthetic change', 'Synthetic fix']) {
         await git('commit', '-q', '--allow-empty', '-m', message);
         commits.push(await git('rev-parse', 'HEAD'));
@@ -2503,7 +2514,7 @@ test('HS2-V7C7MM a Done card whose deployment failed reads as needing repair, CI
     const deploy = (operation: string) =>
       send(server, 'POST', `${base}/runs/${run.run_id}/deployments`, {
         environment: 'production',
-        script: 'scripts/deploy.sh',
+        script: DEPLOY_SCRIPT,
         production: true,
         operation_id: operation,
         actor: scheduler,
