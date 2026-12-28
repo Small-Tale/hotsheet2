@@ -289,7 +289,22 @@ async function renderedImportJob(page) {
 // Keep the long real-process fixture readable while changing only its scheduling (HS2-XSP0GJ).
 it.concurrent(
   'starts an HS1 import job from the cache snapshot with the checkout migrator',
-  async () => {
+  async ({ onTestFailed }) => {
+    // HS2-7BWXCF: a timeout used to say only "Test timed out", so a slow stable-dev start could
+    // not be told from a slow project open, browser, import or rejoin. Each stage is stamped on the
+    // test clock and a failure prints them; a pass logs them as the platform's baseline.
+    const startedAt = performance.now();
+    const elapsed = () => Math.round(performance.now() - startedAt);
+    const stages = [];
+    const stage = (name) => stages.push(`${name} +${elapsed()}ms`);
+    let output = () => '';
+    let chromiumAtMs;
+    const report = () =>
+      `${describeHs1ImportStages(stages, elapsed())}\n` +
+      describeRealAppStart(output(), { listeningAtMs: listeningAt(stages), chromiumAtMs });
+    onTestFailed(() => {
+      console.log(`HS2-7BWXCF HS1 import stages: ${report()}\nStable dev output tail:\n${output().slice(-4000)}`);
+    });
     const runtimeTemp = await mkdtemp(resolve(tmpdir(), 'hotsheet-stable-runtime-'));
     const home = await mkdtemp(resolve(tmpdir(), 'hotsheet-stable-home-'));
     const project = resolve(home, 'legacy-project');
@@ -312,11 +327,21 @@ it.concurrent(
       [resolve(webRoot, 'scripts/stable-dev.mjs'), '--port', String(port), '--strictPort'],
       { env: { ...environment, HOTSHEET_STABLE_DEV_OWNED_STDIN: '1' }, stdio: ['pipe', 'pipe', 'pipe'] },
     );
-    const output = captureChildOutput(child);
+    stage('stable dev spawned');
+    output = captureChildOutput(child);
     let browser;
     let server;
+    // Chromium launches while stable dev copies its snapshot and starts Vite, as the shared
+    // real-app start does (HS2-7BWXCF); it is awaited only once the page is needed.
+    const browserLaunch = chromium.launch().then((launched) => {
+      chromiumAtMs = elapsed();
+      browser = launched;
+      return launched;
+    });
+    browserLaunch.catch(() => undefined);
     try {
       await waitForSource(`http://127.0.0.1:${port}/`, { child, output, timeoutMs: 90_000 });
+      stage('listening');
       // A migration job belongs to an open project session, so open the legacy project first (the
       // bridge supervises a machine server under the isolated home).
       const opened = await fetch(`http://127.0.0.1:${port}/__hotsheet/projects/open`, {
@@ -334,6 +359,7 @@ it.concurrent(
               `stable-dev output tail:\n${output().slice(-4096)}`,
             ].join('\n');
       expect(opened.status, openFailure).toBe(201);
+      stage('project opened');
       server = await stableDevFixtureServer(home);
       expect(server, 'the owned bootstrap server registered after opening the project').toBeDefined();
       expect(session.needsHs1Migration).toBe(true);
@@ -341,12 +367,14 @@ it.concurrent(
       // "Import project": the job starts and the page reports the import's own progress or outcome.
       // Capture the dialog at the reviewer's width, then the running state on a phone; the API start
       // below then rejoins the running job.
-      browser = await chromium.launch();
+      await browserLaunch;
+      stage('Chromium ready');
       await mkdir(resolve(webRoot, 'target/visual-captures'), { recursive: true });
       const wide = await browser.newPage({ viewport: { width: 1106, height: 1199 } });
       await wide.goto(`http://127.0.0.1:${port}/?project=${encodeURIComponent(project)}`);
       const importButton = wide.getByRole('button', { name: 'Import project' });
       await importButton.waitFor({ state: 'visible', timeout: 30_000 });
+      stage('import dialog shown');
       await wide.screenshot({ path: resolve(webRoot, 'target/visual-captures/hs2-kfke8w-import-dialog-wide.png') });
       const [importResponse] = await Promise.all([
         wide.waitForResponse(
@@ -355,8 +383,10 @@ it.concurrent(
         importButton.click(),
       ]);
       expect(importResponse.status()).toBe(202);
+      stage('import accepted');
       // HS2-N9X6D5: 202 only means the bridge accepted the job; wait for the page to render the job's state.
       const wideJob = await renderedImportJob(wide);
+      stage(`wide job ${wideJob.status}`);
       expect(wideJob.text).not.toMatch(/ENOENT|Library\/Caches/);
       expect(await wide.locator('body').innerText()).not.toMatch(/ENOENT|Library\/Caches/);
       await wide.screenshot({ path: resolve(webRoot, 'target/visual-captures/hs2-kfke8w-import-started-wide.png') });
@@ -364,8 +394,10 @@ it.concurrent(
       const narrow = await browser.newPage({ viewport: { width: 390, height: 844 } });
       await narrow.goto(`http://127.0.0.1:${port}/?project=${encodeURIComponent(project)}`);
       await narrow.getByRole('combobox', { name: 'Ticket view' }).waitFor({ state: 'visible', timeout: 30_000 });
+      stage('narrow app shown');
       // The reopened page rejoins the same job; a generic app control alone does not prove that.
       const narrowJob = await renderedImportJob(narrow);
+      stage(`narrow job ${narrowJob.status}`);
       expect(narrowJob.attempt).toBe(wideJob.attempt);
       expect(narrowJob.text).not.toMatch(/ENOENT|Library\/Caches/);
       expect(await narrow.locator('body').innerText()).not.toMatch(/ENOENT|Library\/Caches/);
@@ -384,10 +416,14 @@ it.concurrent(
       expect(JSON.stringify(body)).not.toMatch(/ENOENT|Library\/Caches/);
       expect(started.status, JSON.stringify(body)).toBe(202);
       expect(body.kind).toBe('import');
+      stage('API start rejoined');
+      // The measured baseline for this case on each platform (HS2-7BWXCF).
+      console.log(`HS2-7BWXCF HS1 import stages: ${report()}`);
     } finally {
       try {
         try {
-          await browser?.close();
+          // A launch still pending when an earlier stage failed settles within its own timeout.
+          await (browser ?? (await browserLaunch.catch(() => undefined)))?.close();
         } finally {
           await stopChild(child);
         }
@@ -678,6 +714,32 @@ it('HS2-ZQ0572 names each real-app start stage it reached, on the test clock', (
   ).toBe(
     'stable dev: no startup trace; pre-bundle cold, published in 950ms; Vite ready in 80000ms; not listening; Chromium not launched',
   );
+});
+
+/**
+ * HS2-7BWXCF: the HS1 import case's stages on its own clock, the last one named as where it
+ * stopped. `stages` holds `"<name> +<ms>ms"` entries in the order they were reached.
+ */
+function describeHs1ImportStages(stages, elapsedMs) {
+  const reached = stages.length ? stages.join(', ') : 'no stage reached';
+  const last = stages.at(-1)?.replace(/ \+\d+ms$/, '') ?? 'start';
+  return `${reached}; last stage ${last}; elapsed ${elapsedMs}ms`;
+}
+
+/** When the HS1 import case saw stable dev listen, from its stage entries (HS2-7BWXCF). */
+function listeningAt(stages) {
+  const entry = stages.find((name) => name.startsWith('listening +'));
+  return entry ? Number(entry.match(/\+(\d+)ms$/)[1]) : undefined;
+}
+
+it('HS2-7BWXCF names the HS1 import stage it reached, on the test clock', () => {
+  const stages = ['stable dev spawned +3ms', 'listening +61250ms', 'project opened +64010ms'];
+  expect(describeHs1ImportStages(stages, 120_000)).toBe(
+    'stable dev spawned +3ms, listening +61250ms, project opened +64010ms; last stage project opened; elapsed 120000ms',
+  );
+  expect(listeningAt(stages)).toBe(61_250);
+  expect(describeHs1ImportStages([], 90_000)).toBe('no stage reached; last stage start; elapsed 90000ms');
+  expect(listeningAt(['stable dev spawned +3ms'])).toBeUndefined();
 });
 
 /** The real-app start's hook budget (HS2-3NM43R), and the start's own deadline inside it. */
