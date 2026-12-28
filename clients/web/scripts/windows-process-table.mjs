@@ -305,10 +305,47 @@ export function windowsProcessTable() {
   return shared;
 }
 
-/** Every process whose parent chain leads to `rootPid` in `table`, nearest first. */
-export function descendantsIn(table, rootPid) {
-  const found = [rootPid];
-  for (let index = 0; index < found.length; index += 1)
-    for (const row of table.values()) if (row.ppid === found[index] && !found.includes(row.pid)) found.push(row.pid);
-  return found.slice(1);
+const FILETIME = /^\d+$/u;
+// FILETIME counts 100 ns ticks since 1601-01-01; the Unix epoch is 11 644 473 600 s later.
+const UNIX_EPOCH_TICKS = 116_444_736_000_000_000n;
+
+/** The Windows FILETIME of a `Date.now()` value, as the helper prints a creation time. */
+export function windowsFiletime(epochMs) {
+  return String(BigInt(Math.floor(epochMs)) * 10_000n + UNIX_EPOCH_TICKS);
+}
+
+/**
+ * Whether `child` provably descends from a parent created at `parentStarted` (HS2-2XEDBD).
+ *
+ * Windows never reparents an orphan: a process keeps the pid of its exited creator, and Windows
+ * reuses that pid. An MSBuild node left by an earlier native build named a pid that later belonged
+ * to a Vite fixture, so a ppid-only walk waited on it. A Windows row's `started` is its creation
+ * FILETIME; the link holds only when both times are known (a process the helper may not open
+ * reports 0) and the child is not older than the parent. A POSIX row's `started` is `ps` text: the
+ * kernel reparents orphans, so a POSIX ppid always names the live parent and needs no proof.
+ */
+export function provenChild(child, parentStarted) {
+  const born = String(child.started ?? '');
+  const parentBorn = String(parentStarted ?? '');
+  const windowsTimes = [born, parentBorn].filter((time) => FILETIME.test(time)).length;
+  if (windowsTimes === 0) return true;
+  // A Windows link with an unknown time on either side is unproven.
+  if (windowsTimes === 1) return false;
+  return BigInt(born) > 0n && BigInt(parentBorn) > 0n && BigInt(born) >= BigInt(parentBorn);
+}
+
+/**
+ * Every process whose parent chain provably leads to `rootPid` in `table`, nearest first. The
+ * root's creation time is `rootStarted` when given (for a root that has exited, a lower bound such
+ * as the time the caller spawned it), otherwise its row's.
+ */
+export function descendantsIn(table, rootPid, { rootStarted } = {}) {
+  const found = [{ pid: rootPid, started: rootStarted ?? table.get(rootPid)?.started }];
+  for (let index = 0; index < found.length; index += 1) {
+    const parent = found[index];
+    for (const row of table.values())
+      if (row.ppid === parent.pid && provenChild(row, parent.started) && !found.some(({ pid }) => pid === row.pid))
+        found.push(row);
+  }
+  return found.slice(1).map(({ pid }) => pid);
 }

@@ -7,7 +7,7 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
-import { descendantsIn, windowsProcessTable } from './windows-process-table.mjs';
+import { descendantsIn, provenChild, windowsProcessTable } from './windows-process-table.mjs';
 
 const run = promisify(execFile);
 const OWNER_PREFIX = 'hotsheet-local-host-fixture-';
@@ -330,8 +330,10 @@ async function runGuardian({ roots, workerPid }) {
       task = task.then(async () => {
         const table = await processTable();
         const row = table.get(message.pid);
-        if (row?.ppid === workerPid) known.set(row.pid, row);
-        if (process.connected) process.send({ key: message.key, ok: !row || row.ppid === workerPid }, () => {});
+        // A ppid alone does not prove the worker started it on Windows (HS2-2XEDBD).
+        const child = row?.ppid === workerPid && provenChild(row, worker?.started);
+        if (child) known.set(row.pid, row);
+        if (process.connected) process.send({ key: message.key, ok: !row || child }, () => {});
       });
       // Cleanup reports any failed process inventory. Keep it from becoming an unhandled rejection.
       task.catch(() => {});

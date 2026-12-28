@@ -8,6 +8,8 @@ import {
   descendantsIn,
   parseProcessRows,
   powershellHelperCommand,
+  provenChild,
+  windowsFiletime,
 } from './windows-process-table.mjs';
 
 // HS2-S5BQRD: the line protocol, sharing, restart, and timeout of the Windows process-table helper,
@@ -188,6 +190,79 @@ describe('Windows process table (HS2-S5BQRD)', () => {
     ]);
     expect(descendantsIn(table, 10)).toEqual([11, 12]);
     expect(descendantsIn(table, 13)).toEqual([]);
+  });
+
+  it('HS2-2XEDBD skips a stale process that names a reused pid as its parent', () => {
+    // Platforms 52258506352: an MSBuild node and its conhost from an earlier native build kept the
+    // pid of their exited creator, and Windows reused that pid for a Vite fixture process.
+    const table = parseProcessRows([
+      '1460\t900\t1000\tMSBuild.exe\t',
+      '4200\t1460\t1001\tconhost.exe\t',
+      '900\t20\t5000\tnode.exe\tlauncher',
+      '901\t900\t5001\tnode.exe\tvite',
+      '902\t901\t5002\tesbuild.exe\t',
+      '903\t901\t5001\tesbuild.exe\tcreated in the same tick as its parent',
+    ]);
+    expect(descendantsIn(table, 900)).toEqual([901, 902, 903]);
+    // The conhost's own link to the stale MSBuild node is real.
+    expect(descendantsIn(table, 1460)).toEqual([4200]);
+  });
+
+  it('HS2-2XEDBD skips a stale grandchild under a reused intermediate pid', () => {
+    const table = parseProcessRows([
+      '10\t1\t100\troot\t',
+      '11\t10\t200\tchild\t',
+      '12\t11\t150\tolder than its claimed parent\t',
+      '13\t12\t300\tchild of the stale process\t',
+      '14\t11\t250\tgrandchild\t',
+    ]);
+    expect(descendantsIn(table, 10)).toEqual([11, 14]);
+  });
+
+  it('HS2-2XEDBD does not count a link whose creation time is unknown', () => {
+    // The helper reports 0 for a process it may not open.
+    const table = parseProcessRows([
+      '10\t1\t100\troot\t',
+      '11\t10\t0\tprotected child\t',
+      '12\t1\t0\tunreadable root\t',
+      '13\t12\t500\tchild\t',
+    ]);
+    expect(descendantsIn(table, 10)).toEqual([]);
+    expect(descendantsIn(table, 12)).toEqual([]);
+    expect(descendantsIn(table, 99)).toEqual([]);
+  });
+
+  it('HS2-2XEDBD proves the children of an exited root against a lower bound', () => {
+    const table = parseProcessRows(['11\t10\t200\torphan\t', '12\t10\t50\tstale\t', '13\t11\t300\tgrandchild\t']);
+    expect(descendantsIn(table, 10)).toEqual([]);
+    expect(descendantsIn(table, 10, { rootStarted: '100' })).toEqual([11, 13]);
+    // The bound overrides the row of a later process that reuses the root pid.
+    const reused = parseProcessRows(['10\t1\t900\tnewer process\t', '11\t10\t200\torphan\t']);
+    expect(descendantsIn(reused, 10)).toEqual([]);
+    expect(descendantsIn(reused, 10, { rootStarted: '100' })).toEqual([11]);
+  });
+
+  it('HS2-2XEDBD keeps the ppid walk for POSIX rows, whose orphans the kernel reparents', () => {
+    const table = new Map(
+      [
+        { pid: 10, ppid: 1, started: 'Mon Dec 28 10:00:05 2026' },
+        { pid: 11, ppid: 10, started: 'Mon Dec 28 10:00:01 2026' },
+      ].map((row) => [row.pid, row]),
+    );
+    expect(descendantsIn(table, 10)).toEqual([11]);
+    expect(descendantsIn(table, 20)).toEqual([]);
+    expect(provenChild({ started: 'Mon Dec 28 10:00:01 2026' }, undefined)).toBe(true);
+    // A Windows time on one side only is not a proof.
+    expect(provenChild({ started: '5' }, 'Mon Dec 28 10:00:01 2026')).toBe(false);
+    expect(provenChild({ started: '5' }, undefined)).toBe(false);
+  });
+
+  it('HS2-2XEDBD converts epoch milliseconds to the FILETIME the helper prints', () => {
+    expect(windowsFiletime(0)).toBe('116444736000000000');
+    expect(windowsFiletime(1.9)).toBe('116444736000010000');
+    expect(BigInt(windowsFiletime(Date.UTC(2026, 11, 28)))).toBe(
+      BigInt(Date.UTC(2026, 11, 28)) * 10_000n + 116_444_736_000_000_000n,
+    );
   });
 
   it('passes the helper script encoded, so it needs no shell quoting', () => {
