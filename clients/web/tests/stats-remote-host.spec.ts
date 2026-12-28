@@ -7,6 +7,7 @@ import type { HostHealthSnapshot } from '../src/host-health';
 import { projectScopedServerPath } from '../src/project-bridge';
 import { HOST_HEALTH_SNAPSHOT_TOPIC, parseServerMessage } from '../src/realtime-protocol';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
+import { openGlobalDashboard } from './global-dashboards';
 import { openUpstreamSocket, proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -153,16 +154,13 @@ async function openLocalAndRemote(page: Page, server: Server, tabs: readonly Rem
 }
 
 /**
- * Open Cross-Project Stats from the Global Dashboards menu. With four project tabs at 1440 px the tab
- * strip folds its dashboard buttons into that menu; waiting for the menu button and settled motion
- * first keeps the click from racing the strip's fit pass.
+ * Open Cross-Project Stats from the tab strip's Global Dashboards controls, folded into one menu or
+ * shown inline. Whether a tab count folds them depends on the platform's UI font: Windows keeps the
+ * buttons inline with three tabs at 1440 px where macOS and Linux fold them (HS2-0N4KF8), so the
+ * shared helper picks whichever the strip shows.
  */
 async function openCrossProjectStats(page: Page) {
-  const menu = page.getByRole('button', { name: 'Global Dashboards' });
-  await expect(menu).toBeVisible();
-  await waitForSettledMotion(page);
-  await menu.click();
-  await page.getByRole('menuitemcheckbox', { name: 'Cross-Project Stats' }).click();
+  await openGlobalDashboard(page, 'stats');
   await expect(page.getByRole('region', { name: 'Cross-Project Stats' })).toBeVisible();
 }
 
