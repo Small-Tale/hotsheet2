@@ -226,6 +226,19 @@ test('keeps orchestrator caption suffixes whole in narrow tiles (HS2-4BY5TT)', a
     await page.goto('/ux-demo?component=terminal-dashboard');
     const example = page.locator('[data-demo-orchestrator-captions]');
     await example.scrollIntoViewIfNeeded();
+    // HS2-EDPB87: the demo's 480 px dashboard leaves the run caption 0.63em of head room with the macOS
+    // UI font but 1.2em with Windows' narrower Segoe UI, where the default policy would also have kept
+    // the suffix. Size the tiles from this platform's own suffix width instead, so the run caption has
+    // half an em for its head on every platform and the case stays the one that tells the policies apart.
+    await example.evaluate((node) => {
+      const grid = node.querySelector<HTMLElement>('[style*="--terminal-tile-width"]')!,
+        run = node.querySelectorAll<HTMLElement>('.terminal-tile__identity .kui-text')[1]!,
+        tail = run.querySelector<HTMLElement>('.kui-text__truncate-tail')!,
+        em = parseFloat(getComputedStyle(run).fontSize),
+        excess = run.getBoundingClientRect().width - tail.getBoundingClientRect().width - 0.5 * em,
+        tile = parseFloat(grid.style.getPropertyValue('--terminal-tile-width'));
+      grid.style.setProperty('--terminal-tile-width', `${tile - excess}px`);
+    });
     const captions = await example.evaluate((node) =>
       [...node.querySelectorAll<HTMLElement>('.terminal-tile__identity .kui-text')].map((text) => {
         const tail = text.querySelector<HTMLElement>('.kui-text__truncate-tail')!,
