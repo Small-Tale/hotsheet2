@@ -40,10 +40,13 @@ test('HS2-GS868H Started shows an estimated percentage from the ETA @ci-webkit',
       });
       if (endpoint !== `/checkouts/${server.checkoutId}/jobs`) return route.fulfill({ response });
       const page = (await response.json()) as JobsPage;
+      // Started four minutes before this read, ten-minute ETA: an estimate of 40%, six minutes remaining.
+      // HS2-T20XYK: anchored to the read, not to the Job's real start. The estimate grows 1% every six
+      // seconds of real time, so a host that takes 12 s from the Job's start to the re-read after the
+      // progress reports (Windows ARM64 CI) would show ~42% or more; each read, event-driven, re-anchors.
+      const readAt = Date.now();
       for (const item of page.jobs) {
-        const start = item.started_ms ?? item.created_ms;
-        // Started four minutes ago, ten-minute ETA: an estimate of 40%, six minutes remaining.
-        item.started_ms = start - 4 * 60_000;
+        item.started_ms = readAt - 4 * 60_000;
         item.eta = { finish_at_ms: item.started_ms + span, source: 'producer' };
       }
       return route.fulfill({ response, json: page });
