@@ -60,6 +60,18 @@ test('HS2-7NSYRN Continue on a terminal limit halt seeds the next shell and says
       body: JSON.stringify({ agent: 'codex', session_id: session, codex_home: home }),
     });
     expect(report.status).toBe(204);
+    // The toast's 2.5-second reading time (HS2-PC7VRA) ends during the eight-capture visual pass on
+    // slower runners, Windows among them (HS2-J1BPTC). Stretch only its lifetime timer, scheduled
+    // from toast-lifetime.ts, so the pass resizes around the one toast Continue showed.
+    await context.addInitScript(() => {
+      const original = window.setTimeout.bind(window);
+      window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
+        original(
+          handler,
+          new Error().stack?.includes('toast-lifetime') ? 600_000 : delay,
+          ...rest,
+        )) as typeof window.setTimeout;
+    });
     const page = await app.launch();
     await openMockedProject(page);
     // The session's next turn ends on its usage limit, after the session reported.
