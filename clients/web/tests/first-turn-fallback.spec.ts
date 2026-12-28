@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -7,6 +7,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { defined } from '../src/test-defined';
 import { openMockedProject } from './open-mocked-project';
+import { nodeScriptProgram } from './orchestration-real-fixtures';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -131,7 +132,13 @@ test('HS2-E0QB55 a refused first turn moves to the next provider, and Drive pass
   const server = await realTicketServer({
     seed: async ({ env }) => {
       const home = env.HOTSHEET_HOME!;
-      const refusing = join(home, 'plugins', LIMITED, 'synthetic-stream.js');
+      const plugin = join(home, 'plugins', LIMITED);
+      await mkdir(plugin, { recursive: true });
+      // HS2-Q5BQZR: the channel starts its program with only its own arguments, so the script runs through a
+      // program file of its own: Windows cannot start a `.js` file, even one with a shebang.
+      const script = join(plugin, 'synthetic-stream.cjs');
+      await writeFile(script, REFUSING_STREAM);
+      const refusing = await nodeScriptProgram(join(plugin, 'synthetic-stream'), script);
       await writePlugin(
         home,
         LIMITED,
@@ -139,8 +146,6 @@ test('HS2-E0QB55 a refused first turn moves to the next provider, and Drive pass
         ['transport = "claude-channel"', `program = ${JSON.stringify(refusing)}`, 'content = "stdin"'],
         true,
       );
-      await writeFile(refusing, `#!${process.execPath}\n${REFUSING_STREAM}`);
-      await chmod(refusing, 0o755);
       await writePlugin(
         home,
         BACKUP,
