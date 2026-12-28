@@ -1007,7 +1007,17 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   Node modules) and passes every bare package it reaches to `optimizeDeps.include`, so the
   dependencies are pre-bundled once. A new tab then loads a few dependency bundles instead of
   roughly 2,000 raw `node_modules` files, which is about 420 requests instead of 2,400 and matters
-  most over a LAN (HS2-N9RD7X). Playwright and Vitest use separate disposable Vite caches, so a test run cannot
+  most over a LAN (HS2-N9RD7X). Vite cannot reuse one snapshot's pre-bundle in the next, because its
+  config hash includes the snapshot path, so every start used to pre-bundle cold: about 0.2 s on
+  macOS, but most of an 89 s start on a Windows x64 runner. Each snapshot therefore seeds its
+  private cache from a shared store of verified pre-bundles, `vite-deps` beside the snapshots
+  (`HOTSHEET_WEB_STABLE_DEPS_CACHE` overrides it). A store entry is keyed by the Vite version, the
+  lockfile, the rest of Vite's config-hash input, and the path from the cache to the installed
+  dependencies. A start copies the matching entry into its own cache and stamps its own config
+  hash; Vite still checks the lockfile and config hash itself and pre-bundles again on a mismatch.
+  Only a cold start whose Vite config hash equals the plugin's replica of it publishes, through a
+  temporary copy renamed into place, so concurrent starts never see a partial entry; the store keeps
+  the newest three entries. A second `npm run dev` therefore skips the pre-bundle (HS2-H3X4JB). Playwright and Vitest use separate disposable Vite caches, so a test run cannot
   mutate the cache of a maintainer's running stable client. Because a dev server can still
   full-reload for other reasons (a watched file with no HMR boundary changing, a
   self-invalidating module, or a server restart) and a reload wipes the console, a dev-only

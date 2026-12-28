@@ -12,6 +12,7 @@ import {
   pruneStaleSnapshots,
   removeStableSnapshot,
   runStableDev,
+  stableDepsStore,
   stableDevEnvironment,
   stableSnapshotParent,
   stableSourceRoot,
@@ -375,6 +376,19 @@ describe('stable dev snapshot', () => {
     expect(overridden.HOTSHEET_REPO_ROOT).toBe('/real/repository');
     expect(overridden.CARGO_TARGET_DIR).toBe('isolated build');
     expect(overridden.HOTSHEET_VITE_CACHE_DIR).toBe(resolve('/tmp/other-snapshot/.vite-cache'));
+  });
+
+  it('HS2-H3X4JB shares one verified pre-bundle store beside the snapshots, or the override', () => {
+    const parent = resolve('/cache/hotsheet-web-stable');
+    const snapshot = join(parent, 'hotsheet-web-stable-abc123');
+    // Outside every snapshot, so it outlives one, under a name snapshot pruning never matches.
+    expect(stableDevEnvironment('/work/web', snapshot, {}).HOTSHEET_VITE_SHARED_DEPS_DIR).toBe(
+      join(parent, 'vite-deps'),
+    );
+    expect(stableDepsStore(snapshot, { HOTSHEET_WEB_STABLE_DEPS_CACHE: '/suite/deps' })).toBe(resolve('/suite/deps'));
+    // HS2-MVF6X3's rule: a blank override counts as unset.
+    for (const blank of [undefined, '', ' ', '\t\n '])
+      expect(stableDepsStore(snapshot, { HOTSHEET_WEB_STABLE_DEPS_CACHE: blank })).toBe(join(parent, 'vite-deps'));
   });
 
   it('awaits and removes a snapshot when shutdown arrives during startup', async () => {

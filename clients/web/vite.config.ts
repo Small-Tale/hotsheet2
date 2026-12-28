@@ -11,6 +11,7 @@ import { CLIENT_BUILD_META_NAME } from './src/client-build';
 import { localClientUrl, publishClientUrl } from './src/client-discovery';
 import { devServerRouteExclude } from './src/dev-server-routes';
 import { nonBlank } from './src/machine-home';
+import { stableDepsCachePlugin } from './src/stable-deps-cache';
 import { installProjectWebSocketBridge } from './src/terminal-ws-bridge';
 import { warmClientModuleGraph } from './src/vite-module-warmup';
 
@@ -261,6 +262,8 @@ export default defineConfig(({ command, isSsrBuild }) => {
             // First, so no later middleware or SPA fallback can answer a foreign identity (HS2-BJ00D1).
             testServerIdentityPlugin(),
             sourceWatchPlugin(),
+            // Reuses a verified dependency pre-bundle across stable-dev snapshots (HS2-H3X4JB).
+            stableDepsCachePlugin(),
             clientDiscoveryPlugin(),
             // Serves `__ux-review/project.json` so the UX demo catalog can offer Kerf's Capture region link
             // (HS2-41YZSB); registered before the Hono dev server so its middleware answers first.

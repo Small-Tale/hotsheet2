@@ -2979,10 +2979,13 @@ passes the bridge's existence check when the `.exe` is present, as `spawn` resol
 
 The plain-Node launchers in `clients/web/scripts/` apply the same rule through
 `scripts/non-blank.mjs`, a twin of `nonBlank` that `machine-home.test.ts` pins to it (HS2-MVF6X3):
-`stable-dev.mjs` reads `HOTSHEET_REPO_ROOT`, `HOTSHEET_WEB_STABLE_TEMP_ROOT`, and
-`HOTSHEET_WEB_STABLE_SOURCE_ROOT`, and `prepare-desktop.mjs` reads `HOTSHEET_DESKTOP_NODE`. A blank
-value takes the unset default: the checkout two levels above the web package, the per-user cache
-directory, the web package itself, and the running Node executable.
+`stable-dev.mjs` reads `HOTSHEET_REPO_ROOT`, `HOTSHEET_WEB_STABLE_TEMP_ROOT`,
+`HOTSHEET_WEB_STABLE_SOURCE_ROOT`, and `HOTSHEET_WEB_STABLE_DEPS_CACHE`, and `prepare-desktop.mjs`
+reads `HOTSHEET_DESKTOP_NODE`. A blank value takes the unset default: the checkout two levels above
+the web package, the per-user cache directory, the web package itself, `vite-deps` beside the
+snapshots, and the running Node executable. The launcher passes the pre-bundle store to Vite as
+`HOTSHEET_VITE_SHARED_DEPS_DIR`, which the stable-dev Vite plugin reads through `nonBlank` too
+(HS2-H3X4JB).
 
 Settings split by **scope**, which maps directly onto the already-decided
 shared-vs-local on-disk model ([README](README.md); [02-ticket-storage.md](02-ticket-storage.md)

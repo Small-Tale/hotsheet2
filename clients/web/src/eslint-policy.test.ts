@@ -831,10 +831,13 @@ describe('web ESLint policy', () => {
       'HOTSHEET_CLIENT_READY_FILE',
       'HOTSHEET_DEV_LATENCY_LOG',
       'HOTSHEET_VITE_CACHE_DIR',
+      // HS2-H3X4JB: the stable-dev shared dependency pre-bundle store.
+      'HOTSHEET_VITE_SHARED_DEPS_DIR',
       'HOTSHEET_DESKTOP_STORAGE_DIRECTORY',
       // HS2-MVF6X3: the plain-Node launchers in scripts/ use the non-blank.mjs twin.
       'HOTSHEET_WEB_STABLE_TEMP_ROOT',
       'HOTSHEET_WEB_STABLE_SOURCE_ROOT',
+      'HOTSHEET_WEB_STABLE_DEPS_CACHE',
       'HOTSHEET_DESKTOP_NODE',
     ].join('|');
     const read = new RegExp(

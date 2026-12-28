@@ -164,7 +164,17 @@ export function stableDevEnvironment(sourceRoot, snapshotRoot, environment = pro
     HOTSHEET_REPO_ROOT: repoRoot,
     HOTSHEET_WEB_STABLE_DEV: '1',
     HOTSHEET_VITE_CACHE_DIR: resolve(snapshotRoot, '.vite-cache'),
+    HOTSHEET_VITE_SHARED_DEPS_DIR: stableDepsStore(snapshotRoot, environment),
   };
+}
+
+/**
+ * The shared store of verified dependency pre-bundles that every snapshot seeds its private cache
+ * from (HS2-H3X4JB): `${HOTSHEET_WEB_STABLE_DEPS_CACHE}` unless blank, else `vite-deps` beside the
+ * snapshots. Snapshot pruning only removes `hotsheet-web-stable-*` directories, so it keeps the store.
+ */
+export function stableDepsStore(snapshotRoot, environment = process.env) {
+  return resolve(nonBlank(environment.HOTSHEET_WEB_STABLE_DEPS_CACHE) ?? join(dirname(snapshotRoot), 'vite-deps'));
 }
 
 /** The web source to snapshot: `${HOTSHEET_WEB_STABLE_SOURCE_ROOT}` unless blank (HS2-MVF6X3), else this package. */

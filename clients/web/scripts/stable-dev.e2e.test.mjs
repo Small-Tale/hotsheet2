@@ -24,12 +24,22 @@ const fixtureBinaries = {
 };
 const fixtureEnvironment = { ...fixtureBinaries, HOTSHEET_STABLE_DEV_TRACE_STARTUP: '1' };
 let fixtureHome;
+let dependencyStore;
+/** The suite's one cold start (HS2-H3X4JB), and its own deadline inside the hook budget. */
+const WARM_START_HOOK_MS = 120_000;
+const WARM_START_DEADLINE_MS = WARM_START_HOOK_MS - 10_000;
 beforeAll(async () => {
   assertFixtureServer(fixtureBinaries.HOTSHEET_SERVER_BIN);
   assertFixtureCli(fixtureBinaries.HOTSHEET_CLI_BIN);
   fixtureHome = await mkdtemp(resolve(tmpdir(), 'hotsheet-stable-fixture-home-'));
-});
+  // HS2-H3X4JB: every real-app start in this file seeds its snapshot's private cache from one
+  // suite-owned pre-bundle store instead of the per-user one, and one cold start fills it first.
+  dependencyStore = await mkdtemp(resolve(tmpdir(), 'hotsheet-stable-deps-'));
+  fixtureEnvironment.HOTSHEET_WEB_STABLE_DEPS_CACHE = dependencyStore;
+  await warmDependencyStore();
+}, WARM_START_HOOK_MS);
 afterAll(async () => {
+  if (dependencyStore) await rm(dependencyStore, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   if (!fixtureHome) return;
   try {
     await new Promise((resolveStop, reject) => {
@@ -507,6 +517,102 @@ function waitForListening(child, output, port) {
   });
 }
 
+/** Resolve with the first match of `pattern` in the child's output, or reject the moment it exits. */
+function waitForOutput(child, output, pattern) {
+  return new Promise((resolveMatch, reject) => {
+    const cleanup = () => {
+      child.stdout.off('data', check);
+      child.stderr.off('data', check);
+      child.off('exit', exited);
+    };
+    function check() {
+      const match = stripAnsi(output()).match(pattern);
+      if (!match) return;
+      cleanup();
+      resolveMatch(match);
+    }
+    function exited(code, signal) {
+      cleanup();
+      reject(
+        new Error(`Stable dev exited before printing ${pattern} (code ${String(code)}, signal ${String(signal)}).`),
+      );
+    }
+    child.stdout.on('data', check);
+    child.stderr.on('data', check);
+    child.once('exit', exited);
+    if (child.exitCode !== null || child.signalCode !== null) exited(child.exitCode, child.signalCode);
+    else check();
+  });
+}
+
+/**
+ * HS2-H3X4JB: the suite's one cold real-app start. It pre-bundles every browser dependency, as each
+ * start used to, and publishes the verified result to the suite's store; the later real-app starts
+ * seed their private caches from it. Its stage line is the cold baseline beside their warm ones. A
+ * start that cannot verify its pre-bundle (Vite's own config hash differs from the plugin's
+ * replica, as after a Vite upgrade that changes the hash input) fails here instead of silently
+ * leaving every start cold.
+ */
+async function warmDependencyStore() {
+  const runtimeTemp = await mkdtemp(resolve(tmpdir(), 'hotsheet-stable-runtime-'));
+  const port = await availablePort();
+  const spawnedAt = performance.now();
+  const elapsed = () => Math.round(performance.now() - spawnedAt);
+  let listeningAtMs;
+  const child = spawn(
+    process.execPath,
+    [resolve(webRoot, 'scripts/stable-dev.mjs'), '--port', String(port), '--strictPort'],
+    {
+      env: {
+        ...process.env,
+        ...fixtureEnvironment,
+        HOTSHEET_HOME: fixtureHome,
+        HOTSHEET_WEB_STABLE_SOURCE_ROOT: webRoot,
+        HOTSHEET_WEB_STABLE_TEMP_ROOT: runtimeTemp,
+        HOTSHEET_STABLE_DEV_OWNED_STDIN: '1',
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  );
+  const output = captureChildOutput(child);
+  const report = () => describeRealAppStart(output(), { elapsedMs: elapsed(), listeningAtMs });
+  let deadline;
+  const expired = new Promise((_resolve, reject) => {
+    deadline = setTimeout(
+      () =>
+        reject(
+          new Error(
+            `The cold start did not publish its pre-bundle within ${WARM_START_DEADLINE_MS}ms (HS2-H3X4JB).\n` +
+              `${report()}\nStable dev output tail:\n${output().slice(-4000)}`,
+          ),
+        ),
+      WARM_START_DEADLINE_MS,
+    );
+  });
+  try {
+    const [, outcome] = await Promise.race([
+      Promise.all([
+        waitForListening(child, output, port).then(() => {
+          listeningAtMs = elapsed();
+        }),
+        waitForOutput(child, output, PRE_BUNDLE_OUTCOME),
+      ]),
+      expired,
+    ]);
+    console.log(`HS2-H3X4JB cold real-app start: ${report()}`);
+    // A concurrent run may have published the same entry first; either way the store holds it.
+    expect(['published', 'exists'], report()).toContain(outcome[2]);
+  } finally {
+    clearTimeout(deadline);
+    await stopChild(child);
+    await rm(runtimeTemp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}
+
+/** The plugin's outcome lines (HS2-H3X4JB): a seeded start, or a cold start's publish result. */
+const PRE_BUNDLE_REUSED = /dependency pre-bundle reused from [0-9a-f]+ in (\d+) ms/;
+const PRE_BUNDLE_OUTCOME = /dependency pre-bundle ([0-9a-f]+): (\w+) in (\d+) ms/;
+
 /**
  * HS2-ZQ0572: where a real-app start spent its time, from stable dev's startup trace (each stage
  * stamped on its own clock), Vite's "ready in" line, and the test's own clock for the listening line
@@ -519,8 +625,17 @@ function describeRealAppStart(text, { elapsedMs, listeningAtMs, chromiumAtMs } =
     ([, stage, at]) => `${stage} +${at}ms`,
   );
   const viteReady = plain.match(/ready in (\d+) ms/);
+  const reused = plain.match(PRE_BUNDLE_REUSED);
+  const outcome = plain.match(PRE_BUNDLE_OUTCOME);
+  // HS2-H3X4JB: whether Vite pre-bundled cold or seeded from the shared store.
+  const preBundle = reused
+    ? `pre-bundle reused in ${reused[1]}ms`
+    : outcome
+      ? `pre-bundle cold, ${outcome[2]} in ${outcome[3]}ms`
+      : 'pre-bundle cold';
   const parts = [
     `stable dev: ${stages.join(', ') || 'no startup trace'}`,
+    preBundle,
     viteReady ? `Vite ready in ${viteReady[1]}ms` : 'Vite not ready',
     listeningAtMs === undefined ? 'not listening' : `listening at +${listeningAtMs}ms`,
     chromiumAtMs === undefined ? 'Chromium not launched' : `Chromium launched at +${chromiumAtMs}ms`,
@@ -539,14 +654,29 @@ it('HS2-ZQ0572 names each real-app start stage it reached, on the test clock', (
   ].join('\n');
   expect(describeRealAppStart(trace, { elapsedMs: 52_000, listeningAtMs: 51_900, chromiumAtMs: 6_100 })).toBe(
     'stable dev: pruning snapshots +0ms, copying snapshot +4ms, snapshot ready +9120ms, Vite process started +9133ms; ' +
-      'Vite ready in 41250ms; listening at +51900ms; Chromium launched at +6100ms; elapsed 52000ms',
+      'pre-bundle cold; Vite ready in 41250ms; listening at +51900ms; Chromium launched at +6100ms; elapsed 52000ms',
   );
   // A start stuck in the copy says so instead of timing out silently.
   expect(describeRealAppStart('Stable dev startup copying snapshot at +3ms\n', { elapsedMs: 110_000 })).toBe(
-    'stable dev: copying snapshot +3ms; Vite not ready; not listening; Chromium not launched; elapsed 110000ms',
+    'stable dev: copying snapshot +3ms; pre-bundle cold; Vite not ready; not listening; Chromium not launched; elapsed 110000ms',
   );
   expect(describeRealAppStart('')).toBe(
-    'stable dev: no startup trace; Vite not ready; not listening; Chromium not launched',
+    'stable dev: no startup trace; pre-bundle cold; Vite not ready; not listening; Chromium not launched',
+  );
+  // HS2-H3X4JB: a seeded start and a cold start's publish say which they were.
+  expect(
+    describeRealAppStart(
+      'Stable dev dependency pre-bundle reused from 0123456789abcdef in 412 ms (HS2-H3X4JB).\n  ready in 2100 ms\n',
+    ),
+  ).toBe(
+    'stable dev: no startup trace; pre-bundle reused in 412ms; Vite ready in 2100ms; not listening; Chromium not launched',
+  );
+  expect(
+    describeRealAppStart(
+      '  ready in 80000 ms\nStable dev dependency pre-bundle 0123456789abcdef: published in 950 ms (HS2-H3X4JB).\n',
+    ),
+  ).toBe(
+    'stable dev: no startup trace; pre-bundle cold, published in 950ms; Vite ready in 80000ms; not listening; Chromium not launched',
   );
 });
 
