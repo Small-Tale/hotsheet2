@@ -137,8 +137,17 @@ export async function openOrchestration(page: Page, server: Server, name = 'Laun
   await startScreenOpenProject(page).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
   await page.getByRole('button', { name: 'Open Project', exact: true }).last().click();
-  await page.locator('[data-segment-value="orchestration"]').first().click();
-  await expect(page.locator('[data-orchestration-view="true"]')).toBeVisible();
+  // HS2-W6KP6K: once the app reads that the project is an orchestration project it shows the view orchestration
+  // projects remember (HS2-BRRSYM), Orchestration in a fresh profile, and the header re-renders for that view. A
+  // click made while it does can land on the segment beside Orchestration (Workers on a slow Windows runner), so
+  // the view is chosen only while it is not showing, and chosen again until it shows.
+  const segment = page.locator('[data-segment-value="orchestration"]').first(),
+    view = page.locator('[data-orchestration-view="true"]');
+  await expect(segment).toBeVisible();
+  await expect(async () => {
+    if (!(await view.isVisible())) await segment.click();
+    await expect(view).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
 }
 
 /**
