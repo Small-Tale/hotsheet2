@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { isMissingPathError, resolveProjectRoot } from './project-relocation';
+import { isMissingPathError, requireProjectFolder, resolveProjectRoot } from './project-relocation';
+import { projectUnavailableCause } from './project-unavailable-cause';
 
 const missing = (path: string) =>
   Object.assign(new Error(`ENOENT: no such file or directory, realpath '${path}'`), {
@@ -50,5 +51,27 @@ describe('resolveProjectRoot (HS2-86ES0B)', () => {
     expect(isMissingPathError(Object.assign(new Error(), { code: 'EACCES' }))).toBe(false);
     expect(isMissingPathError(undefined)).toBe(false);
     expect(isMissingPathError('ENOENT')).toBe(false);
+  });
+});
+
+describe('requireProjectFolder (HS2-YEGZCE)', () => {
+  it('returns a resolved folder unchanged', async () => {
+    const isDirectory = vi.fn(async () => true);
+    await expect(requireProjectFolder('/private/work/app', '/work/app', isDirectory)).resolves.toBe(
+      '/private/work/app',
+    );
+    expect(isDirectory).toHaveBeenCalledWith('/private/work/app');
+  });
+
+  it('refuses a file with ENOTDIR naming the remembered root, which classifies as not a folder', async () => {
+    const remembered = String.raw`C:\Users\RUNNER~1\AppData\Local\Temp\hs2\file-project`;
+    const error = await requireProjectFolder(
+      String.raw`C:\Users\runneradmin\AppData\Local\Temp\hs2\file-project`,
+      remembered,
+      async () => false,
+    ).catch((caught: unknown) => caught as NodeJS.ErrnoException);
+    expect(error).toMatchObject({ code: 'ENOTDIR', path: remembered });
+    expect(isMissingPathError(error)).toBe(true);
+    expect(projectUnavailableCause({ root: remembered, error: (error as Error).message })).toBe('not-a-folder');
   });
 });

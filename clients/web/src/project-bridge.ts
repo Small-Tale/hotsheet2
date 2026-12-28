@@ -31,7 +31,7 @@ import {
   type InstanceInfo,
   instanceInfoSchema,
 } from './project-bridge-response-schema';
-import { resolveProjectRoot } from './project-relocation';
+import { requireProjectFolder, resolveProjectRoot } from './project-relocation';
 import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import {
   HOST_HEALTH_SNAPSHOT_TOPIC,
@@ -1945,9 +1945,10 @@ async function followProjectRelocation(root: string): Promise<string | undefined
 export async function openLocalProject(rootInput: string, ticketStoreInput?: string): Promise<ProjectSession> {
   // A remembered root that `checkout relocate` moved opens at the checkout's current root (HS2-86ES0B).
   // An explicitly chosen ticket store belongs to the path as typed, so it is never redirected.
-  const root = ticketStoreInput?.trim()
+  const resolved = ticketStoreInput?.trim()
     ? await realpath(rootInput.trim())
     : await resolveProjectRoot(rootInput.trim(), { realpath, followRelocation: followProjectRelocation });
+  const root = await requireProjectFolder(resolved, rootInput.trim(), async (path) => (await stat(path)).isDirectory());
   const ticketStore = ticketStoreInput?.trim()
     ? await realpath(ticketStoreInput.trim())
     : ((await linkedTicketStore(root)) ?? (await suggestedTicketStore(root)));
