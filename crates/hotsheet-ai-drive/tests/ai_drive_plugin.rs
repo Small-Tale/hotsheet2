@@ -511,6 +511,20 @@ fn hs2_8q4k4s_a_lost_plugin_fails_the_turn_and_one_connection_runs_one_turn() {
     }
 }
 
+/// HS2-BKCJZB: a peer that exits at once races the `initialize` write against its EOF, so
+/// either route may report a broken pipe or a closed connection. Both mean the same outcome;
+/// every other observed field is still compared.
+fn exited_before_initialize(mut observed: Observed) -> Observed {
+    if let Err(message) = &observed.outcome
+        && (message.contains("Broken pipe")
+            || message.contains("os error 232")
+            || message == "ACP connection closed while waiting for initialize")
+    {
+        observed.outcome = Err("the ACP peer exited before initialize".to_owned());
+    }
+    observed
+}
+
 /// HS2-MP8ZRQ retired stage 1's refusal: a trigger that carries the shared permission
 /// bridge reaches the plugin, which answers its approvals through `AnswerPermission`
 /// (`tests/ai_drive_codex.rs`). An ACP tool that is not an ACP agent fails the same way
@@ -524,8 +538,8 @@ fn hs2_mp8zrq_a_permission_bridge_turn_reaches_the_plugin() {
         let plugin = tool(&f.root.path().join("tool"), "acp", &program, false);
         let mut t = trigger(f.root.path(), "--exit 0", vec![]);
         t.permission_bridge = Some(Arc::new(hotsheet_aitools::SharedPermissionBridge::default()));
-        let native = observe(&f, Route::InProcess, &plugin, &t, false);
-        let plugged = observe(&f, Route::Plugin, &plugin, &t, false);
+        let native = exited_before_initialize(observe(&f, Route::InProcess, &plugin, &t, false));
+        let plugged = exited_before_initialize(observe(&f, Route::Plugin, &plugin, &t, false));
         assert_eq!(plugged, native, "{wire:?}");
         assert!(plugged.outcome.is_err(), "{plugged:?}");
         assert!(
