@@ -11,7 +11,13 @@ import { waitForAppShell, waitForStartScreen } from './start-screen';
 const launchScreen = (page: Page) => page.locator('[data-launch-screen]');
 const launchProgress = (page: Page) => page.getByRole('progressbar', { name: 'Starting Hot Sheet' });
 
-/** Hold every request matching `pattern` until `release` is called. */
+/**
+ * Hold every request matching `pattern` until `release` is called. The route stays installed after
+ * release and falls back for later requests. HS2-E1P5E4: unrouting a page's last route switches
+ * Chromium's request interception off, and requests paused in that switch are never continued.
+ * Released during the entry's first import burst, that left a few modules unanswered and the page on
+ * the document launch phase.
+ */
 async function hold(page: Page, pattern: string) {
   const held: Route[] = [];
   let seen!: () => void;
@@ -27,7 +33,6 @@ async function hold(page: Page, pattern: string) {
     release: async (answer: (route: Route) => Promise<void>) => {
       released = true;
       for (const route of held.splice(0)) await answer(route);
-      await page.unroute(pattern);
     },
   };
 }
@@ -44,7 +49,7 @@ test('the document paints the launch screen while the application bundle loads',
 
   await bundle.release((route) => route.continue());
   // The application's first mount replaces the launch screen.
-  await expect(page.getByRole('button', { name: 'Open Project' })).toBeVisible();
+  await waitForStartScreen(page);
   await expect(launchScreen(page)).toHaveCount(0);
 });
 
