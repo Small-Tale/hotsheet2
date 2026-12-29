@@ -286,8 +286,8 @@ pub fn is_access(delivery: &Delivery) -> bool {
 /// grandparent's entries (`root_watch_windows.rs`), falling back to the nearest existing
 /// ancestor while the parent is missing (decisions in `root_plan.rs`). On every platform the
 /// handler runs only when the directory object at the path changed or may have left it, so
-/// churn beside it delivers nothing. [`RootWatch::supported`] is still false on Windows until
-/// the adapter has run there (HS2-PR9X5H).
+/// churn beside it delivers nothing. HS2-PR9X5H: the Windows adapter has run natively, so
+/// [`RootWatch::supported`] is true on every platform with an adapter.
 pub struct RootWatch {
     #[cfg(target_os = "macos")]
     _watch: crate::root_watch::KqueueRootWatch,
@@ -342,11 +342,14 @@ impl RootWatch {
     }
 
     /// Whether consumers should use [`RootWatch::start`] on this platform instead of
-    /// watching the parent. HS2-CRXWR9: the Windows adapter is built and its decisions are
-    /// tested on every host, but it has not run on Windows yet, so Windows keeps the parent
-    /// registration; flip this once HS2-PR9X5H has verified it there.
+    /// watching the parent. HS2-PR9X5H: true on Windows too, since its adapter (HS2-CRXWR9)
+    /// has run there.
     pub fn supported() -> bool {
-        cfg!(any(target_os = "macos", target_os = "linux"))
+        cfg!(any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows"
+        ))
     }
 }
 

@@ -786,9 +786,8 @@ fn spawn_watcher_in_scope_with_startup_hooks(
                 // every event beneath it (a whole projects folder) to this process.
                 // HS2-CRXWR9: on Linux the parent registration belonged to the parent's inode
                 // and ended with a removed parent; the root watch falls back to the nearest
-                // existing ancestor until the parent returns. Windows has the same gap and
-                // keeps the parent registration until its root watch has run there
-                // (HS2-PR9X5H).
+                // existing ancestor until the parent returns. Windows had the same gap and
+                // uses its root watch too (HS2-PR9X5H).
                 // Start it before the store's directories, as the parent was, so a
                 // replacement during startup is reported. Every report is a possible
                 // replacement: invalidate and let the supervisor re-register, prove and
@@ -6330,8 +6329,7 @@ mod freshness_tests {
     /// HS2-70RN33: the stream a store-watcher behaviour test runs on. Where a root watch
     /// reports the root's moves and recreations (macOS, Linux), the in-process one, so an
     /// `fseventsd` backlog cannot hold a write past the wait; the root watch and the files
-    /// stay real. Windows still registers the parent (HS2-PR9X5H) and keeps the platform
-    /// stream.
+    /// stay real. Every platform with a root watch uses it (Windows since HS2-PR9X5H).
     fn behaviour_stream() -> Option<InProcessStream> {
         hotsheet_jobs::watch::RootWatch::supported().then(InProcessStream::default)
     }
@@ -6507,7 +6505,7 @@ mod freshness_tests {
     /// streams are recursive: thousands of writes in a sibling project deliver nothing,
     /// and a ticket written after them is still indexed. HS2-CRXWR9: Linux and Windows use a
     /// root watch too, which wakes on the parent's entries but reports nothing for them
-    /// (Windows keeps the parent registration until HS2-PR9X5H).
+    /// (Windows since HS2-PR9X5H).
     /// HS2-VNR1AF: what decides this is which directories the watcher registers, so it runs
     /// on the in-process stream, which routes the churn as a recursive platform stream would;
     /// under an `fseventsd` backlog the real stream held the marker past the test runner's
@@ -6516,8 +6514,8 @@ mod freshness_tests {
     /// keeps the real stream.
     #[test]
     fn hs2_azfcb6_sibling_churn_never_reaches_the_store_watcher() {
-        // Windows registers the parent (HS2-PR9X5H), whose sibling events only notify's own
-        // non-recursive filter drops, so it stays on the platform stream.
+        // A platform without a root watch registers the parent, whose sibling events only
+        // notify's own non-recursive filter drops, so it stays on the platform stream.
         let stream = hotsheet_jobs::watch::RootWatch::supported().then(InProcessStream::default);
         let (delivered, _, root_watch) = sibling_churn_deliveries(false, 3000, stream.as_ref());
         assert_eq!(root_watch, hotsheet_jobs::watch::RootWatch::supported());
@@ -6686,7 +6684,6 @@ mod freshness_tests {
             ..
         } = &layout;
         let state = crate::AppState::new(store.clone(), "secret".into()).unwrap();
-        // Windows still registers the parent (HS2-PR9X5H) and stays on the platform stream.
         let stream = hotsheet_jobs::watch::RootWatch::supported().then(InProcessStream::default);
         let stream = stream.as_ref();
         let wrote = |store: &FsStore, ticket: &hotsheet_model::Ticket| {
@@ -6719,25 +6716,10 @@ mod freshness_tests {
 
         // The parent renamed away and back.
         let moved_parent = temp.path().join("projects-moved");
-        // HS2-PR9X5H: NTFS refuses to rename a directory while a handle is open beneath it,
-        // and the platform stream holds the store root on Windows (HS2-C3REQ1), so a hosted
-        // store's parent cannot be renamed there. The refusal changes nothing: the store
-        // stays in sync and a later write is indexed.
-        if cfg!(windows) && stream.is_none() {
-            let refused = std::fs::rename(parent, &moved_parent).unwrap_err();
-            assert_eq!(
-                refused.kind(),
-                std::io::ErrorKind::PermissionDenied,
-                "{refused}"
-            );
-            assert!(root.is_dir() && !moved_parent.exists());
-            let after_refusal = create(store, "written after the refused parent rename");
-            wait_on(stream, "a write after the refused parent rename", || {
-                entry.freshness.in_sync() && indexed(&entry, &after_refusal)
-            });
-            // The removal below needs the root watch, which Windows has not enabled yet.
-            return;
-        }
+        // HS2-PR9X5H: on the in-process stream nothing holds the store root, so Windows
+        // renames the parent too: the root watch's handles on the parent and grandparent
+        // share delete access. (The platform stream holds the store root on Windows,
+        // HS2-C3REQ1, so there NTFS refuses the rename; docs/03.)
         std::fs::rename(parent, &moved_parent).unwrap();
         let while_parent_away = create(
             &FsStore::open(moved_parent.join("store")).unwrap(),
@@ -6760,11 +6742,7 @@ mod freshness_tests {
 
         // The parent removed, then recreated with a new store at the same path. A watch on
         // the parent's inode or handle would end with it; the root watch falls back to the
-        // grandparent until the parent returns (HS2-CRXWR9). Windows still watches the parent
-        // until its root watch has run there (HS2-PR9X5H).
-        if !hotsheet_jobs::watch::RootWatch::supported() {
-            return;
-        }
+        // grandparent until the parent returns (HS2-CRXWR9; Windows too since HS2-PR9X5H).
         let old = after_parent;
         std::fs::remove_dir_all(parent).unwrap();
         wait_on(stream, "the removed store to be out of sync", || {
@@ -6812,11 +6790,8 @@ mod freshness_tests {
     /// smoke test (`store_root_scope_tests::hs2_vn96j5_smoke_*`) needs the platform's.
     #[test]
     fn hs2_crxwr9_the_store_watcher_follows_a_recreated_grandparent_and_rapid_parents() {
-        // Windows keeps the parent registration until its root watch has run there
-        // (HS2-PR9X5H).
-        if !hotsheet_jobs::watch::RootWatch::supported() {
-            return;
-        }
+        // HS2-PR9X5H: every platform with a root watch, Windows included.
+        assert!(hotsheet_jobs::watch::RootWatch::supported());
         let temp = tempfile::tempdir().unwrap();
         let grandparent = temp.path().join("g");
         let parent = grandparent.join("projects");
@@ -8300,8 +8275,8 @@ mod store_root_scope_tests {
     const SMOKE_SILENT_STREAM: Duration = Duration::from_secs(30);
 
     /// HS2-70RN33: the stream a behaviour test runs on: the in-process one wherever a root
-    /// watch reports the store's moves (macOS, Linux), else the platform's (Windows,
-    /// HS2-PR9X5H). The root watch stays real.
+    /// watch reports the store's moves (macOS, Linux, Windows since HS2-PR9X5H), else the
+    /// platform's. The root watch stays real.
     fn behaviour_stream() -> Option<InProcessStream> {
         hotsheet_jobs::watch::RootWatch::supported().then(InProcessStream::default)
     }

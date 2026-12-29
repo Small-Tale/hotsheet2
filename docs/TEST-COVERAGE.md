@@ -8445,9 +8445,8 @@ be held and released like a backlogged `fseventsd`:
 The store-watcher behaviour tests (`hs2_r6fz54_*`, `hs2_crxwr9_*`, `hs2_vn96j5_*`) request a
 verification after each external write, so a lagging stream answers through the bridge.
 HS2-70RN33: they run on the in-process native stream wherever a root watch is supported (macOS,
-Linux): the root watch that reports moves, removals and recreations stays real, and each write and
-recreated store directory is reported on the stream as the platform reports it. Windows keeps the
-platform stream until HS2-PR9X5H. Under 16-loop file churn the real-stream
+Linux, Windows since HS2-PR9X5H): the root watch that reports moves, removals and recreations stays real, and each write and
+recreated store directory is reported on the stream as the platform reports it. Under 16-loop file churn the real-stream
 `hs2_crxwr9_the_store_watcher_*` was still waiting after 340 s; on the in-process stream each of
 these tests passed in 1–2 s under the same churn. The smoke test's waits share one 300 s bound
 (a 120 s bound failed under that churn, naming the stalled stage).
@@ -8684,8 +8683,8 @@ Windows evidence comes from the Platforms `windows-x86_64` and `windows-arm64` R
 
 `crates/hotsheet-jobs/src/watch.rs`
 `hs2_crxwr9_a_root_watch_follows_its_path_through_its_ancestors` runs the platform root watch
-(kqueue on macOS, inotify on Linux; skipped on Windows, where `supported()` stays false until
-HS2-PR9X5H runs it) through its public
+(kqueue on macOS, inotify on Linux, `ReadDirectoryChangesW` on Windows since HS2-PR9X5H) through
+its public
 API: churn beside and inside the root reports nothing before the next move; the root moved away and
 back, removed and recreated; the parent removed, recreated and a store created inside it, then
 moved inside the new parent (the watch re-anchored); the parent moved away and back; the
@@ -8736,23 +8735,22 @@ Linux runtime evidence comes from the `glassbox-linux-verify` Docker image (real
 
 - `hs2_azfcb6_sibling_churn_never_reaches_the_store_watcher`: 3,000 writes in a sibling project
   deliver fewer than 40 native events (the following ticket write's own), and that ticket is
-  indexed; the root watch is in use wherever `RootWatch::supported()` (macOS and Linux; Windows
-  keeps the parent registration until HS2-PR9X5H). HS2-VNR1AF: where the root watch is supported it
+  indexed; the root watch is in use wherever `RootWatch::supported()` (macOS, Linux, and Windows
+  since HS2-PR9X5H). HS2-VNR1AF: where the root watch is supported it
   runs on the in-process native stream (each write reported to it, routed only to registered
   directories); the replaced parent registration on the same stream receives all 3,000, so the
-  bound discriminates. Windows keeps the platform stream.
+  bound discriminates.
 - `hs2_azfcb6_the_store_watcher_follows_its_root_without_the_parent`: a store moved away, written
   to and moved back reconciles the write; a parent renamed away (with a write) and back reconciles
-  it; a removed parent recreated with a new store replaces the index (macOS, and Linux since
-  HS2-CRXWR9; Windows skips that step until HS2-PR9X5H); later writes are indexed after each
+  it; a removed parent recreated with a new store replaces the index (macOS, Linux since
+  HS2-CRXWR9, Windows since HS2-PR9X5H); later writes are indexed after each
   transition. HS2-VNR1AF: where the root watch is supported, the store's stream is the in-process
-  one (the moves and the root watch stay real); Windows keeps the platform stream. On Windows the
-  platform stream holds the store root, so NTFS refuses the parent rename (HS2-PR9X5H): the test
-  asserts the refusal (os error 5) leaves the store in place and in sync and indexes a later write.
+  one (the moves and the root watch stay real), so nothing holds the store root and Windows renames
+  the parent as the other platforms do (HS2-PR9X5H).
 - `hs2_crxwr9_the_store_watcher_follows_a_recreated_grandparent_and_rapid_parents`: the
   grandparent removed with the store and the chain recreated with a new store replaces the index;
   then the parent removed and recreated with another store three times without waiting ends on the
-  last store's tickets, and a later write is indexed (skipped on Windows until HS2-PR9X5H).
+  last store's tickets, and a later write is indexed (Windows too since HS2-PR9X5H).
 - The HS2-R6FZ54 and HS2-190GDZ native tests now run through the root watch on macOS, and on Linux
   since HS2-CRXWR9.
 - `hs2_azfcb6_measure_sibling_churn_with_and_without_the_parent_watch` (ignored) prints deliveries

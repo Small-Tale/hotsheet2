@@ -284,8 +284,9 @@ watches the store's `tickets/` directory. On Windows it watches the store root a
 `tickets/` watch kept a hosted store from being moved or renamed (os error 5), so the relink flow
 for a moved store could not be reached. A handle on the root itself does not block the move. The
 root handle still sits beneath the store's parent, so on Windows the parent of a watched store
-cannot be renamed while the server watches it (os error 5, HS2-PR9X5H); the refusal leaves the
-store in place and its watcher in sync.
+cannot be renamed while the server watches it (os error 5); the refusal leaves the
+store in place and its watcher in sync. The root watch's own handles (on the parent and the
+grandparent, below) share delete access and do not block that rename (HS2-PR9X5H).
 Windows directory handles and Linux inotify watches follow the directory, and notify keeps reporting
 the old path. On those platforms, events that arrive while the root is missing from its path are
 dropped rather than applied as deletions; the first ticket event after the store returns asks for
@@ -340,10 +341,9 @@ the anchor was above its parent (a registration made while an ancestor was brief
 unwatched, so a move away and back then left no notice; the registration that anchors on the
 parent again reports it (HS2-FPKFP6). Names
 compare without case on Windows. A root watch that cannot start falls back to the parent
-registration. The Windows adapter is built and its decisions are unit-tested on every host, but it
-has not run on Windows yet, so `RootWatch::supported()` is false there and Windows production keeps
-the parent registration, with the removed-parent gap, until HS2-PR9X5H verifies it on Windows and
-flips `supported()`. On macOS and Linux the watcher also watches the root without
+registration. HS2-PR9X5H: the Windows adapter runs in the native Windows test suites (x64 and
+ARM64), so `RootWatch::supported()` is true there and Windows production uses the root watch
+instead of the parent registration, which closes the removed-parent gap there too. On macOS and Linux the watcher also watches the root without
 recursion for a new `tickets/` directory. It removes the invalid native watch, registers the
 replacement directory, and reconciles the entire store index before declaring the watch live.
 The removal signal marks the index out of sync before a platform-native unwatch can block,
@@ -567,7 +567,7 @@ leave a subtree out (nor any per-directory watch cost to save), so Windows keeps
 watcher and the event filter drops ignored events.
 The store watcher's former stream over a store's parent directory (HS2-R6FZ54) was a separate
 source of the same cost; it is replaced by the root watch above (HS2-AZFCB6 on macOS, HS2-CRXWR9 on
-Linux; Windows pending HS2-PR9X5H).
+Linux, HS2-PR9X5H on Windows).
 
 On change:
 
