@@ -258,16 +258,16 @@ jobs:
         run: bash clients/macos-screensaver/check.sh --build-web
 
       - name: Format
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: false # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge
         run: cargo fmt --all --check
 
       - name: Clippy
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: false # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge
         run: cargo lint
 
       - name: Rust tests
         id: rust
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: false # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge
         # HS2-D4HJZC: one platform failure must not hide every later test's native result.
         run: ${{ matrix.test_wrapper }} cargo nextest run --all-features --no-fail-fast
 
@@ -297,17 +297,17 @@ jobs:
       # HS2-SFVWN5: the real Credential Manager round trip is ignored in unattended suites; the
       # disposable hosted Windows runner opts in explicitly (moved from per-commit CI, HS2-WSE3FJ).
       - name: Exercise the native Credential Manager round trip (Windows)
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.os == 'windows' }}
+        if: false # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge
         run: cargo test -p hotsheet-ticketing windows_credential_manager_round_trip -- --ignored
 
       # HS2-1R2RGQ: name the archive members requesting MSVCRTD (LNK4098) for HS2-PN8D9F.
       # Diagnostic only; it runs after the native build, even a failed one, and changes no flags.
       - name: Report native CRT directives on Windows
-        if: ${{ !cancelled() && matrix.os == 'windows' }}
+        if: false # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge
         run: node scripts/windows-crt-directives.mjs --target target --output target/crt-directives/report.json
 
       - name: Upload the native CRT directive report
-        if: ${{ !cancelled() && matrix.os == 'windows' }}
+        if: false # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge
         uses: actions/upload-artifact@v6
         with:
           name: windows-crt-directives-${{ matrix.target }}
@@ -319,13 +319,13 @@ jobs:
       # HS2-PN8D9F: the patched libdav1d-sys selects Rust's release C runtime, so that link must emit
       # no LNK4098; the step fails (after writing its report) if one returns.
       - name: Correlate CRT candidates with one current affected link
-        if: ${{ !cancelled() && matrix.os == 'windows' }}
+        if: false # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge
         env:
           CC: cl
         run: node scripts/windows-crt-link-correlation.mjs --target target --directives target/crt-directives/report.json --output target/crt-directives/link-correlation.json --require-no-lnk4098
 
       - name: Upload the CRT link correlation report
-        if: ${{ !cancelled() && matrix.os == 'windows' }}
+        if: false # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge
         uses: actions/upload-artifact@v6
         with:
           name: windows-crt-link-correlation-${{ matrix.target }}
@@ -353,7 +353,7 @@ jobs:
       # HS2-63ZK8W: build the isolated real-server fixtures once, before any browser case.
       - name: Web client lint, typecheck, unit tests, and production build
         id: web
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: false # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge
         working-directory: clients/web
         run: |
           npm run lint
@@ -373,7 +373,7 @@ jobs:
         run: node ../../scripts/test-profile.mjs --top 15 --vitest target/vitest-report.json || true
 
       - name: Migrator tests + coverage (vitest + Rust-import conformance)
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: false # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge
         working-directory: migrator
         run: |
           npm run lint
@@ -533,6 +533,9 @@ jobs:
           HOTSHEET_PLAYWRIGHT_RETRIES: '2'
           # verify-playwright-shards.mjs requires this per-shard name (HS2-ZZ17V8).
           PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip
+          # DIAGNOSTIC ONLY (HS2-BHXWGP): the stress branch sets these to run only the boot stress spec.
+          BHXWGP_SELECTION: ''
+          BHXWGP_ARGS: ''
         # Quoted, so a Windows `--test-list=D:\...` path keeps its backslashes.
         # HS2-V01C3H: capture native network notifications on macOS without changing the test command.
         run: |
@@ -540,7 +543,32 @@ jobs:
           if [ "${{ matrix.os }}" = "macos" ]; then
             witness=(bash ../../scripts/macos-browser-network-witness.sh "$RUNNER_TEMP/macos-network-events.jsonl")
           fi
-          "${witness[@]}" ${{ matrix.test_wrapper }} npx playwright test "${{ steps.plan.outputs.selection }}" --fully-parallel --workers=2 --reporter=dot,blob
+          # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge. Sample host memory, pool, handle and TCP counters every 5 s.
+          sampler=
+          if [ "${{ matrix.os }}" = "windows" ]; then
+            typeperf "\Memory\Available MBytes" "\Memory\Pool Nonpaged Bytes" "\Memory\Pool Paged Bytes" "\Memory\Committed Bytes" "\Memory\Commit Limit" "\Process(_Total)\Handle Count" "\System\Processes" "\TCPv4\Connections Established" "\TCPv6\Connections Established" "\TCPv4\Connection Failures" "\TCPv6\Connection Failures" "\Processor(_Total)\% Processor Time" -si 5 -sc 2000 -f CSV -o "$RUNNER_TEMP/host-resources.csv" -y > "$RUNNER_TEMP/typeperf.log" 2>&1 &
+            sampler=$!
+          fi
+          status=0
+          if [ -n "$BHXWGP_SELECTION" ]; then
+            # shellcheck disable=SC2086
+            "${witness[@]}" ${{ matrix.test_wrapper }} npx playwright test $BHXWGP_SELECTION --fully-parallel --workers=2 --reporter=dot,blob $BHXWGP_ARGS || status=$?
+          else
+            "${witness[@]}" ${{ matrix.test_wrapper }} npx playwright test "${{ steps.plan.outputs.selection }}" --fully-parallel --workers=2 --reporter=dot,blob || status=$?
+          fi
+          if [ -n "$sampler" ]; then kill "$sampler" 2>/dev/null || true; sleep 2; fi
+          exit $status
+
+      - name: Upload the host resource samples (HS2-BHXWGP diagnostic)
+        if: ${{ always() && matrix.os == 'windows' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: bhxwgp-host-resources-${{ matrix.target }}-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/host-resources.csv
+            ${{ runner.temp }}/typeperf.log
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Upload sanitized macOS network notification timings
         if: ${{ always() && matrix.os == 'macos' }}
