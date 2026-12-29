@@ -141,12 +141,13 @@ async fn hs2_ahg7hw_cli_http_and_mcp_share_tool_capacity_signals_and_selection()
             "claude/team-a=unknown:not_observed",
             "claude/team-b=unknown:not_observed",
             "codex=unknown:not_observed",
-            "opencode=unknown:not_reported",
+            "opencode=unknown:not_observed",
         ]
     );
     assert_eq!(
         shown["tools"][3]["signals"],
-        json!({"limits":false,"reset_times":false,"usage":true,"cost":false})
+        // HS2-MJZ2QV: OpenCode reports limits from its typed ACP prompt errors.
+        json!({"limits":true,"reset_times":false,"usage":true,"cost":false})
     );
     assert!(!registry.exists());
 
@@ -257,7 +258,7 @@ async fn hs2_ahg7hw_cli_http_and_mcp_share_tool_capacity_signals_and_selection()
             "claude/team-a=limited:rate_limit",
             "claude/team-b=available",
             "codex=unknown:not_observed",
-            "opencode=unknown:not_reported",
+            "opencode=unknown:not_observed",
         ]
     );
     assert_eq!(served["tools"][0]["spent_cents_today"], 40);
@@ -384,7 +385,7 @@ async fn hs2_ahg7hw_cli_http_and_mcp_share_tool_capacity_signals_and_selection()
             "claude/team-a=limited:rate_limit",
             "claude/team-b=available",
             "codex=available",
-            "opencode=unknown:not_reported",
+            "opencode=unknown:not_observed",
         ]
     );
     let chosen = call(

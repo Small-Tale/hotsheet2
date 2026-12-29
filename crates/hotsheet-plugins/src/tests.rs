@@ -2367,7 +2367,8 @@ fn hs2_ahg7hw_bundled_plugins_declare_only_observed_capacity_signals() {
     let declared = [
         ("claude", [R, R, R, R, R]),
         ("codex", [R, R, R, R, R]),
-        ("opencode", [U, U, U, R, U]),
+        // HS2-MJZ2QV: typed ACP prompt errors; the retry delay is no reset time.
+        ("opencode", [R, R, U, R, U]),
         // HS2-JM0GVB: reset times from the `/usage` query at a usage limit.
         ("antigravity", [R, R, R, U, U]),
     ];

@@ -8852,13 +8852,22 @@ and terminal dependencies anywhere in that chain.
 
 ### Codex and ACP first-turn refusal signal (HS2-1V5KRJ)
 
-- Behavior: a Codex app-server turn that fails with `codexErrorInfo` `usageLimitExceeded` or `rateLimitExceeded` (on `turn/completed`, else the last non-retrying `error` notification) reports `error_type` and `provider_limit`. `refused_before_execution` is true only when no routed item other than the prompt's `userMessage` or a `hookPrompt`, no item delta, no plan or diff update, and no output tokens came first. An ACP turn whose failure carries a limit derives the flag from its `session/update`s; no ACP failure carries a limit until HS2-MJZ2QV.
+- Behavior: a Codex app-server turn that fails with `codexErrorInfo` `usageLimitExceeded` or `rateLimitExceeded` (on `turn/completed`, else the last non-retrying `error` notification) reports `error_type` and `provider_limit`. `refused_before_execution` is true only when no routed item other than the prompt's `userMessage` or a `hookPrompt`, no item delta, no plan or diff update, and no output tokens came first. An ACP turn whose failure carries a limit derives the flag from its `session/update`s; OpenCode's typed prompt errors carry one since HS2-MJZ2QV (below).
 - Fixture: `crates/hotsheet-ai-drive/tests/fixtures/codex-0.177.0-turn-limit-schema.json` is schema-derived from codex-cli 0.177.0's generated app-server schema, not a live capture (see the fixtures README).
 - Unit:
   - `crates/hotsheet-ai-drive/src/codex/turn_limit_tests.rs`: refused usage and rate limits, the final non-retrying error, work after an agent delta, a reasoning item, a command, output tokens or in the completed items, other failures, other threads, unknown items failing closed, a variant's reset, and the fixture checked against the schema's variants, item types and required fields.
   - `crates/hotsheet-ai-drive/src/codex.rs # hs2_1v5krj_a_refused_limit_reaches_the_done_event_and_wait, hs2_1v5krj_a_limit_after_streamed_output_is_not_a_refusal` (the streamed `Done` and the `wait` path).
   - `crates/hotsheet-aitools/src/acp.rs # hs2_1v5krj_a_limit_is_a_refusal_only_without_work_updates` (bookkeeping updates including OpenCode's retry status versus chunks, tool calls, plans and unknown kinds).
 - End to end: the server projection and client move are the HS2-E0QB55 tests above; they consume the same `done` contract.
+
+### OpenCode rate and usage limits from typed ACP prompt errors (HS2-MJZ2QV)
+
+- Behavior: a `session/prompt` error whose `data.errorName` is `provider.rate-limit` fails the turn with `error_type` `rate_limit_exceeded` and a `rate_limit` `provider_limit`. OpenCode's quota types (`provider.quota`, `provider.free-limit`, `provider.go-active`, `provider.go-limit`, `provider.budget-limit`, `provider.model-budget-limit`, `provider.chatgpt-limit`, `provider.chatgpt-workspace-limit`) give `usage_limit_exceeded` and `usage_limit`. The match is exact and reads no status or text. A turn that ends without a prompt answer (turn timeout or a closed connection) while OpenCode's `opencode/retry` status names a limit carries that limit. A later retry status replaces it and `null` clears it. `resets_at_ms` stays unset: `retryAfterMs` is a retry delay (HS2-4VY9PW). The refusal flag follows HS2-1V5KRJ.
+- Fixtures: synthetic, in the OpenCode shapes from upstream source (`packages/cli/src/acp/error.ts`, `translate.ts`, `packages/cli/test/acp/prompt.test.ts`, `packages/core/src/session/to-session-error.ts`, and the ACP guide's Retry status). OpenCode was not installed, so nothing was captured live.
+- Unit:
+  - `crates/hotsheet-aitools/src/acp.rs # hs2_mjz2qv_typed_prompt_errors_classify_opencode_limits, hs2_mjz2qv_a_limit_after_work_is_not_a_refusal, hs2_mjz2qv_an_unanswered_prompt_takes_its_pending_retry_limit, hs2_mjz2qv_an_answered_prompt_ignores_the_retry_status`. These cover every limit type, non-limit types with a 429 or 503 status, untyped data, the retry status set, replaced, cleared or left by a title update, and a prompt answer overriding a pending retry.
+  - `crates/hotsheet-server/src/tool_capacity_signals.rs # hs2_ahg7hw_each_declared_limit_error_maps_to_its_signal_and_reset_time` (the OpenCode cases), `crates/hotsheet-plugins/src/tests.rs # hs2_ahg7hw_bundled_plugins_declare_only_observed_capacity_signals` (OpenCode declares rate and usage limits).
+- End to end: none. A live run needs a real `opencode` with a provider at its limit; `acp.rs # opencode_live_acp_turn` is the opt-in live smoke.
 
 ### Server timestamps order by instant in the web client (HS2-QYCATJ)
 

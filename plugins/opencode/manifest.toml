@@ -49,10 +49,12 @@ source = "acp"
 
 [capacity]
 # Limit signals the host observes from OpenCode (docs/05 §5.3, docs/26 §26.11,
-# HS2-AHG7HW). ACP reports usage counters without a cost, and no limit error or reset
-# time is detected. Unknown is never read as "no limit".
-rate_limit_errors = "unknown"
-usage_limit_errors = "unknown"
+# HS2-AHG7HW). A failed `session/prompt` names OpenCode's session error type in its
+# `data.errorName`: `provider.rate-limit` is a rate limit and the quota types are usage
+# limits (HS2-MJZ2QV). Its retry delay is not known to be a reset time (HS2-4VY9PW). ACP
+# reports usage counters without a cost. Unknown is never read as "no limit".
+rate_limit_errors = "reported"
+usage_limit_errors = "reported"
 reset_times = "unknown"
 usage_events = "reported"
 cost = "unknown"

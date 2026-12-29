@@ -172,7 +172,7 @@ fn hs2_ahg7hw_each_plugins_declared_signals_drive_its_capacity_state() {
             ),
             (
                 "opencode".to_owned(),
-                json!({"limits":false,"reset_times":false,"usage":true,"cost":false})
+                json!({"limits":true,"reset_times":false,"usage":true,"cost":false})
             ),
             (
                 "antigravity".to_owned(),
@@ -180,13 +180,13 @@ fn hs2_ahg7hw_each_plugins_declared_signals_drive_its_capacity_state() {
             ),
         ]
     );
-    // Before anything is observed nothing is available: unobserved or unreportable.
+    // Before anything is observed nothing is available.
     assert_eq!(
         states(&f, &mut tx),
         [
             ("claude".into(), "unknown:not_observed".into()),
             ("codex".into(), "unknown:not_observed".into()),
-            ("opencode".into(), "unknown:not_reported".into()),
+            ("opencode".into(), "unknown:not_observed".into()),
             ("antigravity".into(), "unknown:not_observed".into()),
         ]
     );
@@ -209,12 +209,6 @@ fn hs2_ahg7hw_each_plugins_declared_signals_drive_its_capacity_state() {
     let backoff = report(&f, signal("codex", SignalKind::UsageLimit, T0), &mut tx);
     assert_eq!(backoff["until_ms"], T0 + 5 * MIN);
     assert_eq!(backoff["reason"], "usage_limit");
-    // OpenCode reports usage without a cost; Antigravity reports nothing.
-    let unknown = report(&f, signal("opencode", SignalKind::Usage, T0), &mut tx);
-    assert_eq!(
-        (unknown["state"].as_str(), unknown["reason"].as_str()),
-        (Some("unknown"), Some("not_reported"))
-    );
 
     // The same report again changes nothing and is not audited twice.
     let audits = |f: &Fixture| f.runtime.audit(&f.owner.id, 0, 500).unwrap().entries;
@@ -235,6 +229,14 @@ fn hs2_ahg7hw_each_plugins_declared_signals_drive_its_capacity_state() {
             AuditOutcome::Changed,
             Some("limited")
         )
+    );
+
+    // OpenCode reports usage without a cost, which confirms it is usable (HS2-MJZ2QV: it
+    // reports limits); Antigravity reports nothing.
+    let usable = report(&f, signal("opencode", SignalKind::Usage, T0), &mut tx);
+    assert_eq!(
+        (usable["state"].as_str(), usable["reason"].as_str()),
+        (Some("available"), None)
     );
 
     // Time passes: Codex's backoff ends unconfirmed, Claude's stated reset has not come.
@@ -271,7 +273,7 @@ fn hs2_ahg7hw_each_plugins_declared_signals_drive_its_capacity_state() {
         [
             ("claude".into(), "available".into()),
             ("codex".into(), "available".into()),
-            ("opencode".into(), "unknown:not_reported".into()),
+            ("opencode".into(), "available".into()),
             ("antigravity".into(), "unknown:not_observed".into()),
         ]
     );
@@ -280,8 +282,10 @@ fn hs2_ahg7hw_each_plugins_declared_signals_drive_its_capacity_state() {
     assert_eq!(view["tools"][1]["spent_cents_today"], 12);
     assert_eq!(view["tools"][1]["verified"], true);
     assert_eq!(view["tools"][1]["last_ok_at_ms"], T0 + 10 * MIN);
-    assert_eq!(view["tools"][2]["verified"], false);
+    // OpenCode's usage confirmed it, but it reports no cost, so no spend is shown.
+    assert_eq!(view["tools"][2]["verified"], true);
     assert!(view["tools"][2].get("spent_cents_today").is_none());
+    assert_eq!(view["tools"][3]["verified"], false);
     // The registry holds identifiers and numbers only.
     let stored = std::fs::read_to_string(f.home.join("orchestration-tool-capacity.json")).unwrap();
     let stored: Value = serde_json::from_str(&stored).unwrap();
@@ -307,6 +311,68 @@ fn hs2_ahg7hw_each_plugins_declared_signals_drive_its_capacity_state() {
             "usage",
             "usage_limit"
         ]
+    );
+}
+
+/// HS2-MJZ2QV: every bundled tool now reports limits, so an installed plugin that declares
+/// usage events only stands in for a tool whose limits are never observable.
+#[test]
+fn hs2_mjz2qv_a_tool_that_reports_no_limits_stays_not_reported() {
+    let f = fixture();
+    let dir = f.home.join("plugins").join("acme");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("manifest.toml"),
+        r#"id = "acme"
+display_name = "Acme Agent"
+product_name = "Acme Agent"
+tier = "cli-agent"
+[detection]
+binaries = ["acme"]
+[instructions]
+target = "AGENTS.md"
+section = "instructions.md"
+[mcp]
+target = ".mcp.json"
+format = "claude-json"
+server_name = "hotsheet"
+command = "hotsheet-mcp"
+args = ["--path", "{store}"]
+[capacity]
+usage_events = "reported"
+"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("instructions.md"), "## Hot Sheet\n").unwrap();
+    let clock = At(T0.into());
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+    declaration(&f, &mut tx);
+    let mut body = policy();
+    body.tools = vec![tool("acme", 50, &[])];
+    body.targets[0].tools = vec![ToolScope {
+        tool: "acme".into(),
+        models: Vec::new(),
+    }];
+    set(&f, body, &mut tx);
+    let view =
+        serde_json::to_value(f.runtime.tool_capacity(&f.owner.id, &mut tx).unwrap()).unwrap();
+    assert_eq!(
+        view["tools"][0]["signals"],
+        json!({"limits":false,"reset_times":false,"usage":true,"cost":false})
+    );
+    assert_eq!(
+        states(&f, &mut tx),
+        [("acme".into(), "unknown:not_reported".into())]
+    );
+    // Its usage never makes it available: no limit could ever be seen.
+    let unknown = report(&f, signal("acme", SignalKind::Usage, T0), &mut tx);
+    assert_eq!(
+        (unknown["state"].as_str(), unknown["reason"].as_str()),
+        (Some("unknown"), Some("not_reported"))
     );
 }
 

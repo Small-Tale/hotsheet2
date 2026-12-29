@@ -1735,8 +1735,8 @@ from the tool. It is data only and selects no parser. Each of `rate_limit_errors
 an omitted key or section is `unknown`. No value means that a limit never happens, so a tool that
 cannot report a limit is never assumed to be available. The loader refuses an unknown key or value,
 `reset_times` without a reported limit error, and `cost` without reported `usage_events`. Claude
-and Codex declare all five (Codex's request-rate limits since HS2-2BAVAM); OpenCode only
-`usage_events`; Antigravity rate and usage limit errors (HS2-86MK1Y) and reset times (from
+and Codex declare all five (Codex's request-rate limits since HS2-2BAVAM); OpenCode rate and usage
+limit errors (HS2-MJZ2QV) and `usage_events`; Antigravity rate and usage limit errors (HS2-86MK1Y) and reset times (from
 `usage_query_args`, HS2-JM0GVB). Orchestration reads the declaration when it judges tool capacity
 ([26](26-orchestration-projects.md) §26.11). A plugin changes its declaration in the same change
 that adds or removes the detection it describes.
@@ -5314,9 +5314,13 @@ need it; nothing polls.
   - **ACP (OpenCode)** (HS2-1V5KRJ): a turn did work when any of its `session/update`s was an
     agent message or thought chunk, a tool call or tool call update, a plan, or an unknown kind.
     Session bookkeeping (a replayed user chunk, command, mode and config-option lists, session
-    info including OpenCode's retry status, usage) is not work. ACP prompt failures carry no typed
-    limit yet. Mapping OpenCode's typed prompt error is HS2-MJZ2QV, so production ACP turns report
-    no `provider_limit` until then.
+    info including OpenCode's retry status, usage) is not work. OpenCode's typed prompt error is
+    a limit (HS2-MJZ2QV): `data.errorName` `provider.rate-limit` is `rate_limit_exceeded`, and its
+    quota types (`provider.quota`, `provider.free-limit`, `provider.go-active`, `provider.go-limit`,
+    `provider.budget-limit`, `provider.model-budget-limit`, `provider.chatgpt-limit`,
+    `provider.chatgpt-workspace-limit`) are `usage_limit_exceeded`. A turn that ends without a
+    prompt answer while OpenCode's `opencode/retry` status names a limit carries that limit. No reset
+    time is read: `retryAfterMs` and `nextRetryAt` time the retry (HS2-4VY9PW).
   - **Spawn tools.** A typed `error_type` limit (a spawn tool's structured failure line) is
     reported with `refused_before_execution: false`. A one-shot spawn tool's print output cannot
     show that no tool ran, so it never reports a refusal.

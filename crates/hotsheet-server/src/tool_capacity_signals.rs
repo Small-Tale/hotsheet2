@@ -508,6 +508,20 @@ mod tests {
                 "Rate limit reached.",
                 Some((SignalKind::RateLimit, None)),
             ),
+            // HS2-MJZ2QV: OpenCode's ACP prompt error, classified from its typed `errorName`
+            // by the ACP drive; the diagnostic is the whole JSON-RPC error.
+            (
+                "opencode",
+                "rate_limit_exceeded",
+                r#"ACP session/prompt: {"code":-32603,"data":{"errorName":"provider.rate-limit","retryAfterMs":60000,"service":"session","status":429},"message":"Internal error: Synthetic."}"#,
+                Some((SignalKind::RateLimit, None)),
+            ),
+            (
+                "opencode",
+                "usage_limit_exceeded",
+                r#"ACP session/prompt: {"code":-32603,"data":{"errorName":"provider.quota","service":"session"},"message":"Internal error: Synthetic."}"#,
+                Some((SignalKind::UsageLimit, None)),
+            ),
             // Halts that are not limits produce no signal for any tool.
             (
                 "codex",

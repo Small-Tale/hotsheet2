@@ -1758,14 +1758,17 @@ declare exactly what the existing detection observes:
 | ----------- | ----------------- | ------------------ | ----------- | ------------ | -------- |
 | Claude      | reported          | reported           | reported    | reported     | reported |
 | Codex       | reported          | reported           | reported    | reported     | reported |
-| OpenCode    | unknown           | unknown            | unknown     | reported     | unknown  |
+| OpenCode    | reported          | reported           | unknown     | reported     | unknown  |
 | Antigravity | reported          | reported           | reported    | unknown      | unknown  |
 
 Codex reports a request-rate limit as its own `CodexErrorInfo` variant,
 `rate_limit_exceeded`, beside `usage_limit_exceeded` (HS2-2BAVAM). The rollout halt path
-accepts it as a `rate_limit` signal with the same reset-time reading. OpenCode stays
-`unknown`: its ACP surface reports no typed limit error (it retries a 429 inside the prompt,
-then ends the turn without one), so its detection waits for one (HS2-MJZ2QV).
+accepts it as a `rate_limit` signal with the same reset-time reading. OpenCode reports a typed
+limit on a failed ACP prompt (HS2-MJZ2QV). Its error's `data.errorName` is `provider.rate-limit`
+for a rate limit or one of its quota types for a usage limit ([05](05-ai-tool-plugins.md), "Drive
+and refused first turns"). OpenCode retries a 429 inside the prompt, so a turn that times out
+while its `opencode/retry` status names a limit is that limit too. Reset times stay `unknown`:
+the error's `retryAfterMs` is a retry delay, not an established reset (HS2-4VY9PW).
 
 Antigravity reports rate and usage limits from a driven turn (HS2-86MK1Y). Since agy 1.5.10
 a headless `agy --print` turn that ends on an agent or model API failure exits with code 3

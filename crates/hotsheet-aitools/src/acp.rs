@@ -24,6 +24,7 @@ use crate::permission::PermissionPolicy;
 use crate::permission::{Decision, PermissionAsk};
 use crate::ports::{AcpClient, RpcReader, RpcTransport, RpcWriter};
 use crate::procio::StreamChild;
+use hotsheet_ticketing::sync_ai::{ProviderLimit, ProviderLimitKind};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 // OpenCode has emitted the final session/update immediately after session/prompt's
@@ -87,6 +88,21 @@ impl Inner {
         params: Value,
         session: Option<&str>,
     ) -> Result<Value, DriveError> {
+        let response = self.exchange_for(method, params, session)?;
+        if let Some(e) = response.get("error") {
+            return Err(rpc_error(method, e));
+        }
+        Ok(response.get("result").cloned().unwrap_or(Value::Null))
+    }
+
+    /// Send a request and wait for the peer's whole JSON-RPC response, `error` included, so
+    /// a caller can read a typed error's `data` (HS2-MJZ2QV).
+    fn exchange_for(
+        &self,
+        method: &str,
+        params: Value,
+        session: Option<&str>,
+    ) -> Result<Value, DriveError> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = channel();
         self.pending.lock_or_recover().insert(id, tx);
@@ -117,10 +133,7 @@ impl Inner {
                 }
             }
         };
-        if let Some(e) = response.get("error") {
-            return Err(DriveError::Protocol(format!("ACP {method}: {e}")));
-        }
-        Ok(response.get("result").cloned().unwrap_or(Value::Null))
+        Ok(response)
     }
     fn notify(&self, method: &str, params: Value) -> bool {
         self.writer
@@ -500,13 +513,35 @@ struct AcpTurn {
     cancel_sent: bool,
     /// HS2-1V5KRJ: whether a `session/update` of this turn has shown work.
     worked: bool,
+    /// HS2-MJZ2QV: the limit of OpenCode's pending retry status (`opencode/retry`), if
+    /// its error type is a limit. A later retry status replaces it and `null` clears it.
+    retry_limit: Option<ProviderLimitKind>,
+    /// HS2-MJZ2QV: the peer answered `session/prompt`, with a result or an error. A pending
+    /// retry status classifies only a turn that ended without that answer.
+    answered: Arc<AtomicBool>,
 }
+fn rpc_error(method: &str, error: &Value) -> DriveError {
+    DriveError::Protocol(format!("ACP {method}: {error}"))
+}
+
 /// The first terminal outcome wins even if a prompt RPC resolves after closure or timeout.
 fn finish_once(done: &Mutex<Option<DoneReason>>, reason: DoneReason) {
     done.lock_or_recover().get_or_insert(reason);
 }
 
 impl AcpTurn {
+    /// The terminal reason as reported: a turn that ended without the peer's prompt answer
+    /// while a limit retry was pending carries that limit (HS2-MJZ2QV), then any limit
+    /// gets the refusal derivation (HS2-1V5KRJ).
+    fn settle(&self, reason: DoneReason) -> DoneReason {
+        let reason = if self.answered.load(Ordering::SeqCst) {
+            reason
+        } else {
+            with_limit(reason, self.retry_limit)
+        };
+        settle_refusal(reason, self.worked)
+    }
+
     fn next(&mut self) -> Option<TurnEvent> {
         loop {
             if self.inner.interrupt_wake.swap(false, Ordering::SeqCst) {
@@ -523,6 +558,9 @@ impl AcpTurn {
                 if update_shows_work(&v) {
                     self.worked = true;
                 }
+                if let Some(limit) = retry_status_limit(&v) {
+                    self.retry_limit = limit;
+                }
                 if let Some(event) = map_update(&v) {
                     return Some(event);
                 }
@@ -538,7 +576,7 @@ impl AcpTurn {
                 }
                 if !self.emitted_done {
                     self.emitted_done = true;
-                    return Some(TurnEvent::Done(settle_refusal(done, self.worked)));
+                    return Some(TurnEvent::Done(self.settle(done)));
                 }
                 return None;
             }
@@ -589,7 +627,7 @@ impl TurnHandle for AcpTurn {
                 error_type: None,
                 provider_limit: None,
             });
-        settle_refusal(done, self.worked)
+        self.settle(done)
     }
     fn interrupt(&mut self) -> bool {
         if self.cancel_sent {
@@ -663,17 +701,26 @@ impl AcpClient for AcpSession {
         let s = session.clone();
         let d = done.clone();
         let r = response.clone();
+        let answered = Arc::new(AtomicBool::new(false));
+        let a = answered.clone();
         let prompt = content.to_owned();
         // Detached on purpose (HS2-GSW2AA): `request_for` returns on the peer's response, its
         // deadline, or the peer closing, and the turn reads the result from `done`.
         std::thread::spawn(move || {
-            let result = i.request_for(
+            let result = i.exchange_for(
                 "session/prompt",
                 json!({"sessionId":s,"prompt":[{"type":"text","text":prompt}]}),
                 Some(&s),
             );
+            if result.is_ok() {
+                a.store(true, Ordering::SeqCst);
+            }
             match result {
-                Ok(v) => {
+                Ok(response) if response.get("error").is_some() => {
+                    finish_once(&d, prompt_failure(&response["error"]));
+                }
+                Ok(response) => {
+                    let v = response.get("result").cloned().unwrap_or(Value::Null);
                     *r.lock_or_recover() = Some(v.clone());
                     let reason = match v.get("stopReason").and_then(Value::as_str) {
                         Some("cancelled") => DoneReason::Interrupted,
@@ -702,6 +749,8 @@ impl AcpClient for AcpSession {
             started: Instant::now(),
             cancel_sent: false,
             worked: false,
+            retry_limit: None,
+            answered,
         }))
     }
 }
@@ -727,9 +776,89 @@ fn update_shows_work(v: &Value) -> bool {
     )
 }
 
+/// HS2-MJZ2QV: the limit an OpenCode session error type names, or `None` for any other
+/// type. OpenCode's `toSessionError` (`packages/core/src/session/to-session-error.ts`)
+/// gives a provider's `RateLimit` the type `provider.rate-limit`, and a `QuotaExceeded`
+/// or ChatGPT usage limit one of the quota types below. The match is exact; no provider
+/// text is read.
+fn session_error_limit_kind(error_type: &str) -> Option<ProviderLimitKind> {
+    match error_type {
+        "provider.rate-limit" => Some(ProviderLimitKind::RateLimit),
+        "provider.quota"
+        | "provider.free-limit"
+        | "provider.go-active"
+        | "provider.go-limit"
+        | "provider.budget-limit"
+        | "provider.model-budget-limit"
+        | "provider.chatgpt-limit"
+        | "provider.chatgpt-workspace-limit" => Some(ProviderLimitKind::UsageLimit),
+        _ => None,
+    }
+}
+
+/// HS2-MJZ2QV: a failure that carries no limit yet gets `kind`'s error type and limit. The
+/// reset time stays unknown: OpenCode's `retryAfterMs` and `nextRetryAt` time the retry,
+/// and nothing has shown that they are when the limit resets (HS2-4VY9PW).
+fn with_limit(mut reason: DoneReason, kind: Option<ProviderLimitKind>) -> DoneReason {
+    if let (
+        DoneReason::Failed {
+            error_type: error_type @ None,
+            provider_limit: provider_limit @ None,
+            ..
+        },
+        Some(kind),
+    ) = (&mut reason, kind)
+    {
+        *error_type = Some(
+            match kind {
+                ProviderLimitKind::RateLimit => "rate_limit_exceeded",
+                ProviderLimitKind::UsageLimit => "usage_limit_exceeded",
+            }
+            .into(),
+        );
+        *provider_limit = Some(ProviderLimit {
+            kind,
+            resets_at_ms: None,
+            // Settled from the turn's updates by `settle_refusal`.
+            refused_before_execution: false,
+        });
+    }
+    reason
+}
+
+/// HS2-MJZ2QV: a `session/prompt` error response as a failed turn. OpenCode names the
+/// session error type in `data.errorName` (`packages/cli/src/acp/translate.ts`), so a
+/// limit type classifies the failure. The diagnostic keeps the whole error, as before.
+fn prompt_failure(error: &Value) -> DoneReason {
+    let kind = error
+        .pointer("/data/errorName")
+        .and_then(Value::as_str)
+        .and_then(session_error_limit_kind);
+    with_limit(
+        DoneReason::failed(1, rpc_error("session/prompt", error).to_string()),
+        kind,
+    )
+}
+
+/// HS2-MJZ2QV: the limit OpenCode's retry status names, when `v` is a retry status update
+/// (`session_info_update` with `_meta["opencode/retry"]`). `Some(None)` clears it: the
+/// retry started (`null`), or the retried error is not a limit. Any other update is `None`.
+fn retry_status_limit(v: &Value) -> Option<Option<ProviderLimitKind>> {
+    let update = v.pointer("/params/update")?;
+    if update.get("sessionUpdate").and_then(Value::as_str) != Some("session_info_update") {
+        return None;
+    }
+    let retry = update.get("_meta")?.get("opencode/retry")?;
+    Some(
+        retry
+            .pointer("/error/type")
+            .and_then(Value::as_str)
+            .and_then(session_error_limit_kind),
+    )
+}
+
 /// HS2-1V5KRJ: a failed turn's provider limit is a refusal before execution only when no
-/// update of the turn showed work. ACP prompt failures carry no typed limit yet; mapping
-/// OpenCode's typed prompt error is HS2-MJZ2QV, and its limit gets this derivation.
+/// update of the turn showed work. OpenCode's typed limits (HS2-MJZ2QV) get this derivation.
 fn settle_refusal(mut reason: DoneReason, worked: bool) -> DoneReason {
     if let DoneReason::Failed {
         provider_limit: Some(limit),
@@ -1140,6 +1269,8 @@ mod tests {
             started: Instant::now(),
             cancel_sent: false,
             worked: false,
+            retry_limit: None,
+            answered: Arc::new(AtomicBool::new(true)),
         }
     }
 
@@ -1191,6 +1322,275 @@ mod tests {
         assert_eq!(
             settle_refusal(DoneReason::failed(1, "x"), false),
             DoneReason::failed(1, "x")
+        );
+    }
+
+    /// HS2-MJZ2QV: a peer that answers `session/prompt` by streaming `updates` for
+    /// `sess-1`, then `response` (a JSON-RPC `result` or `error` member) if there is one.
+    struct PromptScript {
+        updates: Vec<Value>,
+        response: Option<Value>,
+    }
+    impl RpcTransport for PromptScript {
+        fn split(self: Box<Self>) -> (Box<dyn RpcWriter>, Box<dyn RpcReader>) {
+            let (tx, rx) = channel();
+            (
+                Box::new(PromptScriptWriter { tx, script: *self }),
+                Box::new(AcpReader(rx)),
+            )
+        }
+    }
+    struct PromptScriptWriter {
+        tx: Sender<String>,
+        script: PromptScript,
+    }
+    impl RpcWriter for PromptScriptWriter {
+        fn send(&mut self, message: &str) -> std::io::Result<()> {
+            let value: Value = serde_json::from_str(message).unwrap();
+            if value.get("method").and_then(Value::as_str) != Some("session/prompt") {
+                return AcpWriter(self.tx.clone()).send(message);
+            }
+            for update in &self.script.updates {
+                let note = json!({"jsonrpc":"2.0","method":"session/update",
+                    "params":{"sessionId":"sess-1","update":update}});
+                self.tx.send(note.to_string()).unwrap();
+            }
+            if let Some(member) = &self.script.response {
+                let mut response = member.clone();
+                response["jsonrpc"] = json!("2.0");
+                response["id"] = value["id"].clone();
+                self.tx.send(response.to_string()).unwrap();
+            }
+            Ok(())
+        }
+    }
+
+    /// How a scripted turn ended, with a short turn timeout for a prompt never answered.
+    fn scripted_done(updates: Vec<Value>, response: Option<Value>) -> DoneReason {
+        let session = AcpSession::connect_with_turn_timeout(
+            Box::new(PromptScript { updates, response }),
+            Duration::from_millis(400),
+        )
+        .unwrap();
+        let mut turn = session.start_turn(None, Path::new("/tmp"), "work").unwrap();
+        let Some(TurnEvent::Done(reason)) =
+            std::iter::from_fn(|| turn.next_event()).find(|e| matches!(e, TurnEvent::Done(_)))
+        else {
+            panic!("expected Done");
+        };
+        reason
+    }
+
+    /// OpenCode's prompt error, shaped as `packages/cli/src/acp/error.ts` serializes an
+    /// `ACPServiceFailureError` (fixture from `packages/cli/test/acp/prompt.test.ts`).
+    fn opencode_prompt_error(error_name: &str, status: Option<u16>) -> Value {
+        let mut data = json!({"service":"session","errorName":error_name});
+        if let Some(status) = status {
+            data["status"] = json!(status);
+            data["retryAfterMs"] = json!(60_000);
+        }
+        json!({"error":{"code":-32603,"message":"Internal error: Synthetic.","data":data}})
+    }
+
+    /// OpenCode's documented retry status (`opencode/retry`), or its clearing `null`.
+    fn retry_status(error_type: Option<&str>) -> Value {
+        let retry = error_type.map_or(Value::Null, |kind| {
+            json!({"attempt":1,"nextRetryAt":"2026-10-02T12:00:05.000Z",
+                "error":{"type":kind,"message":"Synthetic.","status":429}})
+        });
+        json!({"sessionUpdate":"session_info_update","_meta":{"opencode/retry":retry}})
+    }
+
+    fn limit_of(reason: &DoneReason) -> Option<(&str, ProviderLimit)> {
+        let DoneReason::Failed {
+            error_type,
+            provider_limit,
+            ..
+        } = reason
+        else {
+            panic!("expected a failure, got {reason:?}");
+        };
+        assert_eq!(error_type.is_some(), provider_limit.is_some(), "{reason:?}");
+        Some((error_type.as_deref()?, (*provider_limit)?))
+    }
+
+    #[test]
+    fn hs2_mjz2qv_typed_prompt_errors_classify_opencode_limits() {
+        use ProviderLimitKind::{RateLimit, UsageLimit};
+        let cases = [
+            (
+                "provider.rate-limit",
+                Some(429),
+                Some(("rate_limit_exceeded", RateLimit)),
+            ),
+            (
+                "provider.rate-limit",
+                None,
+                Some(("rate_limit_exceeded", RateLimit)),
+            ),
+            (
+                "provider.quota",
+                Some(429),
+                Some(("usage_limit_exceeded", UsageLimit)),
+            ),
+            (
+                "provider.free-limit",
+                None,
+                Some(("usage_limit_exceeded", UsageLimit)),
+            ),
+            (
+                "provider.go-active",
+                None,
+                Some(("usage_limit_exceeded", UsageLimit)),
+            ),
+            (
+                "provider.go-limit",
+                None,
+                Some(("usage_limit_exceeded", UsageLimit)),
+            ),
+            (
+                "provider.budget-limit",
+                None,
+                Some(("usage_limit_exceeded", UsageLimit)),
+            ),
+            (
+                "provider.model-budget-limit",
+                None,
+                Some(("usage_limit_exceeded", UsageLimit)),
+            ),
+            (
+                "provider.chatgpt-limit",
+                None,
+                Some(("usage_limit_exceeded", UsageLimit)),
+            ),
+            (
+                "provider.chatgpt-workspace-limit",
+                None,
+                Some(("usage_limit_exceeded", UsageLimit)),
+            ),
+            // Not limits, whatever their status: the type decides, never the status or text.
+            ("provider.unavailable", Some(503), None),
+            ("provider.internal", Some(429), None),
+            ("provider.go-access", Some(403), None),
+            ("provider.transport", None, None),
+            ("PROVIDER.RATE-LIMIT", None, None),
+            ("unknown", None, None),
+        ];
+        for (error_name, status, expected) in cases {
+            let reason = scripted_done(vec![], Some(opencode_prompt_error(error_name, status)));
+            assert!(
+                reason.failure_message().unwrap().contains(error_name),
+                "the diagnostic keeps the error: {reason:?}"
+            );
+            let got = limit_of(&reason);
+            assert_eq!(got.map(|(t, l)| (t, l.kind)), expected, "{error_name}");
+            if let Some((error_type, limit)) = got {
+                assert!(
+                    hotsheet_ticketing::sync_ai::is_usage_limit_error_type(error_type),
+                    "{error_type}"
+                );
+                // The retry delay is not a reset time (HS2-4VY9PW).
+                assert_eq!(limit.resets_at_ms, None);
+                // No update showed work, so the provider refused before execution.
+                assert!(limit.refused_before_execution);
+            }
+        }
+        // An error with no typed data, or a non-string name, is a plain failure.
+        for error in [
+            json!({"error":{"code":-32000,"message":"Synthetic."}}),
+            json!({"error":{"code":-32603,"message":"Synthetic.","data":{"errorName":429}}}),
+            json!({"error":{"code":-32603,"message":"Synthetic.","data":null}}),
+        ] {
+            assert_eq!(limit_of(&scripted_done(vec![], Some(error))), None);
+        }
+    }
+
+    #[test]
+    fn hs2_mjz2qv_a_limit_after_work_is_not_a_refusal() {
+        let work = json!({"sessionUpdate":"agent_message_chunk",
+            "content":{"type":"text","text":"Synthetic."}});
+        let reason = scripted_done(
+            vec![work],
+            Some(opencode_prompt_error("provider.rate-limit", Some(429))),
+        );
+        let (_, limit) = limit_of(&reason).unwrap();
+        assert!(!limit.refused_before_execution);
+    }
+
+    #[test]
+    fn hs2_mjz2qv_an_unanswered_prompt_takes_its_pending_retry_limit() {
+        use ProviderLimitKind::{RateLimit, UsageLimit};
+        let title = json!({"sessionUpdate":"session_info_update","title":"Synthetic"});
+        let cases = [
+            // OpenCode retries a 429 without a cap; the turn times out mid-retry.
+            (
+                vec![retry_status(Some("provider.rate-limit"))],
+                Some(RateLimit),
+            ),
+            (vec![retry_status(Some("provider.quota"))], Some(UsageLimit)),
+            // A title update leaves the pending retry in place.
+            (
+                vec![retry_status(Some("provider.rate-limit")), title.clone()],
+                Some(RateLimit),
+            ),
+            // The latest retry status wins: a later limit replaces, `null` clears it.
+            (
+                vec![
+                    retry_status(Some("provider.unavailable")),
+                    retry_status(Some("provider.rate-limit")),
+                ],
+                Some(RateLimit),
+            ),
+            (
+                vec![
+                    retry_status(Some("provider.rate-limit")),
+                    retry_status(None),
+                ],
+                None,
+            ),
+            (
+                vec![
+                    retry_status(Some("provider.rate-limit")),
+                    retry_status(Some("provider.unavailable")),
+                ],
+                None,
+            ),
+            (
+                vec![retry_status(None), retry_status(Some("provider.go-limit"))],
+                Some(UsageLimit),
+            ),
+            (vec![title], None),
+            (vec![], None),
+        ];
+        for (updates, expected) in cases {
+            let reason = scripted_done(updates.clone(), None);
+            assert_eq!(
+                limit_of(&reason).map(|(_, l)| l.kind),
+                expected,
+                "{updates:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn hs2_mjz2qv_an_answered_prompt_ignores_the_retry_status() {
+        // The prompt's answer clears OpenCode's retry status (its ACP guide, Retry status).
+        let pending = vec![retry_status(Some("provider.rate-limit"))];
+        let answered = [
+            json!({"result":{"stopReason":"end_turn"}}),
+            opencode_prompt_error("provider.unavailable", Some(503)),
+            json!({"result":{"stopReason":"refused"}}),
+        ];
+        for response in answered {
+            let reason = scripted_done(pending.clone(), Some(response.clone()));
+            if reason != DoneReason::Completed {
+                assert_eq!(limit_of(&reason), None, "{response}");
+            }
+        }
+        let quota = scripted_done(pending, Some(opencode_prompt_error("provider.quota", None)));
+        assert_eq!(
+            limit_of(&quota).map(|(_, l)| l.kind),
+            Some(ProviderLimitKind::UsageLimit)
         );
     }
 

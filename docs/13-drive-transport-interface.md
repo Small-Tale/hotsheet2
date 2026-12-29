@@ -438,7 +438,7 @@ client's single active turn. **Turn limits (HS2-E0QB55):** a failed turn's `done
 provider text, when the transport reported a structured limit or a typed `error_type` limit. The
 Claude stream-json and Codex app-server transports can show that a limit came before any work
 (`refused_before_execution: true`, HS2-1V5KRJ for Codex). ACP derives the flag from its
-`session/update`s once a prompt failure carries a limit (HS2-MJZ2QV); spawn tools never do. See
+`session/update`s when OpenCode's typed prompt error carries a limit (HS2-MJZ2QV); spawn tools never do. See
 [05](05-ai-tool-plugins.md), "Drive and refused first turns". **Turn timing (HS2-XV1VCR):** every envelope carries the server's
 `at_ms` (Unix milliseconds) and, when a tool call of the turn is open after the event,
 `in_flight_tool` `{name, started_at_ms, count}` (the oldest open call and how many are open); an
