@@ -24,6 +24,7 @@ mod job_retry;
 mod job_run;
 mod job_ticket;
 pub(crate) mod jobs;
+mod key_native;
 pub(crate) mod lost_claims;
 pub(crate) mod managed_completion;
 pub(crate) mod milestones;

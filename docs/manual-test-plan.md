@@ -677,6 +677,13 @@ the default-on path is checked by hand.
 7. With the current backup verified, run `key master-cleanup-legacy --backup <backup>`
    and confirm the migrated per-account OS items are gone while the single machine
    master remains. Restart and confirm provider access and durable permissions still work.
+8. On macOS, run `key native-items` and compare its counts with Keychain Access for the
+   `com.smalltale.hotsheet2` service; confirm no prompt appears and no value is printed
+   (HS2-R7Y4H0). In a disposable login keychain or account with synthetic
+   `permission-rules-v3-*` items, run `key native-prune --family permission-rules-v3`
+   (count only), then with `--delete`, and confirm only those items are gone. Follow
+   the "Stale native items" master reset in `docs/04-core-server-cli.md` with a backup
+   and confirm the master's access list names only the restoring binary afterwards.
 
 ### Encrypted remembered permissions (HS2-1S4QEX)
 

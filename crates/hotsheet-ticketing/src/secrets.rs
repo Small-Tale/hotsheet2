@@ -20,6 +20,7 @@ use crate::settings::{Settings, SettingsError};
 
 mod keychain_access;
 mod machine_secrets;
+pub mod native_inventory;
 #[cfg(all(feature = "test-credentials", debug_assertions))]
 mod test_credentials;
 
@@ -293,6 +294,52 @@ impl SecretStore for NativeKeychain {
     }
 }
 
+/// HS2-R7Y4H0: list this app's native credential-store items by metadata only. The
+/// same guards as [`NativeKeychain`] apply, so no test process can reach the OS store,
+/// and synthetic fixture credentials have no native items to list.
+pub fn native_inventory() -> Result<Vec<native_inventory::NativeItem>, SecretError> {
+    native_maintenance_allowed()?;
+    let home = crate::machine_home::hotsheet_home();
+    let mut accounts = platform_list_accounts()?;
+    accounts.sort();
+    accounts.dedup();
+    Ok(accounts
+        .into_iter()
+        .map(|account| native_inventory::NativeItem::describe(account, &home))
+        .collect())
+}
+
+/// HS2-R7Y4H0: delete one native item of a prunable family. The deletion never reads
+/// the value; other families are refused so the machine master and live legacy keys stay.
+pub fn prune_native_item(account: &str) -> Result<bool, SecretError> {
+    native_maintenance_allowed()?;
+    let family = native_inventory::NativeItemFamily::classify(account);
+    if !native_inventory::prunable(family) {
+        return Err(SecretError::Backend(format!(
+            "HS2-R7Y4H0: refusing to prune a {} item",
+            family.label()
+        )));
+    }
+    platform_delete(account)
+}
+
+fn native_maintenance_allowed() -> Result<(), SecretError> {
+    #[cfg(all(feature = "test-credentials", debug_assertions))]
+    if test_credentials::enabled() {
+        return Err(SecretError::Unavailable(
+            "HS2-R7Y4H0: synthetic fixture credentials have no native items to list or prune"
+                .into(),
+        ));
+    }
+    if cfg!(test) {
+        return Err(native_unit_test_refusal());
+    }
+    if native_secrets_denied() {
+        return Err(native_secrets_denied_refusal());
+    }
+    Ok(())
+}
+
 fn native_unit_test_refusal() -> SecretError {
     SecretError::Unavailable("HS2-SFVWN5: unit tests must inject synthetic credentials; native adapter tests are explicit opt-in".into())
 }
@@ -367,6 +414,40 @@ fn platform_delete(account: &str) -> Result<bool, SecretError> {
         Err(error) if error.code() == KEYCHAIN_ITEM_NOT_FOUND => Ok(false),
         Err(error) => Err(SecretError::Backend(error.to_string())),
     }
+}
+
+/// Attribute-only search: `load_data` stays false, so no value is returned and macOS has
+/// no reason to ask for item access.
+#[cfg(target_os = "macos")]
+fn platform_list_accounts() -> Result<Vec<String>, SecretError> {
+    use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
+
+    match keychain_access(|| {
+        ItemSearchOptions::new()
+            .class(ItemClass::generic_password())
+            .service(SERVICE)
+            .load_attributes(true)
+            .load_data(false)
+            .limit(Limit::All)
+            .search()
+    }) {
+        Ok(results) => Ok(results
+            .iter()
+            .filter_map(|result| result.simplify_dict())
+            .filter_map(|mut attributes| attributes.remove("acct"))
+            .collect()),
+        Err(error) if error.code() == KEYCHAIN_ITEM_NOT_FOUND => Ok(Vec::new()),
+        Err(error) => Err(SecretError::Backend(error.to_string())),
+    }
+}
+
+/// Linux `secret-tool search` prints values and Windows `CredEnumerateW` returns them, so
+/// neither can list metadata only; `docs/04-core-server-cli.md` gives manual steps.
+#[cfg(not(target_os = "macos"))]
+fn platform_list_accounts() -> Result<Vec<String>, SecretError> {
+    Err(SecretError::Unavailable(
+        "HS2-R7Y4H0: a metadata-only listing is available on macOS only; on Windows run `cmdkey /list:com.smalltale.hotsheet2*`, on Linux inspect the `com.smalltale.hotsheet2` service in your keyring manager".into(),
+    ))
 }
 
 #[cfg(target_os = "linux")]
@@ -923,6 +1004,22 @@ mod tests {
             "HS2-XTQHPK: .cargo/config.toml must force {NATIVE_SECRETS_ENV}=deny"
         );
         assert!(native_secrets_denied());
+    }
+
+    #[test]
+    fn hs2_r7y4h0_native_inventory_and_prune_refuse_in_unit_tests() {
+        assert!(
+            native_inventory()
+                .unwrap_err()
+                .to_string()
+                .contains("HS2-SFVWN5")
+        );
+        assert!(
+            prune_native_item("permission-rules-v3-synthetic")
+                .unwrap_err()
+                .to_string()
+                .contains("HS2-SFVWN5")
+        );
     }
 
     #[test]

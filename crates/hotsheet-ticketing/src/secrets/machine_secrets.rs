@@ -16,8 +16,8 @@ use sha2::{Digest, Sha256};
 
 use super::{ChangeFailure, NativeKeychain, SecretError, SecretStore};
 
-const ROOT_ACCOUNT: &str = "machine-secrets-v1-master";
-const ROTATION_ACCOUNT: &str = "machine-secrets-v1-rotation";
+pub(super) const ROOT_ACCOUNT: &str = "machine-secrets-v1-master";
+pub(super) const ROTATION_ACCOUNT: &str = "machine-secrets-v1-rotation";
 const VERSION: u8 = 1;
 const MAX_ENVELOPE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_SECRET_BYTES: usize = 1024 * 1024;
@@ -80,6 +80,16 @@ pub(super) fn with_machine_store_at<T>(
     ))
 }
 
+pub(super) fn envelope_file(directory: &Path, account: &str) -> PathBuf {
+    directory.join(format!("{:x}.json", Sha256::digest(account.as_bytes())))
+}
+
+/// HS2-R7Y4H0: whether `home` holds an envelope (live or tombstone) for `account`. Reads
+/// only directory metadata, never the envelope or the native item.
+pub(super) fn envelope_exists(home: &Path, account: &str) -> bool {
+    envelope_file(&home.join("machine-secrets"), account).is_file()
+}
+
 pub(super) struct MachineSecrets<S> {
     home: PathBuf,
     native: S,
@@ -121,7 +131,7 @@ impl<S: SecretStore> MachineSecrets<S> {
     }
 
     fn envelope_path(directory: &Path, account: &str) -> PathBuf {
-        directory.join(format!("{:x}.json", Sha256::digest(account.as_bytes())))
+        envelope_file(directory, account)
     }
 
     fn revision(directory: &Path) -> Result<Option<Vec<u8>>, SecretError> {

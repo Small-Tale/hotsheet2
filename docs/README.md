@@ -88,7 +88,8 @@ portable agent files and can commit the approved paths separately (HS2-Z752E8).
 **Shipped machine secrets:** one OS credential-store master opens authenticated,
 machine-local provider and permission-vault envelopes after verified legacy migration
 (HS2-5A6JNS). Backup, restore, rotation, and explicit legacy cleanup are headless
-`key master-*` commands; see [secure provider keys](04-core-server-cli.md#471-secure-provider-keys).
+`key master-*` commands; see [secure provider keys](04-core-server-cli.md#471-secure-provider-keys). Metadata-only `key native-items`
+and `key native-prune` find and remove stale native items (HS2-R7Y4H0).
 
 **Serialized key metadata (HS2-HWC0FS):** the shared owner serializes per-account
 operations and publishes merged metadata with a staged atomic replacement. Private

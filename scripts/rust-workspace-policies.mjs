@@ -17,6 +17,7 @@ export const WORKSPACE_SOURCE_POLICIES = [
   ['hotsheet-ticketing', 'completion_remote_policy'],
   ['hotsheet-ticketing', 'library_print_policy'],
   ['hotsheet-ticketing', 'machine_home_policy'],
+  ['hotsheet-ticketing', 'native_keychain_policy'],
   ['hotsheet-ticketing', 'no_bare_git_spawn'],
   ['hotsheet-ticketing', 'provider_kind_policy'],
 ];

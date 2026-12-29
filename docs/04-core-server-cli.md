@@ -3425,6 +3425,38 @@ restoring a missing root. `master-rotate` re-encrypts envelopes under a new root
 envelope before removing migrated per-account OS items.
 Keep the backup outside the repository and treat it as access to every local secret.
 
+**Stale native items (HS2-R7Y4H0).** `hotsheet key native-items [--accounts]` lists this app's native items by family
+(machine master, unfinished rotation, legacy `permission-rules-v3-*` keys, legacy
+permission vault masters, provider and other legacy keys) and says how many are
+migrated to an envelope in this machine home. It reads item attributes only, never
+a value, and is macOS-only: Linux `secret-tool search` prints values and Windows
+`CredEnumerateW` returns them, so on those platforms it prints manual steps
+(`cmdkey /list:com.smalltale.hotsheet2*` on Windows, the keyring manager on Linux).
+`hotsheet key native-prune --family permission-rules-v3` counts the legacy v3
+permission keys and removes them only with `--delete`. Each v3 key opens one v3 rules
+file, and every such file becomes v4 on its first load, so the remaining keys are
+consumed leftovers or orphans of deleted test directories. A key whose v3 file was
+never loaded since would take that file's remembered approvals with it. Both commands
+use the guarded native adapter, so test processes (`cfg(test)`,
+`HOTSHEET_NATIVE_SECRETS=deny`) are refused; `crates/hotsheet-ticketing/tests/native_keychain_policy.rs`
+pins that no other source calls a native credential API and only one Linux shim test
+lifts the deny.
+
+Early unisolated test runs and per-build development binaries each added an
+application and a code-hash partition to the master item's access list; HS2-K30Y2Y
+tracks keeping development rebuilds on one identity. To reset that list on macOS,
+quit the desktop app and stop local servers, then:
+
+1. `hotsheet key master-export --output <backup>` (outside the repository).
+2. `security delete-generic-password -s com.smalltale.hotsheet2 -a machine-secrets-v1-master`.
+   Never add `-g` or `-w`; they print the value.
+3. `hotsheet key master-restore --input <backup>`. It authenticates an existing
+   envelope with the backup before recreating the item, whose access list then names
+   only the restoring binary. With no envelopes there is nothing to restore; the next
+   key write creates a new master.
+4. Start Hot Sheet and allow its one Keychain request. Then delete the backup or keep
+   it as securely as the master itself.
+
 If no credential exists, the only fallback is the explicit read-only environment variable
 `HOTSHEET_API_KEY_<NORMALIZED_PROVIDER>`. There is deliberately no plaintext file
 fallback: an unavailable keychain makes writes fail closed. Secret values must not be

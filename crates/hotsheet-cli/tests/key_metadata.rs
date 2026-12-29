@@ -496,3 +496,48 @@ fn hs2_67sp63_cli_key_recover_lifts_the_fence_after_reentry_or_delete() {
                 .ends_with(".pending"))
     );
 }
+
+/// HS2-R7Y4H0: the native item listing and prune reach the OS store only outside tests.
+#[test]
+fn hs2_r7y4h0_native_maintenance_refuses_in_test_processes() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("machine");
+    for dir in ["user", "config", "data", "state", "cache", "tmp"] {
+        std::fs::create_dir(root.path().join(dir)).unwrap();
+    }
+    for args in [
+        &["key", "native-items"][..],
+        &["key", "native-items", "--accounts"],
+        &["key", "native-prune", "--family", "permission-rules-v3"],
+        &[
+            "key",
+            "native-prune",
+            "--family",
+            "permission-rules-v3",
+            "--delete",
+        ],
+    ] {
+        command(root.path(), &home)
+            .env("HOTSHEET_NATIVE_SECRETS", "deny")
+            .args(args)
+            .assert()
+            .failure()
+            .stderr(predicates::str::contains("HS2-XTQHPK"));
+        command(root.path(), &home)
+            .env("HOTSHEET_NATIVE_SECRETS", "deny")
+            .arg("--test-fixture-credentials")
+            .args(args)
+            .assert()
+            .failure()
+            .stderr(predicates::str::contains(
+                "synthetic fixture credentials have no native items",
+            ));
+    }
+    command(root.path(), &home)
+        .env("HOTSHEET_NATIVE_SECRETS", "deny")
+        .args(["key", "native-prune", "--family", "machine-master"])
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("invalid value"));
+    assert!(!home.join("machine-secrets").exists());
+}

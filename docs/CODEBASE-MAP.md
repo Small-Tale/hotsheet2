@@ -1018,6 +1018,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/secrets/metadata.rs # private stored generation decoder and opaque cache observation
       src/secrets/metadata/tests.rs # legacy writer, generation, duplicate, and no-op coverage
       src/secrets/machine_secrets.rs # one machine master, encrypted per-account envelopes, verified legacy migration, rotation and restore (HS2-5A6JNS)
+      src/secrets/native_inventory.rs # metadata-only native item families, envelope state and the prunable-family rule behind `key native-items` / `key native-prune` (HS2-R7Y4H0); tests/native_keychain_policy.rs pins native APIs to secrets.rs
       src/connection_removal.rs # shared source removal; HS2-6H8ZY6 target-before-unlink owner guards + connection_removal_endpoint_tests.rs regressions; credentials stay (HS2-724S9N, HS2-SM9PM8)
       src/checkout_removal.rs # HS2-X4RZ73 remove one registered checkout: strict id/path/unique-alias resolution, entry + source aliases, orphaned external connections only; stores, directory, credentials stay; prune_abandoned_temporary for temp-dir checkouts gone or holding only the generated worklist, run at server start and by `checkout prune` (HS2-HM0Y6X) (tests in checkout_removal/tests.rs)
       src/accounts.rs        #   derived provider accounts; sign_out refuses while in use; HS2-6H8ZY6 remove_unused_source holds checkout then provider ownership with eligibility precedence
@@ -1113,6 +1114,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/import_timestamps.rs # Valid HS2 timestamps for HS1 tickets; missing created_at -> earliest recorded time or import time, with warnings (HS2-K7JG39)
       tests/cli.rs, tests/migrate.rs #  E2E for each binary (assert_cmd)
       src/dispatch/terminal_brokers.rs # HS2-RHJ221 `terminal-brokers prune [--min-age-hours] [--json]`: headless safe prune of stale detached-broker namespaces
+      src/dispatch/key_native.rs # HS2-R7Y4H0 `key native-items` / `key native-prune`: metadata-only native credential-store listing and legacy v3 permission key removal
       src/dispatch/host_doctor.rs # HS2-V0WMCD `doctor host`: bounded, content-free bootstrap, broker, FSEvents, and DNS report
       src/dispatch/terminal_relay.rs # HS2-HYF56Y macOS terminal-relay LaunchAgent commands: install/status [--server] [--json], uninstall [--json] (desktop uses the same install)
       tests/terminal_relay.rs # HS2-HYF56Y headless install/idempotent reinstall/status/uninstall against a fake launchctl that starts the real relay; no-desktop-session refusal writes nothing

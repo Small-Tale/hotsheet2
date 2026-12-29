@@ -2133,6 +2133,8 @@ pub(crate) fn cmd_key(cmd: KeyCmd) -> Result<()> {
             let count = OsKeychain.cleanup_legacy_machine_items(&encoded)?;
             println!("Removed {count} migrated legacy credential-store items.");
         }
+        KeyCmd::NativeItems { accounts } => super::key_native::items(accounts)?,
+        KeyCmd::NativePrune { family, delete } => super::key_native::prune(family, delete)?,
     }
     Ok(())
 }
@@ -2508,6 +2510,24 @@ pub(crate) enum KeyCmd {
     MasterCleanupLegacy {
         #[arg(long)]
         backup: PathBuf,
+    },
+    /// List this app's native credential-store items by family, from metadata only; no
+    /// value is read (HS2-R7Y4H0). macOS only; other platforms print manual steps.
+    NativeItems {
+        /// Also print each item's account name.
+        #[arg(long)]
+        accounts: bool,
+    },
+    /// Preview, or with `--delete` remove, every native item of a legacy family
+    /// (HS2-R7Y4H0). A v3 permission key opens only a v3 rules file, and every such file
+    /// becomes v4 on its first load; deleting a key whose v3 file was never loaded since
+    /// loses that file's remembered approvals.
+    NativePrune {
+        #[arg(long, value_enum)]
+        family: super::key_native::PruneFamily,
+        /// Remove the items instead of counting them.
+        #[arg(long)]
+        delete: bool,
     },
 }
 

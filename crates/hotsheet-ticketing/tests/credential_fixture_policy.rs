@@ -26,7 +26,8 @@ fn hs2_sfvwn5_synthetic_credentials_require_compiled_debug_and_explicit_activati
     assert!(source.contains(
         "#[cfg(all(feature = \"test-credentials\", debug_assertions))]\nmod test_credentials;"
     ));
-    assert_eq!(source.matches("if test_credentials::enabled()").count(), 3);
+    // NativeKeychain set/get/delete, plus the HS2-R7Y4H0 maintenance refusal.
+    assert_eq!(source.matches("if test_credentials::enabled()").count(), 4);
     let fixture = std::fs::read_to_string(
         root.join("crates/hotsheet-ticketing/src/secrets/test_credentials.rs"),
     )
