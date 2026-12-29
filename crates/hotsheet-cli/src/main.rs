@@ -15,6 +15,7 @@ use ai_defaults::{
 };
 use dispatch::coordination::CoordinationArgs;
 use dispatch::jobs::JobCmd;
+use dispatch::managed_commission::ManagedCommissionArgs;
 use dispatch::managed_completion::{
     ManagedAdmissionArgs, ManagedCompletionArgs, ManagedHandoverArgs,
 };
@@ -109,6 +110,9 @@ enum Cmd {
     /// Transfer a paired managed Git owner through its exact Pending epoch.
     #[command(display_order = root_help::COORDINATION)]
     ManagedHandover(ManagedHandoverArgs),
+    /// Verify protected receiving remotes, then enable the managed authority (HS2-K4NXF9).
+    #[command(display_order = root_help::COORDINATION)]
+    ManagedCommission(ManagedCommissionArgs),
     /// Initialize a git-backed store here, or create and link a standalone one.
     #[command(display_order = root_help::STORES)]
     Init {

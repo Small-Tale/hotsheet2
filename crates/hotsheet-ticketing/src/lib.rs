@@ -52,6 +52,7 @@ pub mod lifecycle;
 pub mod line_endings;
 pub mod live_history;
 pub mod machine_home;
+pub mod managed_commission;
 pub mod managed_completion;
 pub mod merge;
 pub mod merge_driver;

@@ -39,6 +39,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             &tools,
         ),
         Cmd::Link { store } => cmd_link(&store),
+        Cmd::ManagedCommission(args) => super::managed_commission::run(args, ctx),
         Cmd::ActivateFormat {
             acknowledge_pre_release_breakage,
         } => activate_format(path, acknowledge_pre_release_breakage),

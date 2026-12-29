@@ -2352,6 +2352,18 @@ Permitted successors can finish one admitted operation after claim expiry,
 and a separate clone reads the receipt without another publication. The
 fixture models permissions locally. Production receiving configuration and
 credentials remain outside this coverage.
+HS2-K4NXF9 covers commissioning in
+`crates/hotsheet-ticketing/src/managed_commission_tests.rs`. Unit tests cover
+porcelain parsing, the policy-refusal classifier, accepted-probe restore
+steps and step numbering. `managed_commission_receiver_tests.rs` (Unix
+`pre-receive` hooks) runs disposable code and ticket receivers in five
+setups: open, authority-only, fully protecting, non-atomic and unreachable.
+It also checks each readiness precondition. Every case leaves both remotes'
+refs unchanged, and `enable` acts only once, when every check passes.
+`crates/hotsheet-cli/tests/managed_commission.rs` drives the real binary:
+check without and with `--probe`, refusal of non-human actors, one enable,
+an idempotent rerun, and refusal of open receivers with next steps. Live
+provider protection is HS2-HG13F8.
 HS2-BND42N adds `scripts/main-integration-options.test.mjs` for allowed targets
 and gate flags, `scripts/main-integration-authority.test.mjs` for live integrator,
 assignment, expiry and standalone decisions, and

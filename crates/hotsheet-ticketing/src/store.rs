@@ -789,6 +789,27 @@ impl FsStore {
         })
     }
 
+    /// Declare the store's managed completion policy (HS2-K4NXF9). Only the commissioning
+    /// path calls this, after it verified the receiving remotes. Repeating the current
+    /// policy changes nothing.
+    pub fn set_managed_completion(
+        &self,
+        mode: ManagedCompletionMode,
+    ) -> Result<StoreMetadata, StoreError> {
+        self.with_ticket_transaction(|| {
+            let mut metadata = self.metadata()?;
+            if metadata.managed_completion == Some(mode) {
+                return Ok(metadata);
+            }
+            let path = self.root.join(STORE_METADATA_FILE);
+            metadata.managed_completion = Some(mode);
+            let json = serde_json::to_string_pretty(&metadata)?;
+            write_file_atomically(&path, format!("{json}\n").as_bytes())?;
+            self.autocommit_paths("Commission managed completion", &[path])?;
+            Ok(metadata)
+        })
+    }
+
     /// The on-disk path for a ticket id. Current stores use the final two random ULID
     /// characters; an existing legacy prefix path remains readable until activation.
     pub fn ticket_path(&self, id: &Ulid) -> PathBuf {

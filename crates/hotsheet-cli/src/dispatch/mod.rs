@@ -26,6 +26,7 @@ mod job_ticket;
 pub(crate) mod jobs;
 mod key_native;
 pub(crate) mod lost_claims;
+pub(crate) mod managed_commission;
 pub(crate) mod managed_completion;
 pub(crate) mod milestones;
 pub(crate) mod native_auth_profile;
@@ -119,7 +120,8 @@ impl Cmd {
             | Reindex { .. }
             | Worklist
             | PurgeTrash { .. }
-            | MergeDriver { .. } => Group::Store,
+            | MergeDriver { .. }
+            | ManagedCommission(_) => Group::Store,
             New(_)
             | ManagedComplete(_)
             | ManagedAdmission(_)

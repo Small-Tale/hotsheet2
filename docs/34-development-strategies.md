@@ -467,8 +467,8 @@ Pending epoch or changes the ticket or its claim. Operator steps:
    the affected ticket and raise it with the maintainer.
 
 Retaining the acquisition before Pending, and a remote-enforced abandonment,
-wait on the protected receiving remote (HS2-K4NXF9); the maintainer chose to
-keep the fence terminal until then.
+wait on a commissioned protected receiving remote (HS2-K4NXF9, live part
+HS2-HG13F8); the maintainer chose to keep the fence terminal until then.
 
 ### First paired owner (HS2-12BEFV)
 
@@ -502,7 +502,8 @@ acquisition still exist. A missing initial anchor cannot establish an operation.
 Older readers refuse the sealed pairing. Once the first epoch is Ready, ordinary
 successor handover follows the existing paired authority rules. The two origin
 comparisons remain cooperative and independent. Live commissioning requires
-the protected receiving remote tracked by HS2-K4NXF9. Pre-publication object loss
+a protected receiving remote verified by `managed-commission` (HS2-K4NXF9;
+live remotes in HS2-HG13F8). Pre-publication object loss
 keeps the Pending fence terminal, as described for successor handover above
 (HS2-09V69C).
 
@@ -525,6 +526,84 @@ each intervening marker. This continuity relies on all writers using the paired
 guard. The trusted remote writer and rollout remain separate requirements.
 Staged and batch projection recovery is tracked in HS2-Q0SN8S. Offline local
 editing, verification, and handoff preparation remain available.
+
+### Commissioning on protected receiving remotes (HS2-K4NXF9)
+
+The managed authority stays inactive until both receiving remotes refuse the
+authority refs and canonical branches to unmanaged writers. Without that
+protection, a client without the cooperative hooks could move them around the
+fence. `hotsheet-cli managed-commission` is the idempotent headless path that
+checks the protection and then turns managed mode on. Run it from any directory,
+with `-C` naming the ticket store and `--project` the code clone:
+
+```sh
+hotsheet-cli -C <ticket-store> managed-commission --project <code-clone> check
+hotsheet-cli -C <ticket-store> managed-commission --project <code-clone> check --probe
+hotsheet-cli -C <ticket-store> --actor-role human \
+  managed-commission --project <code-clone> enable
+```
+
+`check` reports each check as JSON and exits non-zero until all of them pass.
+Every check that does not pass carries an exact next step, and `next_steps`
+numbers them once in check order. The readiness checks are read-only:
+
+- both clones have complete history (HS2-556ABR);
+- each origin has one matching fetch and push URL;
+- the code clone runs the tracked `.githooks/pre-push` guard;
+- the canonical ticket branch (`--ticket-branch`, default `refs/heads/main`)
+  exists on the ticket remote;
+- both receivers advertise atomic push, which a dry run confirms without
+  sending anything.
+
+Protection stays _unverified_ until `--probe` runs. Each probe is the atomic
+push an unmanaged client would send. It skips local hooks and updates the
+protected ref `R` (a fast-forward when `R` is a commit). In the same push it
+creates `R/hotsheet-commission-probe`. The two names conflict as a file and a
+directory, so a receiver without a policy fails the whole atomic transaction and
+writes nothing. A protecting receiver refuses `R` with its own reason first.
+Only that policy refusal verifies `R`. Git's transaction and lock failures,
+client-side refusals and an unreadable report stay unverified. A probe the
+receiver accepted fails, with the exact restore step for the trusted writer.
+The probed refs are:
+
+| Remote | Refs                                                                                                                                                                                     |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code   | `refs/hotsheet/integration-owner`, `refs/heads/main`, and `refs/heads/integration` when present                                                                                          |
+| Ticket | `refs/hotsheet/completion-owner`, a fresh name in each of `refs/hotsheet/claims/`, `completion-reservations/`, `completion-receipts/` and `completion-admissions/`, the canonical branch |
+
+The probe uses the remote's own URL unless `--code-probe-url` or
+`--ticket-probe-url` names a URL that authenticates as a separate unmanaged
+role. This matters when the receiver tells roles apart by credential rather
+than by the ref set an operation sends.
+
+`enable` always probes. Only when every check passes does it set the code
+clone's local `hotsheet.managedPublication` and write `managedCompletion:
+"cooperativeGit"` to the store's `hotsheet-store.json`. The store change is
+committed locally for the next `hotsheet-cli sync` to publish. A report that is
+not ready changes nothing, and a rerun after success reports `changed: false`.
+`enable` requires `--actor-role human`, because commissioning a live remote is a
+maintainer decision.
+
+**Trusted writer model by provider.** Hot Sheet does not configure provider
+protection itself. The command verifies the result whichever model the
+provider uses:
+
+- **Self-hosted Git receiver.** A `pre-receive` policy admits only the exact
+  ref sets the cooperative operations send and refuses everything else. This
+  is the shape of the HS2-M3MK0J and HS2-K4NXF9 fixtures.
+- **GitHub or GitLab.** Rulesets and protected branches can restrict the
+  canonical branches to the trusted writer. They do not cover custom
+  namespaces such as `refs/hotsheet/*`. A probe through a writable
+  credential therefore stays unverified for those refs. Either give unmanaged
+  roles read-only access, with the trusted writer as the only account allowed
+  to push, or put a receiving service in front of the remote that applies the
+  self-hosted policy.
+
+The disposable-receiver tests cover open, partially protecting, fully
+protecting, non-atomic and unreachable receivers. Configuring and probing the
+provider live test repositories and this project's own remotes needs maintainer
+approval. HS2-HG13F8 tracks that work, together with the final writer-model
+choice per provider.
 
 ## Selection and precedence
 

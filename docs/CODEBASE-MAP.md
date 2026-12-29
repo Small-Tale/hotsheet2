@@ -2012,6 +2012,11 @@ owner, seal the verified ticket route and current published acquisition, and
 confirm Ready from the exact Pending parent (HS2-12BEFV).
 `publication_ci.rs` also reads the authenticated GitHub repository identity used
 by this first-owner command. Only the ticket owner ref can change.
+`managed_commission.rs` holds the readiness checks and the atomic
+directory/file-conflict protection probes for both receiving remotes. It
+enables the code opt-in and the store's `managedCompletion` policy only after
+every check passes. `hotsheet-cli/src/dispatch/managed_commission.rs` routes
+`managed-commission check|enable` (HS2-K4NXF9).
 The native paired continuation in `managed_completion_serial.rs` keeps the
 exact code acquisition through reservation, finalization and abandonment
 (HS2-6S70BY). An admitted retry uses retained CI evidence and the exact

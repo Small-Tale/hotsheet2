@@ -359,9 +359,11 @@ handoff preparation remain available. HS2-7J9J01 ships cross-store ticket
 completion fencing (default-inactive). Its Git ticket-store protocol includes
 live-claim admission, owner handover, atomic finalization, and receipt recovery;
 serial completion is wired through HS2-RZ7DB9. Staged and batch projection
-recovery (HS2-Q0SN8S), pre-publication object loss (HS2-09V69C), live
-commissioning on a protected receiving remote (HS2-K4NXF9) and a two-machine
-witness (HS2-69HVE7) remain open.
+recovery (HS2-Q0SN8S), pre-publication object loss (HS2-09V69C) and a
+two-machine witness (HS2-69HVE7) remain open. HS2-K4NXF9 ships the headless
+`managed-commission` check and enable path, verified against disposable
+receivers. Live commissioning on the real remotes, and the writer-model choice
+per provider, wait on maintainer approval (HS2-HG13F8).
 The portable staged anchor inspector (HS2-91NE78) and deterministic local
 producer (HS2-MRBG0T) verify original ranges and qualified store bindings.
 Production custody and projection are covered by HS2-Q0SN8S.
