@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": { "@playwright/test": ["./scripts/browser-coverage-fixture.mjs"] }
+  }
+}

@@ -869,8 +869,28 @@ A single literal merged report across Rust + TS + (later) Swift is impractical, 
   includes production TypeScript modules that the tests never import. The report
   excludes demo, test and test-apparatus sources. Quick CI, pull requests, the
   integration branch, local runs and Platforms keep their existing behavior.
-  The initial hosted report establishes a baseline. The threshold and coverage
-  of code executed by Playwright remain open under HS2-FPXSD0.
+  The initial hosted report establishes a baseline. Its threshold remains unselected.
+- **Opt-in browser coverage (HS2-FPXSD0).** `npm run coverage:browser -- <playwright
+args>` in `clients/web` runs Playwright with `HOTSHEET_BROWSER_COVERAGE=1`.
+  That setting points Playwright's `tsconfig` option at
+  `tsconfig.browser-coverage.json`. The file maps `@playwright/test` to
+  `scripts/browser-coverage-fixture.mjs`, so every spec and helper shares one
+  collecting `test` without import edits. Ordinary runs load the real package. Each
+  Chromium page in the default context and in `browser.newContext` contexts collects
+  precise V8 coverage (`resetOnNavigation: false`) of the Vite dev server's `/src/`
+  modules. Collection happens before `page.close`/`context.close` and at test end.
+  Workers merge raw V8 in memory and write `target/browser-coverage/worker-*.json`
+  plus one copy of each served module version. `npm run coverage:browser:report --
+--dir <shard dir>... --out <dir>` merges shards, converts each module version once
+  through Vite's inline source maps, and adds unloaded inventory files at zero. It
+  writes package-relative `lcov.info` and `coverage-summary.json`. The inventory is
+  the same list the unit report uses (`WEB_COVERAGE_INCLUDE`/`WEB_COVERAGE_EXCLUDE` in
+  `scripts/browser-coverage.mjs`). Not counted: WebKit and Firefox, which have no
+  precise coverage API (HS2-CAZVWA); Web Workers; persistent contexts; built bundles
+  that fixture hosts serve; and pages that crash or close outside Playwright's API.
+  The report's stats count the lost pages. CI does not run it. Whether full main CI
+  should, and with what threshold, is a maintainer choice recorded on HS2-FPXSD0.
+  Native SwiftUI/XCUITest coverage waits on the native client (HS2-21VNE8).
 - **A feature-layer report** in [`TEST-COVERAGE.md`](TEST-COVERAGE.md) records unit,
   E2E, and manual evidence for each shipped surface; CI validates its statuses and
   evidence paths with `scripts/check-test-coverage.mjs`. There is **no fake merged lcov**.

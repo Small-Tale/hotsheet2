@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { configDefaults, defineConfig } from 'vitest/config';
 
+import { WEB_COVERAGE_EXCLUDE, WEB_COVERAGE_INCLUDE } from './scripts/browser-coverage.mjs';
 import {
   isolateAiToolProbes,
   isolateHostHealthSampler,
@@ -51,18 +52,9 @@ export default defineConfig({
       reportsDirectory: 'target/web-unit-coverage',
       processingConcurrency: 2,
       excludeAfterRemap: true,
-      include: ['src/**/*.{ts,tsx}'],
-      exclude: [
-        'src/ux-demo/**',
-        'src/**/*.d.ts',
-        'src/**/*.test.{ts,tsx}',
-        'src/**/*.spec.{ts,tsx}',
-        'src/source-format-matchers.ts',
-        'src/checkout-ticket-counts-fixture.ts',
-        'src/test-native-ui-guard.ts',
-        'src/test-project-root-guard.ts',
-        'src/test-quarantine.ts',
-      ],
+      // One production inventory for unit and browser coverage (HS2-FPXSD0).
+      include: WEB_COVERAGE_INCLUDE,
+      exclude: WEB_COVERAGE_EXCLUDE,
     },
     // Vitest runs a project's globalSetup only when that project has files in the run. The
     // binary-spawning files form their own project whose setup builds the real CLI/server/

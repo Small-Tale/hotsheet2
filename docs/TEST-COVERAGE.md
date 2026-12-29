@@ -4951,6 +4951,20 @@ diagnostics, other errors, and a nonmatching exit or push status.
 
 ## Coverage report layers
 
+### Opt-in Playwright browser coverage (HS2-FPXSD0)
+
+`clients/web/scripts/browser-coverage.test.mjs` tests the opt-in browser coverage path. It
+checks the env gate and output directory, and checks that the inventory predicate matches the
+Vitest include/exclude globs over every real source. It checks Vite dev URL mapping
+(dependencies, `/@fs/`, bundles, demo and test files excluded), per-version merge keys, inline
+source map parsing and summary formatting. A synthetic two-worker report remaps merged V8
+counts to TypeScript lines (3 hits, uncalled function at 0). It also checks that the unloaded
+inventory file counts at zero, that LCOV paths are package-relative, and that a missing served
+source counts as not converted. The same file pins the coverage-only `tsconfig` mapping and its
+env gate in `playwright.config.ts`. Real Chromium runs through `npm run coverage:browser` are
+recorded on HS2-FPXSD0. Not in CI: WebKit/Firefox, Web Workers, persistent contexts and built
+bundles are not counted (docs/12 §12.7.5).
+
 ### Selected disabled transfer admission (HS2-DJWTB0)
 
 The server test

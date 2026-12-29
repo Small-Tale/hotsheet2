@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from '@playwright/test';
 
+import { browserCoverageEnabled } from './scripts/browser-coverage.mjs';
 import { holdRunnerWebkitSlots } from './scripts/browser-slots.mjs';
 import { recordBridgeOwner, releaseBridgeHome, sweepAbandonedBridgeHomes } from './scripts/playwright-bridge-home.mjs';
 import { playwrightServerPort } from './scripts/playwright-port.mjs';
@@ -94,6 +95,9 @@ const progressReporter = fileURLToPath(new URL('../../scripts/playwright-shard-p
 
 export default defineConfig({
   testDir: 'tests',
+  // Opt-in Chromium coverage maps `@playwright/test` to the collecting fixture (HS2-FPXSD0);
+  // `npm run coverage:browser` sets it and writes the report. Ordinary runs keep the real package.
+  ...(browserCoverageEnabled(process.env) ? { tsconfig: './tsconfig.browser-coverage.json' } : {}),
   // Fails the run when any spec wrote Hot Sheet setup output (AGENTS.md, .mcp.json, skills, ...) into
   // this package or the repository root; the bridge also refuses repository project roots (HS2-14BRKF).
   globalSetup: './scripts/setup-output-leak-guard.mjs',
