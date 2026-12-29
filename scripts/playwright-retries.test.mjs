@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { formatAnnotations, formatSummary, parseArgs, retriedTests, run } from "./playwright-retries.mjs";
+import { formatAnnotations, formatSummary, knownRetryCause, parseArgs, retriedTests, run } from "./playwright-retries.mjs";
 import { ROOT_TEST_OPTIONS } from "./root-test-options.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -48,6 +48,35 @@ test("names the project and escapes table cells", ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(retried, [{ project: "webkit", location: "x.spec.ts:7", title: "a | b", attempts: 3, failures: 2 }]);
   assert.match(formatSummary(retried), /\| `x\.spec\.ts:7` \| a \\\| b \| webkit \| 2 of 3 \|/);
   assert.match(formatSummary([...retried, ...retried]), /2 tests failed and then passed on a retry/);
+});
+
+test("HS2-BHXWGP names the known cause only when every failed attempt shares it", ROOT_TEST_OPTIONS, () => {
+  const noBuffer = { status: "failed", errors: [{ message: "Error: page.goto: net::ERR_NO_BUFFER_SPACE at http://127.0.0.1:5000/" }] };
+  const bootDiagnostics = {
+    status: "timedOut",
+    error: { message: "Boot diagnostics (HS2-C10P75):\n  - error: Failed to load resource: net::ERR_NO_BUFFER_SPACE @ /src/main.tsx" },
+  };
+  const other = { status: "failed", errors: [{ message: "expect(locator).toBeVisible() failed" }] };
+  const cause = "HS2-BHXWGP Windows Chromium ERR_NO_BUFFER_SPACE";
+  assert.equal(knownRetryCause([noBuffer]), cause);
+  assert.equal(knownRetryCause([noBuffer, bootDiagnostics]), cause);
+  assert.equal(knownRetryCause([noBuffer, other]), undefined);
+  assert.equal(knownRetryCause([other]), undefined);
+  assert.equal(knownRetryCause([{ status: "failed" }]), undefined);
+  assert.equal(knownRetryCause([]), undefined);
+
+  const spec = (results) => ({
+    suites: [{ title: "w.spec.ts", file: "w.spec.ts", specs: [{ title: "boots", file: "w.spec.ts", line: 3, tests: [{ status: "flaky", results }] }] }],
+  });
+  const [known] = retriedTests(spec([noBuffer, { status: "passed" }]));
+  assert.deepEqual(known, { project: "", location: "w.spec.ts:3", title: "boots", attempts: 2, failures: 1, knownCause: cause });
+  assert.match(formatSummary([known]), /\| 1 of 2 \| HS2-BHXWGP Windows Chromium ERR_NO_BUFFER_SPACE \|/);
+  assert.match(formatSummary([known]), /a row with a known cause reuses that cause's ticket/);
+  assert.match(formatAnnotations([known])[0], /before passing \(known cause: HS2-BHXWGP Windows Chromium ERR_NO_BUFFER_SPACE\)$/);
+  const [unknown] = retriedTests(spec([other, { status: "passed" }]));
+  assert.equal("knownCause" in unknown, false);
+  assert.match(formatSummary([unknown]), /\| 1 of 2 \|  \|/);
+  assert.match(formatAnnotations([unknown])[0], /before passing$/);
 });
 
 test("the summary says so when nothing needed a retry", ROOT_TEST_OPTIONS, () => {

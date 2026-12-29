@@ -12,6 +12,33 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
+/**
+ * Failure classes with an owning ticket, matched against a failed attempt's error text. A retried
+ * test whose failed attempts match one reuses that ticket instead of a new follow-up.
+ *
+ * HS2-BHXWGP: on the hosted Windows runners Chromium sometimes fails one loopback request, including
+ * a fresh browser's first navigation, with `net::ERR_NO_BUFFER_SPACE` (WSAENOBUFS). This happens at
+ * roughly 1 in 3,000 to 7,000 page boots, with free ports, memory, commit, pool and handles. It
+ * reproduced in a boot-only stress run with no fixtures, so whichever test hits it is a bystander.
+ */
+export const KNOWN_RETRY_CAUSES = [
+  { ticket: "HS2-BHXWGP", label: "Windows Chromium ERR_NO_BUFFER_SPACE", pattern: /net::ERR_NO_BUFFER_SPACE/u },
+];
+
+const attemptErrorText = (result) =>
+  [result.error?.message, ...(result.errors ?? []).map((error) => error?.message)].filter(Boolean).join("\n");
+
+/** The known cause every failed attempt shares, if any; a mix of causes names none. */
+export function knownRetryCause(failedResults) {
+  if (!failedResults.length) return undefined;
+  const causes = failedResults.map((result) => {
+    const text = attemptErrorText(result);
+    return KNOWN_RETRY_CAUSES.find((cause) => cause.pattern.test(text));
+  });
+  const [first] = causes;
+  return first && causes.every((cause) => cause === first) ? `${first.ticket} ${first.label}` : undefined;
+}
+
 /** Playwright JSON report: every test whose final status is `flaky` (it failed, then passed on a retry). */
 export function retriedTests(report) {
   const retried = [];
@@ -21,12 +48,15 @@ export function retriedTests(report) {
       for (const test of spec.tests ?? []) {
         if (test.status !== "flaky") continue;
         const results = test.results ?? [];
+        const failed = results.filter((result) => result.status !== "passed" && result.status !== "skipped");
+        const cause = knownRetryCause(failed);
         retried.push({
           project: test.projectName ?? "",
           location: `${spec.file}:${spec.line}`,
           title: [...nextTitles, spec.title].join(" › "),
           attempts: results.length,
-          failures: results.filter((result) => result.status !== "passed" && result.status !== "skipped").length,
+          failures: failed.length,
+          ...(cause ? { knownCause: cause } : {}),
         });
       }
     }
@@ -43,15 +73,15 @@ export function formatSummary(retried) {
   if (!retried.length) return "## Browser tests that needed a retry\n\nNone: every test passed on its first attempt.\n";
   const rows = retried.map(
     (test) =>
-      `| \`${cell(test.location)}\` | ${cell(test.title)} | ${cell(test.project || "default")} | ${test.failures} of ${test.attempts} |`,
+      `| \`${cell(test.location)}\` | ${cell(test.title)} | ${cell(test.project || "default")} | ${test.failures} of ${test.attempts} | ${cell(test.knownCause ?? "")} |`,
   );
   return [
     "## Browser tests that needed a retry",
     "",
-    `${retried.length} test${retried.length === 1 ? "" : "s"} failed and then passed on a retry. Each needs a follow-up ticket (docs/test-quarantine.md).`,
+    `${retried.length} test${retried.length === 1 ? "" : "s"} failed and then passed on a retry. Each needs a follow-up ticket (docs/test-quarantine.md); a row with a known cause reuses that cause's ticket.`,
     "",
-    "| Location | Test | Project | Failed attempts |",
-    "| --- | --- | --- | --- |",
+    "| Location | Test | Project | Failed attempts | Known cause |",
+    "| --- | --- | --- | --- | --- |",
     ...rows,
     "",
   ].join("\n");
@@ -61,7 +91,7 @@ export function formatSummary(retried) {
 export function formatAnnotations(retried) {
   return retried.map(
     (test) =>
-      `::warning title=Browser test needed a retry::${test.location} › ${test.title} failed ${test.failures} of ${test.attempts} attempts before passing`,
+      `::warning title=Browser test needed a retry::${test.location} › ${test.title} failed ${test.failures} of ${test.attempts} attempts before passing${test.knownCause ? ` (known cause: ${test.knownCause})` : ""}`,
   );
 }
 

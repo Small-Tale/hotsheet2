@@ -62,6 +62,23 @@ a directory watcher for the contender's published claim waiter; a publish that l
 stream registered never fired, so the case hung at its timeout, most visibly in the gate's
 `-t` reruns (HS2-3H33AY).
 
+## Windows Chromium ERR_NO_BUFFER_SPACE
+
+On the hosted Windows runners Chromium occasionally fails a single loopback request with
+`net::ERR_NO_BUFFER_SPACE` (WSAENOBUFS). The failed request can be the first navigation of a
+freshly launched browser, so the page shows the launcher's "Could not load /src/main.tsx" or
+nothing at all (HS2-BHXWGP). It happens about once in 3,000 to 7,000 page boots on both
+architectures. The host is not starved: in Platforms 52532104107 and 52532109106, samples taken
+at each recurrence showed free ephemeral ports, over 11 GB of available memory, commit well under
+its limit, and ordinary nonpaged pool, handle and connection counts. A boot-only stress spec with
+no routes, fixture servers or stores reproduced it, so the test that hits it is a bystander.
+
+Whatever the test, a retried attempt whose failure names `net::ERR_NO_BUFFER_SPACE` belongs to
+HS2-BHXWGP. `scripts/playwright-retries.mjs` lists such a test under "Known cause" in the job
+summary and in its warning. Reuse that ticket and add the run as evidence; do not file a new
+per-test ticket. A test that also fails for another reason, or fails without that error, still gets
+its own ticket. Neither the shared boot waits nor the specs retry or reload on this error.
+
 ## Wall-clock budgets
 
 A latency budget is not a flake to quarantine either. The parallel browser suite shares a
