@@ -331,6 +331,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     for (const tab of tabs) await mockProjectChannels(page, { project: tab.id });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    // HS2-RFW32G: a Windows boot that never ran ("Could not load /src/main.tsx", HS2-BHXWGP) fails
+    // here with the boot's diagnostics instead of as a missing Local clone tab.
+    await waitForAppShell(page);
     for (const tab of tabs) await expect(page.getByRole('tab', { name: new RegExp(tab.name) })).toBeVisible();
     await page.getByRole('button', { name: 'Workspace Grid' }).click();
     const sidebar = page.getByRole('region', { name: 'Terminal operations sidebar' }),
