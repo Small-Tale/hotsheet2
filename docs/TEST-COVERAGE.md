@@ -5434,6 +5434,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `crates/hotsheet-terminals/src/terminal.rs # hs2_q7ywc2_a_kill_releases_the_childs_working_directory` (Windows only).
 - End to end: `clients/web/tests/host-terminal-channel-changes.spec.ts # HS2-C47C43` removes its checkout right after the terminal's DELETE (Platforms Windows browser shards).
 
+### Spec fixture removal waits out closing Windows handles (HS2-ZPG6YY)
+
+- Behavior: `clients/web/tests/fixture-removal.ts` `removeFixtureTree` removes a spec's temporary tree. A Windows refusal a closing handle can cause (ENOTEMPTY from a file still marked for deletion, EBUSY or EPERM) waits 100, 200, 400… ms and tries again, seven attempts in all (about 6 s). Each retried refusal reports the entries that remained; the last one fails with them, so a handle that is never released still fails the spec. Other errors fail at once. `host-terminal-channel-changes.spec.ts` records each retry as a test annotation.
+- Unit: `clients/web/src/fixture-removal.test.ts # HS2-ZPG6YY`.
+- End to end: `clients/web/tests/host-terminal-channel-changes.spec.ts # HS2-C47C43` removes its checkout and its `Channel Alpha.hs2` store while the bridge's server still has the project open (Platforms Windows browser shards).
+
 ### The migration lock helper runs outside the served directory (HS2-TBD9H2)
 
 - Behavior: The bridge starts a migration job's `hotsheet-migrate --hold-job-lock` helper in the OS temporary directory. The binary is resolved against the bridge's directory first, as its existence preflight resolves it. Under stable dev, the bridge's directory is the removable `hotsheet-web-stable-*` snapshot. A helper that outlived a terminated Vite on Windows kept that directory busy, and removing the snapshot failed with EBUSY.

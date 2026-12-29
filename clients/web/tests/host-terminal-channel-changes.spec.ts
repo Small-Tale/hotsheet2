@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -10,6 +10,7 @@ import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { isolateMachineHome } from '../scripts/test-ai-tool-isolation.mjs';
 import { toolBinary } from '../src/project-bridge';
 import { defined } from '../src/test-defined';
+import { removeFixtureTree } from './fixture-removal';
 import { waitForSettledMotion } from './settled-motion';
 import { printThenEcho } from './terminal-fixture-command';
 
@@ -160,6 +161,10 @@ test('HS2-C47C43 applies terminal renames and feature settings from their channe
   } finally {
     if (opened && terminalStarted)
       await projectRequest(page, opened, '/terminals/channel-shell', 'DELETE').catch(() => undefined);
-    await rm(parent, { recursive: true, force: true });
+    // HS2-ZPG6YY: on Windows a store file the server is still closing keeps `Channel Alpha.hs2`
+    // non-empty for a moment; each wait is recorded, and a handle that outlives the bound fails.
+    await removeFixtureTree(parent, {
+      onRetry: (description) => testInfo.annotations.push({ type: 'HS2-ZPG6YY fixture removal retry', description }),
+    });
   }
 });
