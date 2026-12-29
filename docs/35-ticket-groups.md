@@ -51,9 +51,11 @@ surfaces in [04-core-server-cli.md](04-core-server-cli.md).
   because nothing there can name one), and
   refuses create, rename, and migrate with `group_registry_required`.
 - Ticketing stays provider-neutral. `ProviderCapabilities.groups` reports whether a
-  source stores groups. Markdown/Git does. GitHub, GitLab, and Jira report `false` and
-  reject a group write with an explicit unsupported error until their `hs-group:<id>`
-  label mapping ships (HS2-PQ4A2C).
+  source stores groups. Markdown/Git does. GitHub, GitLab, and Jira do when their
+  connection turns on `hs-group:<id>` labels (`settings.group_labels`, off by default,
+  HS2-PQ4A2C); otherwise they report `false` and reject a group write with an explicit
+  unsupported error. A checkout write names an external ticket's group through the same
+  project registry, so one name is one group across sources.
   [16-external-sync-interface.md](16-external-sync-interface.md) records the mappings that
   were investigated (HS2-TEN9X5).
 - Setting or clearing a group does not change a ticket's `updated_at`, like Up Next and

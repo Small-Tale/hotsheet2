@@ -196,6 +196,7 @@ fn project() -> Project {
         token: "fixture-token".into(),
         oauth: false,
         default: false,
+        group_labels: false,
     };
     let state = AppState::new(FsStore::open(&store_root).unwrap(), SECRET.into())
         .unwrap()

@@ -19259,6 +19259,84 @@ fn hs2_w95f5z_provider_connect_sets_the_jira_up_next_label_idempotently() {
     assert_eq!(jira["capabilities"]["up_next"], true);
 }
 
+/// HS2-PQ4A2C: the headless path turns a source's `hs-group:<id>` labels on and off, keeps
+/// the choice across repeated runs without the flag, and the source then reports groups.
+/// Synthetic project, site, and credential only.
+#[test]
+fn hs2_pq4a2c_provider_connect_switches_group_labels_idempotently() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let (site, _requests) = fake_provider_api(r#"{"issues":[],"isLast":true}"#);
+    let run = |args: &[&str]| {
+        let mut cmd = hs(dir.path());
+        cmd.env("HOTSHEET_HOME", home.path())
+            .env("HOTSHEET_API_KEY_CLI_JIRA", "fixture-jira")
+            .args(args);
+        cmd
+    };
+    run(&["init"]).assert().success();
+    let base = [
+        "provider-connect",
+        "jira",
+        "APP",
+        "--credential",
+        "cli-jira",
+        "--site",
+        site.as_str(),
+        "--email",
+        "dev@example.com",
+    ];
+    let switch =
+        || connection_records(home.path(), dir.path())[0]["settings"]["group_labels"].clone();
+    let groups = || {
+        let out = run(&["providers", "--json"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let descriptors: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        descriptors
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|descriptor| descriptor["connection_id"] == "jira-app")
+            .unwrap()["capabilities"]["groups"]
+            .clone()
+    };
+    // Off by default, and nothing extra is stored.
+    run(&base)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Groups: off"));
+    assert!(switch().is_null());
+    assert_eq!(groups(), false);
+    let with = |value: &'static str| {
+        let mut args = base.to_vec();
+        args.extend(["--group-labels", value]);
+        args
+    };
+    for _ in 0..2 {
+        run(&with("on"))
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("Groups: hs-group:<id> labels"));
+        assert_eq!(switch(), true);
+    }
+    // A repeated run without the flag keeps it on.
+    run(&base)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Groups: hs-group:<id> labels"));
+    assert_eq!(switch(), true);
+    assert_eq!(groups(), true);
+    run(&with("off")).assert().success();
+    assert_eq!(switch(), false);
+    assert_eq!(groups(), false);
+    run(&with("maybe")).assert().failure();
+    assert_eq!(switch(), false);
+}
+
 #[test]
 fn doctor_reports_repository_size_for_the_checkout_or_the_store_alone() {
     let store = tempfile::tempdir().unwrap();

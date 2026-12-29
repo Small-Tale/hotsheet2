@@ -773,6 +773,7 @@ pub(crate) fn cmd_github_connect(path: &Path, args: GithubConnectArgs) -> Result
         no_attachments,
         api_base: reviewed_api_base,
         public_api,
+        group_labels,
     } = args;
     let (locator, credential) = (locator.as_str(), credential.as_str());
     let attachments = GitHubAttachmentChange::from_flags(
@@ -938,6 +939,9 @@ pub(crate) fn cmd_github_connect(path: &Path, args: GithubConnectArgs) -> Result
     if let Some(repository) = &attachment_repository {
         repository.write_settings(&mut settings);
     }
+    if let Some(switch) = group_labels {
+        switch.write(&mut settings);
+    }
     let connection = hotsheet_ticketing::ProviderConnection {
         id: connection_id.clone(),
         provider: "github".into(),
@@ -979,6 +983,7 @@ pub(crate) fn cmd_github_connect(path: &Path, args: GithubConnectArgs) -> Result
         ),
         None => println!("Attachments: off (configure with --attachment-repo OWNER/REPO)"),
     }
+    println!("{}", group_labels_line(&connection));
     Ok(())
 }
 
@@ -2177,6 +2182,32 @@ pub(crate) struct GithubConnectArgs {
     /// Explicitly review and use the public GitHub API endpoint.
     #[arg(long, conflicts_with = "api_base")]
     public_api: bool,
+    /// Store ticket groups as `hs-group:<id>` issue labels (HS2-PQ4A2C). Off by default; a
+    /// reconnect without it keeps the source's current choice.
+    #[arg(long, value_name = "on|off")]
+    group_labels: Option<GroupLabels>,
+}
+
+/// The `--group-labels` switch (HS2-PQ4A2C).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, clap::ValueEnum)]
+pub(crate) enum GroupLabels {
+    On,
+    Off,
+}
+
+impl GroupLabels {
+    /// Record the switch in connection settings.
+    fn write(self, settings: &mut serde_json::Value) {
+        settings[hotsheet_extsync::group_label::GROUP_LABELS_SETTING] = (self == Self::On).into();
+    }
+}
+
+/// The line `github-connect` and `provider-connect` print about ticket groups.
+fn group_labels_line(connection: &hotsheet_ticketing::ProviderConnection) -> &'static str {
+    match hotsheet_extsync::group_label::enabled(&connection.id, &connection.settings) {
+        Ok(true) => "Groups: hs-group:<id> labels",
+        _ => "Groups: off (turn on with --group-labels on)",
+    }
 }
 
 #[derive(Args)]
@@ -2232,6 +2263,10 @@ pub(crate) struct ProviderConnectArgs {
     /// reconnect without it keeps the label the source already has (HS2-W95F5Z).
     #[arg(long, value_name = "LABEL")]
     up_next_label: Option<String>,
+    /// Store ticket groups as `hs-group:<id>` issue labels (HS2-PQ4A2C). Off by default; a
+    /// reconnect without it keeps the source's current choice.
+    #[arg(long, value_name = "on|off")]
+    group_labels: Option<GroupLabels>,
     /// Display name (defaults to GitLab Issues or Jira Cloud).
     #[arg(long)]
     name: Option<String>,
@@ -2258,6 +2293,7 @@ pub(crate) fn cmd_provider_connect(path: &Path, args: ProviderConnectArgs) -> Re
         site,
         email,
         up_next_label,
+        group_labels,
         name,
         id,
         default: make_default,
@@ -2354,6 +2390,9 @@ pub(crate) fn cmd_provider_connect(path: &Path, args: ProviderConnectArgs) -> Re
             }
         }
     }
+    if let Some(switch) = group_labels {
+        switch.write(&mut settings);
+    }
     if let Some(reference) = &checkout {
         checkout_registry.resolve(reference)?;
     }
@@ -2393,6 +2432,7 @@ pub(crate) fn cmd_provider_connect(path: &Path, args: ProviderConnectArgs) -> Re
     {
         println!("Issues labeled '{label}' are Up Next.");
     }
+    println!("{}", group_labels_line(&connection));
     Ok(())
 }
 

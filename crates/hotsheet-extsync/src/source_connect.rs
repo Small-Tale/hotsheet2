@@ -150,6 +150,7 @@ pub fn connect_github_source(
         if let Some(webhook) = existing.settings.get("webhook").cloned() {
             connection.settings["webhook"] = webhook;
         }
+        keep_group_labels(&mut connection, existing);
     } else if connection.id.trim().is_empty() {
         connection.id = hotsheet_ticketing::generate_connection_id(
             &connections,
@@ -268,6 +269,7 @@ pub fn connect_source(
             connection.name = existing.name.clone();
         }
         keep_up_next_label(&mut connection, existing);
+        keep_group_labels(&mut connection, existing);
     } else if connection.id.trim().is_empty() {
         connection.id = hotsheet_ticketing::generate_connection_id(
             &connections,
@@ -323,6 +325,22 @@ fn keep_up_next_label(connection: &mut ProviderConnection, existing: &ProviderCo
         connection.settings.as_object_mut(),
     ) {
         settings.insert(key.into(), label);
+    }
+}
+
+/// A reconnect that does not set the `hs-group:<id>` label switch keeps the source's
+/// current choice, so re-running the same headless command never turns groups off
+/// (HS2-PQ4A2C).
+fn keep_group_labels(connection: &mut ProviderConnection, existing: &ProviderConnection) {
+    let key = crate::group_label::GROUP_LABELS_SETTING;
+    if connection.settings.get(key).is_some() {
+        return;
+    }
+    if let (Some(value), Some(settings)) = (
+        existing.settings.get(key).cloned(),
+        connection.settings.as_object_mut(),
+    ) {
+        settings.insert(key.into(), value);
     }
 }
 
@@ -902,6 +920,47 @@ mod tests {
         assert!(connect(with_label("not valid")).is_err());
         assert_eq!(label(&fixture), Some("up-next".into()));
         assert_eq!(fixture.providers.load().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn hs2_pq4a2c_reconnect_keeps_the_group_label_switch_until_another_is_set() {
+        let fixture = fixture();
+        let switch = |fixture: &Fixture| {
+            fixture.providers.load().unwrap()[0]
+                .settings
+                .get("group_labels")
+                .cloned()
+        };
+        let with = |value: serde_json::Value| {
+            let mut connection = gitlab("acme/app", None);
+            connection.settings["group_labels"] = value;
+            connection
+        };
+        let connect = |connection| {
+            connect_source(
+                &fixture.providers,
+                connection,
+                link(&fixture, false),
+                ConnectMode::Reconnect,
+            )
+        };
+        // Off by default: the first connect leaves the setting unset.
+        let first = connect(gitlab("acme/app", None)).unwrap();
+        assert_eq!(switch(&fixture), None);
+        assert!(!crate::descriptor(&first).unwrap().capabilities.groups);
+        let on = connect(with(true.into())).unwrap();
+        assert!(crate::descriptor(&on).unwrap().capabilities.groups);
+        // Re-running without the switch keeps it on, repeatedly.
+        for _ in 0..2 {
+            let again = connect(gitlab("acme/app", None)).unwrap();
+            assert_eq!(switch(&fixture), Some(true.into()));
+            assert!(crate::descriptor(&again).unwrap().capabilities.groups);
+        }
+        connect(with(false.into())).unwrap();
+        assert_eq!(switch(&fixture), Some(false.into()));
+        // A value that is not a boolean is refused and leaves the record as it was.
+        assert!(connect(with("yes".into())).is_err());
+        assert_eq!(switch(&fixture), Some(false.into()));
     }
 
     #[test]

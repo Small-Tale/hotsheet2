@@ -117,7 +117,13 @@ impl GitLabProvider {
         let (issue, ticket) = self.trashed_issue(native_id)?;
         let previous = deleted_from(&issue.labels).unwrap_or(Status::NotStarted);
         let mut payload = json!({
-            "labels": mapped_labels(&ticket.category, ticket.priority, &ticket.tags, Some(previous))
+            // The group label stays: Restore returns the ticket to its group (HS2-PQ4A2C).
+            "labels": self
+                .with_group_labels(
+                    mapped_labels(&ticket.category, ticket.priority, &ticket.tags, Some(previous)),
+                    &issue.labels,
+                    None,
+                )
                 .join(","),
         });
         // A trashed issue is closed already; only an open prior status reopens it, so a

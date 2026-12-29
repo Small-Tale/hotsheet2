@@ -217,6 +217,11 @@ struct Project {
 
 /// A checkout linking one Git store and one Jira connection.
 fn project() -> Project {
+    project_with(false)
+}
+
+/// [`project`] with the Jira connection's `hs-group:<id>` labels on or off (HS2-PQ4A2C).
+fn project_with(group_labels: bool) -> Project {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("project");
     std::fs::create_dir(&root).unwrap();
@@ -247,6 +252,7 @@ fn project() -> Project {
         token: "fixture-token".into(),
         default: false,
         up_next_label: "up-next".into(),
+        group_labels,
     };
     let state = AppState::new(FsStore::open(&store_root).unwrap(), SECRET.into())
         .unwrap()
@@ -525,6 +531,80 @@ async fn hs2_w95f5z_jira_up_next_round_trips_through_the_label_and_the_queue_rea
         .find(|descriptor| descriptor["connection_id"] == "jira-eng")
         .unwrap();
     assert_eq!(jira["capabilities"]["up_next"], true, "{jira}");
+}
+
+/// HS2-PQ4A2C: with `hs-group:<id>` labels on, a checkout write names a group by its
+/// registry name, the Jira issue carries only the id label, the connection lists the group
+/// by id, a rename touches no issue, and ungroup removes the label. Synthetic issues only.
+#[tokio::test]
+async fn hs2_pq4a2c_jira_groups_round_trip_through_the_label_and_the_registry() {
+    let project = project_with(true);
+    project.jira.seed("ENG-1", "new", &["customer"]);
+    project.jira.seed("ENG-2", "new", &[]);
+    let router = &project.router;
+    let ticket = |key: &str| format!("{}/tickets/jira-eng:{key}", project.base);
+
+    let grouped = ok(
+        router,
+        "PATCH",
+        &ticket("ENG-1"),
+        Some(json!({ "group": "Sprint 7" })),
+    )
+    .await;
+    let id = t(&grouped)["group"].as_str().unwrap().to_owned();
+    assert!(hotsheet_model::is_group_id(&id), "{grouped}");
+    assert_eq!(t(&grouped)["tags"], json!(["customer"]), "{grouped}");
+    let label = format!("hs-group:{id}");
+    assert_eq!(project.jira.labels("ENG-1"), ["customer", label.as_str()]);
+    // The same name joins the same group.
+    let joined = ok(
+        router,
+        "PATCH",
+        &ticket("ENG-2"),
+        Some(json!({ "group": "sprint 7" })),
+    )
+    .await;
+    assert_eq!(t(&joined)["group"], json!(id), "{joined}");
+
+    let listed = ok(router, "GET", "/providers/jira-eng/groups", None).await;
+    let groups = listed["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 1, "{listed}");
+    assert_eq!(groups[0]["id"], json!(id));
+    assert_eq!(groups[0]["count"], 2);
+
+    // Rename is one registry write: the Jira labels do not change.
+    let puts_before = project.jira.labels("ENG-1");
+    let (status, body) = send(
+        router,
+        "POST",
+        &format!("{}/groups/rename", project.base),
+        Some(json!({ "group": id, "to": "Sprint 8" })),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {body}");
+    assert_eq!(project.jira.labels("ENG-1"), puts_before);
+
+    let ungrouped = ok(
+        router,
+        "POST",
+        "/providers/jira-eng/groups/ungroup",
+        Some(json!({ "group": id })),
+    )
+    .await;
+    assert_eq!(ungrouped["updated"], 2, "{ungrouped}");
+    assert_eq!(project.jira.labels("ENG-1"), ["customer"]);
+    assert!(project.jira.labels("ENG-2").is_empty());
+    let listed = ok(router, "GET", "/providers/jira-eng/groups", None).await;
+    assert!(listed["groups"].as_array().unwrap().is_empty(), "{listed}");
+
+    let providers = ok(router, "GET", "/providers", None).await;
+    let jira = providers
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|descriptor| descriptor["connection_id"] == "jira-eng")
+        .unwrap();
+    assert_eq!(jira["capabilities"]["groups"], true, "{jira}");
 }
 
 /// Checkout responses carry the ticket flattened beside `store`, or nested as `ticket`.

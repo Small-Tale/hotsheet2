@@ -372,6 +372,15 @@ pub(crate) async fn create_checkout_ticket(
         req.group =
             groups::resolve_for_checkout(&state, &reference, req.group.take().map(Some))?.flatten();
         req.group_resolved = true;
+    } else if req.group.is_some() {
+        let (group, resolved) = groups::resolve_for_checkout_provider(
+            &state,
+            &reference,
+            &source.connection_id,
+            req.group.take().map(Some),
+        )?;
+        req.group = group.flatten();
+        req.group_resolved = resolved;
     }
     // HS2-A820C1: a milestone title resolves through the checkout's registry; an unknown
     // title is refused (a link never creates a milestone).
@@ -989,6 +998,16 @@ pub(crate) async fn update_checkout_ticket(
     let (checkout, settings) = checkout_settings(&state, &reference)?;
     let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
     if source.provider != "git" {
+        if req.ai_feedback.is_none() {
+            let (group, resolved) = groups::resolve_for_checkout_provider(
+                &state,
+                &reference,
+                &source.connection_id,
+                req.group.take(),
+            )?;
+            req.group = group;
+            req.group_resolved = resolved;
+        }
         // HS2-H9Z9KZ: the same trigger as a Git note, delivered best-effort.
         let notify = req.note.as_deref().is_some_and(|note| !note.is_empty())
             && req.note_id.is_none()

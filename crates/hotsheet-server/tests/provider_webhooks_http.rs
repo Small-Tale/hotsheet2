@@ -203,6 +203,7 @@ async fn fixture(jira_key: &str, gitlab_key: &str) -> Fixture {
                 token: "fixture".into(),
                 default: false,
                 up_next_label: "up-next".into(),
+                group_labels: false,
             },
             Arc::new(FakeJira(jira.clone())),
         )))
@@ -214,6 +215,7 @@ async fn fixture(jira_key: &str, gitlab_key: &str) -> Fixture {
                 token: "fixture".into(),
                 oauth: false,
                 default: false,
+                group_labels: false,
             },
             Arc::new(FakeGitLab(gitlab.clone())),
         )));

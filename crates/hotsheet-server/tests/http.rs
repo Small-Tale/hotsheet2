@@ -29476,6 +29476,7 @@ async fn direct_gitlab_and_jira_providers_run_through_the_same_server_contract()
             token: "fixture".into(),
             oauth: false,
             default: false,
+            group_labels: false,
         },
         Arc::new(FakeGitHub {
             responses: Mutex::new(
@@ -29503,6 +29504,7 @@ async fn direct_gitlab_and_jira_providers_run_through_the_same_server_contract()
             token: "fixture".into(),
             default: false,
             up_next_label: "up-next".into(),
+            group_labels: false,
         },
         Arc::new(FakeGitHub {
             responses: Mutex::new(
@@ -35362,6 +35364,7 @@ async fn gitlab_checkout_attachments_upload_natively_and_read_back() {
             token: "fixture-token".into(),
             oauth: false,
             default: false,
+            group_labels: false,
         },
         transport.clone(),
     );
@@ -35600,6 +35603,7 @@ async fn jira_checkout_attachments_upload_natively_and_read_back() {
             token: "fixture-token".into(),
             default: false,
             up_next_label: "up-next".into(),
+            group_labels: false,
         },
         transport.clone(),
     );
@@ -37119,6 +37123,7 @@ async fn unqualified_checkout_ids_only_probe_providers_whose_id_shape_they_have(
                 token: "fixture".into(),
                 default: false,
                 up_next_label: "up-next".into(),
+                group_labels: false,
             },
             jira.clone(),
         ))));

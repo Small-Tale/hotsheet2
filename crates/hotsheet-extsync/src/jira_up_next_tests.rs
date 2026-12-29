@@ -17,6 +17,7 @@ fn labeled(fake: &Arc<FakeJira>, label: &str) -> JiraProvider {
             token: "fixture-token".into(),
             default: false,
             up_next_label: label.into(),
+            group_labels: false,
         },
         fake.clone(),
     )

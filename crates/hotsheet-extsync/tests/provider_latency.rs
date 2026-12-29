@@ -150,6 +150,7 @@ fn controlled_gitlab_and_jira_latency_distributions() {
                     token: "redacted-token".into(),
                     oauth: false,
                     default: false,
+                    group_labels: false,
                 },
                 transport,
             ))
@@ -164,6 +165,7 @@ fn controlled_gitlab_and_jira_latency_distributions() {
                     token: "redacted-token".into(),
                     default: false,
                     up_next_label: "up-next".into(),
+                    group_labels: false,
                 },
                 transport,
             ))
@@ -388,6 +390,7 @@ fn opt_in_real_jira_mutation_latency() {
         token: hotsheet_extsync::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
         default: false,
         up_next_label: "up-next".into(),
+        group_labels: false,
     });
     real_title_edit_latency(&provider, &issue, samples, "jira");
 }
@@ -406,6 +409,7 @@ fn opt_in_real_gitlab_mutation_latency() {
         token: hotsheet_extsync::live_credentials::live_token("HOTSHEET_GITLAB_LIVE_TOKEN").into(),
         oauth: false,
         default: false,
+        group_labels: false,
     });
     real_title_edit_latency(&provider, &issue, samples, "gitlab");
 }

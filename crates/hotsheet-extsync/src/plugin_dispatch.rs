@@ -1,5 +1,6 @@
 //! First-party ticket-source RPCs over the runtime plugin transport (HS2-PJQ0MQ).
 
+mod groups;
 mod mutations;
 mod uploads;
 mod verification;
@@ -314,6 +315,8 @@ impl Handler for TicketSourceDispatcher {
         reply!(RESTORE, restore);
         reply!(PURGE_TRASHED, purge_trashed);
         reply!(FIND_TRANSFER, find_transfer);
+        reply!(GROUP_DIRECTORY, group_directory);
+        reply!(SET_GROUP_OF_MEMBERS, set_group_of_members);
         reply!(ASSIGN_CURRENT_USER, assign_current_user);
         reply!(SET_ATTACHMENT_MARKUP, set_attachment_markup);
         reply!(DELETE_ATTACHMENT, delete_attachment);
@@ -438,6 +441,8 @@ fn supported_features(caps: &ProviderCapabilities) -> Vec<String> {
         write_behind,
         history,
         provider_idempotency,
+        // HS2-PQ4A2C: only a connection with `hs-group:<id>` labels turned on.
+        groups,
     );
     features
 }

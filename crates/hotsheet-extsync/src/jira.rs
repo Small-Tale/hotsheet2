@@ -68,6 +68,8 @@ pub struct JiraConfig {
     pub default: bool,
     /// The label that marks an issue as Up Next (HS2-W95F5Z); see [`up_next`].
     pub up_next_label: String,
+    /// Groups through `hs-group:<id>` labels (HS2-PQ4A2C); off by default.
+    pub group_labels: bool,
 }
 
 /// The settings key holding a signed-in source's Atlassian cloud id (HS2-HP35HT).
@@ -122,7 +124,7 @@ impl JiraConfig {
             display_name: format!("Jira {}", self.project_key),
             locator: self.project_key.clone(),
             default: self.default,
-            capabilities: capabilities(),
+            capabilities: capabilities(self.group_labels),
         }
     }
 
@@ -163,6 +165,7 @@ impl JiraConfig {
             token: SecretString::new(token),
             default: connection.default,
             up_next_label,
+            group_labels: crate::group_label::enabled(&connection.id, &connection.settings)?,
         })
     }
 }
@@ -568,6 +571,21 @@ impl JiraProvider {
         Ok(issues)
     }
 
+    /// A label write with this connection's group labels (HS2-PQ4A2C): unchanged when the
+    /// mapping is off, so a hand-added `hs-group:` label stays an ordinary tag. Jira keeps a
+    /// label list in the order written, so the provider's own order is kept.
+    fn with_group_labels(
+        &self,
+        labels: Vec<String>,
+        current: &[String],
+        change: Option<&Option<String>>,
+    ) -> Vec<String> {
+        if !self.config.group_labels {
+            return labels;
+        }
+        crate::group_label::apply(labels, current, change)
+    }
+
     fn ticket(&self, issue: JiraIssue, comments: Vec<JiraComment>) -> ApiTicket {
         let details_with_marker = adf_to_text(issue.fields.description.as_ref());
         let workflow_status = match issue.fields.status.status_category.key.as_str() {
@@ -636,8 +654,11 @@ impl JiraProvider {
         let details = strip_transfer_markers(&details_with_marker);
         // Same projection as Markdown tickets, details marker included (HS2-NVD36W).
         let feedback_needed = hotsheet_ticketing::wire::api_feedback_needed(&notes, &details);
+        let group_labels = self.config.group_labels;
         ApiTicket {
-            group: None,
+            group: group_labels
+                .then(|| crate::group_label::group_of(&issue.fields.labels))
+                .flatten(),
             connection_id: self.config.connection_id.clone(),
             native_id: issue.key.clone(),
             qualified_id: format!("{}:{}", self.config.connection_id, issue.key),
@@ -657,7 +678,10 @@ impl JiraProvider {
                 && up_next::has_label(&issue.fields.labels, &self.config.up_next_label),
             feedback_needed,
             needs_review: false,
-            tags: up_next::tags(issue.fields.labels, &self.config.up_next_label),
+            tags: up_next::tags(issue.fields.labels, &self.config.up_next_label)
+                .into_iter()
+                .filter(|label| !(group_labels && crate::group_label::is_group_label(label)))
+                .collect(),
             blocked_by: vec![],
             follow_ups: vec![],
             orchestration_links: Vec::new(),
@@ -718,6 +742,34 @@ impl JiraProvider {
 impl TicketProvider for JiraProvider {
     fn descriptor(&self) -> ProviderDescriptor {
         self.config.descriptor()
+    }
+
+    fn group_directory(&self) -> Result<hotsheet_ticketing::groups::GroupDirectory, ProviderError> {
+        if !self.config.group_labels {
+            return self.unsupported("groups");
+        }
+        // Every issue of the project, Trash included: JQL cannot match a label prefix.
+        Ok(crate::group_label::directory(
+            self.list_issues("")?
+                .into_iter()
+                .map(|issue| self.ticket(issue, vec![])),
+        ))
+    }
+
+    fn set_group_of_members(
+        &self,
+        directory: &hotsheet_ticketing::groups::GroupDirectory,
+        from_key: &str,
+        to: Option<&str>,
+        _message: &str,
+    ) -> Result<hotsheet_ticketing::groups::GroupWrite, ProviderError> {
+        if !self.config.group_labels {
+            return self.unsupported("groups");
+        }
+        crate::group_label::set_group_of_members(self, directory, from_key, to, |native_id| {
+            let ticket = self.ticket(self.issue(native_id)?, vec![]);
+            Ok((ticket.group, ticket.concurrency_token, ticket.status))
+        })
     }
 
     fn query(&self, query: &TicketQuery) -> Result<Vec<ApiTicket>, ProviderError> {
@@ -959,9 +1011,11 @@ impl TicketProvider for JiraProvider {
     }
 
     fn create(&self, _: MutationContext, draft: ProviderDraft) -> Result<ApiTicket, ProviderError> {
-        if draft.group.is_some() {
-            return self.unsupported("groups");
-        }
+        let group = crate::group_label::check_change(
+            &self.config.connection_id,
+            self.config.group_labels,
+            draft.group.map(Some),
+        )?;
         // HS2-A820C1: milestone links and ticket due dates come with HS2-6BKPP6; until
         // then the write is refused before any request, never dropped.
         if draft.milestone.is_some() {
@@ -1005,7 +1059,11 @@ impl TicketProvider for JiraProvider {
                 "description":text_to_adf(&details),"issuetype":{"name":draft.category},
                 "priority":{"name":priority_name(draft.priority)},
                 // HS2-W95F5Z: a new issue is open, so Up Next is the source's label.
-                "labels":up_next::write_labels(draft.tags, &[], false, Some(draft.up_next), false, &self.config.up_next_label)
+                "labels":self.with_group_labels(
+                    up_next::write_labels(draft.tags, &[], false, Some(draft.up_next), false, &self.config.up_next_label),
+                    &[],
+                    group.as_ref(),
+                )
             }})),
         )?;
         let created: JiraCreated = self.json(response)?;
@@ -1029,10 +1087,13 @@ impl TicketProvider for JiraProvider {
         patch: ProviderPatch,
     ) -> Result<(ApiTicket, ProviderMutationTiming), ProviderError> {
         let mut timing = ProviderMutationTiming::default();
-        // HS2-PDSHNN: no native group mapping yet; never drop the field silently.
-        if patch.group.is_some() {
-            return self.unsupported("groups");
-        }
+        // HS2-PQ4A2C: groups ride on `hs-group:<id>` labels when the connection turns them
+        // on; otherwise a group write is refused, never dropped silently (HS2-PDSHNN).
+        let group = crate::group_label::check_change(
+            &self.config.connection_id,
+            self.config.group_labels,
+            patch.group,
+        )?;
         // HS2-A820C1: milestone links and ticket due dates come with HS2-6BKPP6; until
         // then the write is refused before any request, never dropped.
         if patch.milestone.is_some() {
@@ -1093,13 +1154,18 @@ impl TicketProvider for JiraProvider {
             "summary":patch.title.unwrap_or(current.fields.summary),
             "issuetype":{"name":patch.category.unwrap_or(current.fields.issue_type.name)},
             "priority":{"name":priority_name(patch.priority.unwrap_or_else(||current.fields.priority.as_ref().and_then(|value|parse_priority(&value.name)).unwrap_or_default()))},
-            "labels":up_next::write_labels(
-                patch.tags.unwrap_or_else(|| current.fields.labels.clone()),
+            // Trash keeps the group label too, so Restore returns the ticket to its group.
+            "labels":self.with_group_labels(
+                up_next::write_labels(
+                    patch.tags.unwrap_or_else(|| current.fields.labels.clone()),
+                    &current.fields.labels,
+                    trashed,
+                    patch.up_next,
+                    current.fields.status.status_category.key == "done",
+                    &self.config.up_next_label,
+                ),
                 &current.fields.labels,
-                trashed,
-                patch.up_next,
-                current.fields.status.status_category.key == "done",
-                &self.config.up_next_label,
+                group.as_ref(),
             )
         });
         if let Some(description) = description {
@@ -1640,10 +1706,11 @@ fn jql_escape(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-fn capabilities() -> ProviderCapabilities {
+fn capabilities(groups: bool) -> ProviderCapabilities {
     ProviderCapabilities {
         native_store: false,
-        groups: false,
+        // HS2-PQ4A2C: through `hs-group:<id>` labels when the connection turns them on.
+        groups,
         create: true,
         update: true,
         close: false,
@@ -1690,6 +1757,7 @@ fn capabilities() -> ProviderCapabilities {
             "updated_at",
         ]
         .into_iter()
+        .chain(groups.then_some("group"))
         .map(str::to_string)
         .collect(),
         due_dates: false,
@@ -1810,6 +1878,7 @@ mod tests {
                 token: "token".into(),
                 default: false,
                 up_next_label: "up-next".into(),
+                group_labels: false,
             },
             fake,
         )
@@ -3578,6 +3647,7 @@ mod tests {
                 token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
                 default: false,
                 up_next_label: "up-next".into(),
+                group_labels: false,
             },
             transport.clone(),
         );
@@ -3790,6 +3860,7 @@ mod tests {
             token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
             default: false,
             up_next_label: "up-next".into(),
+            group_labels: false,
         });
         let found = provider
             .json::<Value>(

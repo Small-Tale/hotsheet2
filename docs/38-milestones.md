@@ -162,7 +162,8 @@ A ticket names **at most one** milestone by its registry id:
 - **GitHub, GitLab and Jira tickets** carry a provider-owned label `hs-milestone:<id>`
   (§38.5). This is how Hot Sheet already keeps state a tracker has no field for: GitHub's
   `status:` and `up-next` labels, Jira's `hotsheet-trash` label, and the `hs-group:<id>`
-  label decided for groups on HS2-9KZSD4 ([16](16-external-sync-interface.md)). The adapter
+  label groups use (HS2-9KZSD4, shipped behind a per-connection setting on HS2-PQ4A2C,
+  [16](16-external-sync-interface.md)). The adapter
   writes and reads the label itself and never surfaces it as a tag.
 
 Rules for the link, whatever the source:
@@ -382,7 +383,7 @@ keeps the control in place, disabled, with that reason.
 - **Order of delivery.** Git ships first (HS2-A820C1, shipped: Git reports both capabilities;
   GitHub, GitLab and Jira report neither and refuse a write before any request). The external label mapping and ticket
   due dates are their own follow-up (HS2-6BKPP6), sharing the provider-owned label plumbing
-  with groups' `hs-group:<id>` (HS2-PQ4A2C). Until it ships, GitHub, GitLab and Jira report
+  with groups' `hs-group:<id>` (HS2-PQ4A2C, shipped). Until it ships, GitHub, GitLab and Jira report
   `milestones: false` and `due_dates: false`, and their tickets read as having neither.
 
 ## 38.6 Surfaces

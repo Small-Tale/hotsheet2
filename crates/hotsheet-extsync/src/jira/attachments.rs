@@ -703,6 +703,7 @@ mod tests {
                 token: "token".into(),
                 default: false,
                 up_next_label: "up-next".into(),
+                group_labels: false,
             },
             fake,
         )
@@ -1229,6 +1230,7 @@ mod tests {
             token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
             default: false,
             up_next_label: "up-next".into(),
+            group_labels: false,
         });
         let issue = env("HOTSHEET_JIRA_LIVE_ATTACHMENT_ISSUE");
         let hotsheet_id = hotsheet_model::Ulid::new().to_string();

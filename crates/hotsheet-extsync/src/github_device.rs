@@ -646,6 +646,7 @@ mod tests {
             token: "jira_synthetic".into(),
             default: false,
             up_next_label: "up-next".into(),
+            group_labels: false,
         };
         let gitlab = crate::GitLabConfig {
             connection_id: "gl".into(),
@@ -654,6 +655,7 @@ mod tests {
             token: "glpat_synthetic".into(),
             oauth: false,
             default: false,
+            group_labels: false,
         };
         let printed = format!("{github:?} {jira:?} {gitlab:?}");
         assert!(!printed.contains("synthetic"), "{printed}");

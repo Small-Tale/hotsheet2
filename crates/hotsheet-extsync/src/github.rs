@@ -45,6 +45,11 @@ const API_VERSION: &str = "2022-11-28";
 #[path = "github_pagination_tests.rs"]
 mod pagination_tests;
 
+/// The `hs-group:<id>` label mapping (HS2-PQ4A2C).
+#[cfg(test)]
+#[path = "github_groups_tests.rs"]
+mod groups_tests;
+
 /// Trash labels, restore, and permission-checked permanent deletion (GH-5).
 #[path = "github_trash.rs"]
 mod trash;
@@ -58,6 +63,8 @@ pub struct GitHubConfig {
     pub default: bool,
     /// Assets repository for attachments (HS2-HSA64D); attachments are unsupported without one.
     pub attachments: Option<GitHubAttachmentRepository>,
+    /// Groups through `hs-group:<id>` labels (HS2-PQ4A2C); off by default.
+    pub group_labels: bool,
 }
 
 impl GitHubConfig {
@@ -75,7 +82,7 @@ impl GitHubConfig {
             display_name: format!("GitHub {}", self.repository),
             locator: self.repository.clone(),
             default: self.default,
-            capabilities: github_capabilities(self.attachments.is_some()),
+            capabilities: github_capabilities(self.attachments.is_some(), self.group_labels),
         }
     }
 
@@ -91,7 +98,14 @@ impl GitHubConfig {
             token: SecretString::new(token),
             default: false,
             attachments: None,
+            group_labels: false,
         }
+    }
+
+    /// Turn on the `hs-group:<id>` label mapping (HS2-PQ4A2C).
+    pub fn with_group_labels(mut self, on: bool) -> Self {
+        self.group_labels = on;
+        self
     }
 
     /// Enable attachments through an assets repository.
@@ -127,6 +141,7 @@ impl GitHubConfig {
                     message,
                 },
             )?,
+            group_labels: crate::group_label::enabled(&connection.id, &connection.settings)?,
         })
     }
 }
@@ -701,6 +716,23 @@ impl GitHubProvider {
         Ok(reopens)
     }
 
+    /// A label write with this connection's group labels (HS2-PQ4A2C): unchanged when the
+    /// mapping is off, so a hand-added `hs-group:` label stays an ordinary tag.
+    fn with_group_labels(
+        &self,
+        labels: Vec<String>,
+        current: &[String],
+        change: Option<&Option<String>>,
+    ) -> Vec<String> {
+        if !self.config.group_labels {
+            return labels;
+        }
+        let mut labels = crate::group_label::apply(labels, current, change);
+        labels.sort();
+        labels.dedup();
+        labels
+    }
+
     fn api_ticket(&self, issue: GitHubIssue, comments: Vec<GitHubComment>) -> ApiTicket {
         let labels = issue
             .labels
@@ -787,8 +819,11 @@ impl GitHubProvider {
         let details = strip_transfer_markers(issue.body.as_deref().unwrap_or_default());
         // Same projection as Markdown tickets, details marker included (HS2-NVD36W).
         let feedback_needed = hotsheet_ticketing::wire::api_feedback_needed(&notes, &details);
+        let group_labels = self.config.group_labels;
         ApiTicket {
-            group: None,
+            group: group_labels
+                .then(|| crate::group_label::group_of(&labels))
+                .flatten(),
             connection_id: self.config.connection_id.clone(),
             native_id: native_id.clone(),
             qualified_id: format!("{}:{native_id}", self.config.connection_id),
@@ -808,7 +843,10 @@ impl GitHubProvider {
             needs_review: false,
             tags: labels
                 .into_iter()
-                .filter(|label| !is_provider_label(label))
+                .filter(|label| {
+                    !is_provider_label(label)
+                        && !(group_labels && crate::group_label::is_group_label(label))
+                })
                 .collect(),
             blocked_by: vec![],
             follow_ups: vec![],
@@ -1308,6 +1346,35 @@ impl TicketProvider for GitHubProvider {
             .map(|issue| self.api_ticket(issue, vec![])))
     }
 
+    fn group_directory(&self) -> Result<hotsheet_ticketing::groups::GroupDirectory, ProviderError> {
+        if !self.config.group_labels {
+            return self.unsupported("groups");
+        }
+        // One fresh walk over every issue, Trash included: no label filter selects a prefix.
+        Ok(crate::group_label::directory(
+            self.fetch_issues(None)?
+                .0
+                .into_iter()
+                .map(|issue| self.api_ticket(issue, vec![])),
+        ))
+    }
+
+    fn set_group_of_members(
+        &self,
+        directory: &hotsheet_ticketing::groups::GroupDirectory,
+        from_key: &str,
+        to: Option<&str>,
+        _message: &str,
+    ) -> Result<hotsheet_ticketing::groups::GroupWrite, ProviderError> {
+        if !self.config.group_labels {
+            return self.unsupported("groups");
+        }
+        crate::group_label::set_group_of_members(self, directory, from_key, to, |native_id| {
+            let ticket = self.api_ticket(self.issue(native_id)?, vec![]);
+            Ok((ticket.group, ticket.concurrency_token, ticket.status))
+        })
+    }
+
     fn get(&self, native_id: &str) -> Result<ApiTicket, ProviderError> {
         let mut ticket = self.api_ticket(self.issue(native_id)?, self.comments(native_id)?);
         if let Some(assets) = &self.config.attachments {
@@ -1342,9 +1409,11 @@ impl TicketProvider for GitHubProvider {
         _ctx: MutationContext,
         draft: ProviderDraft,
     ) -> Result<ApiTicket, ProviderError> {
-        if draft.group.is_some() {
-            return self.unsupported("groups");
-        }
+        let group = crate::group_label::check_change(
+            &self.config.connection_id,
+            self.config.group_labels,
+            draft.group.map(Some),
+        )?;
         // HS2-A820C1: milestone links and ticket due dates come with HS2-6BKPP6; until
         // then the write is refused before any request, never dropped.
         if draft.milestone.is_some() {
@@ -1386,6 +1455,7 @@ impl TicketProvider for GitHubProvider {
             None,
             None,
         );
+        let labels = self.with_group_labels(labels, &[], group.as_ref());
         let response = self.request(
             "POST",
             &self.endpoint("issues"),
@@ -1413,10 +1483,13 @@ impl TicketProvider for GitHubProvider {
     ) -> Result<(ApiTicket, ProviderMutationTiming), ProviderError> {
         let mut timing = ProviderMutationTiming::default();
         validate_number(native_id)?;
-        // HS2-PDSHNN: no native group mapping yet; never drop the field silently.
-        if patch.group.is_some() {
-            return self.unsupported("groups");
-        }
+        // HS2-PQ4A2C: groups ride on `hs-group:<id>` labels when the connection turns them
+        // on; otherwise a group write is refused, never dropped silently (HS2-PDSHNN).
+        let group = crate::group_label::check_change(
+            &self.config.connection_id,
+            self.config.group_labels,
+            patch.group,
+        )?;
         // HS2-A820C1: milestone links and ticket due dates come with HS2-6BKPP6; until
         // then the write is refused before any request, never dropped.
         if patch.milestone.is_some() {
@@ -1473,13 +1546,9 @@ impl TicketProvider for GitHubProvider {
         } else {
             None
         };
+        let current_labels = label_names(&current);
         let labels = if status == Status::Deleted {
             // Delete moves the issue to Trash and keeps what Restore needs (GH-5).
-            let current_labels = current
-                .labels
-                .iter()
-                .map(|label| label.name.clone())
-                .collect::<Vec<_>>();
             let previous = if current_ticket.status == Status::Deleted {
                 trash::deleted_from(&current_labels)
             } else {
@@ -1504,6 +1573,8 @@ impl TicketProvider for GitHubProvider {
                 duplicate_of.as_deref(),
             )
         };
+        // Trash keeps the group label too, so Restore returns the ticket to its group.
+        let labels = self.with_group_labels(labels, &current_labels, group.as_ref());
         let mut body = patch
             .details
             .unwrap_or_else(|| current.body.clone().unwrap_or_default());
@@ -1700,7 +1771,9 @@ impl TicketProvider for GitHubProvider {
         // GitHub only records `completed` / `not_planned`; the exact Hot Sheet reason and the
         // duplicate target ride on provider-owned labels so they survive a round trip
         // (HS2-K8R3T8). The current labels are read first so ordinary tags are kept.
-        let current = self.api_ticket(self.issue(native_id)?, vec![]);
+        let issue = self.issue(native_id)?;
+        let current_labels = label_names(&issue);
+        let current = self.api_ticket(issue, vec![]);
         let labels = mapped_labels(
             &current.category,
             current.priority,
@@ -1710,6 +1783,7 @@ impl TicketProvider for GitHubProvider {
             Some(reason),
             duplicate_of.as_deref(),
         );
+        let labels = self.with_group_labels(labels, &current_labels, None);
         let response = self.request(
             "PATCH",
             &self.endpoint(&format!("issues/{native_id}")),
@@ -2332,10 +2406,11 @@ fn attachment_comment_revision(body: &str) -> String {
     format!("{:x}", Sha256::digest(body.as_bytes()))
 }
 
-fn github_capabilities(attachments: bool) -> ProviderCapabilities {
+fn github_capabilities(attachments: bool, groups: bool) -> ProviderCapabilities {
     ProviderCapabilities {
         native_store: false,
-        groups: false,
+        // HS2-PQ4A2C: through `hs-group:<id>` labels when the connection turns them on.
+        groups,
         create: true,
         update: true,
         close: true,
@@ -2381,6 +2456,7 @@ fn github_capabilities(attachments: bool) -> ProviderCapabilities {
             "updated_at",
         ]
         .into_iter()
+        .chain(groups.then_some("group"))
         .map(str::to_string)
         .collect(),
         due_dates: false,
@@ -2404,6 +2480,15 @@ fn parse_priority(value: &str) -> Option<Priority> {
 
 fn priority_name(priority: Priority) -> &'static str {
     common::priority_name(ProviderHttpPolicy::GitHub, priority)
+}
+
+/// An issue's label names, in the issue's order.
+fn label_names(issue: &GitHubIssue) -> Vec<String> {
+    issue
+        .labels
+        .iter()
+        .map(|label| label.name.clone())
+        .collect()
 }
 
 fn mapped_label(labels: &[String], prefix: &str) -> Option<String> {

@@ -115,6 +115,27 @@ pub(crate) fn resolve_for_checkout(
     resolved.map_err(group_error)
 }
 
+/// HS2-PQ4A2C: a checkout write to an external source that stores groups (GitHub, GitLab
+/// or Jira with `hs-group:<id>` labels on) names its group through the same project
+/// registry as the checkout's Git sources, so one name is one group across every source.
+/// A source without groups gets the request unchanged and refuses it itself, so a write
+/// that cannot happen never creates a registry entry. Returns whether it resolved.
+pub(crate) fn resolve_for_checkout_provider(
+    state: &AppState,
+    reference: &str,
+    connection_id: &str,
+    change: Option<Option<String>>,
+) -> Result<(Option<Option<String>>, bool), ApiError> {
+    if !matches!(change, Some(Some(_))) {
+        return Ok((change, false));
+    }
+    let provider = crate::routes::providers::provider_for(state, connection_id)?;
+    if !provider.descriptor().capabilities.groups {
+        return Ok((change, false));
+    }
+    Ok((resolve_for_checkout(state, reference, change)?, true))
+}
+
 /// Validate a group for a provider-connection write: an invalid name is the caller's
 /// error whatever the provider; a connection that stores groups has no registry, so a
 /// name is refused there (a provider without groups refuses the write itself).

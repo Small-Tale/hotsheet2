@@ -9,6 +9,7 @@ use hotsheet_ticketing::{ProviderConnection, ProviderError, ProviderIdentity, Pr
 use crate::github_attachments::{
     ATTACHMENT_BRANCH_SETTING, ATTACHMENT_FOLDER_SETTING, ATTACHMENT_REPO_SETTING,
 };
+use crate::group_label::GROUP_LABELS_SETTING;
 
 /// Open the registered first-party plugin for an existing provider connection. The caller
 /// supplies the credential resolved under the host's connection and key-registry policy.
@@ -62,14 +63,20 @@ fn configuration(
             ATTACHMENT_REPO_SETTING,
             ATTACHMENT_FOLDER_SETTING,
             ATTACHMENT_BRANCH_SETTING,
+            GROUP_LABELS_SETTING,
         ],
-        ProviderKind::GitLab => &["api_base", crate::gitlab_oauth::AUTH_SETTING],
+        ProviderKind::GitLab => &[
+            "api_base",
+            crate::gitlab_oauth::AUTH_SETTING,
+            GROUP_LABELS_SETTING,
+        ],
         ProviderKind::Jira => &[
             "base_url",
             "email",
             crate::jira::up_next::UP_NEXT_LABEL_SETTING,
             crate::jira::CLOUD_ID_SETTING,
             crate::jira::API_BASE_SETTING,
+            GROUP_LABELS_SETTING,
         ],
         ProviderKind::Git | ProviderKind::Other => &[],
     };
@@ -77,7 +84,9 @@ fn configuration(
         .iter()
         .filter_map(|&key| {
             let value = connection.settings.get(key)?;
-            value.is_string().then(|| (key.into(), value.to_string()))
+            // HS2-PQ4A2C: the group label switch is the one boolean setting.
+            (value.is_string() || (key == GROUP_LABELS_SETTING && value.is_boolean()))
+                .then(|| (key.into(), value.to_string()))
         })
         .collect();
     v1::TicketSourceConfigureRequest {
@@ -157,6 +166,49 @@ mod tests {
         };
         let config = crate::JiraConfig::from_connection(&rebuilt, "token").unwrap();
         assert_eq!(config.up_next_label, "ready-for-ai");
+    }
+
+    #[test]
+    fn hs2_pq4a2c_configuration_forwards_the_group_label_switch_for_every_provider() {
+        for (provider, locator, extra) in [
+            ("github", "synthetic/project", json!({})),
+            ("gitlab", "synthetic/project", json!({})),
+            (
+                "jira",
+                "ENG",
+                json!({"base_url": "https://jira.example.test", "email": "synthetic@example.test"}),
+            ),
+        ] {
+            let mut settings = extra;
+            settings["group_labels"] = json!(true);
+            settings["credential"] = json!({"secret": "host-token-reference"});
+            let connection = ProviderConnection {
+                id: format!("{provider}-source"),
+                provider: provider.into(),
+                locator: locator.into(),
+                name: None,
+                default: false,
+                settings,
+                disabled: false,
+            };
+            let request = configuration(&connection, "resolved-test-token".into());
+            assert_eq!(request.settings["group_labels"], "true", "{provider}");
+            // The plugin process rebuilds the same capability from the forwarded settings.
+            let rebuilt = ProviderConnection {
+                settings: serde_json::Value::Object(
+                    request
+                        .settings
+                        .iter()
+                        .map(|(key, raw)| (key.clone(), serde_json::from_str(raw).unwrap()))
+                        .collect(),
+                ),
+                ..connection
+            };
+            assert!(
+                crate::descriptor(&rebuilt).unwrap().capabilities.groups,
+                "{provider}"
+            );
+        }
     }
 
     /// HS2-HP35HT: a source signed in with Atlassian OAuth forwards its cloud id and gateway,

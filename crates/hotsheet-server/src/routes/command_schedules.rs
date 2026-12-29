@@ -5491,6 +5491,7 @@ mod tests {
                 token: "fixture-token".into(),
                 oauth: false,
                 default: false,
+                group_labels: false,
             },
             gitlab.clone(),
         )));

@@ -250,13 +250,56 @@ issues at once; a connection on its own accepts ids only. The Markdown/Git provi
 A runtime ticket-source plugin reports `groups: true` only when its `Describe` lists the
 feature; its group directory and group rewrites keep the plugin's native ids, qualified by
 the connection ([38](38-plugin-protocol.md) §38.8, HS2-9953F3).
-GitHub, GitLab, and Jira report `groups: false` for now: a create or update that carries
+GitHub, GitLab, and Jira store groups through an `hs-group:<id>` label when the
+connection turns it on (HS2-PQ4A2C, below); with it off, the default, they report
+`groups: false`: a create or update that carries
 `group` (a name or an explicit clear) and the provider's group routes fail with
 `provider connection '<id>' does not support 'groups'` before any request reaches the
 tracker, their tickets read as ungrouped (`group: null`), and the `group` / `has_group`
 list filters are answered for them as for any ungrouped ticket. A queued write-behind
 edit cannot carry `group`. A cross-provider copy drops the group when the destination
 lacks the capability, and carries only an id, never a legacy name.
+
+**Groups on GitHub, GitLab, and Jira through `hs-group:<id>` labels (HS2-PQ4A2C).**
+None of the trackers has a field that means "Hot Sheet group", so an issue names its
+group with one label, `hs-group:<id>`, whose id is the project group registry's
+(HS2-9KZSD4). The name stays in the registry, so a rename touches no tracker. The
+maintainer's decisions (2026-11-12): one `hs-group:` prefix on all three providers; read
+the first label when an issue has several; Hot Sheet never adds a second one; no
+automatic label cleanup.
+
+- **Setting.** The connection's `settings.group_labels`, `true` or `false` (absent is
+  off; any other value is refused before anything is written). Set it in a client through
+  `POST /checkouts/{ref}/provider-connections` settings, or headlessly with
+  `hotsheet github-connect <owner/repo> ... --group-labels on|off` or
+  `hotsheet provider-connect gitlab|jira ... --group-labels on|off`. A reconnect without
+  the flag keeps the current choice. The plugin host forwards the setting to the source
+  process, which then lists the `groups` feature and serves `GroupDirectory` and
+  `SetGroupOfMembers` ([38](38-plugin-protocol.md) §38.8).
+- **Off** keeps the earlier behavior exactly: an `hs-group:` label someone added by hand
+  is an ordinary tag.
+- **Reading.** The first `hs-group:` label, in the issue's label order, whose suffix is a
+  group id names the ticket's group; a malformed suffix names nothing. No `hs-group:`
+  label is ever a tag. The source reports `groups: true` and `group` among its
+  `query_fields`; the `group` / `has_group` filters run over the projected rows.
+- **Writing.** Create and update accept a group id; a name is refused with
+  `group_registry_required` on a connection route, and a checkout route resolves it
+  through the project registry first (creating the group as for a Git source), so one
+  name is one group across every source of the project. A group change removes every
+  `hs-group:` label of the issue and adds the new one in the same write. Every other write
+  (tags, Up Next, status, close, Trash, Restore) keeps the issue's `hs-group:` labels
+  exactly, so a Trash ticket returns to its group on Restore. Unused repository or site
+  label definitions are never deleted. Unlike a Markdown/Git ticket, a group change
+  advances the issue's `updated_at`, because the tracker stamps every write.
+- **Group routes.** `GET /providers/{connection}/groups` lists every issue's group,
+  Trash included but not counted (one full issue walk: no tracker filters labels by
+  prefix). Ungroup and merge rewrite one issue at a time; each member is re-read first
+  and skipped when it already left the group, and the update carries that read's
+  concurrency token. The trackers have no batch write, so a failure stops the walk and a
+  rerun finishes it. Rename is a registry write ([35](35-ticket-groups.md)). A checkout's
+  own group list and workflows still count only its Git sources' members (HS2-BXFSJK).
+- **Live verification** against real GitHub, GitLab and Jira test projects needs
+  credentials and is HS2-WZG0NK; the client form's switch is HS2-W9XVSZ.
 
 ### Milestone links and due dates (HS2-A820C1)
 
@@ -327,13 +370,13 @@ site, so a team that already uses `up-next` for its own meaning picks another la
   [05](05-ai-tool-plugins.md) (HS2-SFQ7C0).
 
 The maintainer decision on HS2-9KZSD4 settles the mapping direction below: an external
-ticket will reference a group by an `hs-group:<id>` label whose id is the project
-registry's, so a rename touches no tracker. That label mapping is HS2-PQ4A2C; until it
-ships, every external provider keeps `groups: false`.
+ticket references a group by an `hs-group:<id>` label whose id is the project
+registry's, so a rename touches no tracker. HS2-PQ4A2C ships that label mapping behind
+the per-connection setting described above.
 
 #### Native mapping investigation (HS2-TEN9X5)
 
-No external provider enables `groups` yet. Each candidate mapping reuses a native
+Historical record: the investigation below preceded the `hs-group:<id>` decision. Each candidate mapping reuses a native
 concept that teams already give their own meaning, so none is safe to turn on by
 default; the tracker stays authoritative and nothing is mirrored into Git.
 

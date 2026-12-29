@@ -148,6 +148,7 @@ fn provider(fake: Arc<FakeJira>) -> JiraProvider {
             token: "fixture".into(),
             default: false,
             up_next_label: "up-next".into(),
+            group_labels: false,
         },
         fake,
     )

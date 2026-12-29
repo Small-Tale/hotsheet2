@@ -565,6 +565,7 @@ mod tests {
                 token: "glpat-token".into(),
                 oauth: false,
                 default: false,
+                group_labels: false,
             },
             fake,
         )
@@ -782,6 +783,7 @@ mod tests {
                 token: "t".into(),
                 oauth: false,
                 default: false,
+                group_labels: false,
             },
             Arc::new(JsonOnly),
         );
@@ -1021,6 +1023,7 @@ mod tests {
             token: crate::live_credentials::live_token("HOTSHEET_GITLAB_LIVE_TOKEN").into(),
             oauth: false,
             default: false,
+            group_labels: false,
         });
         let now = || Timestamp::new("2026-10-16T00:00:00Z");
         let created = provider

@@ -2184,6 +2184,7 @@ async fn hs2_njessy_jira_advisory_claim_selects_the_notified_session() {
             token: "fixture".into(),
             default: false,
             up_next_label: "up-next".into(),
+            group_labels: false,
         },
         issue.clone(),
     ));

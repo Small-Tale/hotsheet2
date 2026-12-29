@@ -152,9 +152,9 @@ impl GitHubProvider {
         } else {
             None
         };
-        let mut payload = json!({
-            "state": if closed { "closed" } else { "open" },
-            "labels": mapped_labels(
+        // The group label stays: Restore returns the ticket to its group (HS2-PQ4A2C).
+        let labels = self.with_group_labels(
+            mapped_labels(
                 &ticket.category,
                 ticket.priority,
                 &ticket.tags,
@@ -163,6 +163,12 @@ impl GitHubProvider {
                 reason,
                 duplicate_of.as_deref(),
             ),
+            &labels,
+            None,
+        );
+        let mut payload = json!({
+            "state": if closed { "closed" } else { "open" },
+            "labels": labels,
         });
         if let Some(reason) = reason {
             payload["state_reason"] = json!(github_state_reason(reason));

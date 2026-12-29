@@ -367,6 +367,7 @@ fn provider(fake: &Arc<FakeJira>) -> JiraProvider {
             token: "fixture-token".into(),
             default: false,
             up_next_label: "up-next".into(),
+            group_labels: false,
         },
         fake.clone(),
     )
@@ -680,6 +681,7 @@ fn hs2_73z1r8_a_delete_racing_another_purge_counts_404_as_purged() {
             token: "fixture-token".into(),
             default: false,
             up_next_label: "up-next".into(),
+            group_labels: false,
         },
         Arc::new(Racing(fake)),
     );
@@ -805,6 +807,7 @@ fn jira_live_trash_delete_restore_and_permission_checked_purge() {
         token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
         default: false,
         up_next_label: "up-next".into(),
+        group_labels: false,
     });
     let created = jira
         .create(
@@ -1166,3 +1169,7 @@ fn hs2_dqtn62_trash_moves_and_field_edits_never_rewrite_a_rich_description() {
 /// HS2-W95F5Z: Up Next label coverage reuses this stateful Jira fake.
 #[path = "jira_up_next_tests.rs"]
 mod up_next;
+
+/// HS2-PQ4A2C: `hs-group:<id>` label coverage reuses this stateful Jira fake.
+#[path = "jira_groups_tests.rs"]
+mod groups;

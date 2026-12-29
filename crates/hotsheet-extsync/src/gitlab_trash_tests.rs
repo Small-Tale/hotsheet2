@@ -244,6 +244,7 @@ fn provider(fake: &Arc<FakeGitLab>) -> GitLabProvider {
             token: "synthetic-token".into(),
             oauth: false,
             default: false,
+            group_labels: false,
         },
         fake.clone(),
     )
@@ -566,6 +567,7 @@ fn hs2_dbkm89_a_delete_racing_another_purge_counts_404_and_410_as_purged() {
                 token: "synthetic-token".into(),
                 oauth: false,
                 default: false,
+                group_labels: false,
             },
             Arc::new(Racing(status)),
         );

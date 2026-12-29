@@ -28,6 +28,11 @@ mod attachments;
 #[path = "gitlab_trash.rs"]
 mod trash;
 
+/// The `hs-group:<id>` label mapping (HS2-PQ4A2C).
+#[cfg(test)]
+#[path = "gitlab_groups_tests.rs"]
+mod groups_tests;
+
 use crate::github::{GitHubTransport as HttpTransport, HttpResponse, UreqGitHubTransport};
 
 #[derive(Debug, Clone)]
@@ -40,6 +45,8 @@ pub struct GitLabConfig {
     /// otherwise a pasted personal, project or group access token sent as `PRIVATE-TOKEN`.
     pub oauth: bool,
     pub default: bool,
+    /// Groups through `hs-group:<id>` labels (HS2-PQ4A2C); off by default.
+    pub group_labels: bool,
 }
 
 impl GitLabConfig {
@@ -57,7 +64,7 @@ impl GitLabConfig {
             display_name: format!("GitLab {}", self.project),
             locator: self.project.clone(),
             default: self.default,
-            capabilities: capabilities(),
+            capabilities: capabilities(self.group_labels),
         }
     }
 
@@ -83,6 +90,7 @@ impl GitLabConfig {
             token: SecretString::new(token),
             oauth: crate::gitlab_oauth::uses_oauth(&connection.settings),
             default: connection.default,
+            group_labels: crate::group_label::enabled(&connection.id, &connection.settings)?,
         })
     }
 
@@ -298,6 +306,23 @@ impl GitLabProvider {
         Ok(issues)
     }
 
+    /// A label write with this connection's group labels (HS2-PQ4A2C): unchanged when the
+    /// mapping is off, so a hand-added `hs-group:` label stays an ordinary tag.
+    fn with_group_labels(
+        &self,
+        labels: Vec<String>,
+        current: &[String],
+        change: Option<&Option<String>>,
+    ) -> Vec<String> {
+        if !self.config.group_labels {
+            return labels;
+        }
+        let mut labels = crate::group_label::apply(labels, current, change);
+        labels.sort();
+        labels.dedup();
+        labels
+    }
+
     fn ticket(&self, issue: GitLabIssue, notes: Vec<GitLabNote>) -> ApiTicket {
         let category = mapped_label(&issue.labels, "category:").unwrap_or_else(|| "issue".into());
         let priority = mapped_label(&issue.labels, "priority:")
@@ -371,8 +396,11 @@ impl GitLabProvider {
         let details = strip_transfer_markers(&body);
         // Same projection as Markdown tickets, details marker included (HS2-NVD36W).
         let feedback_needed = hotsheet_ticketing::wire::api_feedback_needed(&notes, &details);
+        let group_labels = self.config.group_labels;
         ApiTicket {
-            group: None,
+            group: group_labels
+                .then(|| crate::group_label::group_of(&issue.labels))
+                .flatten(),
             connection_id: self.config.connection_id.clone(),
             native_id: native_id.clone(),
             qualified_id: format!("{}:{native_id}", self.config.connection_id),
@@ -398,6 +426,7 @@ impl GitLabProvider {
                         && !label.starts_with("priority:")
                         && !label.starts_with("status:")
                         && !label.starts_with(trash::DELETED_FROM_PREFIX)
+                        && !(group_labels && crate::group_label::is_group_label(label))
                 })
                 .collect(),
             blocked_by: vec![],
@@ -466,6 +495,34 @@ impl GitLabProvider {
 impl TicketProvider for GitLabProvider {
     fn descriptor(&self) -> ProviderDescriptor {
         self.config.descriptor()
+    }
+
+    fn group_directory(&self) -> Result<hotsheet_ticketing::groups::GroupDirectory, ProviderError> {
+        if !self.config.group_labels {
+            return self.unsupported("groups");
+        }
+        // Every issue, Trash included: a label filter cannot select a prefix.
+        Ok(crate::group_label::directory(
+            self.list_issues(None)?
+                .into_iter()
+                .map(|issue| self.ticket(issue, vec![])),
+        ))
+    }
+
+    fn set_group_of_members(
+        &self,
+        directory: &hotsheet_ticketing::groups::GroupDirectory,
+        from_key: &str,
+        to: Option<&str>,
+        _message: &str,
+    ) -> Result<hotsheet_ticketing::groups::GroupWrite, ProviderError> {
+        if !self.config.group_labels {
+            return self.unsupported("groups");
+        }
+        crate::group_label::set_group_of_members(self, directory, from_key, to, |native_id| {
+            let ticket = self.ticket(self.issue(native_id)?, vec![]);
+            Ok((ticket.group, ticket.concurrency_token, ticket.status))
+        })
     }
 
     fn query(&self, query: &TicketQuery) -> Result<Vec<ApiTicket>, ProviderError> {
@@ -673,9 +730,11 @@ impl TicketProvider for GitLabProvider {
     }
 
     fn create(&self, _: MutationContext, draft: ProviderDraft) -> Result<ApiTicket, ProviderError> {
-        if draft.group.is_some() {
-            return self.unsupported("groups");
-        }
+        let group = crate::group_label::check_change(
+            &self.config.connection_id,
+            self.config.group_labels,
+            draft.group.map(Some),
+        )?;
         // HS2-A820C1: milestone links and ticket due dates come with HS2-6BKPP6; until
         // then the write is refused before any request, never dropped.
         if draft.milestone.is_some() {
@@ -715,7 +774,11 @@ impl TicketProvider for GitLabProvider {
             Some(&json!({
                 "title":draft.title,"description":description,
                 // HS2-3B895S: Started and Backlog round-trip through the same labels update writes.
-                "labels":mapped_labels(&draft.category, draft.priority, &draft.tags, Some(draft.status)).join(",")
+                "labels":self.with_group_labels(
+                    mapped_labels(&draft.category, draft.priority, &draft.tags, Some(draft.status)),
+                    &[],
+                    group.as_ref(),
+                ).join(",")
             })),
         )?;
         Ok(self.ticket(self.json(response)?, vec![]))
@@ -738,10 +801,13 @@ impl TicketProvider for GitLabProvider {
         patch: ProviderPatch,
     ) -> Result<(ApiTicket, ProviderMutationTiming), ProviderError> {
         let mut timing = ProviderMutationTiming::default();
-        // HS2-PDSHNN: no native group mapping yet; never drop the field silently.
-        if patch.group.is_some() {
-            return self.unsupported("groups");
-        }
+        // HS2-PQ4A2C: groups ride on `hs-group:<id>` labels when the connection turns them
+        // on; otherwise a group write is refused, never dropped silently (HS2-PDSHNN).
+        let group = crate::group_label::check_change(
+            &self.config.connection_id,
+            self.config.group_labels,
+            patch.group,
+        )?;
         // HS2-A820C1: milestone links and ticket due dates come with HS2-6BKPP6; until
         // then the write is refused before any request, never dropped.
         if patch.milestone.is_some() {
@@ -798,6 +864,8 @@ impl TicketProvider for GitLabProvider {
         } else {
             mapped_labels(&category, priority, &tags, Some(status))
         };
+        // Trash keeps the group label too, so Restore returns the ticket to its group.
+        let labels = self.with_group_labels(labels, &current.labels, group.as_ref());
         let mut description = patch
             .details
             .unwrap_or_else(|| current.description.clone().unwrap_or_default());
@@ -1062,10 +1130,11 @@ struct GitLabNote {
     system: bool,
 }
 
-fn capabilities() -> ProviderCapabilities {
+fn capabilities(groups: bool) -> ProviderCapabilities {
     ProviderCapabilities {
         native_store: false,
-        groups: false,
+        // HS2-PQ4A2C: through `hs-group:<id>` labels when the connection turns them on.
+        groups,
         create: true,
         update: true,
         close: true,
@@ -1110,6 +1179,7 @@ fn capabilities() -> ProviderCapabilities {
             "updated_at",
         ]
         .into_iter()
+        .chain(groups.then_some("group"))
         .map(str::to_string)
         .collect(),
         due_dates: false,
@@ -1283,6 +1353,7 @@ mod tests {
                 token: "token".into(),
                 oauth: false,
                 default: false,
+                group_labels: false,
             },
             fake,
         )
