@@ -534,8 +534,8 @@ jobs:
           # verify-playwright-shards.mjs requires this per-shard name (HS2-ZZ17V8).
           PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip
           # DIAGNOSTIC ONLY (HS2-BHXWGP): the stress branch sets these to run only the boot stress spec.
-          BHXWGP_SELECTION: ''
-          BHXWGP_ARGS: ''
+          BHXWGP_SELECTION: tests/bhxwgp-boot-stress.spec.ts
+          BHXWGP_ARGS: --retries=0 --repeat-each=900
         # Quoted, so a Windows `--test-list=D:\...` path keeps its backslashes.
         # HS2-V01C3H: capture native network notifications on macOS without changing the test command.
         run: |
