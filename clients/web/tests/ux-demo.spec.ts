@@ -12203,19 +12203,21 @@ test('opens row, thumbnail, and gallery attachment menus through production open
 test('keeps an Escape-dismissed attachment menu closed when a render lands before its toggle (HS2-SP5Q1W)', async ({
   page,
 }) => {
-  for (const viewport of [
-    { width: 1280, height: 900 },
-    { width: 390, height: 844 },
-  ]) {
+  for (const [viewport, escapeBeforeOpeningToggle] of [
+    [{ width: 1280, height: 900 }, false],
+    [{ width: 390, height: 844 }, false],
+    [{ width: 1280, height: 900 }, true],
+    [{ width: 390, height: 844 }, true],
+  ] as const) {
     await page.setViewportSize(viewport);
     await page.goto('/ux-demo?component=ticket-attachments');
     const menu = page.locator('[data-context-menu="attachment"]'),
-      item = page.getByRole('region', { name: 'Editable', exact: true }).locator('[data-attachment-id="demo-video"]');
-    await item.getByRole('button', { name: 'More Actions for choppy.mov' }).click();
-    await expect(menu.getByRole('menu').first()).toBeVisible();
-    // Hosted macOS runners landed an unrelated catalog render between Kerf's synchronous hide and the
-    // popover's queued `toggle`; the demo reopened the hidden menu and the close coalesced away. Model
-    // that render as a child mutation right after the hide.
+      item = page.getByRole('region', { name: 'Editable', exact: true }).locator('[data-attachment-id="demo-video"]'),
+      more = item.getByRole('button', { name: 'More Actions for choppy.mov' });
+    // Record the attachment menu's own popover toggles from before it opens. Hosted macOS runners landed an
+    // unrelated catalog render between Kerf's synchronous hide and the popover's queued `toggle`; the demo
+    // reopened the hidden menu and the close coalesced away. Model that render as a child mutation right
+    // after the hide.
     await page.evaluate(() => {
       const toggles: string[] = [];
       (window as unknown as { sp5q1wToggles: string[] }).sp5q1wToggles = toggles;
@@ -12229,16 +12231,46 @@ test('keeps an Escape-dismissed attachment menu closed when a render lands befor
       document.addEventListener(
         'toggle',
         (event) => {
-          if (event instanceof ToggleEvent) toggles.push(`${event.oldState}->${event.newState}`);
+          if (
+            event instanceof ToggleEvent &&
+            event.target instanceof Element &&
+            event.target.closest('[data-context-menu="attachment"]')
+          )
+            toggles.push(`${event.oldState}->${event.newState}`);
         },
         { capture: true },
       );
     });
-    await page.keyboard.press('Escape');
+    if (escapeBeforeOpeningToggle) {
+      // Hosted macOS input beat the opening `toggle` task, so the spec's toggle task tracker coalesced
+      // closed->open and open->closed into one closed->closed (HS2-J9V84J). Press Escape in the opening
+      // click's task, before that toggle can fire.
+      await more.evaluate(async (button) => {
+        if (!(button instanceof HTMLElement)) throw new Error('More Actions is not an HTML button');
+        button.click();
+        for (let turn = 0; turn < 50; turn++) {
+          if (document.querySelector('[data-context-menu="attachment"] :popover-open')) break;
+          await Promise.resolve();
+        }
+        if (!document.querySelector('[data-context-menu="attachment"] :popover-open'))
+          throw new Error('The attachment menu did not open in the click task');
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        );
+      });
+    } else {
+      await more.click();
+      await expect(menu.getByRole('menu').first()).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
     await expect(menu).toHaveCount(0);
-    expect(await page.evaluate(() => (window as unknown as { sp5q1wToggles: string[] }).sp5q1wToggles)).toContain(
-      'open->closed',
-    );
+    // A toggle's oldState is the first pending state, so the close is open->closed or, when it coalesces with
+    // the pending open, closed->closed. A reopen leaves the last toggle ->open (HS2-J9V84J).
+    const toggles = await page.evaluate(() => (window as unknown as { sp5q1wToggles: string[] }).sp5q1wToggles);
+    expect(toggles.at(-1), JSON.stringify(toggles)).toMatch(/->closed$/);
+    expect(toggles).not.toContain('open->open');
+    // Which of the two closes a real key press yields depends on the host's input and task timing.
+    if (escapeBeforeOpeningToggle) expect(toggles).toEqual(['closed->closed']);
   }
 });
 
