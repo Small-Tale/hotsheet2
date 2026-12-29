@@ -559,6 +559,29 @@ jobs:
           if [ -n "$sampler" ]; then kill "$sampler" 2>/dev/null || true; sleep 2; fi
           exit $status
 
+      - name: Dump Windows event logs and Defender state (HS2-BHXWGP diagnostic)
+        if: ${{ always() && matrix.os == 'windows' }}
+        shell: pwsh
+        run: |
+          # DIAGNOSTIC ONLY (HS2-BHXWGP): never merge.
+          $out = $env:RUNNER_TEMP
+          $start = (Get-Date).AddHours(-4)
+          "now: $((Get-Date).ToUniversalTime().ToString('o')) tz: $((Get-TimeZone).Id) boot: $((Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o'))" | Out-File "$out\host-times.txt"
+          $logs = 'System', 'Application', 'Microsoft-Windows-Windows Defender/Operational', 'Microsoft-Windows-TaskScheduler/Operational', 'Microsoft-Windows-WFP/Operational', 'Microsoft-Windows-Tcpip/Operational', 'Microsoft-Windows-Kernel-Network/Operational', 'Microsoft-Windows-Winsock-AFD/Operational'
+          foreach ($log in $logs) {
+            $name = $log -replace '[^A-Za-z]', '_'
+            try {
+              Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $start } -ErrorAction Stop |
+                Select-Object @{ n = 'TimeUtc'; e = { $_.TimeCreated.ToUniversalTime().ToString('o') } }, ProviderName, Id, LevelDisplayName, @{ n = 'Message'; e = { (($_.Message -split "`n")[0]).Trim() } } |
+                Export-Csv -NoTypeInformation -Path "$out\events-$name.csv"
+            } catch { "$log : $_" | Out-File -Append "$out\events-errors.txt" }
+          }
+          try { Get-MpComputerStatus | Format-List | Out-File "$out\defender-status.txt" } catch { "$_" | Out-File "$out\defender-status.txt" }
+          try { Get-MpPreference | Format-List | Out-File "$out\defender-prefs.txt" } catch { "$_" | Out-File "$out\defender-prefs.txt" }
+          Get-ScheduledTask | ForEach-Object { $info = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue; if ($info -and $info.LastRunTime -gt $start) { [pscustomobject]@{ Task = "$($_.TaskPath)$($_.TaskName)"; LastRunUtc = $info.LastRunTime.ToUniversalTime().ToString('o'); Result = $info.LastTaskResult } } } |
+            Export-Csv -NoTypeInformation -Path "$out\tasks.csv"
+          Get-Process | Sort-Object StartTime -ErrorAction SilentlyContinue | Select-Object Name, Id, @{ n = 'StartUtc'; e = { try { $_.StartTime.ToUniversalTime().ToString('o') } catch { '' } } } | Export-Csv -NoTypeInformation -Path "$out\processes.csv"
+
       - name: Upload the host resource samples (HS2-BHXWGP diagnostic)
         if: ${{ always() && matrix.os == 'windows' }}
         uses: actions/upload-artifact@v6
@@ -567,6 +590,12 @@ jobs:
           path: |
             ${{ runner.temp }}/host-resources.csv
             ${{ runner.temp }}/typeperf.log
+            ${{ runner.temp }}/host-times.txt
+            ${{ runner.temp }}/events-*.csv
+            ${{ runner.temp }}/events-errors.txt
+            ${{ runner.temp }}/defender-*.txt
+            ${{ runner.temp }}/tasks.csv
+            ${{ runner.temp }}/processes.csv
           retention-days: 7
           if-no-files-found: ignore
 
