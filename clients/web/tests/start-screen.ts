@@ -33,6 +33,21 @@ export async function waitForAppShell(page: Page, timeout = START_SCREEN_WAIT_MS
   await waitForBoot(page, page.locator('[data-component="app-shell"]'), 'The app shell', timeout);
 }
 
+/**
+ * Wait for a `/ux-demo` component; on timeout, fail with the boot's diagnostics. The development
+ * demo document has no launch screen, so a failed module in its entry graph leaves a blank page
+ * whose snapshot names nothing (HS2-6SYPB7, the HS2-BHXWGP class). The bound stays the default
+ * expect timeout these waits used before.
+ */
+export async function waitForUxDemoComponent(
+  page: Page,
+  component: Locator,
+  name: string,
+  timeout = 60_000,
+): Promise<void> {
+  await waitForBoot(page, component, name, timeout);
+}
+
 async function waitForBoot(page: Page, booted: Locator, name: string, timeout: number): Promise<void> {
   try {
     await expect(booted).toBeVisible({ timeout });

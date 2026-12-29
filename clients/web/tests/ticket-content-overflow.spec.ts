@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { waitForUxDemoComponent } from './start-screen';
+
 test('renders the Kerf inspector stack at wide and phone sizes (HS2-EXTPGJ)', async ({ page }) => {
   for (const [width, label] of [
     [1280, 'wide'],
@@ -27,7 +29,8 @@ test('keeps details, metadata, and notes inside the ticket inspector at narrow a
 
   const inspector = page.locator('[data-component="ticket-inspector"]');
   const content = inspector.locator('.ticket-inspector-panel');
-  await expect(inspector).toBeVisible();
+  // HS2-6SYPB7: a demo boot that never ran fails with its diagnostics, not a bare missing inspector.
+  await waitForUxDemoComponent(page, inspector, 'The ticket inspector demo');
   // Enter the unbroken strings through the real editors so the demo's state owns them. Writing
   // `textContent` directly was undone by any later re-render, which full-suite load made likely
   // (HS2-Y8VMXD).
