@@ -1,6 +1,6 @@
 //! Git publication of the project group registry (HS2-9EGWC4): commit every registry write
 //! in the code checkout, push it to the branch's upstream, and see registry changes made in
-//! other clones without moving the user's branch.
+//! other clones without moving the user's branch (except to drop a published duplicate).
 //!
 //! The registry lives in the user's code checkout, so every step is careful not to disturb
 //! other work there:
@@ -17,6 +17,10 @@
 //!   project only group entries onto the upstream using a detached temporary index
 //!   (HS2-HPP3GV). Remote rejection or a failing hook leaves the edit available locally
 //!   and records a visible status.
+//! - **Drop** a published duplicate: when every local commit is a registry-only commit the
+//!   upstream already has, move the branch to the upstream with `git reset --keep`
+//!   (HS2-JV4N4M). Staged work, a conflicting local file, or an operation in progress keeps
+//!   the branch, and the status detail says why.
 //! - **Pull** by fetching the upstream branch and recording, in a machine-local overlay,
 //!   the entries that upstream added or renamed and this checkout has not changed. The
 //!   registry reads the overlay while the local file is unchanged; the files themselves
@@ -63,6 +67,7 @@ use crate::git::GitOutput as Output;
 
 use super::registry::GROUP_REGISTRY_DIR;
 
+mod advance;
 mod projection;
 
 /// Machine-local status of the last publication attempt, beside the registry lock.
@@ -760,7 +765,24 @@ fn tail(output: &Output) -> String {
 }
 
 impl Checkout {
+    /// Publish, then drop local registry commits the upstream already has (HS2-JV4N4M).
+    /// Every registry write (CLI, MCP, server) and every sync-loop pass comes through here.
     fn commit_and_push(&self, message: &str, fetched: Option<bool>) -> RegistrySyncStatus {
+        let mut status = self.publish_pending(message, fetched);
+        if status.state == RegistrySyncState::Synced {
+            let advance = advance::drop_published_duplicates(self);
+            if matches!(advance, advance::Advance::Dropped { .. })
+                && self.kind.has_overlay()
+                && let Some(upstream) = self.upstream()
+            {
+                self.refresh_overlay(&upstream);
+            }
+            advance::report(&mut status, advance);
+        }
+        status
+    }
+
+    fn publish_pending(&self, message: &str, fetched: Option<bool>) -> RegistrySyncStatus {
         if self.kind == RegistryKind::Groups
             && let Some(result) = projection::publish(self, message, fetched, false)
         {

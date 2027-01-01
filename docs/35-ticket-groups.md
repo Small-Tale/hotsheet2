@@ -483,10 +483,35 @@ registry count as registry-only commits for the push below.
 - **Retry.** A lost remote ref race retries from a freshly fetched tip. A failing
   hook or unreachable remote leaves the local group edit available for the next
   write or sync pass. The checkout remembers the local values that were published so
-  a repeat sync can recognize an already applied edit. A local registry commit left
-  by an earlier attempt still belongs to the local branch, and `git pull --rebase`
-  can later drop its equivalent published change. Projected group publication leaves
-  milestone registry publication on its existing branch-based path.
+  a repeat sync can recognize an already applied edit. Projected group publication
+  leaves milestone registry publication on its existing branch-based path.
+- **Published duplicates (HS2-JV4N4M).** A local registry commit left by an earlier
+  attempt stays on the local branch after the group-only commit publishes its change,
+  so the branch diverges from its upstream and a `git merge --ff-only` fails. After a
+  `synced` publication, every registry write and sync pass checks for this case and,
+  under the per-repository Git transaction lock, moves the branch to the upstream with
+  `git reset --keep`. Unrelated unstaged and untracked files stay as they were, the
+  working tree gets the upstream's files (including upstream code), and the reflog
+  records `hotsheet: drop published registry duplicate`. The status stays `synced` and
+  its detail ends with the move, for example "dropped 1 published duplicate registry
+  commit by moving main from (full SHA) to (full SHA)". The move happens only when all
+  of these hold:
+  - the branch is checked out (not detached) and tracks an upstream, and no merge,
+    rebase, cherry-pick, revert, or bisect is in progress;
+  - every local commit since the merge base is a non-merge commit that touches only
+    `.hotsheet2/groups/` or `.hotsheet2/milestones/` entry files;
+  - each of those commits is already upstream, either by patch (`git cherry`) or
+    because every entry it touched has the same content at the upstream tip (the
+    publisher can coalesce several local commits into one);
+  - nothing is staged (`reset --keep` would unstage it), and no unstaged or untracked
+    file is one that the move would change.
+- **Kept duplicates.** When a published duplicate is present but a condition fails,
+  nothing moves. The detail says that a published duplicate registry commit stays on
+  this branch, names the failed condition, and says that `git pull --rebase` drops it.
+  A busy or detached checkout waits, as for any commit. A branch ahead only by
+  unpublished code has no duplicate and reports nothing. If the branch moves between
+  the check and the reset, the state is `failed` and the detail names the
+  `git reset --keep` command that restores the branch.
 - **Waiting states.** A write never fails because of Git. When the checkout is mid
   merge, rebase, cherry-pick, or revert, or `HEAD` is detached, the write is left
   uncommitted and committed by the next write or sync pass. A checkout that is not a Git
@@ -509,7 +534,7 @@ registry count as registry-only commits for the push below.
   histories split, are read from a machine-local overlay
   (`.hotsheet2/groups-remote.json`) so groups created in another clone appear without a
   manual pull. The branch and working tree stay in place and the files arrive with the
-  user's next pull. The overlay applies only to its recorded branch and upstream,
+  user's next pull, unless a published duplicate is dropped as described above. The overlay applies only to its recorded branch and upstream,
   and local edits take precedence. After a successful
   group-only push, later upstream changes to an entry, including deletion, can be
   shown through the overlay while its acknowledged local file remains in place. The

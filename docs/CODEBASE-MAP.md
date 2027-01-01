@@ -2268,7 +2268,9 @@ Ticket groups (HS2-3XNTSD, HS2-9KZSD4, [35-ticket-groups.md](35-ticket-groups.md
   commits registry writes in the code checkout (`git commit --only`) and pushes
   registry-only fast-forwards to the branch's upstream. Its `projection.rs` publishes
   pending group entries on the upstream tip using a detached temporary index when the
-  local branch cannot publish independently (HS2-HPP3GV). It keeps the upstream overlay
+  local branch cannot publish independently (HS2-HPP3GV), and its `advance.rs` then moves
+  the branch to the upstream with `git reset --keep` when every local commit is a
+  registry-only duplicate already upstream (HS2-JV4N4M). It keeps the upstream overlay
   (`.hotsheet2/groups-remote.json`), deletions of upstream-only entries
   (`.hotsheet2/groups-removed.json`, HS2-2WFGAS) and status (`.hotsheet2/groups-sync.json`), and runs a
   background burst committer in the server (HS2-9EGWC4); `on_status_change` listeners hear each recorded state change, which the server announces as `group_registry_sync` change events through `AppState::watch_group_registry_sync` (HS2-1CWD0H); the server sync loop's

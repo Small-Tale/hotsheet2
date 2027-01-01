@@ -4,6 +4,9 @@
 use super::*;
 use crate::groups::GroupRegistry;
 
+#[path = "tests/jv4n4m_tests.rs"]
+mod jv4n4m;
+
 fn git_in(root: &Path, args: &[&str]) -> String {
     let output = crate::git::command()
         .arg("-C")
@@ -346,11 +349,13 @@ fn hs2_hpp3gv_retries_a_stranded_group_commit_against_the_new_upstream() {
             world.remote.to_str().unwrap(),
         ],
     );
-    // The automatic pass independently publishes the registry change over their code.
+    // The automatic pass independently publishes the registry change over their code,
+    // then drops the local duplicate (HS2-JV4N4M, tests/jv4n4m_tests.rs).
     let local = git_in(&root, &["rev-parse", "HEAD"]);
     let status = sync_checkout(&root);
     assert_eq!(status.state, RegistrySyncState::Synced, "{status:?}");
-    assert_eq!(git_in(&root, &["rev-parse", "HEAD"]), local);
+    assert_ne!(git_in(&root, &["rev-parse", "HEAD"]), local);
+    assert_eq!(git_in(&root, &["rev-parse", "HEAD"]), world.remote_head());
     assert_eq!(
         git_in(&world.remote, &["rev-parse", "refs/heads/main^"]),
         theirs
