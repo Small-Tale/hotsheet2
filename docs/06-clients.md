@@ -6396,6 +6396,12 @@ recently) and the terminals actively being viewed. it should be the same regardl
   follows the new size frame.
 - A frame with no driver (the spawn size before the first claim is decided, or a held size) keeps
   each viewer's own fit, so a lone viewer never flips to the spawn grid and back.
+- A replay follows the same rule. A viewer that is not the active one (by the last size frame it
+  received) resizes its emulator to each replayed ConPTY resize report (`CSI 8;rows;cols t`) before
+  that repaint is parsed, as it would have live. A warm viewer that was offline while the active
+  viewer changed therefore reconnects without its replayed repaint scrolling away; the size frame
+  after the replay then sets the current grid. A Unix replay carries no in-band resize and is
+  parsed unchanged.
 - The viewport reports `data-mirroring="true"` while it mirrors, beside `data-driving`,
   `data-pty-size` and `data-grid-size` (which then equal each other).
 - The behaviour is identical on macOS, Linux and Windows. It matters most on Windows: ConPTY

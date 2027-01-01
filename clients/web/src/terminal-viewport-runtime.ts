@@ -599,6 +599,11 @@ function initializeTerminalViewport(
   // Every inbound write goes through one ordered writer: a replay split at ConPTY resize repaints
   // holds live output until its last segment is parsed (HS2-8QY2ZX).
   const inboundWriter = createOrderedTerminalWriter(terminal, (repaint) => {
+    // HS2-MYFVBA: a replayed ConPTY repaint is drawn in absolute rows of the PTY grid of its moment.
+    // A viewer that is not the active one takes that grid first, as it would have live, so a
+    // reconnect after the active viewer changed cannot scroll the repaint's top rows away.
+    if (!tiled && !scaledPreview && serverDriver !== viewerId)
+      resizeTerminalPreservingScroll(terminal, repaint.cols, repaint.rows);
     const buffer = terminal.buffer.active;
     return buffer.type === 'normal' ? conptyRepaintAlignment(repaint, buffer.cursorY, terminal.rows) : '';
   });

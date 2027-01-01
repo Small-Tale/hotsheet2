@@ -3187,6 +3187,37 @@ describe('the PTY grid follows the most recently active viewer (HS2-MYFVBA)', ()
     view.dispose();
   });
 
+  it.each([
+    ['a viewer another viewer drives', 'other', true],
+    ['the active viewer', 'viewer', false],
+  ])('%s replays a ConPTY repaint at the PTY grid of its moment: %s', (_label, drivenBy, resizes) => {
+    const { viewport } = element();
+    mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' });
+    const terminal = defined(allocated.terminals[0]),
+      socket = defined(sockets[0]),
+      bytes = (text: string) => new TextEncoder().encode(text).buffer;
+    (terminal.buffer.active as Record<string, unknown>).type = 'normal';
+    terminal.buffer.active.cursorY = 2;
+    socket.readyState = 1;
+    socket.dispatchEvent(new Event('open'));
+    // A reconnect whose last size frame (before the replay) named this driver.
+    socket.dispatchEvent(
+      new MessageEvent('message', {
+        data: JSON.stringify({ pty_size: { cols: 80, rows: 24 }, driven_by: drivenBy, pty_backend: 'conpty' }),
+      }),
+    );
+    terminal.resize.mockClear();
+    socket.dispatchEvent(
+      new MessageEvent('message', {
+        data: bytes('PROMPT$ \r\n\u001b[8;56;179t\u001b[HPROMPT$ after\u001b[K\r\necho:after\u001b[K\u001b[3;9H'),
+      }),
+    );
+    // Parse the segment before the repaint so the writer reaches it.
+    (defined(terminal.write.mock.calls[0])[1] as () => void)();
+    if (resizes) expect(terminal.resize).toHaveBeenCalledWith(179, 56);
+    else expect(terminal.resize).not.toHaveBeenCalled();
+  });
+
   it('alternates rapidly without leaving the emulator at a stale grid', async () => {
     allocated.proposed = { cols: 100, rows: 30 };
     const view = mountFitted('desk');
