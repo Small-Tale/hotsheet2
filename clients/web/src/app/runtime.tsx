@@ -7997,18 +7997,22 @@ export async function startHotSheetWebClient(
     commandSettingsMessage,
     commandSettingsLoadState,
     commandSchedules: (projectId) => commandSchedules.viewsByProject.value[projectId] ?? [],
-    commandScheduleDialog: () => ({
-      commandTitle: commandSettingsDefinitions().find((item) => item.id === commandSchedules.openCommandId.value)
-        ?.title,
-      commandAction: commandSettingsDefinitions().find((item) => item.id === commandSchedules.openCommandId.value)
-        ?.action,
-      draft: commandSchedules.draft.value,
-      saved: commandSchedules.currentView(),
-      preview: commandSchedules.preview.value,
-      previewBusy: commandSchedules.previewBusy.value,
-      busy: commandSchedules.busy.value,
-      error: commandSchedules.error.value,
-    }),
+    commandScheduleDialog: () => {
+      const command = commandSettingsDefinitions().find((item) => item.id === commandSchedules.openCommandId.value);
+      return {
+        commandTitle: command?.title,
+        commandAction: command?.action,
+        // HS2-8J7ZRF: shell and program commands schedule too; the dialog offers their actions and confirmation.
+        commandKind: command?.kind ?? 'program',
+        commandConfirmation: command?.confirmation,
+        draft: commandSchedules.draft.value,
+        saved: commandSchedules.currentView(),
+        preview: commandSchedules.preview.value,
+        previewBusy: commandSchedules.previewBusy.value,
+        busy: commandSchedules.busy.value,
+        error: commandSchedules.error.value,
+      };
+    },
     commandSettingsLoadError,
     trashCleanupDaysByProject,
     trashSettingsFeedbackByProject,

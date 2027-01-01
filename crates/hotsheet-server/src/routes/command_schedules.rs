@@ -62,7 +62,7 @@ fn invalid(message: impl ToString) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, message.to_string())
 }
 
-fn emit_changed(state: &AppState, checkout: &str, command_id: &str) {
+pub(super) fn emit_changed(state: &AppState, checkout: &str, command_id: &str) {
     state.emit(ChangeEvent {
         live: None,
         cursor: None,
@@ -78,11 +78,11 @@ fn emit_changed(state: &AppState, checkout: &str, command_id: &str) {
     });
 }
 
-fn records(settings: &Settings) -> Result<Vec<ScheduleRecord>, ApiError> {
+pub(super) fn records(settings: &Settings) -> Result<Vec<ScheduleRecord>, ApiError> {
     command_schedules::from_settings(settings).map_err(invalid)
 }
 
-fn write_records(
+pub(super) fn write_records(
     settings: &Settings,
     prior: &[ScheduleRecord],
     next: &[ScheduleRecord],
@@ -109,6 +109,12 @@ fn view(
     now: Timestamp,
     command: Option<&CommandDefinition>,
 ) -> Result<ScheduleView, ApiError> {
+    // HS2-8J7ZRF: a command whose kind changed under an incompatible override waits, like a
+    // missing one, until the schedule is saved again.
+    let mismatch = command.is_some_and(|command| {
+        command_schedules::check_action(command.kind, record.schedule.action).is_err()
+    });
+    let command = command.filter(|_| !mismatch);
     let available = command.is_some();
     let next_runs = if available {
         next_runs(&record.schedule, now)?
@@ -116,12 +122,17 @@ fn view(
         Vec::new()
     };
     Ok(ScheduleView {
-        effective_action: command.map(|command| record.schedule.effective_action(command.action)),
+        effective_action: command.map(|command| record.schedule.effective_action_for(command)),
         schedule: record.schedule,
         next_runs,
         history: record.history,
-        unavailable: (!available)
-            .then(|| "AI command is missing or no longer an AI command".into()),
+        unavailable: (!available).then(|| {
+            if mismatch {
+                "The schedule's action does not suit this command; save the schedule again".into()
+            } else {
+                "Command is missing".into()
+            }
+        }),
     })
 }
 
@@ -192,9 +203,9 @@ pub(crate) async fn list(
     let definitions = commands::from_settings(&settings).map_err(invalid)?;
     let mut result = Vec::new();
     for record in records(&settings)? {
-        let command = definitions.iter().find(|command| {
-            command.id == record.schedule.command_id && command.kind == CommandKind::Ai
-        });
+        let command = definitions
+            .iter()
+            .find(|command| command.id == record.schedule.command_id);
         result.push(view(record, Timestamp::now(), command)?);
     }
     Ok(Json(result))
@@ -232,15 +243,15 @@ pub(crate) async fn put(
 ) -> Result<Json<ScheduleView>, ApiError> {
     let (checkout, settings) = checkout_settings(&state, &reference)?;
     let definitions = commands::from_settings(&settings).map_err(invalid)?;
-    let Some(command) = definitions
-        .iter()
-        .find(|command| command.id == command_id && command.kind == CommandKind::Ai)
-    else {
+    let Some(command) = definitions.iter().find(|command| command.id == command_id) else {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "schedules require an existing AI command",
+            "schedules require an existing command",
         ));
     };
+    // HS2-8J7ZRF: shell and program schedules run the command or create a ticket only.
+    command_schedules::check_action(command.kind, input.action)
+        .map_err(|reason| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, reason))?;
     let schedule = CommandSchedule {
         command_id: command_id.clone(),
         time_zone: input.time_zone,
@@ -807,7 +818,7 @@ fn occurrence_ticket(
     // Each occurrence also tidies earlier completed tickets no change event reached (HS2-27C161).
     crate::command_cleanup::sweep(state, &source.connection_id, command);
     // HS2-17Y2EC: the schedule's override, else the command's action, else ticket-only.
-    let queued = if schedule.effective_action(command.action) == ScheduleAction::CreateTicket {
+    let queued = if schedule.effective_action_for(command) == ScheduleAction::CreateTicket {
         command_schedules::OccurrenceOutcome::Created
     } else {
         command_schedules::OccurrenceOutcome::DeliveryPending
@@ -907,12 +918,13 @@ fn process_sub_day(
                         outcome,
                         ticket_id: Some(ticket.qualified_id),
                         ticket_slug: Some(ticket.slug),
-                        turn_completed: (schedule.effective_action(command.action)
+                        turn_completed: (schedule.effective_action_for(command)
                             != ScheduleAction::CreateTicket)
                             .then_some(false),
                         delivery_retry: None,
                         delivery_failure: None,
                         delivery_tool: None,
+                        job_id: None,
                     });
                     if record.history.len() > command_schedules::HISTORY_LIMIT {
                         record.history.remove(0);
@@ -945,9 +957,13 @@ pub(crate) fn process_checkout(
         }
         let Some(command) = definitions
             .iter()
-            .find(|command| command.id == schedule.command_id && command.kind == CommandKind::Ai)
+            .find(|command| command.id == schedule.command_id)
+            .filter(|command| {
+                command_schedules::check_action(command.kind, schedule.action).is_ok()
+            })
         else {
-            // Preserve the schedule and history if its command is edited or deleted.
+            // Preserve the schedule and history if its command is edited or deleted, or its
+            // kind no longer suits the schedule's action (HS2-8J7ZRF).
             continue;
         };
         if schedule.recurrence.kind.is_sub_day() {
@@ -1015,12 +1031,13 @@ pub(crate) fn process_checkout(
                     outcome,
                     ticket_id: Some(ticket.qualified_id),
                     ticket_slug: Some(ticket.slug),
-                    turn_completed: (schedule.effective_action(command.action)
+                    turn_completed: (schedule.effective_action_for(command)
                         != ScheduleAction::CreateTicket)
                         .then_some(false),
                     delivery_retry: None,
                     delivery_failure: None,
                     delivery_tool: None,
+                    job_id: None,
                 });
                 if record.history.len() > command_schedules::HISTORY_LIMIT {
                     record.history.remove(0);
@@ -1961,7 +1978,7 @@ async fn deliver_pending(state: &AppState, reference: &str) -> Result<(), ApiErr
     deliver_pending_at(state, reference, Timestamp::now().as_millisecond()).await
 }
 
-async fn deliver_pending_at(
+pub(super) async fn deliver_pending_at(
     state: &AppState,
     reference: &str,
     now_ms: i64,
@@ -1970,14 +1987,41 @@ async fn deliver_pending_at(
     let definitions = commands::from_settings(&settings).map_err(invalid)?;
     for record in records(&settings)? {
         let Some(command) = definitions.iter().find(|command| {
-            command.id == record.schedule.command_id && command.kind == CommandKind::Ai
+            command.id == record.schedule.command_id
+                && command_schedules::check_action(command.kind, record.schedule.action).is_ok()
         }) else {
             continue;
         };
         // Resolve at delivery time (HS2-17Y2EC): an inheriting schedule follows its command's
         // current action, and an occurrence whose command is gone waits until it returns.
-        let action = record.schedule.effective_action(command.action);
+        let action = record.schedule.effective_action_for(command);
         if action == ScheduleAction::CreateTicket {
+            continue;
+        }
+        if action == ScheduleAction::RunCommand {
+            // HS2-8J7ZRF: a shell or program occurrence runs as a background Job.
+            for item in record
+                .history
+                .iter()
+                .filter(|item| item.delivery_due(now_ms))
+            {
+                let Some(ticket_id) = item.ticket_id.as_deref() else {
+                    continue;
+                };
+                super::scheduled_commands::deliver(
+                    state,
+                    super::scheduled_commands::Occurrence {
+                        reference,
+                        checkout: &checkout,
+                        settings: &settings,
+                        definitions: &definitions,
+                        command,
+                        key: &item.key(),
+                        ticket_id,
+                        now_ms,
+                    },
+                )?;
+            }
             continue;
         }
         for item in record
@@ -2159,7 +2203,8 @@ impl AppState {
                     let mut recovery_failed = false;
                     for checkout in work.checkout_registry.list().map_err(invalid)? {
                         if startup
-                            && let Err(error) = reconcile_interrupted_checkout(&work, &checkout.id) {
+                            && let Err(error) = super::scheduled_commands::reconcile(&work, &checkout.id)
+                                .and_then(|()| reconcile_interrupted_checkout(&work, &checkout.id)) {
                                 tracing::warn!(checkout = %checkout.id, error = %error.message, "scheduled AI recovery failed");
                                 recovery_failed = true;
                             }

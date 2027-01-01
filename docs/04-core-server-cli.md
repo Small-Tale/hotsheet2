@@ -3237,7 +3237,10 @@ waits for the server's JSON receipt, which includes `action`, `delivery` (`queue
 `failed`), `ticket.slug`, and `reason` when delivery fails. An AI command with no configured action
 queues its ticket. Use `commands run` for the separate shell and program command runner.
 
-AI command schedules have their own headless commands (HS2-ZYWCKS):
+Command schedules have their own headless commands (HS2-ZYWCKS). Every command kind can be
+scheduled (HS2-8J7ZRF): a shell or program schedule takes `--action command-default`
+(Run Command), `run-command` or `create-ticket`, and runs each occurrence as a background
+Job linked to its ticket (`docs/06-clients.md`, Shell and program schedules):
 
 ```sh
 hotsheet commands schedule list web

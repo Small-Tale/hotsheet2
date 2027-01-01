@@ -606,7 +606,7 @@ export function CommandSettingsEditor({
           y={menu.y}
           selected={selectedCommands}
           scheduled={schedules.some((item) => item.schedule.command_id === onlySelected?.id)}
-          schedulable={Boolean(scheduleDialog) && onlySelected !== undefined && kind(onlySelected) === 'ai'}
+          schedulable={Boolean(scheduleDialog) && onlySelected !== undefined}
         />
       ) : (
         <></>

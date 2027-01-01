@@ -3072,6 +3072,20 @@ and WebKit, inspecting actual sidebar and inspector content, focus, clipping,
 color schemes and phone Back. Shell/AI launch history still shows its own records;
 older servers without a derived program key keep their existing program output dialog.
 
+### Scheduled shell and program commands (HS2-8J7ZRF)
+
+In an isolated rebuilt checkout configure a synthetic shell command with a
+confirmation message and a program command that exits nonzero. Open Settings ›
+Commands, select the shell command and choose Schedule…. Confirm Action lists
+Use Command Default (Run Command), Run Command and Create Ticket Only, and that
+the confirmation shows under Saving Confirms Scheduled Runs only while the
+action runs the command. Save an every-5-minutes schedule and leave the app
+closed. When it fires, confirm the Up Next ticket, its scheduler claim, the
+linked Job row and result note, and that success completes the ticket. Repeat
+with the failing program: the ticket stays open with a failure note and the next
+slot records a skip. Complete it and confirm the following slot runs. Check the
+dialog at wide, medium and 390 px widths and back to wide, in both color schemes.
+
 ### Linked ticket Jobs (HS2-4VK4BN)
 
 Start a synthetic Job linked to a ticket's connection/native identity. Confirm its

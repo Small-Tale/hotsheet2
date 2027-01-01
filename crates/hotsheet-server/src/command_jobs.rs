@@ -1,6 +1,8 @@
 //! Configured program commands are owned Jobs (HS2-YT619Z). The JobStore is the
 //! sole run/output/outcome authority. This small host-local group owns only the
 //! running producer threads so quiescence and server shutdown can wait for them.
+//! A scheduled shell or program occurrence (HS2-8J7ZRF) runs through the same group and
+//! learns the finished record through [`Finished`].
 
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,6 +56,18 @@ fn job_title(title: &str) -> String {
         end -= 1;
     }
     format!("{}…", &clean[..end])
+}
+
+/// Called once with the Job's final record (or `None` when it cannot be read) after the
+/// producer stops, including when no producer thread could start (HS2-8J7ZRF).
+pub(crate) type Finished = Box<dyn FnOnce(Option<Job>) + Send + 'static>;
+
+/// What a started Job is tied to: the qualified ticket it writes its result note on,
+/// and the callback that sees its final record (HS2-8J7ZRF).
+#[derive(Default)]
+pub(crate) struct JobLinks {
+    pub(crate) ticket: Option<TicketLink>,
+    pub(crate) finished: Option<Finished>,
 }
 
 #[derive(Default)]
@@ -110,10 +124,11 @@ impl ProgramJobs {
         store: JobStore,
         checkout_id: String,
         command: PreparedCommand,
-        ticket: Option<TicketLink>,
+        links: JobLinks,
         journal: LaunchContext,
         announce: impl Fn() + Send + Sync + 'static,
     ) -> Result<JobView, StartError> {
+        let JobLinks { ticket, finished } = links;
         let mut active = self.active.lock_or_recover();
         if self.stopping.load(Ordering::Acquire) {
             return Err(StartError::Stopping);
@@ -142,6 +157,9 @@ impl ProgramJobs {
         let producer_job = job.clone();
         let announce = Arc::new(announce);
         let producer_announce = announce.clone();
+        // Shared so a refused producer thread still reports the settled record.
+        let finished = Arc::new(Mutex::new(finished));
+        let producer_finished = finished.clone();
         let spawned = std::thread::Builder::new()
             .name("project-command-job".into())
             .spawn(move || {
@@ -177,11 +195,22 @@ impl ProgramJobs {
                     );
                 }
                 producer_announce();
+                if let Some(finished) = producer_finished.lock_or_recover().take() {
+                    finished(
+                        producer_store
+                            .get(&producer_job.checkout_id, &producer_job.id)
+                            .ok(),
+                    );
+                }
             });
         let receipt = if spawned.is_err() {
             // No child was started; settle the durable record rather than leave a
             // permanently queued Job when the OS refuses the producer thread.
-            fail_unstarted(&store, &job)?
+            let settled = fail_unstarted(&store, &job);
+            if let Some(finished) = finished.lock_or_recover().take() {
+                finished(settled.as_ref().ok().cloned());
+            }
+            settled?
         } else {
             job
         };

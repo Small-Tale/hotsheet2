@@ -12,7 +12,7 @@ use hotsheet_ticketing::command_schedules::{
     self, CommandSchedule, DayRule, Recurrence, RecurrenceKind, ScheduleAction, ScheduleRecord,
     saving,
 };
-use hotsheet_ticketing::commands::{self, CommandKind};
+use hotsheet_ticketing::commands;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
@@ -67,11 +67,13 @@ enum On {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Action {
-    /// Follow the command's own action.
+    /// Follow the command's own action; a shell or program command runs (HS2-8J7ZRF).
     CommandDefault,
     CreateTicket,
     NewAiSession,
     ReuseOrNewAiSession,
+    /// Run a shell or program command as a background Job (HS2-8J7ZRF).
+    RunCommand,
 }
 
 /// One schedule, as the Schedule Command dialog sets it.
@@ -256,6 +258,7 @@ impl ScheduleSpec {
                 Action::CreateTicket => Some(ScheduleAction::CreateTicket),
                 Action::NewAiSession => Some(ScheduleAction::NewAiSession),
                 Action::ReuseOrNewAiSession => Some(ScheduleAction::ReuseOrNewAiSession),
+                Action::RunCommand => Some(ScheduleAction::RunCommand),
             },
             paused: self.paused,
             recurrence,
@@ -414,15 +417,15 @@ fn offline(cmd: ScheduleCmd, now: Timestamp) -> Result<Value> {
         } => {
             let settings = checkout_settings(&checkout)?;
             let definitions = commands::from_settings(&settings).context("reading commands")?;
-            if !definitions
-                .iter()
-                .any(|command| command.id == command_id && command.kind == CommandKind::Ai)
-            {
-                bail!("schedules require an existing AI command");
-            }
-            let prior = records(&settings)?;
-            let (next, record) = saving::upsert(&prior, spec.schedule(&command_id, now)?, now)
+            let Some(command) = definitions.iter().find(|command| command.id == command_id) else {
+                bail!("schedules require an existing command");
+            };
+            let schedule = spec.schedule(&command_id, now)?;
+            // The server's rule (HS2-8J7ZRF): shell and program schedules run or queue a ticket.
+            command_schedules::check_action(command.kind, schedule.action)
                 .map_err(|e| anyhow!(e))?;
+            let prior = records(&settings)?;
+            let (next, record) = saving::upsert(&prior, schedule, now).map_err(|e| anyhow!(e))?;
             write(&settings, &prior, &next)?;
             view(&record)?
         }

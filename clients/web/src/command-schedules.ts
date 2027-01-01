@@ -1,20 +1,37 @@
-/** Checkout-local AI command schedules (HS2-G5J2E7, HS2-17663F, HS2-29V4ZG). */
-export type ScheduleAction = 'create_ticket' | 'new_ai_session' | 'reuse_or_new_ai_session';
-export const SCHEDULE_ACTIONS: readonly ScheduleAction[] = [
+/** Checkout-local command schedules (HS2-G5J2E7, HS2-17663F, HS2-29V4ZG, HS2-8J7ZRF). */
+export type AiScheduleAction = 'create_ticket' | 'new_ai_session' | 'reuse_or_new_ai_session';
+export type ScheduleAction = AiScheduleAction | 'run_command';
+/** An AI command's actions: its own click action and its schedules' overrides (HS2-17Y2EC). */
+export const SCHEDULE_ACTIONS: readonly AiScheduleAction[] = [
   'create_ticket',
   'new_ai_session',
   'reuse_or_new_ai_session',
 ];
+/** A shell or program schedule runs the command as a background Job or only creates its ticket (HS2-8J7ZRF). */
+export const COMMAND_RUN_SCHEDULE_ACTIONS: readonly ScheduleAction[] = ['run_command', 'create_ticket'];
 
-export function isScheduleAction(value: unknown): value is ScheduleAction {
-  return SCHEDULE_ACTIONS.includes(value as ScheduleAction);
+/** An AI command's action, as its editor stores it. */
+export function isScheduleAction(value: unknown): value is AiScheduleAction {
+  return SCHEDULE_ACTIONS.includes(value as AiScheduleAction);
 }
+
+/** Any action a schedule may carry or resolve to, of any command kind (HS2-8J7ZRF). */
+export function isAnyScheduleAction(value: unknown): value is ScheduleAction {
+  return isScheduleAction(value) || value === 'run_command';
+}
+
+export type CommandKind = 'program' | 'shell' | 'ai';
+
+/** The schedule actions a command of `kind` offers (HS2-8J7ZRF). */
+export const scheduleActionsFor = (kind: CommandKind | undefined): readonly ScheduleAction[] =>
+  kind === 'ai' ? SCHEDULE_ACTIONS : COMMAND_RUN_SCHEDULE_ACTIONS;
 
 /** One label per action, shared by the command editor, schedule dialog, and sidebar (HS2-17Y2EC). */
 export const SCHEDULE_ACTION_LABELS: Record<ScheduleAction, string> = {
   create_ticket: 'Create Ticket Only',
   new_ai_session: 'Auto-Start in a New AI Session',
   reuse_or_new_ai_session: 'Reuse or Start an AI Session',
+  run_command: 'Run Command',
 };
 
 /** A command without an action keeps the original click: queue and signal an idle session (HS2-17Y2EC). */
@@ -27,6 +44,12 @@ export const commandClickActionLabel = (action: ScheduleAction | undefined) =>
 /** What a schedule inheriting this command's action does; schedules never signaled, so unset is ticket-only. */
 export const scheduleInheritedAction = (commandAction: ScheduleAction | undefined): ScheduleAction =>
   commandAction ?? 'create_ticket';
+
+/** What an inheriting schedule does for a command of `kind`: a shell or program command runs (HS2-8J7ZRF). */
+export const scheduleInheritedActionFor = (
+  kind: CommandKind | undefined,
+  commandAction: ScheduleAction | undefined,
+): ScheduleAction => (kind === 'ai' ? scheduleInheritedAction(commandAction) : 'run_command');
 /**
  * The commands an active schedule runs: a saved schedule that is not paused (HS2-MA31ZN). A paused
  * schedule never runs, so its command counts as unscheduled.
@@ -138,6 +161,8 @@ export interface ScheduleView {
     turn_completed?: boolean;
     delivery_failure?: CommandDeliveryFailure;
     delivery_tool?: string;
+    /** The background Job a shell or program occurrence started (HS2-8J7ZRF). */
+    job_id?: string;
     delivery_retry?: {
       failure_count: number;
       /** A failed occurrence with no deadline has stopped retrying. */
@@ -166,8 +191,8 @@ export function parseScheduleView(value: unknown): ScheduleView {
     typeof schedule.command_id !== 'string' ||
     typeof schedule.time_zone !== 'string' ||
     typeof schedule.local_time !== 'string' ||
-    (schedule.action !== undefined && !isScheduleAction(schedule.action)) ||
-    (view.effective_action !== undefined && !isScheduleAction(view.effective_action)) ||
+    (schedule.action !== undefined && !isAnyScheduleAction(schedule.action)) ||
+    (view.effective_action !== undefined && !isAnyScheduleAction(view.effective_action)) ||
     typeof schedule.paused !== 'boolean' ||
     !RECURRENCE_KINDS.includes(recurrence.kind as RecurrenceKind) ||
     (view.unavailable !== undefined && typeof view.unavailable !== 'string')
@@ -195,6 +220,7 @@ export function parseScheduleView(value: unknown): ScheduleView {
       (item.turn_completed !== undefined && typeof item.turn_completed !== 'boolean') ||
       (item.delivery_failure !== undefined && !isCommandDeliveryFailure(item.delivery_failure)) ||
       (item.delivery_tool !== undefined && typeof item.delivery_tool !== 'string') ||
+      (item.job_id !== undefined && typeof item.job_id !== 'string') ||
       (retry !== undefined &&
         (!Number.isSafeInteger(retry.failure_count) ||
           (retry.retry_after_ms !== undefined && !Number.isSafeInteger(retry.retry_after_ms))))

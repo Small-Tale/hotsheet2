@@ -1857,6 +1857,37 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   resuming work (HS2-NR0VRF). The schedule editor is tracked by HS2-17663F.
   Choosing Schedule before the project's schedules have loaded waits for that read, so a
   command with a saved schedule never opens as a blank new one (HS2-D81J9F).
+  **Shell and program schedules (HS2-8J7ZRF).** The maintainer chose on 2026-12-31:
+  every command kind can be scheduled. **Schedule…** appears for shell and program
+  commands too. Their **Action** offers **Run Command** (what **Use Command Default**
+  resolves to, stored as `run_command`) and **Create Ticket Only**; the AI session
+  actions are not offered, and the host, the CLI and the server-less save refuse them
+  for these kinds ("a shell or program schedule runs the command or creates its ticket
+  only"). An AI command refuses Run Command. If a command's kind changes under an
+  override that no longer suits it, the schedule keeps its history, runs nothing and is
+  listed as unavailable until it is saved again. Each occurrence creates the same Up
+  Next ticket and honors the same open-ticket skip. For **Run Command**, the host then
+  claims that exact ticket under `hotsheet-command-scheduler-<ticket id>` before
+  anything runs (a claim another worker holds leaves the occurrence pending), durably
+  records that dispatch began, and starts the command as a background
+  `project-command` Job linked to the qualified ticket (`docs/33-jobs.md`). A shell
+  command runs through the host's shell exactly as the direct runner does (`$SHELL
+-lc`, `cmd.exe /D /S /C` on Windows), never in a terminal and never interactively;
+  sidebar clicks still open a terminal. The occurrence records the Job id as `job_id`;
+  the Job keeps the output and exit status and writes its result note on the ticket.
+  The claim lease is renewed while the Job runs. **Saving the schedule is the
+  confirmation:** while the schedule runs the command, the dialog shows the command's
+  confirmation message under **Saving Confirms Scheduled Runs**, and scheduled runs
+  never ask again. A successful run completes the ticket and releases the claim. A
+  failed, cancelled or lost run releases the claim, leaves the ticket open with a
+  "Scheduled command failed" note, and records `delivery_failed` (stage
+  `accepted_turn`, reason `command_failed`, `command_cancelled` or `command_lost`)
+  without automatic retries, so the open ticket skips later occurrences until someone
+  completes or closes it. A failure before the run (for example an unavailable ticket
+  source or a stopping host) uses the AI scheduler's bounded retries. On restart, a run
+  whose Job finished while the host was down settles from the Job record; any other
+  interrupted run becomes `delivery_uncertain`, releases its claim, notes the ticket and
+  never reruns automatically (HS2-NR0VRF's rule).
   A failed delivery records its stage in manual AI command history or the scheduled
   occurrence. The stage distinguishes preparation, a failed accepted turn, and an
   unconfirmed turn. For a typed provider limit, the history and ticket note record

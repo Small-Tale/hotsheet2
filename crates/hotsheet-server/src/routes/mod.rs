@@ -22,6 +22,7 @@ pub(crate) mod mcp_presence;
 pub(crate) mod milestones;
 pub(crate) mod notifiers;
 pub(crate) mod orchestration;
+mod scheduled_commands;
 // HS2-AMJNER: the orchestration work this server runs between requests.
 pub(crate) mod automation_built_ins;
 pub(crate) mod automation_rules;

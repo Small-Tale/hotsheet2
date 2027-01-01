@@ -461,12 +461,13 @@ describe('HS2-8VAEM7 Commands selection menu', () => {
     expect(render({ selectedIds: ['a'], menu: { x: 0, y: 0 } })).toContain('data-command-settings-menu');
   });
 
-  it('holds Edit and Delete for one command, and Schedule… only for an AI command with scheduling', () => {
+  it('holds Edit and Delete for one command, and Schedule… for any command kind with scheduling (HS2-8J7ZRF)', () => {
     const shell = render({ selectedIds: ['a'], menu: { x: 0, y: 0 }, scheduleDialog: {} });
     expect(shell).toContain('Actions for Run tests');
     expect(shell).toContain('data-action="edit-command-setting"');
     expect(shell).toContain('data-command-ids="[&quot;a&quot;]"');
-    expect(shell).not.toContain('data-action="open-command-schedule"');
+    expect(shell).toContain('data-action="open-command-schedule"');
+    expect(render({ selectedIds: ['a'], menu: { x: 0, y: 0 } })).not.toContain('data-action="open-command-schedule"');
     const ai = render({ selectedIds: ['b'], menu: { x: 0, y: 0 } });
     expect(ai).not.toContain('data-action="open-command-schedule"');
     expect(render({ selectedIds: ['b'], menu: { x: 0, y: 0 }, scheduleDialog: {} })).toContain('Schedule…');

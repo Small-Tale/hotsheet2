@@ -24,6 +24,9 @@ const showSkippedRun = attr('data-action', 'demo-command-schedule-skipped');
 const showHourly = attr('data-action', 'demo-command-schedule-hourly');
 const hourlyPreview = ['2027-02-15T01:00:00Z', '2027-02-15T02:00:00Z', '2027-02-15T03:00:00Z'];
 const showTimeRange = attr('data-action', 'demo-command-schedule-time-range');
+/** HS2-8J7ZRF: the same dialog for a shell command with a confirmation message. */
+const showShellCommand = attr('data-action', 'demo-command-schedule-shell');
+const shellCommand = signal(false);
 
 /** Deterministic synthetic schedule; the dialog and its controls are production components. */
 export function CommandScheduleDialogDemo() {
@@ -39,10 +42,22 @@ export function CommandScheduleDialogDemo() {
         {saved.value ? <Button action={showSkippedRun.value}>Show Skipped Run</Button> : null}
         <Button action={showHourly.value}>Show Hourly</Button>
         <Button action={showTimeRange.value}>Show Set Time Range</Button>
+        <Button action={showShellCommand.value} pressed={shellCommand.value}>
+          Show Shell Command
+        </Button>
       </div>
       <CommandScheduleDialog
-        commandTitle="Review Architecture"
-        commandAction="new_ai_session"
+        {...(shellCommand.value
+          ? {
+              commandTitle: 'Nightly Build',
+              commandKind: 'shell' as const,
+              commandConfirmation: 'Run the nightly build? It replaces the local build output.',
+            }
+          : {
+              commandTitle: 'Review Architecture',
+              commandKind: 'ai' as const,
+              commandAction: 'new_ai_session' as const,
+            })}
         draft={draft.value}
         saved={saved.value}
         preview={preview.value}
@@ -60,6 +75,7 @@ export const demoModule: DemoModule = {
         draft.value = newScheduleDraft();
         saved.value = undefined;
         preview.value = samplePreview;
+        shellCommand.value = false;
       },
     },
   },
@@ -100,6 +116,12 @@ export const demoModule: DemoModule = {
         togglePaused: () => {
           draft.value = { ...draft.value, paused: !draft.value.paused };
         },
+      }),
+    );
+    scope.add(
+      delegate(root, 'click', showShellCommand.selector, () => {
+        shellCommand.value = !shellCommand.value;
+        draft.value = { ...draft.value, action: 'command_default' };
       }),
     );
     scope.add(

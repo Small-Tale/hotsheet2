@@ -21,14 +21,25 @@ pub const MAX_INTERVAL_MINUTES: u16 = 1440;
 /// it, so on an interval over a day it may add none.
 pub const MAX_INTERVAL_HOURS: u16 = 8760;
 
-/// What running an AI command does once its ticket exists. A command carries an optional
-/// default and a schedule an optional override (HS2-17Y2EC).
+/// What running a command does once its ticket exists. An AI command carries an optional
+/// default and a schedule an optional override (HS2-17Y2EC). A shell or program schedule
+/// offers only [`Self::RunCommand`] and [`Self::CreateTicket`] (HS2-8J7ZRF).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ScheduleAction {
     CreateTicket,
     NewAiSession,
     ReuseOrNewAiSession,
+    /// Claim the occurrence ticket and run the shell or program command as a background Job
+    /// (HS2-8J7ZRF). The default for a shell or program schedule.
+    RunCommand,
+}
+
+impl ScheduleAction {
+    /// Whether this action starts an AI session.
+    pub fn is_ai_session(self) -> bool {
+        matches!(self, Self::NewAiSession | Self::ReuseOrNewAiSession)
+    }
 }
 
 /// The action a scheduled occurrence or headless run performs (HS2-17Y2EC): the schedule's
@@ -42,6 +53,41 @@ pub fn resolve_action(
     schedule_override
         .or(command_action)
         .unwrap_or(ScheduleAction::CreateTicket)
+}
+
+/// [`resolve_action`] for a command of `kind` (HS2-8J7ZRF). A shell or program command has no
+/// action of its own, so its schedule runs the command unless it overrides with
+/// **Create Ticket Only**.
+pub fn resolve_action_for(
+    kind: crate::commands::CommandKind,
+    schedule_override: Option<ScheduleAction>,
+    command_action: Option<ScheduleAction>,
+) -> ScheduleAction {
+    if kind == crate::commands::CommandKind::Ai {
+        resolve_action(schedule_override, command_action)
+    } else {
+        schedule_override.unwrap_or(ScheduleAction::RunCommand)
+    }
+}
+
+/// Whether a schedule override suits a command of `kind` (HS2-8J7ZRF): AI commands start
+/// sessions or queue a ticket; shell and program commands run or queue a ticket.
+pub fn check_action(
+    kind: crate::commands::CommandKind,
+    action: Option<ScheduleAction>,
+) -> Result<(), String> {
+    match (kind, action) {
+        (crate::commands::CommandKind::Ai, Some(ScheduleAction::RunCommand)) => {
+            Err("Run Command is for shell and program commands".into())
+        }
+        (crate::commands::CommandKind::Ai, _) | (_, None | Some(ScheduleAction::CreateTicket)) => {
+            Ok(())
+        }
+        (_, Some(ScheduleAction::RunCommand)) => Ok(()),
+        (_, Some(_)) => {
+            Err("a shell or program schedule runs the command or creates its ticket only".into())
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,6 +248,10 @@ pub struct OccurrenceResult {
     /// Provider that accepted the turn, including a safely selected backup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery_tool: Option<String>,
+    /// The background Job a shell or program occurrence started (HS2-8J7ZRF). The Job
+    /// record holds its output and outcome; restart recovery settles from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -373,6 +423,14 @@ impl CommandSchedule {
     /// The effective action for this schedule given its command's action (HS2-17Y2EC).
     pub fn effective_action(&self, command_action: Option<ScheduleAction>) -> ScheduleAction {
         resolve_action(self.action, command_action)
+    }
+
+    /// The effective action for this schedule's command, of any kind (HS2-8J7ZRF).
+    pub fn effective_action_for(
+        &self,
+        command: &crate::commands::CommandDefinition,
+    ) -> ScheduleAction {
+        resolve_action_for(command.kind, self.action, command.action)
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -1204,6 +1262,45 @@ mod tests {
             resolve_action(Some(ReuseOrNewAiSession), None),
             ReuseOrNewAiSession
         );
+    }
+
+    #[test]
+    fn hs2_8j7zrf_shell_and_program_schedules_run_unless_ticket_only() {
+        use crate::commands::CommandKind::{Ai, Program, Shell};
+        use ScheduleAction::*;
+        for kind in [Shell, Program] {
+            assert_eq!(resolve_action_for(kind, None, None), RunCommand);
+            // A stray AI default on a non-AI definition never leaks into its schedule.
+            assert_eq!(
+                resolve_action_for(kind, None, Some(NewAiSession)),
+                RunCommand
+            );
+            assert_eq!(
+                resolve_action_for(kind, Some(CreateTicket), None),
+                CreateTicket
+            );
+            assert!(check_action(kind, None).is_ok());
+            assert!(check_action(kind, Some(RunCommand)).is_ok());
+            assert!(check_action(kind, Some(CreateTicket)).is_ok());
+            assert!(check_action(kind, Some(NewAiSession)).is_err());
+            assert!(check_action(kind, Some(ReuseOrNewAiSession)).is_err());
+        }
+        assert_eq!(resolve_action_for(Ai, None, None), CreateTicket);
+        assert_eq!(
+            resolve_action_for(Ai, None, Some(NewAiSession)),
+            NewAiSession
+        );
+        assert!(check_action(Ai, Some(RunCommand)).is_err());
+        assert!(check_action(Ai, Some(NewAiSession)).is_ok());
+        assert!(!RunCommand.is_ai_session() && NewAiSession.is_ai_session());
+        assert_eq!(serde_json::to_value(RunCommand).unwrap(), "run_command");
+        // An occurrence written before HS2-8J7ZRF has no Job id and keeps its shape.
+        let item: OccurrenceResult = serde_json::from_value(serde_json::json!({
+            "occurrence_date": "2026-12-01", "outcome": "delivery_pending"
+        }))
+        .unwrap();
+        assert_eq!(item.job_id, None);
+        assert!(serde_json::to_value(&item).unwrap().get("job_id").is_none());
     }
 
     #[test]

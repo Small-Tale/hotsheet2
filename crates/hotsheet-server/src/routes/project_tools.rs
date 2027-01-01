@@ -776,7 +776,10 @@ fn start_configured_command(
             store,
             checkout_id.into(),
             prepared,
-            ticket,
+            crate::command_jobs::JobLinks {
+                ticket,
+                finished: None,
+            },
             journal,
             move || super::jobs::announce(&machine),
         )

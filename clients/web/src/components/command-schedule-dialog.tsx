@@ -8,10 +8,11 @@ import { Text } from '@kerfjs/ui/text';
 
 import { COMMAND_DEFAULT_ACTION, occurrenceLabel, type ScheduleFormDraft } from '../command-schedule-form';
 import {
+  type CommandKind,
   SCHEDULE_ACTION_LABELS,
-  SCHEDULE_ACTIONS,
   type ScheduleAction,
-  scheduleInheritedAction,
+  scheduleActionsFor,
+  scheduleInheritedActionFor,
   type ScheduleView,
 } from '../command-schedules';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
@@ -20,15 +21,28 @@ import { ScheduleRecurrenceFields } from './schedule-recurrence-fields';
 export const COMMAND_SCHEDULE_DIALOG_ID = 'command-schedule-dialog';
 export const COMMAND_SCHEDULE_FORM_ID = 'command-schedule-form';
 
-/** "Use Command Default" names what the command's action resolves to, then the explicit overrides (HS2-17Y2EC). */
-function actionChoices(commandAction: ScheduleAction | undefined) {
+/**
+ * "Use Command Default" names what the command's action resolves to, then the explicit overrides (HS2-17Y2EC). A
+ * shell or program command offers Run Command and Create Ticket Only, and its default runs (HS2-8J7ZRF).
+ */
+function actionChoices(kind: CommandKind | undefined, commandAction: ScheduleAction | undefined) {
   return [
     {
       value: COMMAND_DEFAULT_ACTION,
-      label: `Use Command Default (${SCHEDULE_ACTION_LABELS[scheduleInheritedAction(commandAction)]})`,
+      label: `Use Command Default (${SCHEDULE_ACTION_LABELS[scheduleInheritedActionFor(kind, commandAction)]})`,
     },
-    ...SCHEDULE_ACTIONS.map((value) => ({ value, label: SCHEDULE_ACTION_LABELS[value] })),
+    ...scheduleActionsFor(kind).map((value) => ({ value, label: SCHEDULE_ACTION_LABELS[value] })),
   ];
+}
+
+/** Whether the draft's occurrences run the command, so saving accepts its confirmation (HS2-8J7ZRF). */
+function runsCommand(
+  kind: CommandKind | undefined,
+  commandAction: ScheduleAction | undefined,
+  action: ScheduleFormDraft['action'],
+) {
+  const effective = action === COMMAND_DEFAULT_ACTION ? scheduleInheritedActionFor(kind, commandAction) : action;
+  return effective === 'run_command';
 }
 
 function displayRun(instant: string, zone: string) {
@@ -50,6 +64,10 @@ function displayRun(instant: string, zone: string) {
 
 export interface CommandScheduleDialogProps {
   commandTitle?: string;
+  /** The command's kind, which decides the Action choices (HS2-8J7ZRF). Absent reads as an AI command. */
+  commandKind?: CommandKind;
+  /** The command's confirmation message; saving a schedule that runs the command accepts it (HS2-8J7ZRF). */
+  commandConfirmation?: string;
   /** The command's own run action, which "Use Command Default" inherits (HS2-17Y2EC). */
   commandAction?: ScheduleAction;
   draft?: ScheduleFormDraft;
@@ -63,6 +81,8 @@ export interface CommandScheduleDialogProps {
 /** The approved schedule form; the controller owns its draft and API requests (HS2-17663F). */
 export function CommandScheduleDialog({
   commandTitle,
+  commandKind = 'ai',
+  commandConfirmation,
   commandAction,
   draft,
   saved,
@@ -113,7 +133,20 @@ export function CommandScheduleDialog({
               </Text>
             ) : null}
             <ScheduleRecurrenceFields draft={draft} typeAction="change-command-schedule-field" />
-            <Select name="action" label="Action" value={draft.action} choices={actionChoices(commandAction)} />
+            <Select
+              name="action"
+              label="Action"
+              value={draft.action}
+              choices={actionChoices(commandKind, commandAction)}
+            />
+            {commandConfirmation?.trim() && runsCommand(commandKind, commandAction, draft.action) ? (
+              <StateBanner
+                title="Saving Confirms Scheduled Runs"
+                detail={commandConfirmation.trim()}
+                copyLayout="stacked"
+                tone="warning"
+              />
+            ) : null}
             {saved && (
               <Button
                 action={COMMANDS_AND_AI_ACTIONS.toggleCommandSchedule.value}

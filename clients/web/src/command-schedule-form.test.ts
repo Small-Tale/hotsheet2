@@ -29,7 +29,9 @@ import {
   parseScheduleView,
   SCHEDULE_ACTION_LABELS,
   SCHEDULE_ACTIONS,
+  scheduleActionsFor,
   scheduleInheritedAction,
+  scheduleInheritedActionFor,
 } from './command-schedules';
 import { CommandScheduleDialog } from './components/command-schedule-dialog';
 
@@ -293,6 +295,78 @@ describe('HS2-17Y2EC schedule action override', () => {
     expect(String(CommandScheduleDialog({ draft: newScheduleDraft() }))).toContain(
       'Use Command Default (Create Ticket Only)',
     );
+  });
+});
+
+describe('HS2-8J7ZRF shell and program schedules', () => {
+  const base = {
+    command_id: 'nightly',
+    time_zone: 'UTC',
+    local_time: '09:00',
+    paused: false,
+    recurrence: { kind: 'daily', start_date: '2027-01-01', every: 1 },
+  };
+
+  it('offers Run Command and Create Ticket Only, defaulting to Run Command', () => {
+    for (const kind of ['shell', 'program'] as const) {
+      expect(scheduleActionsFor(kind)).toEqual(['run_command', 'create_ticket']);
+      expect(scheduleInheritedActionFor(kind, undefined)).toBe('run_command');
+      // An AI default left on a non-AI definition never leaks into its schedule.
+      expect(scheduleInheritedActionFor(kind, 'new_ai_session')).toBe('run_command');
+      const markup = String(CommandScheduleDialog({ commandKind: kind, draft: newScheduleDraft() }));
+      expect(markup).toContain('Use Command Default (Run Command)');
+      expect(markup).toContain('Create Ticket Only');
+      expect(markup).not.toContain(SCHEDULE_ACTION_LABELS.new_ai_session);
+      expect(markup).not.toContain(SCHEDULE_ACTION_LABELS.reuse_or_new_ai_session);
+    }
+    expect(scheduleActionsFor('ai')).toEqual(SCHEDULE_ACTIONS);
+    expect(scheduleInheritedActionFor('ai', undefined)).toBe('create_ticket');
+    expect(String(CommandScheduleDialog({ commandKind: 'ai', draft: newScheduleDraft() }))).not.toContain(
+      SCHEDULE_ACTION_LABELS.run_command,
+    );
+  });
+
+  it('shows the confirmation message only while the schedule runs the command', () => {
+    const confirmation = 'Run the synthetic nightly build?';
+    const dialog = (action: ScheduleFormDraft['action'], kind: 'shell' | 'ai' = 'shell') =>
+      String(
+        CommandScheduleDialog({
+          commandKind: kind,
+          commandConfirmation: confirmation,
+          draft: { ...newScheduleDraft(), action },
+        }),
+      );
+    for (const action of [COMMAND_DEFAULT_ACTION, 'run_command'] as const) {
+      expect(dialog(action)).toContain('Saving Confirms Scheduled Runs');
+      expect(dialog(action)).toContain(confirmation);
+    }
+    expect(dialog('create_ticket')).not.toContain(confirmation);
+    expect(dialog(COMMAND_DEFAULT_ACTION, 'ai')).not.toContain(confirmation);
+    expect(
+      String(CommandScheduleDialog({ commandKind: 'shell', commandConfirmation: '  ', draft: newScheduleDraft() })),
+    ).not.toContain('Saving Confirms Scheduled Runs');
+  });
+
+  it('parses Run Command schedules and their Job ids, and saves the override', () => {
+    const view = parseScheduleView({
+      schedule: { ...base, action: 'run_command' },
+      effective_action: 'run_command',
+      next_runs: [],
+      history: [{ occurrence_date: '2027-01-01', outcome: 'delivered', turn_completed: true, job_id: '01JOB' }],
+    });
+    expect(view.effective_action).toBe('run_command');
+    expect(view.history[0]?.job_id).toBe('01JOB');
+    const draft = scheduleDraftFromView(view);
+    expect(draft.action).toBe('run_command');
+    expect(scheduleInputFromDraft(draft).action).toBe('run_command');
+    expect(scheduleInputFromDraft({ ...draft, action: COMMAND_DEFAULT_ACTION }).action).toBeUndefined();
+    expect(() =>
+      parseScheduleView({
+        schedule: base,
+        next_runs: [],
+        history: [{ occurrence_date: 'x', outcome: 'created', job_id: 7 }],
+      }),
+    ).toThrow();
   });
 });
 

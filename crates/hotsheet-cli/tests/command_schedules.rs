@@ -181,10 +181,30 @@ fn hs2_zywcks_cli_sets_previews_lists_and_deletes_schedules_with_and_without_a_s
                 "--at",
                 "09:00",
                 "--time-zone",
+                "UTC",
+                "--action",
+                "new-ai-session"
+            ],
+        ))
+        .contains("a shell or program schedule runs the command or creates its ticket only")
+    );
+    assert!(
+        failed(schedule(
+            &home,
+            &store,
+            &[
+                "set",
+                "demo",
+                "missing",
+                "--repeats",
+                "daily",
+                "--at",
+                "09:00",
+                "--time-zone",
                 "UTC"
             ],
         ))
-        .contains("schedules require an existing AI command")
+        .contains("schedules require an existing command")
     );
     assert!(
         failed(schedule(
@@ -317,6 +337,37 @@ fn hs2_zywcks_cli_sets_previews_lists_and_deletes_schedules_with_and_without_a_s
         ))
         .contains("between 1 and 8760")
     );
+    // HS2-8J7ZRF: a shell command schedules through the server too and runs by default.
+    let build = [
+        "set",
+        "demo",
+        "build",
+        "--repeats",
+        "once",
+        "--date",
+        "2031-06-01",
+        "--at",
+        "09:00",
+        "--time-zone",
+        "UTC",
+    ];
+    let (shell, _) = ok(schedule(&home, &store, &build));
+    assert_eq!(shell["effective_action"], "run_command");
+    assert!(shell["schedule"].get("action").is_none());
+    let mut refused = build.to_vec();
+    refused.extend(["--action", "reuse-or-new-ai-session"]);
+    assert!(
+        failed(schedule(&home, &store, &refused))
+            .contains("a shell or program schedule runs the command or creates its ticket only")
+    );
+    let mut ai_refused = build.to_vec();
+    ai_refused[2] = "review";
+    ai_refused.extend(["--action", "run-command"]);
+    assert!(
+        failed(schedule(&home, &store, &ai_refused))
+            .contains("Run Command is for shell and program commands")
+    );
+    ok(schedule(&home, &store, &["delete", "demo", "build"]));
     ok(schedule(&home, &store, &["delete", "demo", "review"]));
     assert_eq!(ok(schedule(&home, &store, &["list", "demo"])).0, json!([]));
     // Deleting again changes nothing.

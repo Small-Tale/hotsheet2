@@ -20833,6 +20833,103 @@ test('schedules an AI command through Settings and the real server (HS2-17663F)'
   }
 });
 
+test('schedules a shell command to run, with its confirmation, through the real server (HS2-8J7ZRF)', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
+    writeFileSync(
+      `${server.root}/.hotsheet2/settings.json`,
+      JSON.stringify({
+        $hotsheetSchema: 1,
+        commands: [
+          {
+            id: 'nightly',
+            kind: 'shell',
+            title: 'Nightly synthetic build',
+            command: 'exit 0',
+            confirmation: 'Run the synthetic nightly build? It replaces the local build output.',
+          },
+        ],
+      }),
+    );
+    await mockProject(page);
+    await page.route(
+      /\/__hotsheet\/project-api\/demo-checkout\/(commands|checkouts\/demo-checkout\/command-schedules)(\/.*)?$/,
+      async (route) => {
+        const incoming = new URL(route.request().url());
+        const path = incoming.pathname
+          .replace('/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout', `/checkouts/${server.checkoutId}`)
+          .replace('/__hotsheet/project-api/demo-checkout/commands', `/checkouts/${server.checkoutId}/commands`);
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        });
+        await route.fulfill({ response });
+      },
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    const row = page.locator('[data-component="command-settings-editor"] [data-command-id="nightly"]');
+    await expect(row).toBeVisible();
+    await row.click({ button: 'right' });
+    await page.locator('[data-command-settings-menu] [data-action="open-command-schedule"]').click();
+    const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
+    await expect(dialog).toBeVisible();
+    const banner = dialog.getByText('Saving Confirms Scheduled Runs');
+    await expect(banner).toBeVisible();
+    await expect(dialog.getByText('It replaces the local build output.')).toBeVisible();
+    const action = dialog.getByRole('combobox', { name: 'Action' });
+    await action.click();
+    for (const label of ['Use Command Default (Run Command)', 'Run Command', 'Create Ticket Only'])
+      await expect(page.getByRole('option', { name: label, exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'Auto-Start in a New AI Session' })).toHaveCount(0);
+    await page.getByRole('option', { name: 'Create Ticket Only', exact: true }).click();
+    await expect(banner).toHaveCount(0);
+    await action.click();
+    await page.getByRole('option', { name: 'Run Command', exact: true }).click();
+    await expect(banner).toBeVisible();
+    const future = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    await dialog.getByLabel('Date').fill(future);
+    await dialog.getByLabel('Time (24-hour)').fill('09:00');
+    // Commit the time so the captures show the preview for the entered run.
+    await dialog.getByLabel('Time (24-hour)').press('Tab');
+    await expect(dialog.getByText(/^Next Run: .*, 09:00$/)).toBeVisible();
+    for (const [width, height, scheme] of [
+      [1440, 900, 'light'],
+      [900, 800, 'light'],
+      [390, 844, 'dark'],
+      [1440, 900, 'dark'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme: scheme });
+      await expect(dialog).toBeInViewport();
+      await expect(banner).toBeVisible();
+      await page.screenshot({
+        path: testInfo.outputPath(`hs2-8j7zrf-shell-schedule-${width}-${scheme}.png`),
+        animations: 'disabled',
+      });
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await dialog.getByRole('button', { name: 'Create Schedule' }).click();
+    await expect(dialog).not.toBeVisible();
+    const saved = () =>
+      server.request<Array<{ schedule: { command_id: string; action?: string }; effective_action?: string }>>(
+        `/checkouts/${server.checkoutId}/command-schedules`,
+      );
+    await expect.poll(async () => (await saved())[0]?.effective_action).toBe('run_command');
+    expect((await saved())[0]?.schedule.action).toBe('run_command');
+    await expect(row).toContainText(`${future} at 09:00`);
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('schedules a weekly AI command on several weekday checkboxes and reads them back (HS2-22PBR7)', async ({
   page,
 }, testInfo) => {

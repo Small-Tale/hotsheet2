@@ -1008,12 +1008,10 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
   if (commandSchedules)
     lifetime.add(
       wireCommandScheduleDialog(document.body, {
+        // HS2-8J7ZRF: every command kind can be scheduled, not only AI commands.
         ownsCommand: (id) => {
           const current = projectId();
-          return Boolean(
-            current &&
-            commandSettingsDefinitions(current).some((command) => command.id === id && command.kind === 'ai'),
-          );
+          return Boolean(current && commandSettingsDefinitions(current).some((command) => command.id === id));
         },
         open: commandSchedules.open,
         change: commandSchedules.change,
