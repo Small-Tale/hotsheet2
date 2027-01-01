@@ -1,0 +1,266 @@
+# HS2-FPXSD0: nightly and manually dispatched Playwright browser coverage (Chromium V8). The
+# maintainer chose to keep it out of per-commit CI (2026-12-31): ci.yml is unchanged, so main's
+# per-commit cost is too. It mirrors ci.yml's six `browser-full` shards (setup, duration plan,
+# workers, retries and time limits) with HOTSHEET_BROWSER_COVERAGE=1, merges the shards with
+# clients/web/scripts/browser-coverage-report.mjs, and fails when lines, branches or functions
+# fall more than two points below clients/web/scripts/browser-coverage-baseline.json
+# (browser-coverage-gate.mjs). It is never a ticket's CI gate: scripts/ci-gate.mjs counts only `CI`.
+#
+# Cost: about three runner-hours per run. `max-parallel: 3` leaves runners for main CI, and a
+# scheduled run skips when the newest successful run already measured the same commit.
+# Refresh the baseline by dispatching with `record_baseline: true` (docs/12 §12.7.5).
+name: Browser coverage
+
+on:
+  schedule:
+    # Nightly, staggered from Platforms (06:17 UTC).
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+    inputs:
+      record_baseline:
+        description: Measure a new baseline (skip the threshold; download browser-coverage-baseline)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: browser-coverage-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  # A scheduled run on an unchanged main would spend three runner-hours for the same number.
+  changed:
+    name: Skip an unchanged nightly commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Compare with the newest successful coverage run
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(gh run list --repo "${{ github.repository }}" --workflow browser-coverage.yml \
+            --branch "${{ github.ref_name }}" --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)
+          if [ "$last" = "${{ github.sha }}" ]; then
+            echo "Coverage for ${{ github.sha }} was already measured; skipping." >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  browser-coverage:
+    name: Browser coverage (shard ${{ matrix.shard }}/6)
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure a git identity (tests create + commit git stores)
+        run: |
+          git config --global user.name "Hot Sheet CI"
+          git config --global user.email "ci@smalltale.invalid"
+
+      - name: Install the pinned toolchain
+        run: rustup show
+
+      - name: Cache cargo + target
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-browser-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-browser-
+
+      - name: Prefer the Ubuntu archive for Playwright dependencies
+        run: bash .github/scripts/prefer-ubuntu-archive.sh
+
+      - name: Install the AVIF decoder
+        timeout-minutes: 30
+        uses: ./.github/actions/install-linux-avif-build-dependencies
+        with:
+          extra-packages: libsecret-tools gnome-keyring dbus-user-session
+          pipefail: 'false'
+
+      - name: Build the isolated binaries that the real-server flows spawn
+        run: cargo build -p hotsheet-cli -p hotsheet-server -p hotsheet-terminals --bins --features hotsheet-aitools/test-permission-vault
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+
+      - name: Install web client dependencies
+        working-directory: clients/web
+        run: npm ci
+
+      - name: Read the installed Playwright version
+        id: playwright
+        working-directory: clients/web
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Playwright browsers
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}-chromium-webkit
+
+      - name: Install Playwright Chromium, WebKit, and Linux dependencies
+        working-directory: clients/web
+        run: |
+          for attempt in 1 2 3; do
+            if timeout --kill-after=15s 12m npx playwright install --with-deps chromium webkit; then
+              exit 0
+            else
+              status=$?
+            fi
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::error::Playwright dependency install timed out; stop this job before retrying on a locked dpkg database"
+              exit "$status"
+            fi
+            echo "::warning::Playwright dependency install attempt $attempt failed with status $status"
+            sleep $((attempt * 15))
+          done
+          echo "::error::Playwright dependency install failed after three bounded attempts"
+          exit 1
+
+      - name: Pin the browsers' UI font to metric-compatible Liberation Sans
+        timeout-minutes: 30
+        uses: ./.github/actions/pin-linux-browser-font
+        with:
+          pipefail: 'false'
+
+      - name: Plan shard ${{ matrix.shard }} by measured test duration
+        id: plan
+        working-directory: clients/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright-list.json
+        run: |
+          npx playwright test --list --reporter=json > /dev/null
+          node ../../scripts/playwright-shard-plan.mjs plan --list "$PLAYWRIGHT_JSON_OUTPUT_FILE" \
+            --timings ../../.github/playwright-shard-timings.json --total 6 --shard ${{ matrix.shard }} \
+            --out "$RUNNER_TEMP/playwright-shard-${{ matrix.shard }}.txt" \
+            --summary "$GITHUB_STEP_SUMMARY" --github-output "$GITHUB_OUTPUT"
+
+      # Test failures fail the shard, as in ci.yml, but the raw coverage still uploads and merges.
+      - name: Run shard ${{ matrix.shard }} of the full suite with coverage
+        working-directory: clients/web
+        timeout-minutes: 35
+        env:
+          HOTSHEET_MEDIA_TEST_VIDEO: tests/fixtures/video-scrub.mp4
+          HOTSHEET_PLAYWRIGHT_RETRIES: '2'
+          HOTSHEET_BROWSER_COVERAGE: '1'
+          HOTSHEET_BROWSER_COVERAGE_DIR: ${{ runner.temp }}/browser-coverage-${{ matrix.shard }}
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.shard }}.zip
+        run: >-
+          dbus-run-session -- bash ../../.github/scripts/with-secret-service.sh npx playwright test
+          ${{ steps.plan.outputs.selection }} --fully-parallel --workers=2 --reporter=blob
+
+      - name: Upload the shard's raw coverage
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-coverage-raw-${{ matrix.shard }}
+          path: ${{ runner.temp }}/browser-coverage-${{ matrix.shard }}
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Upload the shard's blob report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-blob-${{ matrix.shard }}
+          path: clients/web/blob-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+  browser-coverage-report:
+    name: Browser coverage (merged report and threshold)
+    needs: [changed, browser-coverage]
+    if: ${{ always() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+
+      - name: Install web client dependencies
+        working-directory: clients/web
+        run: npm ci
+
+      - name: Download the shards' raw coverage
+        uses: actions/download-artifact@v7
+        with:
+          pattern: browser-coverage-raw-*
+          path: ${{ runner.temp }}/browser-coverage-raw
+
+      # A missing shard lowers the totals, so the threshold below reports it as a drop.
+      - name: Merge the shards into one report
+        working-directory: clients/web
+        run: |
+          shards=$(find "$RUNNER_TEMP/browser-coverage-raw" -mindepth 1 -maxdepth 1 -type d | sort)
+          echo "Shards with coverage: $(echo "$shards" | grep -c . || true) of 6" | tee -a "$GITHUB_STEP_SUMMARY"
+          args=()
+          for shard in $shards; do args+=(--dir "$shard"); done
+          node scripts/browser-coverage-report.mjs "${args[@]}" --out "$RUNNER_TEMP/browser-coverage-report" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare with the checked-in baseline
+        working-directory: clients/web
+        run: >-
+          node scripts/browser-coverage-gate.mjs
+          --summary "$RUNNER_TEMP/browser-coverage-report/coverage-summary.json"
+          --propose "$RUNNER_TEMP/browser-coverage-report/browser-coverage-baseline.json"
+          --sha "${{ github.sha }}"
+          --run "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          --step-summary "$GITHUB_STEP_SUMMARY"
+          ${{ inputs.record_baseline && '--record' || '' }}
+
+      - name: Upload the merged coverage report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-coverage-report
+          path: ${{ runner.temp }}/browser-coverage-report
+          retention-days: 30
+          if-no-files-found: ignore
+
+      # The measured totals as a candidate baseline; copy it to
+      # clients/web/scripts/browser-coverage-baseline.json to refresh (docs/12 §12.7.5).
+      - name: Upload the proposed baseline
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-coverage-baseline
+          path: ${{ runner.temp }}/browser-coverage-report/browser-coverage-baseline.json
+          retention-days: 30
+          if-no-files-found: ignore
