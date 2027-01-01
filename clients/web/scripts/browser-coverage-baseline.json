@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "slack": 2,
+  "metrics": {
+    "lines": {
+      "pct": 82.28,
+      "covered": 44688,
+      "total": 54309
+    },
+    "branches": {
+      "pct": 73.7,
+      "covered": 42351,
+      "total": 57462
+    },
+    "functions": {
+      "pct": 83.18,
+      "covered": 13370,
+      "total": 16073
+    }
+  },
+  "source": {
+    "sha": "7ba819bf1cea310f513ba0fa9b89618892eba5d4",
+    "run": "https://github.com/Small-Tale/hotsheet2/actions/runs/53111306588",
+    "measured_at": "2027-01-01T09:28:16.690Z",
+    "ref": "merge-pending/HS2-FPXSD0-measure2: handoff tree cd50a0dfb plus a measurement-only push trigger"
+  }
+}

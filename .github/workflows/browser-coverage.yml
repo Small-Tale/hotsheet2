@@ -6,7 +6,7 @@
 # fall more than two points below clients/web/scripts/browser-coverage-baseline.json
 # (browser-coverage-gate.mjs). It is never a ticket's CI gate: scripts/ci-gate.mjs counts only `CI`.
 #
-# Cost: about three runner-hours per run. `max-parallel: 3` leaves runners for main CI, and a
+# Cost: about 220 runner-minutes and 77 minutes wall per run (53111306588). `max-parallel: 3` leaves runners for main CI, and a
 # scheduled run skips when the newest successful run already measured the same commit.
 # Refresh the baseline by dispatching with `record_baseline: true` (docs/12 §12.7.5).
 name: Browser coverage

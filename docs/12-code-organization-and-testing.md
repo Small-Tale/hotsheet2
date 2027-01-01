@@ -900,7 +900,10 @@ args>` in `clients/web` runs Playwright with `HOTSHEET_BROWSER_COVERAGE=1`.
   minutes, and a timed-out shard writes no coverage, so the shard step allows 55 minutes
   (the job 75) against `browser-full`'s 35. `max-parallel: 3` leaves runners for main CI. A
   scheduled run skips when the newest successful run already measured the same commit.
-  A run costs about three runner-hours. The report job merges every shard's raw
+  The measuring run [53111306588](https://github.com/Small-Tale/hotsheet2/actions/runs/53111306588)
+  took 219 runner-minutes and 77 minutes of wall time, with shards taking 27-34 minutes. It
+  recorded lines 82.28%, branches 73.70% and functions 83.18% over the 1,009-file inventory,
+  collecting 2,061 of 2,074 pages with no modules failing conversion. The report job merges every shard's raw
   coverage. It then runs `scripts/browser-coverage-gate.mjs`, which compares lines,
   branches and functions with `clients/web/scripts/browser-coverage-baseline.json`. Any
   metric more than the baseline's `slack` (2) points below its recorded percentage fails
