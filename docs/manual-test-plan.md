@@ -2523,7 +2523,9 @@ Automated tests cover the rule list, dialog and writes; this checks a rule again
 1. In Project Settings › Automation, add a rule (Then: Start an AI Session with Instructions) with
    When `type:bug` and instructions that set a tag. Create a bug and confirm an AI session claims
    it, the tag arrives, and a note from `hotsheet-automation` says the rule started the session.
-2. Switch the rule off, create another bug, and confirm nothing changes.
+2. Right-click the rule and choose **Turn Off** (HS2-549969); its row shows **Off**. Create another
+   bug and confirm nothing changes. On a phone or tablet, tap the row and use the toolbar "…"
+   instead: it opens the same menu.
 3. At wide, medium and narrow widths, then wide again, in light and dark: open Edit…, switch Then
    between both actions, and confirm the typed name stays and nothing is saved until Save Changes.
 
@@ -2572,7 +2574,7 @@ Automated tests replace the launcher; this checks what each built-in's session a
 Use synthetic tickets only.
 
 1. In a project with a drivable default AI tool, open Project Settings › Automation. The six
-   built-in rules follow Group new tickets, every switch off. Create a synthetic ticket: no rule
+   built-in rules follow Group new tickets, each row showing **Off**. Create a synthetic ticket: no rule
    note appears.
 2. Turn on **Choose a milestone**, or run
    `hotsheet-cli settings set automation_built_in_rules '["built-in-choose-milestone"]'`.

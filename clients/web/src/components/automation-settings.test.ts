@@ -25,20 +25,61 @@ const commands = [{ id: 'cmd-ux', title: 'Process UX review intake' }];
 const builtIn = { checked: true, readError: '', saveError: '' };
 
 describe('AutomationSettings (HS2-Q60S9A)', () => {
-  it('lists the built-in rule first, then each rule as a switch with its hint and a … menu', () => {
+  /** Each row root's opening tag, by `data-automation-rule-row`, in order (div for Group new tickets, button for rules). */
+  const rowTags = (markup: string) =>
+    [...markup.matchAll(/<(?:div|button) [^>]*data-automation-rule-row="([^"]+)"[^>]*>/g)].map(
+      (match) => [match[1], match[0]] as const,
+    );
+  /** One row's markup, from its root to the next row. */
+  const rowMarkup = (markup: string, id: string) => {
+    const start = markup.indexOf(`data-automation-rule-row="${id}"`),
+      next = markup.indexOf('data-automation-rule-row="', start + 1);
+    return markup.slice(start, next < 0 ? undefined : next);
+  };
+
+  it('lists Group new tickets with its Switch, then each rule as a selectable row with its hint and state (HS2-549969)', () => {
     const markup = String(AutomationSettings({ rules, commands, builtIn }));
-    const rows = [...markup.matchAll(/data-automation-rule-row="([^"]+)"/g)].map((match) => match[1]);
-    expect(rows).toEqual(['group-new-tickets', 'ux-a1b2', 'bugs-c3d4']);
+    expect(rowTags(markup).map(([id]) => id)).toEqual(['group-new-tickets', 'ux-a1b2', 'bugs-c3d4']);
     expect(markup).toContain('Group new tickets');
     expect(markup).toContain('data-action="toggle-auto-group-new-tickets"');
     expect(markup).toContain('When tag:ux-review · Then start “Process UX review intake” in the background');
     expect(markup).toContain('When any ticket is created · Then start an AI session in the background');
-    expect(markup).toContain('Split UX review captures Rule Actions');
-    for (const action of ['toggle-automation-rule', 'edit-automation-rule', 'delete-automation-rule'])
-      expect(markup).toContain(action);
-    // The built-in row has no menu: it can only be switched.
-    expect(markup).not.toContain('Group new tickets Rule Actions');
+    // HS2-549969: rule rows hold no Switch and no "…" menu; their verbs are in the selection menu.
+    expect(markup).not.toContain('Rule Actions');
+    expect(markup).not.toContain('toggle-automation-rule');
+    for (const id of ['ux-a1b2', 'bugs-c3d4']) expect(rowMarkup(markup, id)).not.toContain('data-component="switch"');
+    expect(rowMarkup(markup, 'group-new-tickets')).toContain('data-component="switch"');
+    for (const [id, tag] of rowTags(markup).slice(1)) {
+      expect(tag).toContain('data-action="select-settings-item"');
+      expect(tag).toContain('data-settings-selectable="true"');
+      expect(tag).toContain('data-settings-page="automation"');
+      expect(tag).toContain(`data-settings-item-id="rule:${id}"`);
+      expect(tag).toContain('aria-pressed="false"');
+    }
+    // The on/off state is a Badge in the row: On for an enabled rule, Off for a disabled one.
+    expect(rowMarkup(markup, 'ux-a1b2')).toMatch(/data-component="badge"[^>]*>\s*On\s*</);
+    expect(rowMarkup(markup, 'bugs-c3d4')).toMatch(/data-component="badge"[^>]*>\s*Off\s*</);
+    expect(rowTags(markup)[1]?.[1]).toContain('data-automation-enabled="true"');
+    expect(rowTags(markup)[2]?.[1]).toContain('data-automation-enabled="false"');
+    // The Group new tickets row is a setting, not selectable.
+    expect(rowTags(markup)[0]?.[1]).not.toContain('data-settings-selectable');
     expect(markup).not.toContain('Run on Existing Tickets');
+  });
+
+  it('marks the selected rows pressed and opens the selection menu only for a selection', () => {
+    const markup = String(AutomationSettings({ rules, commands, builtIn, selectedIds: ['rule:bugs-c3d4'] }));
+    expect(rowTags(markup)[2]?.[1]).toContain('aria-pressed="true"');
+    expect(rowTags(markup)[1]?.[1]).toContain('aria-pressed="false"');
+    expect(markup).not.toContain('data-automation-settings-menu');
+    const open = String(
+      AutomationSettings({ rules, commands, builtIn, selectedIds: ['rule:bugs-c3d4'], menu: { x: 10, y: 20 } }),
+    );
+    expect(open).toContain('data-automation-settings-menu');
+    expect(open).toContain('Actions for Triage incoming bugs');
+    // A stale selection of a rule no longer listed opens nothing.
+    expect(
+      String(AutomationSettings({ rules, commands, selectedIds: ['rule:gone'], menu: { x: 0, y: 0 } })),
+    ).not.toContain('data-automation-settings-menu');
   });
 
   it('gives every rule its own row of a Kerf grouped List, so separators and the row inset divide them (HS2-ZTCBEY, HS2-5F2DF7)', () => {
@@ -46,9 +87,9 @@ describe('AutomationSettings (HS2-Q60S9A)', () => {
     const list = /<div [^>]*data-automation-rules[^>]*>/.exec(markup)?.[0];
     expect(list).toContain('data-presentation="grouped"');
     expect(list).toContain('aria-label="Automation Rules"');
-    const rows = [...markup.matchAll(/<div [^>]*data-automation-rule-row="([^"]+)"[^>]*>/g)];
-    expect(rows.map((match) => match[1])).toEqual(['group-new-tickets', 'ux-a1b2', 'bugs-c3d4']);
-    for (const [row] of rows) expect(row).toContain('data-component="list-item"');
+    const rows = rowTags(markup);
+    expect(rows.map(([id]) => id)).toEqual(['group-new-tickets', 'ux-a1b2', 'bugs-c3d4']);
+    for (const [, row] of rows) expect(row).toContain('data-component="list-item"');
   });
 
   it('shows loading, the built-in rule alone, no list without the feature, and failures', () => {
@@ -87,38 +128,23 @@ describe('AutomationSettings (HS2-Q60S9A)', () => {
 
   it('lists the built-in rules after Group new tickets and before the project rules (HS2-FK6PBA)', () => {
     const markup = String(AutomationSettings({ rules, commands, builtIn, builtInRules }));
-    const rows = [...markup.matchAll(/<div [^>]*data-automation-rule-row="([^"]+)"[^>]*>/g)];
-    expect(rows.map((match) => match[1])).toEqual([
+    const rows = rowTags(markup);
+    expect(rows.map(([id]) => id)).toEqual([
       'group-new-tickets',
       'built-in-choose-milestone',
       'built-in-investigate',
       'ux-a1b2',
       'bugs-c3d4',
     ]);
-    // Built-ins are not reordered: only the project's rules drag.
-    const draggable = rows.filter(([row]) => row.includes('draggable="true"')).map((match) => match[1]);
+    // Built-ins are not reordered: only the project's rules drag, reporting their own ids.
+    const draggable = rows.filter(([, row]) => row.includes('draggable="true"')).map(([id]) => id);
     expect(draggable).toEqual(['ux-a1b2', 'bugs-c3d4']);
+    expect(rows[3]?.[1]).toContain('data-item-id="ux-a1b2"');
+    expect(rows[1]?.[1]).toContain('data-settings-item-id="built-in:built-in-choose-milestone"');
     expect(markup).toContain('When NOT has:milestone · Then choose an open milestone whose goals fit');
     expect(markup).toContain('This does the actual work, so it costs more than the other rules.');
-    expect(markup).toContain('Choose a milestone Rule Actions');
-    expect(markup).toContain('data-action="customize-automation-rule"');
-    expect(markup).toContain('Customize…');
-    // Each built-in row's switch input, found within that row's markup.
-    const switchIn = (html: string, id: string) => {
-      const row = html.slice(
-        html.indexOf(`data-automation-rule-row="${id}"`),
-        html.indexOf('data-automation-rule-row="ux-a1b2"'),
-      );
-      expect(row).toContain(`data-automation-built-in="${id}"`);
-      return /<input [^>]*data-action="toggle-built-in-automation-rule"[^>]*>/.exec(row)?.[0] ?? '';
-    };
-    expect(switchIn(markup, 'built-in-investigate')).not.toMatch(/\schecked/);
-    expect(switchIn(markup, 'built-in-choose-milestone')).toMatch(/\schecked/);
-    expect(switchIn(markup, 'built-in-choose-milestone')).not.toMatch(/\sdisabled/);
-    // A switch write in flight disables the built-ins' switches only.
-    const saving = String(AutomationSettings({ rules, commands, builtInRules, builtInsSaving: true }));
-    expect(switchIn(saving, 'built-in-investigate')).toMatch(/\sdisabled/);
-    expect(saving).toMatch(/<input [^>]*data-action="toggle-automation-rule"(?![^>]*\sdisabled)[^>]*>/);
+    expect(rowMarkup(markup, 'built-in-choose-milestone')).toMatch(/data-component="badge"[^>]*>\s*On\s*</);
+    expect(rowMarkup(markup, 'built-in-investigate')).toMatch(/data-component="badge"[^>]*>\s*Off\s*</);
     // The built-ins alone still show the list, without the grouping feature.
     expect(String(AutomationSettings({ rules: [], builtInRules }))).toContain('data-automation-rules');
   });

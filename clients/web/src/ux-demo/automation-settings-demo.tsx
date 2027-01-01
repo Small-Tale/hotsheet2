@@ -6,13 +6,24 @@ import { createScope } from 'kerfjs/scope';
 
 import type { AutomationBuiltInRule, AutomationRule } from '../api';
 import { automationDraftFromBuiltIn, automationDraftFromRule, emptyAutomationDraft } from '../automation-rules';
+import {
+  AUTOMATION_SETTINGS_PAGE,
+  automationIdsByKind,
+  automationSelectionIds,
+  automationSelectionItem,
+} from '../automation-selection';
 import { AutomationRuleDialog } from '../components/automation-rule-dialog';
 import { AutomationSettings, type AutomationSettingsProps } from '../components/automation-settings';
 import { wireAutomationSettings } from '../components/automation-settings-interactions';
+import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
+import { wireSettingsSelection } from '../components/settings-selection-interactions';
+import { revealContextPopupMenu, type TriggeredMenuState } from '../context-menu-position';
 import { createAutomationBuiltInsSettings } from '../features/automation-built-ins-settings';
 import { type AutomationRuleDialogState, createAutomationRulesSettings } from '../features/automation-rules-settings';
 import { AUTOMATION_ACTIONS } from '../interaction-attrs/automation';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
+import { EMPTY_SETTINGS_SELECTION, pruneSettingsSelection, type SettingsSelection } from '../settings-selection';
+import { SETTINGS_SELECTION_MENU_SURFACE } from '../settings-selection-state';
 import { DemoEvent } from './components/demo-event';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
@@ -194,7 +205,13 @@ export const automationSettingsDemo = {
   dialog: signal<AutomationDemoDialog>('instructions'),
   builtIn: signal(true),
   event: signal(''),
+  /** The Several Rules example's selection and open menu (HS2-549969), over the production wiring. */
+  selection: signal<SettingsSelection>(EMPTY_SETTINGS_SELECTION),
+  menu: signal<TriggeredMenuState | undefined>(undefined),
 };
+
+/** The live example's selectable ids, in display order. */
+const listedIds = () => automationSelectionIds(builtIns.view('demo').rules, controller.view('demo').rules);
 
 /** The Edit Automation Rule entry's fixed dialog; the page's dialog controls close it (HS2-3QQK5Q). */
 export const fixedAutomationRuleDialog = signal<AutomationRuleDialogState | undefined>(undefined);
@@ -204,6 +221,8 @@ export function resetAutomationSettingsDemo(root?: ParentNode): void {
   automationSettingsDemo.dialog.value = 'instructions';
   automationSettingsDemo.builtIn.value = true;
   automationSettingsDemo.event.value = '';
+  automationSettingsDemo.selection.value = EMPTY_SETTINGS_SELECTION;
+  automationSettingsDemo.menu.value = undefined;
   server = [...RULES];
   controller.reset();
   void controller.refresh();
@@ -229,7 +248,10 @@ export function AutomationSettingsSettings() {
   );
 }
 
-/** The settings page; in Several Rules its switches, menus and New Rule… dialog work as in the app. */
+/**
+ * The settings page; in Several Rules its selection, selection menu (Turn On, Turn Off, Edit…,
+ * Customize…, Delete…), drag reorder and New Rule… dialog work as in the app (HS2-549969).
+ */
 export function AutomationSettingsDemo() {
   const state: {
     rules?: readonly AutomationRule[];
@@ -251,6 +273,12 @@ export function AutomationSettingsDemo() {
           commands={AUTOMATION_DEMO_COMMANDS}
           {...(builtInView.rules ? { builtInRules: builtInView.rules } : {})}
           builtInsSaving={builtInView.saving ?? false}
+          {...(live
+            ? {
+                selectedIds: pruneSettingsSelection(automationSettingsDemo.selection.value, listedIds()).ids,
+                ...(automationSettingsDemo.menu.value ? { menu: automationSettingsDemo.menu.value } : {}),
+              }
+            : {})}
           {...(state.builtIn
             ? { builtIn: { checked: automationSettingsDemo.builtIn.value, readError: '', saveError: '' } }
             : {})}
@@ -281,16 +309,25 @@ function wireAutomationSettingsDemo(root: HTMLElement): () => void {
       newRule: () => {
         controller.openNew();
       },
-      toggle: (rule, enabled) => {
-        void controller.toggle(rule, enabled).then(() => {
-          report(`${enabled ? 'Enabled' : 'Disabled'} ${rule}; the whole list was saved.`);
+      setEnabled: (selectionIds, enabled) => {
+        automationSettingsDemo.menu.value = undefined;
+        const { builtIns: builtInIds, rules } = automationIdsByKind(selectionIds);
+        void Promise.all([
+          rules.length > 0 ? controller.setEnabled(rules, enabled) : undefined,
+          builtInIds.length > 0 ? builtIns.setEnabled(builtInIds, enabled) : undefined,
+        ]).then(() => {
+          report(`Turned ${enabled ? 'on' : 'off'} ${selectionIds.join(', ')}.`);
         });
       },
-      edit: controller.edit,
+      edit: (rule) => {
+        automationSettingsDemo.menu.value = undefined;
+        controller.edit(rule);
+      },
       reorder: (sourceIds, target) => {
         void controller.reorder(sourceIds, target);
       },
       remove: (rule) => {
+        automationSettingsDemo.menu.value = undefined;
         void controller.remove(rule);
       },
       changeDraft: (form) => {
@@ -319,16 +356,44 @@ function wireAutomationSettingsDemo(root: HTMLElement): () => void {
       retry: () => {
         report('Retry: reads the rules again.');
       },
-      toggleBuiltIn: (rule, enabled) => {
-        void builtIns.toggle(rule, enabled).then(() => {
-          report(`${enabled ? 'Enabled' : 'Disabled'} built-in ${rule}.`);
-        });
-      },
       customize: (rule) => {
+        automationSettingsDemo.menu.value = undefined;
         const builtIn = builtIns.rule(rule);
         if (builtIn) controller.openNew(automationDraftFromBuiltIn(builtIn));
       },
     }),
+  );
+  // The production selection wiring over the demo's own selection and menu signals (HS2-549969).
+  scope.add(
+    wireSettingsSelection(root, {
+      items: listedIds,
+      selection: () => automationSettingsDemo.selection.value,
+      select: (_page, next) => {
+        automationSettingsDemo.selection.value = next;
+      },
+      openMenu: (_page, at) => {
+        automationSettingsDemo.menu.value = at;
+        revealContextPopupMenu(SETTINGS_SELECTION_MENU_SURFACE, at, root);
+      },
+      currentPage: () => AUTOMATION_SETTINGS_PAGE,
+      open: (_page, id) => {
+        const item = automationSelectionItem(id);
+        if (item?.kind === 'rule') controller.edit(item.id);
+      },
+    }),
+  );
+  scope.add(
+    wireContextMenuDismissal(root, [
+      {
+        surface: SETTINGS_SELECTION_MENU_SURFACE,
+        isOpen: () => Boolean(automationSettingsDemo.menu.value),
+        stateToken: () => automationSettingsDemo.menu.value,
+        close: () => {
+          automationSettingsDemo.menu.value = undefined;
+        },
+        hide: true,
+      },
+    ]),
   );
   scope.add(
     delegate(root, 'change', NOTIFICATIONS_AND_LINKS_ACTIONS.toggleAutoGroupNewTickets.selector, (_event, target) => {

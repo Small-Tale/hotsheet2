@@ -67,6 +67,12 @@ import { type AppToastItem, showAppToast } from '../app-toast';
 import type { AttachmentFilenameEditing } from '../attachment-filename-editing';
 import { type AttachmentLabelConflict, type AttachmentLabelEditing } from '../attachment-label-editing';
 import { automationCommandChoices, automationDraftFromBuiltIn } from '../automation-rules';
+import {
+  AUTOMATION_SETTINGS_PAGE,
+  automationIdsByKind,
+  automationSelectionIds,
+  automationSelectionItem,
+} from '../automation-selection';
 import { type BoardColumnPage, isPerColumnBoardView } from '../board-pagination';
 import { createBreakpointRailMotion } from '../breakpoint-rail-motion';
 import { browserOutboxId, browserRandomId } from '../browser-id';
@@ -7861,6 +7867,9 @@ export async function startHotSheetWebClient(
         ...(rules.error ? {} : { error: builtIns.error, failed: builtIns.failed }),
         builtInRules: builtIns.rules,
         builtInsSaving: builtIns.saving,
+        // HS2-549969: the rules' selection and its open menu.
+        selectedIds: settingsSelectionOf(current.id, AUTOMATION_SETTINGS_PAGE).ids,
+        menu: settingsSelectionMenuOf(current.id, AUTOMATION_SETTINGS_PAGE),
         commands: automationCommandChoices(commandDefinitions.value),
         dialog: {
           state: automationRules.dialog.value?.projectId === current.id ? automationRules.dialog.value : undefined,
@@ -8869,6 +8878,19 @@ export async function startHotSheetWebClient(
     write: async (current, enabled) =>
       (await new Api(current.apiPath, '').saveAutomationBuiltIns(current.id, enabled)).rules,
   });
+  /** HS2-549969: Settings › Automation's selectable ids, in display order. */
+  const automationItemIds = (projectId: string): string[] =>
+    automationSelectionIds(automationBuiltIns.view(projectId).rules, automationRules.view(projectId).rules);
+  // HS2-549969: rules that leave Settings › Automation (deleted here, elsewhere, or by the CLI) leave its selection.
+  effect(() => {
+    const current = project();
+    if (!current) return;
+    setSettingsSelection(
+      current.id,
+      AUTOMATION_SETTINGS_PAGE,
+      pruneSettingsSelection(settingsSelectionOf(current.id, AUTOMATION_SETTINGS_PAGE), automationItemIds(current.id)),
+    );
+  });
   // Project Settings › Ticket guidance (HS2-6HNKGA): `auto_context` per category and tag, in every scope.
   const ticketGuidance = createTicketGuidanceSettings({
     client: (projectId, quiet) => {
@@ -9702,14 +9724,24 @@ export async function startHotSheetWebClient(
   });
   const disposeAutomationSettings = wireAutomationSettings(document.body, {
     newRule: automationRules.openNew,
-    toggle: (rule, enabled) => {
-      void automationRules.toggle(rule, enabled);
+    // HS2-549969: Turn On / Turn Off write the project's rules and the built-in rules apart. A write
+    // re-renders the list, which would render the chosen selection menu open again, so every verb
+    // closes the menu it came from first.
+    setEnabled: (selectionIds, enabled) => {
+      settingsSelectionMenu.value = undefined;
+      const { builtIns, rules } = automationIdsByKind(selectionIds);
+      if (rules.length > 0) void automationRules.setEnabled(rules, enabled);
+      if (builtIns.length > 0) void automationBuiltIns.setEnabled(builtIns, enabled);
     },
-    edit: automationRules.edit,
+    edit: (rule) => {
+      settingsSelectionMenu.value = undefined;
+      automationRules.edit(rule);
+    },
     reorder: (sourceIds, target) => {
       void automationRules.reorder(sourceIds, target);
     },
     remove: (rule) => {
+      settingsSelectionMenu.value = undefined;
       void automationRules.remove(rule);
     },
     changeDraft: automationRules.changeDraft,
@@ -9724,10 +9756,8 @@ export async function startHotSheetWebClient(
       void automationRules.retry();
       void automationBuiltIns.refresh();
     },
-    toggleBuiltIn: (rule, enabled) => {
-      void automationBuiltIns.toggle(rule, enabled);
-    },
     customize: (rule) => {
+      settingsSelectionMenu.value = undefined;
       const builtIn = automationBuiltIns.rule(rule);
       if (builtIn) automationRules.openNew(automationDraftFromBuiltIn(builtIn));
     },
@@ -9807,6 +9837,8 @@ export async function startHotSheetWebClient(
       if (current && page === AI_BACKUP_SETTINGS_PAGE) return backupProviderIds();
       // HS2-PWVG2Q: the project's ticket sources, in display order.
       if (current && page === TICKET_SOURCES_SETTINGS_PAGE) return ticketSourceIds(current.id);
+      // HS2-549969: Settings › Automation's built-in rules, then the project's own.
+      if (current && page === AUTOMATION_SETTINGS_PAGE) return automationItemIds(current.id);
       // HS2-0HST1D: Settings › Orchestration's templates, in display order.
       if (current && page === ORCHESTRATION_TEMPLATES_SETTINGS_PAGE) return orchestrationTemplateIds(current.id);
       // HS2-KEMJYW: the recent remembered answers, or the all-answers dialog's rows.
@@ -9865,6 +9897,9 @@ export async function startHotSheetWebClient(
       else if (notification) notificationSettings.openRuleEditor(notification.id);
       // HS2-0HST1D: double-click opens a template in the editor.
       const current = project();
+      // HS2-549969: double-click edits one of the project's own automation rules.
+      const automation = page === AUTOMATION_SETTINGS_PAGE ? automationSelectionItem(id) : undefined;
+      if (automation?.kind === 'rule') automationRules.edit(automation.id);
       if (current && page === ORCHESTRATION_TEMPLATES_SETTINGS_PAGE)
         orchestrationSurface.templates.openEdit(current.id, id);
     },

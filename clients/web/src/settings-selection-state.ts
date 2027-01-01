@@ -60,6 +60,8 @@ export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>
   commands: 'Commands',
   ai: 'Backup Providers',
   sources: 'Sources',
+  // HS2-549969: Settings › Automation's built-in and own rules.
+  automation: 'Rules',
   // HS2-S0AC2V: Milestones selects one card, which also fills the inspector.
   milestones: 'Milestone',
   // HS2-0HST1D, HS2-H9ZRQM: Settings › Orchestration's Projects and Templates, whose selections exclude

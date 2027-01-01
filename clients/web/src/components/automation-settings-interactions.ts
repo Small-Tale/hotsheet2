@@ -8,7 +8,11 @@ import { AUTOMATION_ACTIONS, AUTOMATION_TARGETS } from '../interaction-attrs/aut
 /** What Project Settings › Automation does for each action (HS2-Q60S9A). */
 export interface AutomationSettingsBindings {
   newRule(): void;
-  toggle(rule: string, enabled: boolean): void;
+  /**
+   * Turn On / Turn Off from the selection menu (HS2-549969): the selection ids the chosen verb acts on,
+   * `built-in:<id>` or `rule:<id>`.
+   */
+  setEnabled(selectionIds: string[], enabled: boolean): void;
   edit(rule: string): void;
   /** Move the dragged rules beside `target` (HS2-6ZC49J). */
   reorder(sourceIds: string[], target: AutomationRuleDropTarget): void;
@@ -19,25 +23,36 @@ export interface AutomationSettingsBindings {
   cancel(): void;
   removeFromDialog(): void;
   retry(): void;
-  /** A built-in rule's switch (HS2-FK6PBA). */
-  toggleBuiltIn(rule: string, enabled: boolean): void;
   /** A built-in rule's Customize…: New Automation Rule with its fields (HS2-FK6PBA). */
   customize(rule: string): void;
 }
 
-/** The built-in rule an action targets: a menu item's or switch's `data-automation-built-in`. */
+/** The built-in rule an action targets: a menu item's `data-automation-built-in`. */
 function builtInOf(target: Element): string | undefined {
   return target.closest<HTMLElement>('[data-automation-built-in]')?.dataset.automationBuiltIn;
 }
 
-/** The rule an action targets: a menu item's or switch's `data-automation-rule`. */
+/** The selection ids Turn On or Turn Off acts on: a menu item's `data-automation-selection` JSON array. */
+function selectionOf(target: Element): string[] {
+  const raw = target.closest<HTMLElement>('[data-automation-selection]')?.dataset.automationSelection;
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The rule an action targets: a menu item's `data-automation-rule`. */
 function ruleOf(target: Element): string | undefined {
   return target.closest<HTMLElement>('[data-automation-rule]')?.dataset.automationRule;
 }
 
 /**
- * Wire Project Settings › Automation (HS2-Q60S9A): New Rule…, each rule's switch and "…" menu, and
- * the Edit Automation Rule dialog. Shared by the app and its UX demo; returns a disposer.
+ * Wire Project Settings › Automation (HS2-Q60S9A): New Rule…, the verbs of the rules' selection menu
+ * (HS2-549969; `wireSettingsSelection` selects and opens it), drag reorder, and the Edit Automation
+ * Rule dialog. Shared by the app and its UX demo; returns a disposer.
  */
 export function wireAutomationSettings(root: HTMLElement, bindings: AutomationSettingsBindings): () => void {
   const lifetime = createScope();
@@ -72,22 +87,18 @@ export function wireAutomationSettings(root: HTMLElement, bindings: AutomationSe
   click(AUTOMATION_ACTIONS.retryAutomationRules.selector, () => {
     bindings.retry();
   });
-  lifetime.add(
-    delegate(root, 'change', AUTOMATION_ACTIONS.toggleAutomationRule.selector, (_event, target) => {
-      const rule = ruleOf(target);
-      if (rule) bindings.toggle(rule, (target as HTMLInputElement).checked);
-    }),
-  );
+  for (const [verb, enabled] of [
+    [AUTOMATION_ACTIONS.turnOnAutomationRules, true],
+    [AUTOMATION_ACTIONS.turnOffAutomationRules, false],
+  ] as const)
+    click(verb.selector, (target) => {
+      const ids = selectionOf(target);
+      if (ids.length > 0) bindings.setEnabled(ids, enabled);
+    });
   click(AUTOMATION_ACTIONS.customizeAutomationRule.selector, (target) => {
     const rule = builtInOf(target);
     if (rule) bindings.customize(rule);
   });
-  lifetime.add(
-    delegate(root, 'change', AUTOMATION_ACTIONS.toggleBuiltInAutomationRule.selector, (_event, target) => {
-      const rule = builtInOf(target);
-      if (rule) bindings.toggleBuiltIn(rule, (target as HTMLInputElement).checked);
-    }),
-  );
   lifetime.add(
     delegate(root, 'change', AUTOMATION_TARGETS.then.selector, (_event, target) => {
       const form = target.closest('form');

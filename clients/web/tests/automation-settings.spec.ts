@@ -7,7 +7,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { AutomationRule, FullTicket } from '../src/api';
 import { isMobileViewport } from '../src/mobile-layout';
 import { defined } from '../src/test-defined';
-import { focusTabKey } from './engine-input';
+import { settingsSelectionModifier } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { expectTrailingSwitch } from './switch-geometry';
@@ -16,9 +16,10 @@ import { resizeToLayout } from './viewport-layout';
 /**
  * HS2-Q60S9A: Project Settings › Automation on a real isolated server. The built-in Group new
  * tickets rule comes first; New Rule… creates instructions and session rules through Edit Automation
- * Rule, which writes only on Save Changes (HS2-RE1PS6); each rule's switch, "…" menu (Edit…,
- * Delete…) and drag or Alt+Shift+Arrow reorder (HS2-6ZC49J) write the whole list; a server refusal
- * shows in the dialog.
+ * Rule, which writes only on Save Changes (HS2-RE1PS6). Rule rows are selectable (HS2-549969): their
+ * selection menu (right-click, Shift+F10, or the toolbar "…") holds Edit…, Customize…, Turn On or Turn
+ * Off, and Delete…, and each row shows an On or Off badge; Turn On / Turn Off, drag or Alt+Shift+Arrow
+ * reorder (HS2-6ZC49J) and Delete write the whole list; a server refusal shows in the dialog.
  */
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 const captures = join('target', 'visual-captures', 'hs2-q60s9a');
@@ -68,6 +69,39 @@ async function openProject(page: Page, server: Server, puts: string[], builtInPu
   await expect(page.locator('#app-loading-indicator')).toHaveCount(0);
 }
 
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A selectable rule row by its name (HS2-549969); the Group new tickets setting row is not one. */
+function ruleRow(region: Locator, name: string): Locator {
+  // The row's accessible name starts with the rule's name, then its hint and state.
+  return region
+    .locator('[data-settings-page="automation"]')
+    .and(region.getByRole('button', { name: new RegExp(`^${escaped(name)} `) }));
+}
+/** Right-click a rule row and choose `item` from its selection menu. */
+async function ruleMenu(page: Page, region: Locator, name: string, item: string) {
+  await ruleRow(region, name).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+/** A rule row's on/off state: its `data-automation-enabled` and its On or Off badge (HS2-549969). */
+async function expectRuleState(row: Locator, enabled: boolean) {
+  await expect(row).toHaveAttribute('data-automation-enabled', String(enabled));
+  await expect(row.locator('[data-component="badge"]')).toHaveText(enabled ? 'On' : 'Off');
+}
+/** Every rule row's badge trails inside the framed list in one column, with no horizontal overflow. */
+async function expectBadgesTrail(region: Locator) {
+  const frame = await region.locator('[data-automation-rules]').boundingBox();
+  const badges = await region.locator('[data-settings-page="automation"] [data-component="badge"]').all();
+  expect(badges.length).toBeGreaterThan(0);
+  const rights: number[] = [];
+  for (const badge of badges) {
+    const box = await badge.boundingBox();
+    expect(box && frame && box.x >= frame.x && box.x + box.width <= frame.x + frame.width).toBe(true);
+    rights.push(box!.x + box!.width);
+  }
+  expect(Math.max(...rights) - Math.min(...rights)).toBeLessThanOrEqual(1);
+  expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+}
+
 async function pick(page: Page, scope: Locator, label: string, option: string) {
   const select = scope.getByRole('combobox', { name: label, exact: true });
   await select.click();
@@ -75,7 +109,7 @@ async function pick(page: Page, scope: Locator, label: string, option: string) {
   await expect(select).toContainText(option);
 }
 
-test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches and deletes rules', async ({
+test('HS2-Q60S9A HS2-549969 Settings › Automation lists, creates, edits, orders, turns on and off and deletes rules', async ({
   page,
   browserName,
 }) => {
@@ -104,7 +138,11 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     const builtIn = region.getByRole('switch', { name: 'Group new tickets' });
     await expect(builtIn).toBeChecked();
     await expect(region.getByText('No other rules yet.', { exact: false })).toBeVisible();
-    await expect(region.getByRole('button', { name: /Group new tickets Rule Actions/ })).toHaveCount(0);
+    // Group new tickets is a setting with its own Switch, not a selectable rule (HS2-549969).
+    await expect(region.locator('[data-automation-rule-row="group-new-tickets"]')).not.toHaveAttribute(
+      'data-settings-selectable',
+      'true',
+    );
     await shot('built-in-only-1440');
 
     // New Rule… → an instructions rule. Typing never writes; Save Changes writes once.
@@ -138,8 +176,11 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     });
     expect(saved[0]?.id).toMatch(/^triage-incoming-bugs-[a-z0-9]{4}$/);
     expect(saved[0]?.ai_tool).toBeUndefined();
-    const triageSwitch = region.getByRole('switch', { name: 'Triage incoming bugs' });
-    await expect(triageSwitch).toBeChecked();
+    const triageRow = ruleRow(region, 'Triage incoming bugs');
+    await expectRuleState(triageRow, true);
+    // HS2-549969: no row holds a rule Switch or a "…" menu; only Group new tickets has a switch.
+    await expect(region.getByRole('switch')).toHaveCount(1);
+    await expect(region.getByRole('button', { name: /Rule Actions$/ })).toHaveCount(0);
     await expect(region).toContainText('When type:bug · Then start an AI session in the background');
 
     // New Rule… → a session rule; switching Then keeps the typed name.
@@ -161,20 +202,38 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     expect(saved[1]?.action).toEqual({ kind: 'session', command_id: 'cmd-ux', mode: 'terminal' });
     await expect(region).toContainText('When tag:ux-review · Then start “Process UX review intake” in a new terminal');
 
-    // The switch writes the list at once.
-    await triageSwitch.uncheck();
-    await expect.poll(async () => defined((await rules())[0]).enabled).toBe(false);
-    await expect(triageSwitch).not.toBeChecked();
-
-    // The "…" menu holds Edit… and Delete… only; rules reorder by drag or Alt+Shift+Arrow (HS2-6ZC49J).
-    const menu = async (rule: string, item: string) => {
-      await region.getByRole('button', { name: `${rule} Rule Actions` }).click();
-      await page.getByRole('menuitem', { name: item }).click();
-    };
-    await region.getByRole('button', { name: 'Split UX review captures Rule Actions' }).click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Edit…', 'Delete…']);
+    // HS2-549969: the selection menu offers only the switch verb that applies; each writes the list at
+    // once and the row's badge follows. Off, on again, then off again.
+    const triageEnabled = async () => defined((await rules())[0]).enabled;
+    await triageRow.click({ button: 'right' });
+    const triageMenu = page.getByRole('menu', { name: 'Actions for Triage incoming bugs' });
+    await expect(triageMenu.getByRole('menuitem')).toHaveText(['Edit…', 'Turn Off', 'Delete…']);
     await shot('rule-menu-1440');
+    await triageMenu.getByRole('menuitem', { name: 'Turn Off' }).click();
+    await expect(triageMenu).toBeHidden();
+    await expect.poll(triageEnabled).toBe(false);
+    await expectRuleState(triageRow, false);
+    await expect(triageRow).toHaveAttribute('aria-pressed', 'true');
+    await triageRow.click({ button: 'right' });
+    await expect(triageMenu.getByRole('menuitem')).toHaveText(['Edit…', 'Turn On', 'Delete…']);
+    await triageMenu.getByRole('menuitem', { name: 'Turn On' }).click();
+    await expect.poll(triageEnabled).toBe(true);
+    await expectRuleState(triageRow, true);
+    // The workspace toolbar's "…" opens the same menu for the selected rule.
+    const more = page.getByRole('button', { name: 'More Actions for Selected Rules' });
+    await more.click();
+    await triageMenu.getByRole('menuitem', { name: 'Turn Off' }).click();
+    await expect.poll(triageEnabled).toBe(false);
+    await expectRuleState(triageRow, false);
+    await shot('rule-off-1440');
+    // Shift+F10 on the focused row opens it too.
+    await ruleRow(region, 'Split UX review captures').focus();
+    await page.keyboard.press('Shift+F10');
+    const splitMenu = page.getByRole('menu', { name: 'Actions for Split UX review captures' });
+    await expect(splitMenu.getByRole('menuitem')).toHaveText(['Edit…', 'Turn Off', 'Delete…']);
     await page.keyboard.press('Escape');
+    await expect(splitMenu).toBeHidden();
+    const menu = (rule: string, item: string) => ruleMenu(page, region, rule, item);
     // Group new tickets and the project's rules; the HS2-FK6PBA built-ins between them have their own test.
     const rows = region.locator('[data-automation-rule-row]:not([data-automation-rule-row^="built-in-"])'),
       row = (name: string) => rows.filter({ hasText: name }),
@@ -189,15 +248,11 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     await expect.poll(order).toEqual(['Split UX review captures', 'Triage incoming bugs']);
     await expect(rows.nth(1)).toContainText('Split UX review captures');
     await expect(region.locator('[data-dragging], [data-drop-position]')).toHaveCount(0);
-    // The row is its own Tab stop and its "…" menu keeps another (KF-JN5PSE): Tab reaches the menu and
-    // Shift+Tab returns to the row. Alt+Shift+Arrow on the focused rule moves it, the first key arming the
-    // wiring; focus stays on it.
+    // Alt+Shift+Arrow on the focused rule moves it, the first key arming the wiring; focus stays on it.
+    // Plain click first, so the moved rule is the only one selected (HS2-549969).
     const split = row('Split UX review captures');
+    await split.click();
     await split.focus();
-    await page.keyboard.press(focusTabKey(browserName));
-    await expect(region.getByRole('button', { name: 'Split UX review captures Rule Actions' })).toBeFocused();
-    await page.keyboard.press(focusTabKey(browserName, { back: true }));
-    await expect(split).toBeFocused();
     await page.keyboard.press('Alt+Shift+ArrowDown');
     await expect.poll(order).toEqual(['Triage incoming bugs', 'Split UX review captures']);
     await expect(row('Split UX review captures')).toBeFocused();
@@ -243,6 +298,12 @@ test('HS2-Q60S9A Settings › Automation lists, creates, edits, orders, switches
     await expect(dialog).toHaveCount(0);
     expect(puts.length).toBe(writesBefore);
     await page.setViewportSize({ width: 1440, height: 1000 });
+
+    // Double-click edits a rule (HS2-549969); Cancel writes nothing.
+    await ruleRow(region, 'Triage bugs').dblclick();
+    await expect(dialog.getByRole('heading', { name: 'Edit Automation Rule' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
 
     // Delete… asks first; Delete Rule… in the dialog does the same.
     await menu('Triage bugs', 'Delete…');
@@ -340,40 +401,30 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
           expect(row.padding).toBeGreaterThanOrEqual(8);
           if (row.index > 0) expect(row.divider).toBe('1px');
         }
-        // HS2-MPWBX4: every switch, the built-in rule's included, trails its row at the row's end, so all
-        // tracks share one column; a rule's "…" sits before its track (HS2-5F2DF7).
-        const tracks: { left: number; right: number }[] = [];
-        for (const toggle of await region.getByRole('switch').all()) {
-          const box = await expectTrailingSwitch(toggle);
-          tracks.push({ left: box.trackLeft, right: box.trackRight });
-        }
-        const rights = tracks.map((track) => track.right);
-        expect(Math.max(...rights) - Math.min(...rights)).toBeLessThanOrEqual(1);
-        for (const name of ['Split UX review captures into follow-up tickets with screenshots attached']) {
-          const menu = await region.getByRole('button', { name: `${name} Rule Actions` }).boundingBox();
-          expect(menu!.x + menu!.width).toBeLessThanOrEqual(Math.min(...tracks.map((track) => track.left)));
-        }
-        // No horizontal overflow; each rule's "…" stays inside the framed list.
-        expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
-        const frame = await region.locator('[data-automation-rules]').boundingBox();
-        for (const name of [
-          'Split UX review captures into follow-up tickets with screenshots attached',
-          'Triage incoming bugs',
-          'Find duplicates and related tickets',
-          'Investigate right away',
-        ]) {
-          const trigger = await region.getByRole('button', { name: `${name} Rule Actions` }).boundingBox();
-          expect(trigger && frame && trigger.x + trigger.width <= frame.x + frame.width).toBe(true);
-          // A long rule name never squeezes its "…" trigger (HS2-ZTCBEY).
-          expect(trigger?.width, `${name} trigger at ${String(width)}`).toBeGreaterThanOrEqual(24);
-        }
+        // HS2-MPWBX4: Group new tickets' switch trails its row. HS2-549969: each rule's On or Off badge
+        // trails inside the framed list in one column, even beside a long name, with no overflow.
+        await expectTrailingSwitch(region.getByRole('switch', { name: 'Group new tickets' }));
+        await expectBadgesTrail(region);
+        await expectRuleState(ruleRow(region, 'Split UX review captures into follow-up tickets'), true);
+        await expectRuleState(ruleRow(region, 'Triage incoming bugs'), false);
+        await expectRuleState(ruleRow(region, 'Investigate right away'), true);
+        await expectRuleState(ruleRow(region, 'Find duplicates and related tickets'), false);
         await page.screenshot({
           path: join(captures, `list-${scheme}-${String(step)}-${String(width)}-${browserName}.png`),
           animations: 'disabled',
         });
         if (step < 3) {
-          await region.getByRole('button', { name: 'Triage incoming bugs Rule Actions' }).click();
-          await page.getByRole('menuitem', { name: 'Edit…' }).click();
+          // The selection menu stays inside the window at every width.
+          await ruleRow(region, 'Triage incoming bugs').click({ button: 'right' });
+          const menu = page.getByRole('menu', { name: 'Actions for Triage incoming bugs' });
+          const box = await menu.boundingBox(),
+            viewport = page.viewportSize();
+          expect(box && viewport && box.x >= 0 && box.x + box.width <= viewport.width).toBe(true);
+          await page.screenshot({
+            path: join(captures, `menu-${scheme}-${String(width)}-${browserName}.png`),
+            animations: 'disabled',
+          });
+          await menu.getByRole('menuitem', { name: 'Edit…' }).click();
           // The app's mobile breakpoint (`isMobileViewport`) picks the bottom sheet, as for milestones.
           await expect(dialog).toHaveAttribute('data-presentation', isMobileViewport(width) ? 'bottom-sheet' : 'modal');
           await page.screenshot({
@@ -427,21 +478,20 @@ test('HS2-PV2F9H Automation follows rule and Group new tickets changes made by a
       return page.getByRole('region', { name: 'Automation Settings' });
     };
     const [regionOne, regionTwo] = [await showAutomation(one), await showAutomation(two)];
-    const triage = (region: Locator) => region.getByRole('switch', { name: 'Triage incoming bugs' });
-    await expect(triage(regionTwo)).toBeChecked();
+    const triage = (region: Locator) => ruleRow(region, 'Triage incoming bugs');
+    await expectRuleState(triage(regionTwo), true);
 
-    // The first client switches the rule off; the second follows without reopening the category.
-    await triage(regionOne).click();
-    await expect(triage(regionOne)).not.toBeChecked();
-    await expect(triage(regionTwo)).not.toBeChecked();
+    // The first client turns the rule off; the second follows without reopening the category.
+    await ruleMenu(one, regionOne, 'Triage incoming bugs', 'Turn Off');
+    await expectRuleState(triage(regionOne), false);
+    await expectRuleState(triage(regionTwo), false);
 
     // The first client turns Group new tickets off; the second's switch follows.
     await regionOne.getByRole('switch', { name: 'Group new tickets' }).click();
     await expect(regionTwo.getByRole('switch', { name: 'Group new tickets' })).not.toBeChecked();
 
     // HS2-QRQ3JJ: the first client has the rule open in Edit when the CLI deletes it.
-    await regionOne.getByRole('button', { name: 'Triage incoming bugs Rule Actions' }).click();
-    await one.getByRole('menuitem', { name: 'Edit…' }).click();
+    await ruleMenu(one, regionOne, 'Triage incoming bugs', 'Edit…');
     const editing = one.locator('[data-dialog-component="automation-rule-dialog"]');
     await expect(editing.getByRole('heading', { name: 'Edit Automation Rule' })).toBeVisible();
     await editing.getByRole('textbox', { name: 'Name' }).fill('Triage bugs');
@@ -465,7 +515,7 @@ test('HS2-PV2F9H Automation follows rule and Group new tickets changes made by a
       { env: server.env, cwd: server.root },
     );
     for (const region of [regionOne, regionTwo]) {
-      await expect(region.getByRole('switch', { name: 'Added from the CLI' })).toBeVisible();
+      await expectRuleState(ruleRow(region, 'Added from the CLI'), true);
       await expect(triage(region)).toHaveCount(0);
     }
     // Saving the edit of the deleted rule refuses in the dialog and keeps the fields; nothing is
@@ -479,14 +529,16 @@ test('HS2-PV2F9H Automation follows rule and Group new tickets changes made by a
     expect(listed.rules.map((rule) => rule.name)).toEqual(['Added from the CLI']);
     await editing.getByRole('button', { name: 'Cancel' }).click();
     await expect(editing).toHaveCount(0);
-    await expect(regionOne.getByRole('switch', { name: 'Triage bugs' })).toHaveCount(0);
+    await expect(ruleRow(regionOne, 'Triage bugs')).toHaveCount(0);
+    // The deleted rule left the first client's selection, so the toolbar "…" has nothing to act on.
+    await expect(one.getByRole('button', { name: 'More Actions for Selected Rules' })).toBeDisabled();
   } finally {
     await server.stop(one);
     await Promise.all([first.close(), second.close()]);
   }
 });
 
-test('HS2-FK6PBA Automation lists the built-in rules off by default, switches them, follows the CLI and customizes one', async ({
+test('HS2-FK6PBA HS2-549969 Automation lists the built-in rules off by default, turns them on and off, follows the CLI and customizes one', async ({
   page,
   browserName,
 }) => {
@@ -540,7 +592,7 @@ test('HS2-FK6PBA Automation lists the built-in rules off by default, switches th
       'built-in-find-related',
       'built-in-investigate',
     ]);
-    for (const name of names) await expect(region.getByRole('switch', { name, exact: true })).not.toBeChecked();
+    for (const name of names) await expectRuleState(ruleRow(region, name), false);
     await expect(
       region.getByText('When NOT has:milestone · Then choose an open milestone whose goals fit'),
     ).toBeVisible();
@@ -551,21 +603,71 @@ test('HS2-FK6PBA Automation lists the built-in rules off by default, switches th
       await expect(region.locator(`[data-automation-rule-row="${id}"]`)).not.toHaveAttribute('draggable', 'true');
     expect(await enabled()).toEqual([]);
 
-    // A switch writes at once, then off, then on again; every write lists exactly the enabled built-ins.
-    const milestone = region.getByRole('switch', { name: 'Choose a milestone', exact: true });
-    await milestone.click();
-    await expect(milestone).toBeChecked();
+    // Turn On writes at once, then Turn Off, then Turn On again; every write lists exactly the enabled
+    // built-ins, and the row's badge follows (HS2-549969).
+    const milestone = ruleRow(region, 'Choose a milestone');
+    await ruleMenu(page, region, 'Choose a milestone', 'Turn On');
+    await expectRuleState(milestone, true);
     await expect.poll(enabled).toEqual(['built-in-choose-milestone']);
-    await region.getByRole('switch', { name: 'Find duplicates and related tickets', exact: true }).click();
+    await ruleMenu(page, region, 'Find duplicates and related tickets', 'Turn On');
     await expect.poll(enabled).toEqual(['built-in-choose-milestone', 'built-in-find-related']);
-    await milestone.click();
-    await expect(milestone).not.toBeChecked();
+    await milestone.click({ button: 'right' });
+    await expect(page.getByRole('menu', { name: 'Actions for Choose a milestone' }).getByRole('menuitem')).toHaveText([
+      'Customize…',
+      'Turn Off',
+    ]);
+    await page.getByRole('menuitem', { name: 'Turn Off', exact: true }).click();
+    await expectRuleState(milestone, false);
     await expect.poll(enabled).toEqual(['built-in-find-related']);
-    await milestone.click();
+    await ruleMenu(page, region, 'Choose a milestone', 'Turn On');
+    await expect.poll(enabled).toEqual(['built-in-choose-milestone', 'built-in-find-related']);
+    // Several selected (click, then Cmd/Ctrl-click): the toolbar "…" turns the ones that are off on in one write.
+    await ruleRow(region, 'Choose a priority').click();
+    await ruleRow(region, 'Choose a milestone').click({ modifiers: [await settingsSelectionModifier(page)] });
+    await ruleRow(region, 'Check the category').click({ modifiers: [await settingsSelectionModifier(page)] });
+    await expect(region.locator('[data-settings-page="automation"][aria-pressed="true"]')).toHaveCount(3);
+    await page.getByRole('button', { name: 'More Actions for Selected Rules' }).click();
+    const several = page.getByRole('menu', { name: 'Actions for 3 Selected Rules' });
+    await expect(several.getByRole('menuitem')).toHaveText(['Customize…', 'Turn On 2 Rules', 'Turn Off 1 Rule']);
+    await expect(several.getByRole('menuitem', { name: 'Customize…' })).toBeDisabled();
+    await page.screenshot({
+      path: join(fk6pbaCaptures, `several-menu-1440-${browserName}.png`),
+      animations: 'disabled',
+    });
+    await several.getByRole('menuitem', { name: 'Turn On 2 Rules' }).click();
+    await expect
+      .poll(enabled)
+      .toEqual([
+        'built-in-choose-milestone',
+        'built-in-choose-priority',
+        'built-in-check-category',
+        'built-in-find-related',
+      ]);
+    for (const name of ['Choose a priority', 'Choose a milestone', 'Check the category'])
+      await expectRuleState(ruleRow(region, name), true);
+    // And off again for all three, leaving Find duplicates on.
+    await ruleRow(region, 'Choose a milestone').click({ button: 'right' });
+    await several.getByRole('menuitem', { name: 'Turn Off 3 Rules' }).click();
+    await expect.poll(enabled).toEqual(['built-in-find-related']);
+    for (const name of ['Choose a priority', 'Choose a milestone', 'Check the category'])
+      await expectRuleState(ruleRow(region, name), false);
+    // A plain click selects one rule again, so its menu acts on it alone.
+    await ruleRow(region, 'Choose a milestone').click();
+    await ruleMenu(page, region, 'Choose a milestone', 'Turn On');
     await expect.poll(enabled).toEqual(['built-in-choose-milestone', 'built-in-find-related']);
     expect(builtInPuts.map((body) => JSON.parse(body) as unknown)).toEqual([
       { enabled: ['built-in-choose-milestone'] },
       { enabled: ['built-in-choose-milestone', 'built-in-find-related'] },
+      { enabled: ['built-in-find-related'] },
+      { enabled: ['built-in-choose-milestone', 'built-in-find-related'] },
+      {
+        enabled: [
+          'built-in-choose-milestone',
+          'built-in-choose-priority',
+          'built-in-check-category',
+          'built-in-find-related',
+        ],
+      },
       { enabled: ['built-in-find-related'] },
       { enabled: ['built-in-choose-milestone', 'built-in-find-related'] },
     ]);
@@ -584,13 +686,15 @@ test('HS2-FK6PBA Automation lists the built-in rules off by default, switches th
       env: server.env,
       cwd: server.root,
     });
-    const investigate = region.getByRole('switch', { name: 'Investigate right away', exact: true });
-    await expect(investigate).toBeChecked();
-    await expect(milestone).not.toBeChecked();
+    const investigate = ruleRow(region, 'Investigate right away');
+    await expectRuleState(investigate, true);
+    await expectRuleState(milestone, false);
 
     // Customize… copies the built-in into New Automation Rule; nothing is written until Save Changes.
-    await region.getByRole('button', { name: 'Investigate right away Rule Actions' }).click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Customize…']);
+    await investigate.click({ button: 'right' });
+    await expect(
+      page.getByRole('menu', { name: 'Actions for Investigate right away' }).getByRole('menuitem'),
+    ).toHaveText(['Customize…', 'Turn Off']);
     await page.screenshot({ path: join(fk6pbaCaptures, `menu-1440-${browserName}.png`), animations: 'disabled' });
     await page.getByRole('menuitem', { name: 'Customize…' }).click();
     const dialog = page.locator('[data-dialog-component="automation-rule-dialog"]');
@@ -608,7 +712,7 @@ test('HS2-FK6PBA Automation lists the built-in rules off by default, switches th
     expect(puts).toHaveLength(0);
     await dialog.getByRole('button', { name: 'Save Changes' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(region.getByRole('switch', { name: 'Investigate bugs right away', exact: true })).toBeChecked();
+    await expectRuleState(ruleRow(region, 'Investigate bugs right away'), true);
     expect(puts).toHaveLength(1);
     const saved = (
       await server.request<{ rules: AutomationRule[] }>(`/checkouts/${server.checkoutId}/automation-rules`)
@@ -620,8 +724,8 @@ test('HS2-FK6PBA Automation lists the built-in rules off by default, switches th
       action: { kind: 'instructions', mode: 'background' },
     });
     expect(defined(saved[0]).id.startsWith('built-in-')).toBe(false);
-    // The built-in keeps its own switch.
-    await expect(investigate).toBeChecked();
+    // The built-in keeps its own state.
+    await expectRuleState(investigate, true);
 
     // Wide, medium and narrow, and back to wide, in both color schemes.
     for (const scheme of ['light', 'dark'] as const) {
@@ -630,13 +734,7 @@ test('HS2-FK6PBA Automation lists the built-in rules off by default, switches th
         await resizeToLayout(page, { width, height: width === 390 ? 844 : 1000 });
         await expect(rows).toHaveCount(8);
         for (const toggle of await region.getByRole('switch').all()) await expectTrailingSwitch(toggle);
-        expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
-        const frame = await region.locator('[data-automation-rules]').boundingBox();
-        for (const name of names) {
-          const trigger = await region.getByRole('button', { name: `${name} Rule Actions` }).boundingBox();
-          expect(trigger && frame && trigger.x + trigger.width <= frame.x + frame.width).toBe(true);
-          expect(trigger?.width, `${name} trigger at ${String(width)}`).toBeGreaterThanOrEqual(24);
-        }
+        await expectBadgesTrail(region);
         await region.locator('[data-automation-rule-row="built-in-ux-review-intake"]').scrollIntoViewIfNeeded();
         await page.screenshot({
           path: join(fk6pbaCaptures, `list-${scheme}-${String(step)}-${String(width)}-${browserName}.png`),
@@ -648,4 +746,33 @@ test('HS2-FK6PBA Automation lists the built-in rules off by default, switches th
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await server.stop();
   }
+});
+
+test('HS2-549969 the Automation demo selects rules, turns them off and on, and resets', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/ux-demo?component=automation-settings');
+  const region = page.locator('[data-component="automation-settings"]').first();
+  const triage = ruleRow(region, 'Triage incoming bugs');
+  await expectRuleState(triage, true);
+  await expectRuleState(ruleRow(region, 'Backlog feature requests'), false);
+  await ruleMenu(page, region, 'Triage incoming bugs', 'Turn Off');
+  await expectRuleState(triage, false);
+  await expect(triage).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-demo-event]')).toContainText('Turned off rule:triage-bugs-c3d4');
+  // Cmd/Ctrl-click adds a built-in rule; the menu turns both on.
+  await ruleRow(region, 'Choose a priority').click({ modifiers: [await settingsSelectionModifier(page)] });
+  await triage.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Turn On 2 Rules' }).click();
+  await expectRuleState(triage, true);
+  await expectRuleState(ruleRow(region, 'Choose a priority'), true);
+  // Reset restores the fixture and clears the selection; the verbs work again afterwards.
+  // The settings rail starts collapsed, so its Reset is clicked in place.
+  await page.locator('[data-settings="automation-settings"] [data-action="reset-settings"]').dispatchEvent('click');
+  await expectRuleState(ruleRow(region, 'Choose a priority'), false);
+  await expect(region.locator('[data-settings-page="automation"][aria-pressed="true"]')).toHaveCount(0);
+  await ruleMenu(page, region, 'Triage incoming bugs', 'Turn Off');
+  await expectRuleState(triage, false);
+  // Double-click opens the rule's editor.
+  await ruleRow(region, 'Split UX review captures').dblclick();
+  await expect(page.getByRole('heading', { name: 'Edit Automation Rule' })).toBeVisible();
 });

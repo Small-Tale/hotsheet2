@@ -169,22 +169,33 @@ either; they are §39.5 (HS2-FK6PBA).
 
 The web client's project settings category **Automation** comes right after Milestones.
 
-- **Rule list.** A Kerf grouped `List` (`presentation="grouped"`): each rule is its own static
-  `ListItem` row with a separator between rules (HS2-ZTCBEY, HS2-5F2DF7). The row's label and hint
-  lead; its "…" menu and then its switch trail, so every track shares one column. Its first row is the built-in **Group new tickets** rule: a
-  switch bound to `auto_group_new_tickets` through `/ticket-creation-settings`, with its storage
-  scope chip. It can only be switched on or off, and it is hidden while the Automatic ticket
-  grouping feature is off. The project's own rules follow in the order they run. Each is a switch
-  (the rule's name, with the hint "When … · Then …") and a "…" menu: **Edit…** and **Delete…**
-  (confirmed). Between them, the built-in rules of §39.5 are listed in the order they run, each a
-  switch with the hint "When … · Then …" (and its cost line, for Investigate right away) and a "…"
-  menu with **Customize…**. A built-in's switch writes `PUT /automation-built-ins` at once; built-ins
-  are not dragged, and are not drop targets. The project's rules reorder by dragging a row, or by Alt+Shift+ArrowUp/ArrowDown on
-  the focused row, while the menu and switch keep their own keys (HS2-6ZC49J, Kerf `KF-JN5PSE`); the
-  built-in rule stays first and is not a drop target. The switch, a reorder and Delete write the whole
-  list (`PUT /automation-rules`) at once; a drop that changes nothing writes nothing. A refused or failed write keeps the last saved list and shows
-  a banner; a failed read offers Retry.
-- **New Rule…** sits in the settings heading's action slot ("Rule…" when compact), as New
+- **Rule list.** A Kerf grouped `List` (`presentation="grouped"`) with a separator between rows
+  (HS2-ZTCBEY, HS2-5F2DF7). Its first row is the built-in **Group new tickets** rule: a static row
+  whose trailing switch is bound to `auto_group_new_tickets` through `/ticket-creation-settings`,
+  with its storage scope chip. It can only be switched on or off, it is not selectable, and it is
+  hidden while the Automatic ticket grouping feature is off. The built-in rules of §39.5 follow in
+  the order they run, then the project's own rules in the order they run. Each rule row shows its
+  name, the hint "When … · Then …" (and its cost line, for Investigate right away), and an **On** or
+  **Off** badge at the row's end (HS2-549969).
+- **Selection and verbs (HS2-549969, HS2-JK2XD0).** Rule rows select like every settings collection:
+  click replaces the selection, Cmd (Apple) or Ctrl toggles a row, Shift selects a range.
+  Right-click, Shift+F10, the context-menu key, or the workspace toolbar's "…" ("More Actions for
+  Selected Rules") opens the selection menu. One own rule offers **Edit…**, **Turn On** or **Turn
+  Off** (only the one that applies), and **Delete…** (confirmed); one built-in rule offers
+  **Customize…** and Turn On or Turn Off. Several selected rules show **Turn On N Rules** for those
+  that are off and **Turn Off N Rules** for those that are on; Edit…, Customize… and Delete… act on
+  one rule, so they are disabled. Double-click edits an own rule. Rows have no switch and no "…" of
+  their own: a selectable Kerf row cannot hold a Switch (Kerf `KF-78V29D`), so the maintainer chose
+  menu verbs for beta (2026-12-31); HS2-K64NXN revisits the switch once Kerf ships it. Turn On /
+  Turn Off of built-ins writes `PUT /automation-built-ins` at once; of own rules, the whole list.
+- **Order and writes.** The project's rules reorder by dragging a row (a selected row drags the
+  whole selection), or by Alt+Shift+ArrowUp/ArrowDown on the focused row (HS2-6ZC49J, Kerf
+  `KF-JN5PSE`); built-ins are not dragged and are not drop targets, and Group new tickets stays
+  first. Turn On / Turn Off, a reorder and Delete write the whole list (`PUT /automation-rules`) at
+  once, one write after another; a drop that changes nothing writes nothing. A refused or failed
+  write keeps the last saved list and shows a banner; a failed read offers Retry. Rules deleted
+  elsewhere leave the selection.
+- **New Rule…** is the workspace toolbar pill ("Rule…" when compact), as New
   Milestone… does, and opens **New Automation Rule**.
 - **Edit Automation Rule** (a modal, or a bottom sheet below the app's mobile breakpoint): Name,
   **When a New Ticket Matches** (ticket search; empty means every new ticket), **Then** (_Start
@@ -200,8 +211,8 @@ The web client's project settings category **Automation** comes right after Mile
   fields: it never adds the rule back under a new id (HS2-QRQ3JJ).
 - **Customize… (HS2-FK6PBA).** A built-in's Customize… opens **New Automation Rule** filled with
   the built-in's name, search and instructions, in the background. Nothing is written until Save
-  Changes, which adds an ordinary project rule; the built-in keeps its own switch, so turn it off
-  if the copy replaces it.
+  Changes, which adds an ordinary project rule; the built-in keeps its own state, so Turn Off the
+  built-in if the copy replaces it.
 - **Ids.** A new rule's id is its name in lowercase letters, digits and `-` plus a four-character
   random suffix, unique in the list and never `group-new-tickets` or a built-in rule's id.
 - **Freshness (HS2-PV2F9H).** The list is read when the category opens and when the project is

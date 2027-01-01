@@ -530,6 +530,8 @@ describe('UX demo catalog', () => {
         'White framed list with separators that frames the cataloged TicketGroupSettings rows (HS2-MM4VN2, demoed in every list state).',
       'ai-backup-providers-menu':
         'Selection menu of the cataloged AiToolSettings Backup AI Providers (HS2-ZXPBRX), demoed by right-clicking its Ordered Backups rows.',
+      'automation-settings-menu':
+        'Selection menu of the cataloged AutomationSettings (HS2-549969), demoed by right-clicking the rows of its Several Rules state.',
       'command-settings-menu':
         'Selection menu of the cataloged CommandSettingsEditor (HS2-8VAEM7), demoed by right-clicking its Interactive rows.',
       'notification-settings-menu':

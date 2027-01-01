@@ -11,7 +11,7 @@ export interface AutomationBuiltInsView {
   error?: string;
   /** Whether the failure was a read (Retry reads again) or a write. */
   failed?: 'read' | 'write';
-  /** A switch's write is running. */
+  /** A Turn On / Turn Off write is running. */
   saving?: boolean;
 }
 
@@ -24,14 +24,18 @@ export interface AutomationBuiltInsSettingsDependencies<P extends ControllerProj
   write: (project: P, enabled: readonly string[]) => Promise<readonly AutomationBuiltInRule[]>;
 }
 
-/** The ids a list turns on after switching `id` to `enabled`, in the list's own order. */
-export function enabledBuiltIns(rules: readonly AutomationBuiltInRule[], id: string, enabled: boolean): string[] {
-  return rules.filter((rule) => (rule.id === id ? enabled : rule.enabled)).map((rule) => rule.id);
+/** The ids a list turns on after turning `ids` on or off, in the list's own order. */
+export function enabledBuiltIns(
+  rules: readonly AutomationBuiltInRule[],
+  ids: readonly string[],
+  enabled: boolean,
+): string[] {
+  return rules.filter((rule) => (ids.includes(rule.id) ? enabled : rule.enabled)).map((rule) => rule.id);
 }
 
 /**
- * Project Settings › Automation's built-in rules (HS2-FK6PBA, `docs/39-automation-rules.md` §39.5): each is
- * a switch that writes at once (`PUT /automation-built-ins` with every enabled id), one write after another.
+ * Project Settings › Automation's built-in rules (HS2-FK6PBA, `docs/39-automation-rules.md` §39.5): Turn On and
+ * Turn Off write at once (`PUT /automation-built-ins` with every enabled id), one write after another.
  * Each read keeps only the newest answer for a project, and a read never replaces a list being written.
  */
 export function createAutomationBuiltInsSettings<P extends ControllerProject>(
@@ -62,19 +66,20 @@ export function createAutomationBuiltInsSettings<P extends ControllerProject>(
       });
   }
 
-  function toggle(id: string, enabled: boolean): Promise<void> {
+  /** Turn On / Turn Off from the selection menu (HS2-549969): one write after the others. */
+  function setEnabled(ids: readonly string[], enabled: boolean): Promise<void> {
     const current = project();
-    if (!current || !view(current.id).rules?.some((rule) => rule.id === id)) return Promise.resolve();
+    if (!current || !view(current.id).rules?.some((rule) => ids.includes(rule.id))) return Promise.resolve();
     const run = writes.then(async () => {
       const before = view(current.id).rules ?? [];
       // A read answering during the write must not replace the list being written.
       latestRead.set(current.id, (latestRead.get(current.id) ?? 0) + 1);
       store(current.id, {
-        rules: before.map((rule) => (rule.id === id ? { ...rule, enabled } : rule)),
+        rules: before.map((rule) => (ids.includes(rule.id) ? { ...rule, enabled } : rule)),
         saving: true,
       });
       try {
-        store(current.id, { rules: await write(current, enabledBuiltIns(before, id, enabled)) });
+        store(current.id, { rules: await write(current, enabledBuiltIns(before, ids, enabled)) });
       } catch (reason) {
         store(current.id, { rules: before, error: errorText(reason), failed: 'write' });
       }
@@ -94,7 +99,7 @@ export function createAutomationBuiltInsSettings<P extends ControllerProject>(
     latestRead.clear();
   }
 
-  return { views, view, refresh, toggle, rule, reset };
+  return { views, view, refresh, setEnabled, rule, reset };
 }
 
 export type AutomationBuiltInsSettingsController = ReturnType<typeof createAutomationBuiltInsSettings>;

@@ -25,7 +25,7 @@ export interface AutomationRulesView {
   error?: string;
   /** Whether the failure was a read (Retry reads again) or a write. */
   failed?: 'read' | 'write';
-  /** A list write (switch, move, delete) is running. */
+  /** A list write (Turn On / Turn Off, move, delete) is running. */
   saving?: boolean;
 }
 
@@ -55,7 +55,7 @@ export interface AutomationRulesSettingsDependencies<P extends ControllerProject
 
 /**
  * Project Settings › Automation (HS2-Q60S9A): the project's ordered automation rules and the Edit
- * Automation Rule dialog. Every change writes the whole list (`PUT /automation-rules`); the switch,
+ * Automation Rule dialog. Every change writes the whole list (`PUT /automation-rules`); Turn On / Turn Off,
  * a drag or keyboard reorder and Delete write at once, and the dialog writes only on Save Changes, never while
  * typing (HS2-RE1PS6). Each read keeps only the newest answer for a project.
  */
@@ -121,10 +121,15 @@ export function createAutomationRulesSettings<P extends ControllerProject>(
     return run;
   }
 
-  function toggle(id: string, enabled: boolean): Promise<void> {
-    const current = project();
-    if (!current || !listed(current.id).some((rule) => rule.id === id)) return Promise.resolve();
-    return save(current, (rules) => rules.map((rule) => (rule.id === id ? { ...rule, enabled } : rule))).then(
+  /**
+   * Turn On / Turn Off from the rule's selection menu (HS2-549969): one list write for every rule named,
+   * after the writes before it. Rules no longer listed are skipped.
+   */
+  function setEnabled(ids: readonly string[], enabled: boolean): Promise<void> {
+    const current = project(),
+      named = new Set(ids);
+    if (!current || !listed(current.id).some((rule) => named.has(rule.id))) return Promise.resolve();
+    return save(current, (rules) => rules.map((rule) => (named.has(rule.id) ? { ...rule, enabled } : rule))).then(
       () => undefined,
     );
   }
@@ -250,7 +255,7 @@ export function createAutomationRulesSettings<P extends ControllerProject>(
     dialog,
     view,
     refresh,
-    toggle,
+    setEnabled,
     reorder,
     remove,
     openNew,

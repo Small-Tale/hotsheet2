@@ -214,10 +214,12 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
 - Settings switches trail their rows (HS2-MPWBX4): every shipped Kerf `Switch` sets
   `labelPlacement="start"`, so the label and hint lead and the track sits at the row's inline end
   (Kerf `switch.md` Geometry). The label text, not the track, lines up with the page's text column
-  (HS2-9DY7Q8). Rows in a Kerf grouped `List` (automation rules, host health disks) are static
-  `ListItem`s whose label and description lead; their `Switch` takes `labelPlacement="hidden"` in
-  `trailing`, after the row's own command (an automation rule's "…" menu, a disk's Forget), so every
-  track shares one column at the row's end (KF-CQYM8J, HS2-5F2DF7). The source policy test
+  (HS2-9DY7Q8). Rows in a Kerf grouped `List` (Automation's Group new tickets, host health disks) are
+  static `ListItem`s whose label and description lead; their `Switch` takes `labelPlacement="hidden"`
+  in `trailing`, after the row's own command (a disk's Forget), so every track shares one column at
+  the row's end (KF-CQYM8J, HS2-5F2DF7). Automation's rule rows are selectable, and a selectable Kerf
+  row cannot hold a Switch (KF-78V29D), so they show an On or Off `Badge` in `status` and turn on and
+  off from their selection menu (HS2-549969; HS2-K64NXN revisits when Kerf ships the row). The source policy test
   `HS2-MPWBX4` rejects a shipped `Switch` with neither placement; catalog harness toggles in
   `ux-demo/` are not settings rows.
 - The shell's regions never disappear with the selected project's state (HS2-H0QGK7). A tab

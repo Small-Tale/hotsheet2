@@ -45,7 +45,7 @@ describe('Automation rules settings controller (HS2-Q60S9A)', () => {
     expect(controller.view('p').rules).toBeUndefined();
     await controller.refresh();
     expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['a', 'b']);
-    await controller.toggle('b', false);
+    await controller.setEnabled(['b'], false);
     expect(writes.at(-1)?.map((entry) => entry.enabled)).toEqual([true, false]);
     await controller.reorder(['b'], { id: 'a', position: 'before' });
     expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['b', 'a']);
@@ -56,8 +56,31 @@ describe('Automation rules settings controller (HS2-Q60S9A)', () => {
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delete “a”?', tone: 'danger' }));
     expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['b']);
     // An unknown rule writes nothing.
-    await controller.toggle('missing', true);
+    await controller.setEnabled(['missing'], true);
     expect(writes).toHaveLength(3);
+  });
+
+  it('turns several selected rules on or off in one whole-list write (HS2-549969)', async () => {
+    const { controller, writes } = setup([rule('a'), rule('b', { enabled: false }), rule('c', { enabled: false })]);
+    await controller.refresh();
+    await controller.setEnabled(['c', 'b'], true);
+    expect(writes).toHaveLength(1);
+    expect(writes.at(-1)?.map((entry) => entry.enabled)).toEqual([true, true, true]);
+    await controller.setEnabled(['a', 'missing'], false);
+    expect(writes.at(-1)?.map((entry) => [entry.id, entry.enabled])).toEqual([
+      ['a', false],
+      ['b', true],
+      ['c', true],
+    ]);
+    // Rapid Turn Off then Turn On run in order, so the last one wins.
+    const off = controller.setEnabled(['b'], false),
+      on = controller.setEnabled(['b'], true);
+    await Promise.all([off, on]);
+    expect(controller.view('p').rules?.find((entry) => entry.id === 'b')?.enabled).toBe(true);
+    expect(writes).toHaveLength(4);
+    // None listed: no write.
+    await controller.setEnabled(['missing'], true);
+    expect(writes).toHaveLength(4);
   });
 
   it('applies a change announced by another client, but never over its own write in progress (HS2-PV2F9H)', async () => {
@@ -83,7 +106,7 @@ describe('Automation rules settings controller (HS2-Q60S9A)', () => {
     await controller.refresh();
     expect(controller.view('p').rules?.map((entry) => entry.id)).toEqual(['a', 'b']);
     // This client's own write is in progress when an announcement's read answers with the old list.
-    const toggling = controller.toggle('b', false);
+    const toggling = controller.setEnabled(['b'], false);
     await Promise.resolve();
     await controller.refresh();
     expect(controller.view('p').rules?.map((entry) => entry.enabled)).toEqual([true, false]);
@@ -98,10 +121,10 @@ describe('Automation rules settings controller (HS2-Q60S9A)', () => {
     const { controller, failNext } = setup();
     await controller.refresh();
     failNext.push('at most 20 automation rules are allowed');
-    await controller.toggle('a', false);
+    await controller.setEnabled(['a'], false);
     expect(controller.view('p')).toMatchObject({ failed: 'write', error: 'at most 20 automation rules are allowed' });
     expect(controller.view('p').rules?.[0]?.enabled).toBe(true);
-    await controller.toggle('a', false);
+    await controller.setEnabled(['a'], false);
     expect(controller.view('p').error).toBeUndefined();
   });
 
