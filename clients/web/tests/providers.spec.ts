@@ -21350,6 +21350,16 @@ test('runs monthly and yearly schedules (HS2-GRZ1MD, HS2-ECNDXG)', async ({ brow
   test.setTimeout(120_000);
   const context = await browser.newContext({ baseURL, timezoneId: 'America/Los_Angeles' });
   const page = await context.newPage();
+  // HS2-S0MX91: start next January 1 so the expected runs stay in the future.
+  const year = new Date().getFullYear() + 1;
+  const day = (month: number, date: number) =>
+    new Date(Date.UTC(year, month - 1, date)).toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
   const server = await realTicketServer();
   try {
     mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
@@ -21398,14 +21408,14 @@ test('runs monthly and yearly schedules (HS2-GRZ1MD, HS2-ECNDXG)', async ({ brow
     await dialog.getByRole('combobox', { name: 'Repeats' }).click();
     await page.getByRole('option', { name: 'Monthly', exact: true }).click();
     await openTimeRange(dialog);
-    await dialog.getByLabel('Starts', { exact: true }).fill('2027-01-01');
+    await dialog.getByLabel('Starts', { exact: true }).fill(`${year}-01-01`);
     await dialog.getByLabel('Starts', { exact: true }).blur();
     const days = dialog.getByLabel('Days', { exact: true });
     await expect(dialog.getByText('Days of the month, or ranges: 1, 3-5.')).toBeVisible();
     await days.fill('1,3-5');
     await days.blur();
-    await expect(dialog.getByText(/^Next Run: Fri, Jan 1, 2027/)).toBeVisible();
-    await expect(dialog.getByText(/^Then Sun, Jan 3, 2027.* and Mon, Jan 4, 2027/)).toBeVisible();
+    await expect(dialog.getByText(new RegExp(`^Next Run: ${day(1, 1)}`))).toBeVisible();
+    await expect(dialog.getByText(new RegExp(`^Then ${day(1, 3)}.* and ${day(1, 4)}`))).toBeVisible();
     // A bad item is named, and nothing runs until it is fixed.
     await days.fill('1,40');
     await days.blur();
@@ -21423,8 +21433,8 @@ test('runs monthly and yearly schedules (HS2-GRZ1MD, HS2-ECNDXG)', async ({ brow
     await dialog.getByRole('combobox', { name: 'Month' }).click();
     await page.getByRole('option', { name: 'March', exact: true }).click();
     await expect(dialog.getByLabel('Days', { exact: true })).toHaveValue('1,3-5');
-    await expect(dialog.getByText(/^Next Run: Mon, Mar 1, 2027/)).toBeVisible();
-    await expect(dialog.getByText(/^Then Wed, Mar 3, 2027.* and Thu, Mar 4, 2027/)).toBeVisible();
+    await expect(dialog.getByText(new RegExp(`^Next Run: ${day(3, 1)}`))).toBeVisible();
+    await expect(dialog.getByText(new RegExp(`^Then ${day(3, 3)}.* and ${day(3, 4)}`))).toBeVisible();
     for (const [width, height, name] of [
       [1440, 900, 'wide'],
       [390, 844, 'phone'],
