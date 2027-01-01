@@ -4963,8 +4963,22 @@ counts to TypeScript lines (3 hits, uncalled function at 0). It also checks that
 inventory file counts at zero, that LCOV paths are package-relative, and that a missing served
 source counts as not converted. The same file pins the coverage-only `tsconfig` mapping and its
 env gate in `playwright.config.ts`. Real Chromium runs through `npm run coverage:browser` are
-recorded on HS2-FPXSD0. Not in CI: WebKit/Firefox, Web Workers, persistent contexts and built
-bundles are not counted (docs/12 §12.7.5).
+recorded on HS2-FPXSD0. WebKit/Firefox, Web Workers, persistent contexts and built bundles are
+not counted (docs/12 §12.7.5).
+
+The nightly `Browser coverage` workflow (`.github/workflows/browser-coverage.yml`) runs this path
+over the whole suite and gates it. `clients/web/scripts/browser-coverage-gate.test.mjs` tests the
+threshold. It checks the pass boundary at exactly baseline minus 2 and failure 0.01 points
+below it. It checks a single failing metric among lines, branches and functions, float noise at
+the floor, custom slack, and a zero floor. It checks that a missing, unreadable or malformed
+baseline fails closed and that Istanbul summary totals are validated. It checks that a proposed
+baseline rounds down, passes its own run and carries provenance, and that the job summary table
+and argument parser behave. A CLI run covers pass, fail, missing baseline and recording. The same
+file pins the workflow: only `schedule` and `workflow_dispatch` triggers, no coverage in
+`ci.yml`, `ci-quick.yml` or `platforms.yml`, the same six shards as `browser-full` at
+`max-parallel: 3`, and the gate step. It also checks that the checked-in baseline is usable and
+names its measuring run. The measuring run and later nightly results are recorded on
+HS2-FPXSD0.
 
 ### Selected disabled transfer admission (HS2-DJWTB0)
 

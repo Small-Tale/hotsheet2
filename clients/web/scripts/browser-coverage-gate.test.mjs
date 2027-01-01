@@ -1,8 +1,10 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 import {
   baselineProblems,
@@ -18,6 +20,9 @@ import {
   runCoverageGate,
   summaryTotals,
 } from './browser-coverage-gate.mjs';
+
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const workflow = (name) => readFileSync(join(repoRoot, '.github', 'workflows', name), 'utf8');
 
 const temporary = [];
 afterEach(() => {
@@ -200,5 +205,31 @@ describe('browser coverage threshold (HS2-FPXSD0)', () => {
     expect(checkedIn.slack).toBe(2);
     expect(checkedIn.source.sha).toMatch(/^[0-9a-f]{40}$/u);
     expect(checkedIn.source.run).toMatch(/^https:\/\/github\.com\/Small-Tale\/hotsheet2\/actions\/runs\/\d+$/u);
+  });
+});
+
+describe('browser coverage workflow (HS2-FPXSD0)', () => {
+  it('runs only nightly or by dispatch, never per commit, and leaves ci.yml without coverage', () => {
+    const coverage = parse(workflow('browser-coverage.yml'));
+    expect(Object.keys(coverage.on).sort()).toEqual(['schedule', 'workflow_dispatch']);
+    expect(coverage.on.workflow_dispatch.inputs.record_baseline).toMatchObject({ type: 'boolean', default: false });
+    expect(coverage.name).not.toBe('CI');
+    for (const name of ['ci.yml', 'ci-quick.yml', 'platforms.yml'])
+      expect(workflow(name)).not.toMatch(/HOTSHEET_BROWSER_COVERAGE|browser-coverage-gate/);
+  });
+
+  it('mirrors the six browser-full shards at bounded parallelism and gates the merged report', () => {
+    const coverage = parse(workflow('browser-coverage.yml'));
+    const shards = coverage.jobs['browser-coverage'];
+    expect(shards.strategy.matrix.shard).toEqual(parse(workflow('ci.yml')).jobs['browser-full'].strategy.matrix.shard);
+    expect(shards.strategy['max-parallel']).toBe(3);
+    const run = shards.steps.find((step) => step.env?.HOTSHEET_BROWSER_COVERAGE === '1');
+    expect(run.env.HOTSHEET_PLAYWRIGHT_RETRIES).toBe('2');
+    expect(run.run).toContain('--fully-parallel --workers=2');
+    const gate = coverage.jobs['browser-coverage-report'].steps.find((step) =>
+      String(step.run).includes('browser-coverage-gate.mjs'),
+    );
+    expect(gate.run).toContain("${{ inputs.record_baseline && '--record' || '' }}");
+    expect(gate.run).toContain('--propose');
   });
 });

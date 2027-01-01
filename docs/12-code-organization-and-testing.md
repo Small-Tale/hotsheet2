@@ -888,9 +888,32 @@ args>` in `clients/web` runs Playwright with `HOTSHEET_BROWSER_COVERAGE=1`.
   `scripts/browser-coverage.mjs`). Not counted: WebKit and Firefox, which have no
   precise coverage API (HS2-CAZVWA); Web Workers; persistent contexts; built bundles
   that fixture hosts serve; and pages that crash or close outside Playwright's API.
-  The report's stats count the lost pages. CI does not run it. Whether full main CI
-  should, and with what threshold, is a maintainer choice recorded on HS2-FPXSD0.
-  Native SwiftUI/XCUITest coverage waits on the native client (HS2-21VNE8).
+  The report's stats count the lost pages. Native SwiftUI/XCUITest coverage waits on
+  the native client (HS2-21VNE8).
+- **Nightly browser coverage gate (HS2-FPXSD0).** The maintainer chose (2026-12-31) a
+  nightly or dispatched run, not per-commit CI, that fails when coverage drops more than
+  two points below a measured baseline. `.github/workflows/browser-coverage.yml`
+  (`Browser coverage`) runs at 03:41 UTC and by `workflow_dispatch`, never on push or pull
+  request, so `ci.yml` keeps its per-commit cost. It mirrors the six `browser-full`
+  shards (setup, duration plan, two workers, two retries, time limits) with
+  `HOTSHEET_BROWSER_COVERAGE=1`. `max-parallel: 3` leaves runners for main CI. A
+  scheduled run skips when the newest successful run already measured the same commit.
+  A run costs about three runner-hours. The report job merges every shard's raw
+  coverage. It then runs `scripts/browser-coverage-gate.mjs`, which compares lines,
+  branches and functions with `clients/web/scripts/browser-coverage-baseline.json`. Any
+  metric more than the baseline's `slack` (2) points below its recorded percentage fails
+  the run. A missing or malformed baseline also fails. A missing shard lowers the totals,
+  so it fails as a drop too. The job summary shows a table per metric. The run uploads
+  `browser-coverage-report` (LCOV, summary, stats) and `browser-coverage-baseline`, this
+  run's totals as a candidate baseline. **Refreshing the baseline:** after a deliberate
+  change (coverage climbed, or a suite moved), dispatch `gh workflow run
+browser-coverage.yml --ref main -f record_baseline=true`. That run measures without
+  enforcing the gate. Download its `browser-coverage-baseline` artifact, copy it over the
+  checked-in file, and commit it under the ticket that explains the change. Locally,
+  `node scripts/browser-coverage-gate.mjs --summary <report>/coverage-summary.json
+--propose <file> --record` writes the same file from a local report. Raise the
+  baseline as coverage climbs, as with the Rust floor. It is never a ticket's CI gate:
+  `scripts/ci-gate.mjs` counts only `CI`.
 - **A feature-layer report** in [`TEST-COVERAGE.md`](TEST-COVERAGE.md) records unit,
   E2E, and manual evidence for each shipped surface; CI validates its statuses and
   evidence paths with `scripts/check-test-coverage.mjs`. There is **no fake merged lcov**.
@@ -1643,6 +1666,10 @@ Environment opt-in profilers (`firefox-pty-profile`, `real-pty-profile`,
 | `platforms.yml` | `browsers`     | chromium       | all specs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | webkit: browser-draft-files, browser-draft-ownership, browser-ids-lan, terminal-replay, terminal-safari |
 
 <!-- browser-engine-matrix:end -->
+
+`browser-coverage.yml` (HS2-FPXSD0, §12.7.5) is also outside this matrix: a nightly and
+dispatched Chromium coverage run of the six `browser-full` shards, never per commit and never a
+ticket gate.
 
 `webkit-measure.yml` (HS2-9V2Q6P) is outside this matrix: a manual `workflow_dispatch`-only
 measurement that runs the six `browser-full` shards with `--browser=webkit`. It never runs on
