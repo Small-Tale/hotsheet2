@@ -126,6 +126,36 @@ export function planDefaultDrive(
   return { steps: available.map((tool) => stepFor(connections, tool, tool === defaultTool)), launch };
 }
 
+/** Where the sidebar's Drive button says Drive will go when no provider override is set. */
+export interface DefaultDriveChoice {
+  /** The walk's first step: the provider and the place Drive tries first. */
+  step: DriveStep;
+  /** The Limited providers the walk passes over ahead of `step`, in the saved order. */
+  passedOver: SkippedLaunchProvider[];
+  /** Every provider reads Limited, so Drive uses the first one anyway (CHOICE 7). */
+  allLimited: boolean;
+}
+
+/**
+ * HS2-99S0ME (the maintainer's CHOICE 1, option B): the provider the sidebar's Drive button names
+ * when no provider override is set. It is the first step of {@link planDefaultDrive}, the same
+ * walk a press takes, so the label never names a provider Drive will pass over. Without a reading
+ * (not read yet, or the read failed) it is the default, as Drive would use.
+ */
+export function defaultDriveChoice(
+  availability: LaunchAvailability | undefined,
+  defaultTool: string,
+  connections: readonly ToolConnection[],
+  now: number,
+): DefaultDriveChoice {
+  const plan = planDefaultDrive(availability, defaultTool, connections, now),
+    step = plan.steps[0] ?? { tool: defaultTool, kind: 'drive' as const },
+    order = availability?.providers.map((item) => item.tool) ?? [],
+    at = order.indexOf(step.tool),
+    passedOver = plan.launch.all_limited ? [] : plan.launch.skipped.filter((item) => order.indexOf(item.tool) < at);
+  return { step, passedOver, allLimited: plan.launch.all_limited };
+}
+
 /** The one toast for a moved first turn: where it went and why the refusing provider was left. */
 export function movedFirstTurnToast(
   started: string,

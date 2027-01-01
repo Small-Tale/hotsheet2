@@ -484,7 +484,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/drive-context-reading.ts # Driven chat context reading: contextReadingView formatting and the per-chat readings resource, refreshed by drive_provider_usage events, shown in the model-menu trigger (HS2-RH6AJ3)
     src/terminal-continue-seed.ts # the POST /terminals seed reply parser and the Continue toast for a terminal limit halt (HS2-7NSYRN)
     src/continue-offer.ts # Continue with the next available provider on a blocked chat or limit halt: launch-availability parsing, Limited until reset, next provider, limit-failure tracking and hiding on recovery (HS2-NAR3Y0)
-    src/first-turn-fallback.ts # Drive and refused first turns move to the next provider (HS2-E0QB55): the done event's provider_limit, the Drive walk plan (idle terminal, then Drive chat), the next untried providers, the move toast and the first-turn watches
+    src/first-turn-fallback.ts # Drive and refused first turns move to the next provider (HS2-E0QB55): the done event's provider_limit, the Drive walk plan (idle terminal, then Drive chat), the next untried providers, the move toast and the first-turn watches; the sidebar Drive button's default-walk choice (HS2-99S0ME)
     src/launch-availability.ts # Per-project launch availability readings: read when a chat fails or a limit halt shows, then on tool_capacity events and resyncs, one local timer for the earliest reset (HS2-NAR3Y0)
     src/repository-state.ts   #   Pure repository setup/view/detail state contracts shared by workflow and UI
     src/repository-freshness.ts #   Remote row copy for the Repository Status popover: states and absolute check times (HS2-QFCZFM)

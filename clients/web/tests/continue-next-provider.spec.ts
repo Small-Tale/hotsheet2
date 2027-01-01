@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -20,6 +20,8 @@ import { waitForSettledMotion } from './settled-motion';
 const execute = promisify(execFile);
 const LIMITED = 'hs-limited-agent',
   BACKUP = 'hs-backup-agent';
+/** HS2-99S0ME: the Drive button's tooltip while the default is limited; the server may know a reset. */
+const LIMITED_TOOLTIP = /^Drive with Backup Agent\. Limited Agent is at its usage limit(?: until [^.]+)?\.$/u;
 
 async function syntheticDriveTool(home: string, id: string, name: string, script: string, limits: boolean) {
   const plugin = join(home, 'plugins', id);
@@ -98,7 +100,7 @@ async function openRealProject(page: Page, server: Awaited<ReturnType<typeof rea
 test('HS2-NAR3Y0 a chat at its limit offers Continue, keeps the original, and hides it once the provider recovers', async ({
   page,
 }, testInfo) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   let marker = '';
   const server = await realTicketServer({
     seed: async ({ env }) => {
@@ -132,8 +134,13 @@ test('HS2-NAR3Y0 a chat at its limit offers Continue, keeps the original, and hi
     });
     await page.setViewportSize({ width: 1440, height: 900 });
     await openRealProject(page, server);
-    // Nothing is blocked yet, so nothing asks for launch availability.
-    expect(availabilityReads).toEqual([]);
+    // HS2-99S0ME: the sidebar's Drive button walks the saved order (no provider override), so its
+    // project is read once when it shows; nothing is blocked yet, so it names the default.
+    const sidebar = page.locator('#app-left-rail'),
+      drive = sidebar.locator('[data-action="toggle-drive"]');
+    await expect.poll(() => availabilityReads.length).toBe(1);
+    await expect(drive).toHaveAccessibleName('Drive with Limited Agent');
+    await expect(drive).toHaveAttribute('title', 'Drive with Limited Agent');
 
     await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
     await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
@@ -157,7 +164,12 @@ test('HS2-NAR3Y0 a chat at its limit offers Continue, keeps the original, and hi
     await expect(banner).toContainText('Conversation Unavailable');
     const continueButton = banner.getByRole('button', { name: 'Continue with Backup Agent', exact: true });
     await expect(continueButton).toBeVisible();
-    await expect.poll(() => availabilityReads.length).toBeGreaterThan(0);
+    await expect.poll(() => availabilityReads.length).toBeGreaterThan(1);
+    // HS2-99S0ME: the limit's `tool_capacity` re-read moves the Drive button to the backup the walk
+    // will use, and its tooltip (the accessible description) says why.
+    await expect(drive).toHaveAccessibleName('Drive with Backup Agent');
+    await expect(drive).toHaveAttribute('title', LIMITED_TOOLTIP);
+    await expect(drive).toHaveAccessibleDescription(LIMITED_TOOLTIP);
     // The failed chat also surfaces as a halt episode with the same offer, never acted on automatically.
     const halted = page.getByRole('dialog', { name: 'AI session halted', exact: true });
     await expect(halted).toBeVisible();
@@ -174,6 +186,51 @@ test('HS2-NAR3Y0 a chat at its limit offers Continue, keeps the original, and hi
     await page.emulateMedia({ colorScheme: 'light' });
     await halted.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await expect(halted).toBeHidden();
+    // HS2-99S0ME: the Drive button's captures with the default at its limit, wide, medium, narrow and
+    // back, both schemes, and the person's pick in both directions: a named provider never falls
+    // back, so the button names it; Default walks to the backup again.
+    const driveControl = sidebar.locator('[data-component="drive-control"]');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of [1440, 900, 390, 1440].entries()) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+        await waitForSettledMotion(page);
+        await page.screenshot({ path: testInfo.outputPath(`hs2-99s0me-drive-backup-${scheme}-${step}-${width}.png`) });
+        // Medium and narrow widths collapse the sidebar: open it to see the button, then close it again.
+        const show = page.getByRole('button', { name: 'Show Project Sidebar' }),
+          collapsed = await show.isVisible();
+        if (collapsed) {
+          await show.click();
+          await expect(page.getByRole('button', { name: 'Hide Project Sidebar' })).toBeVisible();
+          await waitForSettledMotion(page);
+          await page.screenshot({
+            path: testInfo.outputPath(`hs2-99s0me-drive-sidebar-${scheme}-${step}-${width}.png`),
+          });
+        }
+        await expect(drive).toHaveAccessibleName('Drive with Backup Agent');
+        await driveControl.screenshot({
+          path: testInfo.outputPath(`hs2-99s0me-drive-button-${scheme}-${step}-${width}.png`),
+        });
+        if (collapsed) {
+          await page.getByRole('button', { name: 'Hide Project Sidebar' }).click();
+          await expect(show).toBeVisible();
+        }
+      }
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    const options = sidebar.getByRole('button', { name: 'Choose Drive Provider, Model, and Effort' });
+    await options.click();
+    await expect(sidebar.locator('[data-context-menu="drive-options"]')).toContainText(
+      'Destination: New Backup Agent Drive chat',
+    );
+    await sidebar.locator('.kui-popup-menu__item').filter({ hasText: 'Provider' }).first().hover();
+    await sidebar.locator(`[data-action="select-drive-tool"][data-value="${LIMITED}"]`).click();
+    await expect(drive).toHaveAccessibleName('Drive with Limited Agent');
+    await expect(drive).toHaveAttribute('title', 'Drive with Limited Agent');
+    // The menu stays open after a pick (HS2-S010QF), so Default is the next pick in it.
+    const menu = sidebar.locator('[data-context-menu="drive-options"]');
+    await menu.locator('[data-action="select-drive-default"]').click();
+    await expect(drive).toHaveAccessibleName('Drive with Backup Agent');
     await expect(drawer.getByRole('tab')).toHaveCount(1);
     // Retrying the original chat is never blocked.
     await expect(chat.getByLabel('Message Limited Agent', { exact: true })).toBeEnabled();
@@ -208,6 +265,17 @@ test('HS2-NAR3Y0 a chat at its limit offers Continue, keeps the original, and hi
     await expect(chat.locator('.ai-conversation__error')).toHaveCount(0);
     await expect(chat.getByRole('button', { name: /^Continue with / })).toHaveCount(0);
     await expect(halted).toBeHidden();
+    // HS2-99S0ME: it reads Available again, so the Drive button names the default once more.
+    await expect(drive).toHaveAccessibleName('Drive with Limited Agent');
+    await expect(drive).toHaveAttribute('title', 'Drive with Limited Agent');
+
+    // It reaches its limit again: the button moves to the backup again.
+    await rm(marker);
+    await chat.getByLabel('Message Limited Agent', { exact: true }).fill('One more try.');
+    await chat.getByRole('button', { name: 'Send Message to Limited Agent' }).click();
+    await expect(chat.locator('.ai-conversation__error')).toContainText('Conversation Unavailable');
+    await expect(drive).toHaveAccessibleName('Drive with Backup Agent');
+    await expect(drive).toHaveAttribute('title', LIMITED_TOOLTIP);
   } finally {
     await server.stop(page);
   }

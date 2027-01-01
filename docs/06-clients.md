@@ -5583,6 +5583,19 @@ Drive"), with the same toast. If a new default chat's (or new Drive chat's) firs
 a provider limit before any work, the same message goes to the next available provider. Its tab
 replaces the original empty tab, and one toast says why. Otherwise the failure stays, with Continue.
 No new controls; see [05-ai-tool-plugins.md](05-ai-tool-plugins.md).
+**The Drive button names the provider the walk will use (HS2-99S0ME).** With no Drive provider
+choice, the sidebar's Drive button (`DriveControl`) names the first step of that same walk, so
+while the default reads Limited it reads "Drive with <backup>". Its tooltip, which is also the
+button's accessible description, says why, in the toast's words: "Drive with Codex. Claude Code is
+at its usage limit until 3:40 PM." The options menu's Destination names the backup's terminal or
+Drive chat, and the running state follows the backup's Drive chat. When every provider reads
+Limited, the button keeps the first provider and its tooltip says "Every AI tool looks limited;
+Drive may stop at its limit." A Drive provider choice always names that provider, and the chat
+button keeps the default's name. The client reads the sidebar project's launch availability once
+while its Drive button has no provider choice, using the same reader as Continue below (re-read
+only on `tool_capacity` events and stream resyncs, with one local timer at the earliest known
+reset). Before the first reading, or if the read fails, the button names the default. The toast
+still covers launch-time surprises the reading cannot predict.
 **Continue with <next> (HS2-NAR3Y0).** A chat whose provider is at its limit keeps its Conversation
 Unavailable banner (Kerf `StateBanner`) and gains one secondary pill action, "Continue with Claude
 Code", naming the next available provider in the saved order. The halt popup (`HaltedSessionPopup`)
@@ -5593,7 +5606,8 @@ transcript as context, read by the server from the tool's own session record (HS
 toast says "Continued on <next> with the <tool> transcript." (naming only the latest turns when
 earlier ones were left out). Otherwise it says the shell opened without the transcript, and why. It is never automatic, and the composer stays enabled,
 so the original chat can always be retried. The client reads the project's launch availability
-only while a chat shows a failure or a terminal shows a limit halt, then only on `tool_capacity`
+only while a chat shows a failure, a terminal shows a limit halt, or the sidebar's Drive button has
+no provider choice (HS2-99S0ME, above), then only on `tool_capacity`
 change events and stream resyncs. One local timer covers the earliest known reset. When the
 provider reads Available again, the action hides, and so does a limit failure, along with its
 chat-tab and halt-popup indicators.

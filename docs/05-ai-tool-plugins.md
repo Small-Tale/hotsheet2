@@ -5282,7 +5282,9 @@ need it; nothing polls.
   its Drive chat. The default keeps its earlier choice: any message-capable terminal, busy or not,
   then its Drive chat. A step that cannot start moves on to the next. When every provider reads
   Limited, the default is used anyway (CHOICE 7). The toast is the default-launch toast. A Drive
-  provider override is the person's pick and never falls back.
+  provider override is the person's pick and never falls back. The sidebar's Drive button names
+  the walk's first step before the press, and its tooltip says which providers it passes over and
+  why (HS2-99S0ME; [06-clients.md](06-clients.md)).
 - **Refused first turns.** The first turn of a new default chat, or of a new Drive chat Drive
   started with no override, may end in a typed limit that the transport showed was refused before
   any work. The client then claims the stream's `done` event before it shows as a failure. It

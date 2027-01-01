@@ -416,6 +416,20 @@ describe('ProjectSidebar component slice', () => {
     expect(disabled).toContain('title="Cannot stop here."');
   });
 
+  it('names the walked-to provider and says why in the tooltip, not the accessible name (HS2-99S0ME)', () => {
+    const moved = String(
+      DriveControl({ running: false, tool: 'Backup Agent', note: 'Refusing Agent is at its usage limit.' }),
+    );
+    expect(moved).toContain('>Drive with Backup Agent<');
+    expect(moved).toContain('aria-label="Drive with Backup Agent"');
+    expect(moved).toContain('title="Drive with Backup Agent. Refusing Agent is at its usage limit."');
+    // Running and disabled states keep their own tooltips.
+    expect(String(DriveControl({ running: true, tool: 'Backup Agent', note: 'x' }))).toContain(
+      'title="Backup Agent workflow is running"',
+    );
+    expect(String(DriveControl({ running: false, tool: 'Codex' }))).toContain('title="Drive with Codex"');
+  });
+
   it('composes the five sidebar boundaries without duplicating their markup', () => {
     const markup = String(
       ProjectSidebar({

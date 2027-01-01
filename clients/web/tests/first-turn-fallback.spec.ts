@@ -222,9 +222,13 @@ test('HS2-E0QB55 a refused first turn moves to the next provider, and Drive pass
     }
     await page.emulateMedia({ colorScheme: 'light' });
 
-    // Drive with no provider override now passes over the limited default to the backup's Drive chat.
+    // Drive with no provider override now passes over the limited default to the backup's Drive chat,
+    // and the button already names it before the press (HS2-99S0ME, option B).
     turns.length = 0;
-    await page.getByRole('button', { name: 'Drive with Refusing Agent' }).first().click();
+    const drive = page.locator('#app-left-rail [data-action="toggle-drive"]');
+    await expect(drive).toHaveAccessibleName('Drive with Backup Agent');
+    await expect(drive).toHaveAttribute('title', /^Drive with Backup Agent\. Refusing Agent is at its usage limit/u);
+    await drive.click();
     await expect(drawer.getByRole('tab', { name: 'Backup Agent Drive' })).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => turns.length).toBe(1);
     expect(turns[0]?.path).toContain(`hotsheet-sidebar-${BACKUP}-`);

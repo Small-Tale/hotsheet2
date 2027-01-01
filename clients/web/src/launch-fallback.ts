@@ -36,6 +36,30 @@ function names(labels: readonly string[]): string {
 }
 
 /**
+ * The sentence that says why `skipped` were passed over, or `undefined` when nothing was. Shared by
+ * the launch toast and the Drive button's tooltip (HS2-99S0ME), so both say the same thing.
+ */
+export function skippedProvidersSentence(
+  skipped: readonly SkippedLaunchProvider[],
+  label: (tool: string) => string,
+  now = Date.now(),
+  locale?: string,
+): string | undefined {
+  if (skipped.length === 0) return undefined;
+  if (skipped.length === 1) {
+    const [only] = skipped as [SkippedLaunchProvider];
+    if (only.reason === 'failed') return `${label(only.tool)} could not start.`;
+    return only.until_ms === undefined
+      ? `${label(only.tool)} is at its usage limit.`
+      : `${label(only.tool)} is at its usage limit until ${allowanceTime(only.until_ms, now, locale)}.`;
+  }
+  const limited = skipped.every((item) => item.reason === 'limited');
+  return limited
+    ? `${names(skipped.map((item) => label(item.tool)))} are at their usage limits.`
+    : `${names(skipped.map((item) => label(item.tool)))} could not be used.`;
+}
+
+/**
  * The one-time toast for a default launch, or `undefined` when the default itself started with
  * nothing to say. `label` names a provider for people.
  */
@@ -49,18 +73,11 @@ export function launchFallbackToast(
   if (!launch) return undefined;
   if (launch.all_limited)
     return `Every AI tool looks limited. Started ${label(started)} anyway; it may stop at its limit.`;
-  const skipped = launch.skipped.filter((item) => item.tool !== started);
-  if (skipped.length === 0) return undefined;
-  const lead = `Started on ${label(started)}.`;
-  if (skipped.length === 1) {
-    const [only] = skipped as [SkippedLaunchProvider];
-    if (only.reason === 'failed') return `${lead} ${label(only.tool)} could not start.`;
-    return only.until_ms === undefined
-      ? `${lead} ${label(only.tool)} is at its usage limit.`
-      : `${lead} ${label(only.tool)} is at its usage limit until ${allowanceTime(only.until_ms, now, locale)}.`;
-  }
-  const limited = skipped.every((item) => item.reason === 'limited');
-  return limited
-    ? `${lead} ${names(skipped.map((item) => label(item.tool)))} are at their usage limits.`
-    : `${lead} ${names(skipped.map((item) => label(item.tool)))} could not be used.`;
+  const sentence = skippedProvidersSentence(
+    launch.skipped.filter((item) => item.tool !== started),
+    label,
+    now,
+    locale,
+  );
+  return sentence === undefined ? undefined : `Started on ${label(started)}. ${sentence}`;
 }

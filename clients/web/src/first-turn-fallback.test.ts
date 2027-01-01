@@ -4,6 +4,7 @@ import type { ClientTurnEvent, ToolConnection, TurnStreamEnvelope } from './api'
 import type { LaunchAvailability } from './continue-offer';
 import {
   createFirstTurnWatches,
+  defaultDriveChoice,
   movedFirstTurnToast,
   nextFirstTurnProviders,
   planDefaultDrive,
@@ -217,5 +218,75 @@ describe('a refused first turn moves to the next provider (HS2-E0QB55, CHOICE 2)
     // A done without a turn id still belongs to the watched turn.
     watches.watch({ ...watch, turnId: undefined });
     expect(watches.take({ connection_id: 'chat-1', event: refusedDone })?.watch.connectionId).toBe('chat-1');
+  });
+});
+
+describe('the Drive button names the provider the walk will use (HS2-99S0ME, option B)', () => {
+  const connections = [terminal('codex-idle', 'codex'), terminal('gemini-busy', 'gemini', true)];
+
+  it('names the default without a reading or while it does not read Limited', () => {
+    expect(defaultDriveChoice(undefined, 'claude', connections, NOW)).toEqual({
+      step: { tool: 'claude', kind: 'drive' },
+      passedOver: [],
+      allLimited: false,
+    });
+    expect(
+      defaultDriveChoice(
+        order({ tool: 'claude', state: 'degraded' }, { tool: 'codex', state: 'limited', until_ms: RESET }),
+        'claude',
+        connections,
+        NOW,
+      ),
+    ).toEqual({ step: { tool: 'claude', kind: 'drive' }, passedOver: [], allLimited: false });
+  });
+
+  it('names the backup the walk starts on, and only the providers it passes over ahead of it', () => {
+    const choice = defaultDriveChoice(
+      order(
+        { tool: 'claude', state: 'limited', until_ms: RESET },
+        { tool: 'codex', state: 'available' },
+        { tool: 'gemini', state: 'limited' },
+      ),
+      'claude',
+      connections,
+      NOW,
+    );
+    // The same first step a press takes: the backup's idle terminal.
+    expect(choice.step).toEqual({ tool: 'codex', kind: 'session', connection: connections[0] });
+    expect(choice.passedOver).toEqual([{ tool: 'claude', reason: 'limited', until_ms: RESET }]);
+    expect(choice.allLimited).toBe(false);
+    // A busy backup terminal is not a walked-to step, so the backup's Drive chat is.
+    expect(
+      defaultDriveChoice(
+        order({ tool: 'claude', state: 'limited' }, { tool: 'gemini', state: 'unknown' }),
+        'claude',
+        connections,
+        NOW,
+      ).step,
+    ).toEqual({ tool: 'gemini', kind: 'drive' });
+  });
+
+  it('returns to the default once its reset passes, and moves again when it reads Limited again', () => {
+    const limited = order({ tool: 'claude', state: 'limited', until_ms: RESET }, { tool: 'codex', state: 'available' });
+    expect(defaultDriveChoice(limited, 'claude', [], NOW).step.tool).toBe('codex');
+    expect(defaultDriveChoice(limited, 'claude', [], RESET).step.tool).toBe('claude');
+    const recovered = order({ tool: 'claude', state: 'available' }, { tool: 'codex', state: 'available' });
+    expect(defaultDriveChoice(recovered, 'claude', [], NOW).step.tool).toBe('claude');
+    const again = order({ tool: 'claude', state: 'limited' }, { tool: 'codex', state: 'available' });
+    expect(defaultDriveChoice(again, 'claude', [], NOW)).toMatchObject({
+      step: { tool: 'codex' },
+      passedOver: [{ tool: 'claude', reason: 'limited' }],
+    });
+  });
+
+  it('keeps the first provider when every one reads Limited, and says so instead of naming them', () => {
+    expect(
+      defaultDriveChoice(
+        order({ tool: 'claude', state: 'limited' }, { tool: 'codex', state: 'limited', until_ms: RESET }),
+        'claude',
+        [],
+        NOW,
+      ),
+    ).toEqual({ step: { tool: 'claude', kind: 'drive' }, passedOver: [], allLimited: true });
   });
 });

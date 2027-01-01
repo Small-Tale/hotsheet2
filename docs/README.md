@@ -610,6 +610,9 @@ idle message-capable terminal, then its Drive chat. A new default chat's, or new
 first turn that the provider refused before any work moves, unchanged, to the next available
 provider. The refusal signal is derived for Claude's stream-json; Codex and ACP are HS2-1V5KRJ
 (HS2-E0QB55, shipped; [05](05-ai-tool-plugins.md)).
+The sidebar's Drive button names the provider that walk will use, so while the default reads
+Limited it says "Drive with <backup>", and its tooltip says why (HS2-99S0ME, shipped;
+[06](06-clients.md)).
 
 HS2-DJWTB0 adds transfer admission checks: both selected external
 sources are checked for disabled metadata before construction and again before ticket

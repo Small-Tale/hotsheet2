@@ -1914,8 +1914,8 @@ export async function startHotSheetWebClient(
     notificationsPaused,
     setNotificationsPaused,
   } = permissionsController;
-  // HS2-NAR3Y0: the launch availability of the projects that show a blocked chat or a limit halt,
-  // read once and then on `tool_capacity` events, and the chats that failed while their provider
+  // HS2-NAR3Y0: the launch availability of the projects that show a blocked chat or a limit halt
+  // (and the sidebar's Drive project, HS2-99S0ME), read once and then on `tool_capacity` events, and the chats that failed while their provider
   // read Limited (their failure hides once it reads Available again).
   const launchAvailability = createLaunchAvailability((projectId) => {
     const target = projects.peek().find((item) => item.id === projectId);
@@ -1944,6 +1944,11 @@ export async function startHotSheetWebClient(
     for (const group of terminalGroups.value)
       if (group.sessions.some((session) => session.halt && isLimitHalt(session.halt.error_type)))
         wanted.add(group.projectId);
+    // HS2-99S0ME: the sidebar's project, while its Drive button walks the saved order (no provider
+    // override), so the button names the provider Drive will use.
+    const sidebarProject = projects.value.find((item) => item.id === selectedProjectId.value);
+    if (sidebarProject && featureOn('drive') && usesDefaultDrive(driveOverridesByProject.value[sidebarProject.id]))
+      wanted.add(sidebarProject.id);
     launchAvailability.retain([...wanted]);
     const next = trackLimitBlockedChats(
       limitBlockedChats.peek(),
@@ -7743,6 +7748,10 @@ export async function startHotSheetWebClient(
     hostHealth: sidebarHostHealth.forProject,
     hostGauges: sidebarHostGauges,
     providerAllowances: sidebarProviderAllowances,
+    driveLaunchAvailability: (projectId) => ({
+      reading: launchAvailability.reading(projectId),
+      now: launchAvailability.clock.value,
+    }),
   });
   /**
    * Settings → Permissions lays the pending request's popup out above its automation controls instead of

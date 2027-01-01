@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { launchFallbackToast, parseLaunchOutcome } from './launch-fallback';
+import { launchFallbackToast, parseLaunchOutcome, skippedProvidersSentence } from './launch-fallback';
 import { defined } from './test-defined';
 
 const LABELS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' };
@@ -76,5 +76,28 @@ describe('default launch fallback (HS2-1D2JED)', () => {
     expect(
       launchFallbackToast('claude', { skipped: [{ tool: 'codex', reason: 'limited' }], all_limited: true }, label),
     ).toBe('Every AI tool looks limited. Started Claude Code anyway; it may stop at its limit.');
+  });
+});
+
+describe('the skipped-provider sentence (HS2-99S0ME)', () => {
+  it('says why providers were passed over, as the toast does, and nothing when none were', () => {
+    const until = new Date(2026, 11, 8, 15, 40).getTime();
+    expect(skippedProvidersSentence([], label, NOW)).toBeUndefined();
+    expect(
+      skippedProvidersSentence([{ tool: 'claude', reason: 'limited', until_ms: until }], label, NOW, 'en-US'),
+    ).toBe('Claude Code is at its usage limit until 3:40 PM.');
+    expect(skippedProvidersSentence([{ tool: 'claude', reason: 'limited' }], label, NOW)).toBe(
+      'Claude Code is at its usage limit.',
+    );
+    expect(
+      skippedProvidersSentence(
+        [
+          { tool: 'claude', reason: 'limited' },
+          { tool: 'gemini', reason: 'limited' },
+        ],
+        label,
+        NOW,
+      ),
+    ).toBe('Claude Code and Gemini CLI are at their usage limits.');
   });
 });

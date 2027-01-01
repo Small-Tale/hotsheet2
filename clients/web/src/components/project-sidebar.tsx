@@ -45,6 +45,12 @@ export interface ProjectSidebarProps {
   driveRunning: boolean;
   driveTool: string;
   driveToolLabel?: string;
+  /**
+   * HS2-99S0ME: with no Drive provider override, the provider the default walk will use when it is
+   * not the default (the default reads Limited), and why. Only the Drive button names it.
+   */
+  driveLaunchToolLabel?: string;
+  driveLaunchNote?: string;
   driveDestination?: string;
   driveDisabled?: boolean;
   driveDisabledReason?: string;
@@ -129,7 +135,8 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
             <>
               <DriveControl
                 running={props.driveRunning}
-                tool={driveToolLabel}
+                tool={props.driveLaunchToolLabel ?? driveToolLabel}
+                note={props.driveLaunchNote}
                 disabled={props.driveDisabled}
                 disabledReason={props.driveDisabledReason}
                 optionsOpen={props.driveOptionsOpen}

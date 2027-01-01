@@ -1,5 +1,6 @@
 import { signal } from 'kerfjs';
 
+import { usesDefaultDrive } from '../ai-provider-defaults';
 import type {
   AiToolDefaults,
   CheckoutTicketCounts,
@@ -26,15 +27,20 @@ import type { SettingsCategory } from '../components/settings-navigation';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { SidebarSurfaceProps } from '../components/workspace-composition-surfaces';
 import type { WorkspaceViewMode } from '../components/workspace-header';
+import type { LaunchAvailability } from '../continue-offer';
+import { defaultDriveChoice } from '../first-turn-fallback';
 import type { HostGaugeReadings } from '../host-gauges';
 import type { HostHealthSnapshot } from '../host-health';
 import type { Project } from '../interactions/types';
+import { skippedProvidersSentence } from '../launch-fallback';
 import type { LiveStateStore } from '../live-state';
 import { commandJobFeedback, commandJobKey } from '../project-command-jobs';
 import {
   projectChatConnectionId,
   projectConnections,
+  projectDriveConnection,
   projectDriveControlState,
+  type ProjectDriveTarget,
   projectDriveTarget,
 } from '../project-drive';
 import { hostCallouts, projectLiveSummary } from '../project-live-summary';
@@ -112,6 +118,11 @@ export interface SidebarSurfaceDependencies {
   hostHealth?: (projectId: string) => HostHealthSnapshot | undefined;
   /** Gauges for the same host as the callouts, including freshness and fast CPU when available. */
   hostGauges?: (project: Project) => HostGaugeReadings | undefined;
+  /**
+   * HS2-99S0ME: the project's launch availability reading (if read) and the render time it is
+   * judged at, from the HS2-NAR3Y0 reader, which re-reads only on `tool_capacity` events or a resync.
+   */
+  driveLaunchAvailability?: (projectId: string) => { reading: LaunchAvailability | undefined; now: number };
   /** HS2-DWH09K: the Host Stats page's AI allowances for the host serving this project. */
   providerAllowances?: (project: Project) => AiAllowanceSummaryProps | undefined;
   /** Per-viewer storage for each project's chosen sidebar page. */
@@ -190,6 +201,21 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
     } catch {
       // Storage can be unavailable; the controlled page still changes for this session.
     }
+  }
+  /**
+   * HS2-99S0ME: where Drive goes with no provider override, from the project's launch availability
+   * (HS2-NAR3Y0's event-driven reader), and why it is not the default. `undefined` with an override
+   * (the person's pick never falls back) or before the first reading, so the default shows.
+   */
+  function defaultDriveLaunch(projectId: string, defaultTool: string, connections: readonly ToolConnection[]) {
+    if (!usesDefaultDrive(driveOverridesByProject.value[projectId])) return undefined;
+    const availability = dependencies.driveLaunchAvailability?.(projectId);
+    if (!availability?.reading) return undefined;
+    const choice = defaultDriveChoice(availability.reading, defaultTool, connections, availability.now),
+      note = choice.allLimited
+        ? 'Every AI tool looks limited; Drive may stop at its limit.'
+        : skippedProvidersSentence(choice.passedOver, aiToolLabel, availability.now);
+    return { step: choice.step, ...(note === undefined ? {} : { note }) };
   }
   /** The Live section's props, or `undefined` while it has nothing to show (HS2-F788GW). */
   function liveSection(current: Project) {
@@ -287,9 +313,17 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
           : []),
       ],
       selection = effectiveDriveSelection(current.id),
-      tool = selection.tool,
+      defaultTool = selection.tool,
       connections = projectConnections(driveConnectionsByProject.value[current.id] ?? [], current),
-      target = projectDriveTarget(connections, current.id, tool),
+      launch = defaultDriveLaunch(current.id, defaultTool, connections),
+      // HS2-99S0ME: with no override, the button names the provider the default walk will use.
+      tool = launch?.step.tool ?? defaultTool,
+      target: ProjectDriveTarget =
+        tool === defaultTool || !launch
+          ? projectDriveTarget(connections, current.id, tool)
+          : launch.step.kind === 'session'
+            ? { kind: 'session', connection: launch.step.connection }
+            : { kind: 'drive', connection: projectDriveConnection(connections, current.id, tool) },
       terminal =
         target.kind === 'session'
           ? terminalGroups.value
@@ -351,8 +385,10 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
         commandGroupExpanded: commandGroupExpanded.value,
         collapsedCommandGroups: commandGroupsCollapsed.value[current.id],
         driveRunning: drive.running,
-        driveTool: tool,
-        driveToolLabel: aiToolLabel(tool),
+        driveTool: defaultTool,
+        driveToolLabel: aiToolLabel(defaultTool),
+        ...(tool === defaultTool ? {} : { driveLaunchToolLabel: aiToolLabel(tool) }),
+        ...(launch?.note === undefined ? {} : { driveLaunchNote: launch.note }),
         driveDestination,
         driveDisabled: drive.disabled,
         driveDisabledReason: drive.disabledReason,

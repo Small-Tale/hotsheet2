@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CheckoutTicketCounts, ProviderConnection } from '../api';
 import type { WorkspaceViewMode } from '../components/workspace-header';
+import type { LaunchAvailability } from '../continue-offer';
 import type { Project } from '../interactions/types';
 import type { ProjectTicketSources } from '../new-ticket-source';
 import { demoJob } from '../ux-demo/jobs-fixtures';
@@ -97,6 +98,90 @@ describe('sidebar surface projection (HS2-BSSWGV)', () => {
     expect(props.sidebar.commands).toEqual([
       expect.objectContaining({ id: 'c1', label: 'Run tests', lastRun: 'failed (exit 2)', running: false }),
     ]);
+  });
+
+  it('HS2-99S0ME names the provider the default walk will use, following the reading both ways', () => {
+    const NOW = 1_800_000_000_000,
+      RESET = NOW + 3_600_000;
+    const reading = signal<LaunchAvailability | undefined>(undefined),
+      clock = signal(NOW),
+      overrides = signal<Record<string, { tool?: string }>>({}),
+      selection = signal({ tool: 'claude' });
+    const surface = sidebarSurface('list', {
+      driveOverridesByProject: overrides,
+      effectiveDriveSelection: () => selection.value,
+      aiToolLabel: (tool) => ({ claude: 'Claude Code', codex: 'Codex' })[tool] ?? tool,
+      driveLaunchAvailability: (projectId) => {
+        expect(projectId).toBe('p1');
+        return { reading: reading.value, now: clock.value };
+      },
+    });
+    const drive = () => {
+      const props = surface.sidebarSurfaceProps();
+      if (props.kind !== 'project') throw new Error('expected the project sidebar');
+      const { driveTool, driveToolLabel, driveLaunchToolLabel, driveLaunchNote, driveDestination } = props.sidebar;
+      return { driveTool, driveToolLabel, driveLaunchToolLabel, driveLaunchNote, driveDestination };
+    };
+    const defaults = {
+      driveTool: 'claude',
+      driveToolLabel: 'Claude Code',
+      driveLaunchToolLabel: undefined,
+      driveLaunchNote: undefined,
+      driveDestination: 'New Claude Code Drive chat',
+    };
+    // Before the first reading the button names the default, as a press without one would use.
+    expect(drive()).toEqual(defaults);
+    // The default reads Limited: the button, its tooltip and the destination name the backup.
+    reading.value = {
+      providers: [
+        { tool: 'claude', state: 'limited', until_ms: RESET },
+        { tool: 'codex', state: 'available' },
+      ],
+    };
+    expect(drive()).toEqual({
+      ...defaults,
+      driveLaunchToolLabel: 'Codex',
+      driveLaunchNote: expect.stringMatching(/^Claude Code is at its usage limit until .+\.$/u),
+      driveDestination: 'New Codex Drive chat',
+    });
+    // A named pick never falls back, so the button names it; Default walks again.
+    overrides.value = { p1: { tool: 'claude' } };
+    expect(drive()).toEqual(defaults);
+    overrides.value = { p1: {} };
+    expect(drive().driveLaunchToolLabel).toBe('Codex');
+    // The known reset passes (the reader's one-shot timer advances the clock): back to the default.
+    clock.value = RESET;
+    expect(drive()).toEqual(defaults);
+    // A tool_capacity re-read says Limited again: the backup again.
+    reading.value = {
+      providers: [
+        { tool: 'claude', state: 'limited' },
+        { tool: 'codex', state: 'available' },
+      ],
+    };
+    expect(drive()).toMatchObject({
+      driveLaunchToolLabel: 'Codex',
+      driveLaunchNote: 'Claude Code is at its usage limit.',
+    });
+    // It reads Available: the default, with nothing to explain.
+    reading.value = {
+      providers: [
+        { tool: 'claude', state: 'available' },
+        { tool: 'codex', state: 'available' },
+      ],
+    };
+    expect(drive()).toEqual(defaults);
+    // Every provider reads Limited: Drive uses the first anyway, and the tooltip says so.
+    reading.value = {
+      providers: [
+        { tool: 'claude', state: 'limited' },
+        { tool: 'codex', state: 'limited' },
+      ],
+    };
+    expect(drive()).toEqual({
+      ...defaults,
+      driveLaunchNote: 'Every AI tool looks limited; Drive may stop at its limit.',
+    });
   });
 
   it('HS2-YT619Z projects only keyed program Job status and preserves legacy launch history', () => {

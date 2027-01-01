@@ -40,6 +40,7 @@ import {
   transitionSide,
   transitionStyle,
 } from './content-transition-demo';
+import { DriveControlDemo } from './drive-control-demo';
 import { haltedSessionDemoKind, HaltedSessionPopupDemo } from './halted-session-demo';
 import { QuickTicketComposerSettings } from './quick-ticket-composer-demo';
 import {
@@ -995,6 +996,13 @@ describe('UX demo catalog', () => {
     } finally {
       readerFieldConflict.value = 'none';
     }
+  });
+
+  it('renders the Drive button naming the backup while the default is at its limit (HS2-99S0ME)', () => {
+    const demo = String(DriveControlDemo());
+    expect(demo).toContain('Drive with Codex');
+    expect(demo).toContain('Default at its limit');
+    expect(demo).toContain('title="Drive with Claude Code. Codex is at its usage limit until 3:40 PM."');
   });
 
   it('renders the limit states of the chat banner and halt popup with Continue (HS2-NAR3Y0)', () => {

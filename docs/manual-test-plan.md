@@ -3163,6 +3163,11 @@ synthetic tools of `clients/web/tests/first-turn-fallback.spec.ts`. Check each c
 - **Not moved.** A chat opened from a named provider row, a Drive provider override, or a limit
   that arrives after the provider already answered or ran a tool shows the failure with Continue.
 - **Recovery.** Once the default's limit resets, Drive and new default chats use it again.
+- **The Drive button (HS2-99S0ME).** While the default reads Limited, the sidebar Drive button
+  reads "Drive with <backup>" before you press it. Hovering shows "Drive with <backup>. <default>
+  is at its usage limit…", and VoiceOver reads that as the description. Pick the default as a named
+  provider in the options menu: the button names it. Pick Default: it names the backup again. When
+  the limit resets (or a later turn succeeds), it names the default without a reload.
 
 Check 1440, 900 and 390 widths in both color schemes, in Chromium and Safari/WebKit.
 
