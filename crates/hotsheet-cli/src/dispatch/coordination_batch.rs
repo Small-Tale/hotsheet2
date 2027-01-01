@@ -9,6 +9,7 @@ use anyhow::{Result, bail, ensure};
 use hotsheet_cli::coordination::batch::{
     BatchCandidate, BatchFailure, BatchLedger, priority_rank, select_batch,
 };
+use hotsheet_cli::coordination::batch_replay::replay_verified_completions;
 use hotsheet_cli::coordination::batch_staged::StagingOpen;
 use hotsheet_cli::coordination::batch_staged::cadence_status;
 use hotsheet_cli::coordination::development_strategy::DevelopmentPolicy;
@@ -282,6 +283,51 @@ pub(super) fn run(
             &assignment,
             &reason,
         )?)?,
+        CoordinationCmd::BatchReplay {
+            integrator,
+            ledger,
+            ticket_branch,
+            sources,
+            dry_run,
+        } => {
+            let mut mapped = BTreeMap::new();
+            for raw in sources {
+                let (carried, local) = raw.split_once('=').ok_or_else(|| {
+                    anyhow::anyhow!("source must be <carried connection>=<connection>, got {raw}")
+                })?;
+                mapped.insert(carried.to_owned(), local.to_owned());
+            }
+            let bytes = std::fs::read(&ledger).map_err(|error| {
+                anyhow::anyhow!(
+                    "cannot read the carried ledger {}: {error}",
+                    ledger.display()
+                )
+            })?;
+            let carried = Coordinator::decode_carried_ledger(&bytes)
+                .map_err(|error| anyhow::anyhow!("{}: {error}", error.code()))?;
+            let project_id = coordinator.state()?.project_id;
+            let receipts = super::super::managed_completion::batch_replay_receipts(
+                &hotsheet_plugins::hotsheet_home(),
+                &carried,
+                &project_id,
+                &ticket_branch,
+                &mapped,
+            )?;
+            let replays = replay_verified_completions(&carried, |operation| {
+                receipts.get(operation).cloned().unwrap_or(Ok(None))
+            });
+            let report = coordinator
+                .batch_replay(
+                    &integrator.id,
+                    &integrator.session,
+                    now,
+                    carried,
+                    replays,
+                    dry_run,
+                )
+                .map_err(|error| anyhow::anyhow!("{}: {error}", error.code()))?;
+            serde_json::to_value(report)?
+        }
         CoordinationCmd::BatchStatus => {
             let ledger = coordinator.batch_ledger()?.unwrap_or_default();
             ledger_report(&coordinator.state()?, &ledger, project, now)?

@@ -81,6 +81,50 @@ impl ReceiptCycle {
     }
 }
 
+/// Why batch replay refuses an operation's receipt (HS2-Z24GMK). Each is typed so an
+/// integrator that moved hosts never marks a member done from an unverified record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, thiserror::Error)]
+#[serde(rename_all = "snake_case")]
+pub enum ReceiptRefusal {
+    /// A receipt, reservation or publication evidence record fails verification or names
+    /// another operation, ticket, store or branch.
+    #[error("the completion receipt or a record it names fails verification")]
+    Tampered,
+    /// The receipt exists but the reservation or an object it names is missing.
+    #[error("the completion receipt exists but its reservation is missing")]
+    Incomplete,
+    /// The ticket remote could not confirm the records.
+    #[error("the ticket remote cannot confirm the completion receipt")]
+    Unreachable,
+}
+
+impl ReceiptRefusal {
+    fn from_completion(error: CompletionError) -> Self {
+        match error {
+            CompletionError::RemoteUnconfirmed => Self::Unreachable,
+            CompletionError::MissingReservation => Self::Incomplete,
+            _ => Self::Tampered,
+        }
+    }
+
+    fn from_serial(error: SerialCompletionError) -> Self {
+        match error {
+            SerialCompletionError::Completion(error) => Self::from_completion(error),
+            _ => Self::Tampered,
+        }
+    }
+}
+
+/// A receipt batch replay verified (HS2-Z24GMK): the identifiers replay compares with the
+/// carried ledger, and whether the ticket is still in the completed cycle.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ReplayedReceipt {
+    pub operation: Ulid,
+    pub ticket: Ulid,
+    pub code_head: String,
+    pub current: bool,
+}
+
 /// Identifier-only result of the trusted reviewed code and CI verifier.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -577,6 +621,84 @@ impl<'a> SerialCompletion<'a> {
         let publication =
             self.check_retained_publication(operation, &reservation, &receipt.reservation_marker)?;
         Ok(Some(VerifiedCompletion { cycle, publication }))
+    }
+
+    /// Read and verify an operation's receipt for batch replay on any host (HS2-Z24GMK).
+    ///
+    /// Replay has no operator arguments, CI run or provider access: it checks the receipt
+    /// through the same canonical reader as recovery, then that the reservation's retained
+    /// publication evidence names this operation, ticket, store instance, ticket branch and
+    /// base. It never writes. `Ok(None)` means no receipt exists, so finalization is owed.
+    pub fn replay_receipt(
+        &self,
+        operation: Ulid,
+    ) -> Result<Option<ReplayedReceipt>, ReceiptRefusal> {
+        let receipt_name = super::receipt_ref(operation);
+        let reservation_name = reservation_ref(operation);
+        let listed = self
+            .store
+            .refs(&[&receipt_name, &reservation_name])
+            .map_err(ReceiptRefusal::from_completion)?;
+        if !listed.contains_key(&receipt_name) {
+            return Ok(None);
+        }
+        if !listed.contains_key(&reservation_name) {
+            return Err(ReceiptRefusal::Incomplete);
+        }
+        let cycle = self
+            .recover(operation)
+            .map_err(ReceiptRefusal::from_serial)?
+            .ok_or(ReceiptRefusal::Incomplete)?;
+        let receipt = cycle.receipt();
+        let reservation: CompletionReservation = self
+            .store
+            .read_marker(&reservation_name, &receipt.reservation_marker)
+            .map_err(ReceiptRefusal::from_completion)?;
+        let request = &reservation.request;
+        let admission = self
+            .store
+            .admission(operation)
+            .map_err(ReceiptRefusal::from_completion)?;
+        let mut expected = vec![
+            request.completed_ticket.as_str(),
+            reservation.admitted_claim.as_str(),
+            request.publication.as_str(),
+        ];
+        if let Some((oid, admission)) = &admission {
+            if admission.request.ticket != request.ticket {
+                return Err(ReceiptRefusal::Tampered);
+            }
+            expected.push(oid);
+        }
+        let parents = stdout(self.store.graph_git(&[
+            "show",
+            "-s",
+            "--format=%P",
+            &receipt.reservation_marker,
+        ]));
+        if !parents.is_some_and(|parents| parents.split_whitespace().eq(expected)) {
+            return Err(ReceiptRefusal::Tampered);
+        }
+        let evidence: PublicationEvidence = self
+            .store
+            .read_marker(&reservation_name, &request.publication)
+            .map_err(ReceiptRefusal::from_completion)?;
+        if evidence.version != 1
+            || evidence.operation != operation
+            || evidence.ticket != self.ticket
+            || evidence.store_instance != self.store_identity
+            || evidence.ticket_branch != self.store.branch
+            || evidence.ticket_base != request.branch_base
+            || !valid_oid(&evidence.code_head)
+        {
+            return Err(ReceiptRefusal::Tampered);
+        }
+        Ok(Some(ReplayedReceipt {
+            operation,
+            ticket: self.ticket,
+            code_head: evidence.code_head,
+            current: matches!(cycle, ReceiptCycle::Current(_)),
+        }))
     }
 
     /// The admission an admitted finalization needs: this ticket's, keyed by the exact

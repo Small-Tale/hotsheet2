@@ -1298,8 +1298,8 @@ pub use publication::{
     VerifiedPublication,
 };
 pub use serial::{
-    PublicationEvidence, PublicationRun, ReceiptCycle, SerialCompletion, SerialCompletionError,
-    SerialExecution, VerifiedCompletion,
+    PublicationEvidence, PublicationRun, ReceiptCycle, ReceiptRefusal, ReplayedReceipt,
+    SerialCompletion, SerialCompletionError, SerialExecution, VerifiedCompletion,
 };
 
 #[cfg(test)]

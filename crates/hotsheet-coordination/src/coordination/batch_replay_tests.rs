@@ -151,7 +151,7 @@ fn hs2_q0sn8s_replay_refuses_a_receipt_that_disagrees_with_the_member() {
         ),
     ] {
         let replays = replay_completions(&ledger, |_| Some(facts.clone()));
-        let MemberCompletion::Refused { reason: got } = &replays[0].completion else {
+        let MemberCompletion::Refused { reason: got, .. } = &replays[0].completion else {
             panic!(
                 "expected a refusal for {facts:?}, got {:?}",
                 replays[0].completion
@@ -279,7 +279,7 @@ fn hs2_n0jaes_a_rebatched_member_completes_in_the_batch_that_took_it_again() {
     );
     assert!(matches!(
         &states(&ledger(vec![aborted]), &found)[0].1,
-        MemberCompletion::Refused { reason } if reason.contains("cannot be final yet")
+        MemberCompletion::Refused { reason, .. } if reason.contains("cannot be final yet")
     ));
     // Two live batches never share one operation.
     let twice = ledger(vec![
@@ -295,7 +295,7 @@ fn hs2_n0jaes_a_rebatched_member_completes_in_the_batch_that_took_it_again() {
     ]);
     for (_, completion) in states(&twice, &found) {
         assert!(
-            matches!(&completion, MemberCompletion::Refused { reason } if reason.contains("more than one")),
+            matches!(&completion, MemberCompletion::Refused { reason, .. } if reason.contains("more than one")),
             "{completion:?}"
         );
     }

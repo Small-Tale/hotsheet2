@@ -1289,3 +1289,91 @@ fn hs2_h1cbm8_an_unadmitted_completion_operation_is_refused_before_the_pool_chan
         .concat(),
     );
 }
+
+/// HS2-Z24GMK: `batch-replay --ledger` as a separate process on a pool with no batches.
+/// An empty ledger replays nothing; corrupt, future and unreadable files are refused with
+/// typed codes; a member whose receipt cannot be read through a registered checkout fails
+/// the replay without installing anything; a legacy member's ledger is installed once and
+/// a repeat reports it unchanged.
+#[test]
+fn hs2_z24gmk_headless_batch_replay_installs_a_carried_ledger_once() {
+    let f = batch_fixture("3");
+    let dir = f.root.path().join("carried");
+    fs::create_dir(&dir).unwrap();
+    let replay = |name: &str, body: &str| {
+        let file = dir.join(name);
+        fs::write(&file, body).unwrap();
+        with_id("batch-replay", &["--ledger", file.to_str().unwrap()])
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    fn run(args: &[String]) -> Vec<&str> {
+        args.iter().map(String::as_str).collect()
+    }
+
+    let empty = json(&f, &run(&replay("empty.json", r#"{"version":1}"#)));
+    assert_eq!(empty["ledger"], "empty");
+    assert_eq!(empty["members"], serde_json::json!([]));
+    for (name, body, code) in [
+        ("corrupt.json", "not json", "corrupt:"),
+        ("future.json", r#"{"version":99}"#, "unsupported_version:"),
+    ] {
+        refused(&f, &run(&replay(name, body)), code);
+    }
+    refused(
+        &f,
+        &with_id("batch-replay", &["--ledger", "/nonexistent/batches.json"]),
+        "cannot read the carried ledger",
+    );
+
+    let sha = "a".repeat(40);
+    let manifest = |operation: Option<&str>| {
+        let mut member = serde_json::json!({
+            "assignment": "op-carried",
+            "ticket": {"connection_id": "unregistered", "native_id": "01KCCCCCCCCCCCCCCCCCCCCCCC"},
+            "slug": "HS2-CARRIED",
+            "source_commit": sha,
+            "paths": ["src/carried.rs"],
+            "shipping_commits": [sha],
+        });
+        if let Some(operation) = operation {
+            member["completion_operation"] = operation.into();
+        }
+        serde_json::json!({
+            "version": if operation.is_some() { 3 } else { 1 },
+            "batches": {"b1": {
+                "id": "b1", "integrator": "integrator", "generation": "integrator-session",
+                "state": "green", "opened_at": 1, "main_commit": sha, "run": "run-1",
+                "tickets": [member],
+            }},
+        })
+        .to_string()
+    };
+    let out = output(
+        &f,
+        &run(&replay(
+            "admitted.json",
+            &manifest(Some("01KDDDDDDDDDDDDDDDDDDDDDDD")),
+        )),
+    );
+    assert!(!out.status.success(), "an unverifiable receipt must fail");
+    assert_eq!(
+        json(&f, &["batch-status"])["batches"],
+        serde_json::json!({})
+    );
+
+    let legacy = replay("legacy.json", &manifest(None));
+    let installed = json(&f, &run(&legacy));
+    assert_eq!(installed["ledger"], "installed");
+    assert_eq!(installed["members"][0]["state"], "legacy");
+    assert_eq!(
+        installed["members"][0]["assignment_phase"],
+        serde_json::Value::Null
+    );
+    let status = json(&f, &["batch-status"]);
+    assert_eq!(status["batches"]["b1"]["state"], "green");
+    let again = json(&f, &run(&legacy));
+    assert_eq!(again["ledger"], "unchanged");
+    assert_eq!(again["moved"], serde_json::json!([]));
+}

@@ -2,15 +2,20 @@
 //!
 //! Host A is the fixture's code checkout, ticket clone and home, which hold the paired owner
 //! identity and the coordination pool. Host B has its own home, checkout registry and fresh
-//! clones of both remotes. Without a fresh-clone ledger rebuild (HS2-Z24GMK), host B carries
-//! host A's `batches.json` as a copy; everything else it reads from the remotes. Synthetic
+//! clones of both remotes. Host B carries host A's `batches.json` as a copy, the maintainer's
+//! choice for a fresh clone (HS2-Z24GMK), and reads everything else from the remotes;
+//! `coordination batch-replay --ledger` rebuilds its batch state from that copy. Synthetic
 //! data only.
 
 use std::collections::BTreeMap;
 
 use hotsheet_cli::coordination::batch::{BatchConclusion, BatchFailure, BatchLedger, LEDGER_FILE};
+use hotsheet_cli::coordination::batch_rebuild::{
+    BatchReplayError, BatchReplayReport, LedgerInstall,
+};
 use hotsheet_cli::coordination::batch_replay::{
-    MemberCompletion, ReceiptFacts, check_staging_tip, replay_completions,
+    MemberCompletion, ReceiptFacts, RefusalKind, check_staging_tip, replay_completions,
+    replay_verified_completions,
 };
 use hotsheet_cli::coordination::batch_staged::StagingOpen;
 use hotsheet_cli::coordination::strategy::CircuitBreaker;
@@ -197,7 +202,7 @@ impl Host {
         }
     }
 
-    /// Carry host A's ledger file, the only local state current code can move (HS2-Z24GMK).
+    /// Carry host A's ledger file, the local state a new host brings along (HS2-Z24GMK).
     fn carry_ledger(&self, from: &Path) -> BatchLedger {
         let bytes = std::fs::read(from.join(".git/hotsheet-coordination").join(LEDGER_FILE))
             .expect("host A keeps a batch ledger");
@@ -780,5 +785,257 @@ fn hs2_n0jaes_a_second_host_refuses_a_stale_staging_tip_from_the_code_remote() {
     assert_eq!(
         coordinator.state().unwrap().assignments[MEMBER].phase,
         Phase::Ci
+    );
+}
+
+/// HS2-Z24GMK: host B's own pool on its fresh code clone, with a batch integrator session
+/// and no batches.
+fn fresh_pool(host: &Host) -> Coordinator {
+    use hotsheet_cli::coordination::{ReturnRoute, Role, StrategyRequest};
+    let pool =
+        Coordinator::open_with_registry_home(&host.code, &host.tickets, host.home.clone()).unwrap();
+    pool.register_with_strategy(
+        Role::Integrator,
+        INTEGRATOR,
+        GENERATION,
+        now(),
+        3600,
+        ReturnRoute::HumanRelay,
+        StrategyRequest {
+            requested: Some(IntegrationStrategy::Batch),
+            default: IntegrationStrategy::Serial,
+            all_participants_upgraded: true,
+        },
+    )
+    .unwrap();
+    pool
+}
+
+/// `coordination batch-replay --ledger <file>` as the CLI runs it: decode the carried file,
+/// read every receipt from the ticket remote through `home`'s registered checkout, then
+/// apply under the pool lock.
+fn batch_replay(
+    pool: &Coordinator,
+    home: &Path,
+    file: &Path,
+    dry_run: bool,
+) -> Result<BatchReplayReport, BatchReplayError> {
+    let carried = Coordinator::decode_carried_ledger(&std::fs::read(file).unwrap())?;
+    let project_id = pool.state().unwrap().project_id;
+    let receipts =
+        batch_replay_receipts(home, &carried, &project_id, BRANCH, &BTreeMap::new()).unwrap();
+    let replays = replay_verified_completions(&carried, |operation| {
+        receipts.get(operation).cloned().unwrap_or(Ok(None))
+    });
+    pool.batch_replay(INTEGRATOR, GENERATION, now(), carried, replays, dry_run)
+}
+
+fn refused_kind(error: BatchReplayError) -> RefusalKind {
+    let BatchReplayError::Refused(members) = error else {
+        panic!("expected a typed member refusal, got {error}");
+    };
+    match members.as_slice() {
+        [member] => match member.completion {
+            MemberCompletion::Refused { kind, .. } => kind,
+            ref other => panic!("expected a refusal, got {other:?}"),
+        },
+        other => panic!("expected one refused member, got {other:?}"),
+    }
+}
+
+/// A fresh clone with host A's carried ledger rebuilds the same ledger and the same
+/// completion from the receipt on the bare ticket remote, and neither remote changes.
+/// Host A replaying its own file moves its member from `ci` to `done` once, and every
+/// repeat on either host changes nothing.
+#[test]
+fn hs2_z24gmk_a_fresh_clone_rebuilds_batch_state_from_the_carried_ledger_and_receipts() {
+    let fixture = OperatorFixture::new();
+    let actor = MutationActor::parse("human", Some("synthetic-operator".into())).unwrap();
+    let coordinator = green_batch(&fixture);
+    execute(
+        &args_for(&fixture, &fixture.args.ticket, true),
+        &actor,
+        &fixture.home,
+        |_, _, _, _| Ok(fixture.run(REPOSITORY_ID)),
+    )
+    .unwrap();
+    let code = code_remote(&fixture);
+    let (tickets_before, code_before) = (refs(&fixture.ticket_remote), refs(&code));
+    let project = fixture.root.path().join("code");
+
+    let host_b = Host::join(&fixture, "host-b");
+    let carried = host_b.carry_ledger(&project);
+    let file = host_b.home.join(LEDGER_FILE);
+    let pool = fresh_pool(&host_b);
+    assert_eq!(pool.state().unwrap().project_id, host_b.ticket.project_id);
+    let completed = MemberCompletion::Completed {
+        publication: fixture.code_head.clone(),
+    };
+    let report = batch_replay(&pool, &host_b.home, &file, false).unwrap();
+    assert_eq!(report.ledger, LedgerInstall::Installed);
+    assert_eq!(report.members.len(), 1);
+    assert_eq!(report.members[0].replay.completion, completed);
+    assert_eq!(report.members[0].assignment_phase, None);
+    assert_eq!(pool.batch_ledger().unwrap(), Some(carried.clone()));
+    assert_eq!(coordinator.batch_ledger().unwrap(), Some(carried));
+    for _ in 0..2 {
+        let repeat = batch_replay(&pool, &host_b.home, &file, false).unwrap();
+        assert_eq!(repeat.ledger, LedgerInstall::Unchanged);
+        assert_eq!(repeat.members, report.members);
+    }
+    // Host A's connection id names its own path: host B's only linked store stands in
+    // for it, and an explicit `--source` mapping reads the same receipt.
+    let carried = Coordinator::decode_carried_ledger(&std::fs::read(&file).unwrap()).unwrap();
+    let old = fixture.args.ticket.connection_id.clone();
+    assert_ne!(old, host_b.ticket.connection_id);
+    let read = |sources: BTreeMap<String, String>| {
+        batch_replay_receipts(
+            &host_b.home,
+            &carried,
+            &host_b.ticket.project_id,
+            BRANCH,
+            &sources,
+        )
+    };
+    let fallback = read(BTreeMap::new()).unwrap();
+    assert_eq!(
+        read(BTreeMap::from([(
+            old.clone(),
+            host_b.ticket.connection_id.clone()
+        )]))
+        .unwrap(),
+        fallback
+    );
+    let unlinked = read(BTreeMap::from([(old, "0000000000000000".into())])).unwrap_err();
+    assert!(unlinked.to_string().contains("does not link"), "{unlinked}");
+
+    // Host A replays its own ledger: the same completion, and its member is now done.
+    let own = project.join(".git/hotsheet-coordination").join(LEDGER_FILE);
+    assert_eq!(phase(&coordinator), Phase::Ci);
+    let first = batch_replay(&coordinator, &fixture.home, &own, false).unwrap();
+    assert_eq!(first.moved, [MEMBER]);
+    assert_eq!(first.members[0].replay, report.members[0].replay);
+    assert_eq!(phase(&coordinator), Phase::Done);
+    let revision = coordinator.state().unwrap().revision;
+    assert!(
+        batch_replay(&coordinator, &fixture.home, &own, false)
+            .unwrap()
+            .moved
+            .is_empty()
+    );
+    assert_eq!(coordinator.state().unwrap().revision, revision);
+
+    // No step pushed code or wrote a ticket ref.
+    assert_eq!(refs(&fixture.ticket_remote), tickets_before);
+    assert_eq!(refs(&code), code_before);
+    assert_eq!(count(&fixture.ticket_remote, RECEIPTS), 1);
+}
+
+/// A member with no receipt stays owed; one the pool marks done without a receipt, a
+/// receipt rewritten on the ticket remote, and a receipt whose reservation is gone each
+/// refuse the whole replay with a typed error, and nothing is written.
+#[test]
+fn hs2_z24gmk_tampered_partial_and_missing_receipts_refuse_the_replay() {
+    let fixture = OperatorFixture::new();
+    let actor = MutationActor::parse("human", Some("synthetic-operator".into())).unwrap();
+    let coordinator = green_batch(&fixture);
+    let project = fixture.root.path().join("code");
+    let own = project.join(".git/hotsheet-coordination").join(LEDGER_FILE);
+
+    // Before finalization the member is owed on a fresh clone.
+    let host_b = Host::join(&fixture, "host-b");
+    host_b.carry_ledger(&project);
+    let file = host_b.home.join(LEDGER_FILE);
+    let pool = fresh_pool(&host_b);
+    let pending = batch_replay(&pool, &host_b.home, &file, true).unwrap();
+    assert_eq!(
+        pending.members[0].replay.completion,
+        MemberCompletion::Pending
+    );
+    assert_eq!(
+        pool.batch_ledger().unwrap(),
+        None,
+        "a dry run installs nothing"
+    );
+
+    // Missing: host A marked the member done, but no receipt exists.
+    coordinator
+        .mark(INTEGRATOR, GENERATION, now(), MEMBER, Phase::Done)
+        .unwrap();
+    let revision = coordinator.state().unwrap().revision;
+    let error = batch_replay(&coordinator, &fixture.home, &own, false).unwrap_err();
+    assert_eq!(error.code(), "replay_refused");
+    assert_eq!(refused_kind(error), RefusalKind::MissingReceipt);
+    assert_eq!(coordinator.state().unwrap().revision, revision);
+
+    execute(
+        &args_for(&fixture, &fixture.args.ticket, true),
+        &actor,
+        &fixture.home,
+        |_, _, _, _| Ok(fixture.run(REPOSITORY_ID)),
+    )
+    .unwrap();
+    let settled = refs(&fixture.ticket_remote);
+    let receipt_ref = format!("{RECEIPTS}{}", fixture.args.operation);
+    let reservation_ref = format!("{RESERVATIONS}{}", fixture.args.operation);
+
+    // Tampered: the receipt ref now names a rewritten record on another branch.
+    let original = &settled[&receipt_ref];
+    let mut body: Value = serde_json::from_str(&git(
+        &fixture.ticket_remote,
+        &["show", "-s", "--format=%B", original],
+    ))
+    .unwrap();
+    body["branch"] = "refs/heads/elsewhere".into();
+    let parents = git(
+        &fixture.ticket_remote,
+        &["show", "-s", "--format=%P", original],
+    );
+    let parents: Vec<&str> = parents.split_whitespace().collect();
+    let forged = marker(&fixture.ticket_remote, body, &parents);
+    git(
+        &fixture.ticket_remote,
+        &["update-ref", &receipt_ref, &forged],
+    );
+    let error = batch_replay(&pool, &host_b.home, &file, false).unwrap_err();
+    assert_eq!(refused_kind(error), RefusalKind::Tampered);
+    git(
+        &fixture.ticket_remote,
+        &["update-ref", &receipt_ref, original],
+    );
+
+    // Partial: the receipt survives but its reservation was lost.
+    let reservation = settled[&reservation_ref].clone();
+    git(
+        &fixture.ticket_remote,
+        &["update-ref", "-d", &reservation_ref],
+    );
+    let error = batch_replay(&pool, &host_b.home, &file, false).unwrap_err();
+    assert_eq!(refused_kind(error), RefusalKind::Incomplete);
+    git(
+        &fixture.ticket_remote,
+        &["update-ref", &reservation_ref, &reservation],
+    );
+    assert_eq!(
+        pool.batch_ledger().unwrap(),
+        None,
+        "a refused replay installs nothing"
+    );
+
+    // Restored, the same fresh clone rebuilds the completion, and nothing was written.
+    let report = batch_replay(&pool, &host_b.home, &file, false).unwrap();
+    assert_eq!(
+        report.members[0].replay.completion,
+        MemberCompletion::Completed {
+            publication: fixture.code_head.clone()
+        }
+    );
+    assert_eq!(refs(&fixture.ticket_remote), settled);
+    // Host A's own replay now accepts its done member: the receipt exists.
+    assert!(
+        batch_replay(&coordinator, &fixture.home, &own, false)
+            .unwrap()
+            .moved
+            .is_empty()
     );
 }

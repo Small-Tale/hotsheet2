@@ -143,6 +143,15 @@ Batch changes only the gate, push and CI steps.
    (HS2-K3D6CP). When a member leaves batch integration another way (recovery),
    run the strict manual form `managed-admission --ticket <ticket> --ticket-branch
    <branch> --operation <ulid> abandon`; `show` reports an admission.
+9. **Moving hosts (HS2-Z24GMK).** The ledger lives only in the old host's
+   `.git/hotsheet-coordination/batches.json`. Copy that file to the new clone,
+   register there, and run `coordination batch-replay --id <integrator> --session
+   <generation> --ledger <file>` before finalizing anything (`--dry-run` previews).
+   It checks every admitted member against its receipt on the ticket remote. It
+   marks a member done when a receipt completes it, and leaves pending members owed
+   for the owner host's `managed-complete --admitted`. It never pushes code or
+   writes a receipt. On `replay_refused` (a tampered, incomplete or missing receipt)
+   or `ledger_diverged`, stop and report it to the maintainer; do not edit the ledger.
 
 ## CI-staged integration (HS2-GT57BQ)
 

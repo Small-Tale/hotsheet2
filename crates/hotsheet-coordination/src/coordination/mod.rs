@@ -17,6 +17,9 @@ mod authority;
 #[cfg(test)]
 mod authority_tests;
 pub mod batch;
+pub mod batch_rebuild;
+#[cfg(test)]
+mod batch_rebuild_tests;
 pub mod batch_replay;
 #[cfg(test)]
 mod batch_replay_tests;

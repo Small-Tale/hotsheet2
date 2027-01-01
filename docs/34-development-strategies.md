@@ -276,9 +276,27 @@ remote then replays the same receipt. A staged member whose promotion was
 denied never reached `main`, so its finalization is refused and its admission
 waits for the batch that takes it again. Replay over a ledger copied to
 another host attributes the completion to that later batch and reports the
-aborted, re-staged or invalidated entry as superseded. Rebuilding the ledger
-on a fresh clone without a copy is HS2-Z24GMK. Wiring `check_staging_tip` and
+aborted, re-staged or invalidated entry as superseded. Wiring `check_staging_tip` and
 finalization into promotion is HS2-133KP1.
+
+**Rebuilding on a fresh clone (HS2-Z24GMK).** The maintainer chose to carry the
+ledger. Neither remote records batch ids, batch state or the member-to-shipping-commit
+map, so the integrator copies the old host's `batches.json` to the new clone and runs
+`coordination batch-replay --ledger <file>` (docs/05-ai-tool-plugins.md, Moving hosts).
+The replay verifies each member's operation against its receipt on the ticket remote:
+the receipt, its reservation, the completed ticket commit on the canonical branch, and
+the retained publication evidence for this operation, ticket and store instance. A
+verified receipt completes the member, with its code head among the member's shipping
+commits, once the batch is green or promoted. Replay then installs the ledger and moves
+a member this pool holds from `ci` to `done`. A member without a receipt stays owed;
+finishing it still needs the owner host's `managed-complete --admitted`. A tampered,
+incomplete, unconfirmed or missing receipt refuses the whole replay with a typed error,
+and nothing changes. The result is the same whatever order the carried file lists
+batches or members in. Replay reads only: it never pushes code, writes a receipt or
+touches a ticket, so a repeat, or a replay on the old host, changes nothing more. It
+does not help when the old host and its ledger are lost; rebuilding from the remotes
+alone would need a durable ledger record, which the beta lock leaves out
+(HS2-WJMS0G).
 
 **When a member leaves batch integration (HS2-K3D6CP).** Only a review return
 gives up a member's admission. The returned handoff stays fenced, and its
@@ -331,8 +349,9 @@ Worker and integrator wiring (HS2-H1CBM8):
 - **Not yet wired.** The publication verifier binds one completion intent per
   code-owner marker, so only one member of a multi-member batch push can produce
   verified evidence today. Automatic finalization at batch green or promotion waits
-  on a batch publication binding (HS2-133KP1). The fresh-clone ledger rebuild is
-  HS2-Z24GMK.
+  on a batch publication binding (HS2-133KP1). A host the integrator moved to
+  rebuilds its batch state with `coordination batch-replay --ledger` (HS2-Z24GMK,
+  above).
 
 The serial managed writer can prepare publication evidence with
 `scripts/push.sh --completion-intent <reviewed-file>` and the normal exact

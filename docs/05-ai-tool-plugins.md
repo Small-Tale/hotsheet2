@@ -4524,6 +4524,27 @@ handoff below schema ten. Pools without admitted handoffs serialize exactly as b
 The admission workflow is in docs/34-development-strategies.md (Batch member
 admission).
 
+**Moving hosts (HS2-Z24GMK).** The pool and its ledger live only in the old host's
+`.git/hotsheet-coordination/`, so an integrator that moves to a fresh clone carries
+`batches.json` over and runs `coordination batch-replay --id <integrator> --session
+<generation> --ledger <file> [--ticket-branch refs/heads/main] [--source
+<carried-connection>=<connection>]... [--dry-run]`. The carried file passes the same
+version and content checks as the pool's own (`corrupt`, `unsupported_version`). Every
+member's `completion_operation` is checked against its receipt on the ticket remote,
+read through this checkout's registered Git source. Connection ids name a store by its
+local path, so an unknown carried id uses `--source` or the checkout's only linked Git
+store, and the retained evidence must name that source's store instance. The installed
+ledger keeps the carried ids (HS2-S4SFWX). Replay installs
+the ledger into a pool with no batches, or accepts it unchanged when the pool already
+holds the same ledger (`ledger_diverged` otherwise). A member whose receipt completes it
+moves from `ci` to `done` when this pool holds the assignment, and is reported with
+`assignment_phase: null` on a fresh clone. Pending, legacy and superseded members keep
+their states. A tampered, incomplete or unconfirmed receipt, a receipt that disagrees
+with the ledger, or a local `done` member with no receipt (`missing_receipt`) refuses the
+whole replay with `replay_refused`, and nothing is written. The command prints
+`{ledger: installed|unchanged|empty, dry_run, members, moved}`, never pushes code or
+writes a receipt, and a repeat changes nothing.
+
 #### CI-staged integration (HS2-GT57BQ)
 
 ci-staged is batch integration with `main` kept green. The integrator collects, opens,

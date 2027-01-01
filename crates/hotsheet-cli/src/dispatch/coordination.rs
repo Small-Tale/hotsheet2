@@ -564,6 +564,29 @@ enum CoordinationCmd {
         #[arg(long)]
         reason: String,
     },
+    /// Rebuild batch member state from a ledger carried from the old host (HS2-Z24GMK).
+    /// Every member's completion is verified against its receipt on the ticket remote: a
+    /// member with a receipt moves from `ci` to `done` when this pool holds it, a pending
+    /// one stays owed, and any tampered, incomplete, unconfirmed or missing receipt refuses
+    /// the whole replay. Never pushes code or writes a receipt; a repeat changes nothing.
+    BatchReplay {
+        #[command(flatten)]
+        integrator: Identity,
+        /// The `batches.json` copied from the old host's coordination directory.
+        #[arg(long)]
+        ledger: PathBuf,
+        /// Full canonical Git ticket branch the receipts finalize.
+        #[arg(long, default_value = "refs/heads/main")]
+        ticket_branch: String,
+        /// `<carried connection>=<connection>`: the connection id this checkout links for a
+        /// store the old host named differently. Without one, an unknown id uses the
+        /// checkout's only linked Git store; repeat for each store.
+        #[arg(long = "source")]
+        sources: Vec<String>,
+        /// Report what the replay would do without changing the pool.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Print the batch ledger: every batch and the circuit breaker.
     BatchStatus,
     /// Release train (HS2-RCKZSE): the open departure, next scheduled departure, green tip
@@ -1132,6 +1155,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         | CoordinationCmd::BatchPromote { .. }
         | CoordinationCmd::BatchRestage { .. }
         | CoordinationCmd::BatchReleaseHold { .. }
+        | CoordinationCmd::BatchReplay { .. }
         | CoordinationCmd::BatchStatus
         | CoordinationCmd::TrainStatus
         | CoordinationCmd::TrainDepart { .. } => {

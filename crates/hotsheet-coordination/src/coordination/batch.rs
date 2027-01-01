@@ -683,14 +683,28 @@ impl Coordinator {
         path: &Path,
         map_format: fn(BatchLedgerFormatError) -> CoordinationError,
     ) -> Result<BatchLedger, CoordinationError> {
-        let ledger = match fs::read(path) {
-            Ok(bytes) => serde_json::from_slice::<BatchLedger>(&bytes)
-                .map_err(|error| map_format(BatchLedgerFormatError::Decode(error.to_string())))?,
+        match fs::read(path) {
+            Ok(bytes) => Self::decode_ledger(&bytes, map_format),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(BatchLedger::default());
+                Ok(BatchLedger::default())
             }
-            Err(error) => return Err(error.into()),
-        };
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Decode a ledger carried from another host (HS2-Z24GMK) with the same version and
+    /// content checks as the pool's own file. A malformed file is `corrupt` and a newer
+    /// or inconsistent version `unsupported_version` or `corrupt`, as in explicit recovery.
+    pub fn decode_carried_ledger(bytes: &[u8]) -> Result<BatchLedger, CoordinationError> {
+        Self::decode_ledger(bytes, CoordinationError::from)
+    }
+
+    fn decode_ledger(
+        bytes: &[u8],
+        map_format: fn(BatchLedgerFormatError) -> CoordinationError,
+    ) -> Result<BatchLedger, CoordinationError> {
+        let ledger = serde_json::from_slice::<BatchLedger>(bytes)
+            .map_err(|error| map_format(BatchLedgerFormatError::Decode(error.to_string())))?;
         if !(LEDGER_VERSION_UNSTAGED..=LEDGER_VERSION).contains(&ledger.version) {
             return Err(map_format(BatchLedgerFormatError::UnsupportedVersion(
                 ledger.version,

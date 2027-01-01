@@ -14,7 +14,40 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
+pub use hotsheet_ticketing::managed_completion::ReceiptRefusal;
+
 use super::batch::{BatchLedger, BatchManifest, BatchState, BatchTicket};
+
+/// Why replay refused a member (HS2-Z24GMK), so callers branch on a type, not a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefusalKind {
+    /// The receipt names another operation, ticket or a commit outside the member's
+    /// shipping commits.
+    Mismatch,
+    /// The ledger records the operation for more than one member or live batch.
+    Duplicate,
+    /// A receipt exists before the batch is green (unstaged) or promoted (staged).
+    NotFinal,
+    /// The receipt or a record it names fails verification.
+    Tampered,
+    /// The receipt exists but its reservation or an object it names is missing.
+    Incomplete,
+    /// The ticket remote could not confirm the receipt.
+    Unreachable,
+    /// The local pool marks the member done, but no receipt exists (HS2-Z24GMK).
+    MissingReceipt,
+}
+
+impl From<ReceiptRefusal> for RefusalKind {
+    fn from(refusal: ReceiptRefusal) -> Self {
+        match refusal {
+            ReceiptRefusal::Tampered => Self::Tampered,
+            ReceiptRefusal::Incomplete => Self::Incomplete,
+            ReceiptRefusal::Unreachable => Self::Unreachable,
+        }
+    }
+}
 
 /// The facts replay needs from one verified completion receipt.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,7 +71,7 @@ pub enum MemberCompletion {
     /// The receipt completes the member with this publication; nothing is pushed again.
     Completed { publication: String },
     /// The receipt or the ledger disagrees, so replay refuses to complete the member.
-    Refused { reason: String },
+    Refused { kind: RefusalKind, reason: String },
     /// This batch gave the member back (aborted, re-staged or invalidated) and the live
     /// batch `by` took it again with the same operation (HS2-N0JAES). The member's
     /// completion is replayed there, never here.
@@ -77,6 +110,18 @@ pub fn replay_completions(
     ledger: &BatchLedger,
     receipt: impl Fn(&str) -> Option<ReceiptFacts>,
 ) -> Vec<MemberReplay> {
+    replay_verified_completions(ledger, |operation| Ok(receipt(operation)))
+}
+
+/// [`replay_completions`] over receipts read from a remote that can refuse them
+/// (HS2-Z24GMK): a tampered, incomplete or unconfirmed receipt refuses its member with
+/// that [`RefusalKind`]. The result does not depend on the order of batches or members in
+/// the carried file: batches replay in id order and every member's operation is checked
+/// against every other entry that records it.
+pub fn replay_verified_completions(
+    ledger: &BatchLedger,
+    receipt: impl Fn(&str) -> Result<Option<ReceiptFacts>, ReceiptRefusal>,
+) -> Vec<MemberReplay> {
     let holders = operation_holders(ledger);
     let mut replays = Vec::new();
     for (id, batch) in &ledger.batches {
@@ -90,6 +135,7 @@ pub fn replay_completions(
                     let live: Vec<_> = entries.iter().filter(|h| h.live).collect();
                     if identities.len() > 1 || live.len() > 1 {
                         MemberCompletion::Refused {
+                            kind: RefusalKind::Duplicate,
                             reason: format!(
                                 "operation {operation} is recorded for more than one batch member"
                             ),
@@ -143,11 +189,21 @@ fn replay_member(
     batch: &BatchManifest,
     member: &BatchTicket,
     operation: &str,
-    receipt: Option<ReceiptFacts>,
+    receipt: Result<Option<ReceiptFacts>, ReceiptRefusal>,
 ) -> MemberCompletion {
-    let refuse = |reason: String| MemberCompletion::Refused { reason };
-    let Some(receipt) = receipt else {
-        return MemberCompletion::Pending;
+    let refuse = |reason: String| MemberCompletion::Refused {
+        kind: RefusalKind::Mismatch,
+        reason,
+    };
+    let receipt = match receipt {
+        Ok(Some(receipt)) => receipt,
+        Ok(None) => return MemberCompletion::Pending,
+        Err(refusal) => {
+            return MemberCompletion::Refused {
+                kind: refusal.into(),
+                reason: format!("the receipt for {operation}: {refusal}"),
+            };
+        }
     };
     if receipt.operation != operation {
         return refuse(format!(
@@ -170,10 +226,13 @@ fn replay_member(
     if !finalizable(batch) {
         // A receipt before green or promotion means the completion ran ahead of the
         // batch's verification; replay never confirms it (denied or pending promotion).
-        return refuse(format!(
-            "batch {} is {}, so {}'s completion cannot be final yet",
-            batch.id, batch.state, member.slug
-        ));
+        return MemberCompletion::Refused {
+            kind: RefusalKind::NotFinal,
+            reason: format!(
+                "batch {} is {}, so {}'s completion cannot be final yet",
+                batch.id, batch.state, member.slug
+            ),
+        };
     }
     MemberCompletion::Completed {
         publication: receipt.publication,

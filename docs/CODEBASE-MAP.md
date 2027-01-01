@@ -2056,6 +2056,14 @@ that took it again (HS2-N0JAES); `check_staging_tip` refuses a stale integration
 is pure; `batch_replay_tests.rs` pins it, and the CLI's
 `dispatch/managed_completion_batch_replay.rs` drives it across two hosts with bare code
 and ticket remotes (HS2-N0JAES).
+`batch_rebuild.rs` (HS2-Z24GMK) applies a replay of a ledger carried from another host
+under the pool lock, all or nothing: it installs the ledger into a pool without batches
+(or accepts an identical one), moves members whose receipt completes them from `ci` to
+`done`, and refuses tampered, incomplete, unconfirmed or missing receipts with typed
+errors; `batch_rebuild_tests.rs` pins it. The CLI command is `coordination batch-replay`
+in `dispatch/coordination_batch.rs`; `dispatch/managed_completion.rs`
+`batch_replay_receipts` reads receipts through `SerialCompletion::replay_receipt`
+(`hotsheet-ticketing/src/managed_completion_serial.rs`).
 `pull_request.rs` owns pr-review integration (HS2-SHA5NM): the versioned
 `pull_requests.json` ledger keyed by assignment, `pull_request_preflight`/`_opened`
 (handoff to integrating, idempotent), `pull_request_observed` (revision-guarded

@@ -29,7 +29,7 @@ fn at() -> time::OffsetDateTime {
 
 /// A pool whose integrator runs `strategy`, with admitted code handoffs `a0`, `a1` and
 /// `a2` of real tickets in the selected store. Returns their operations.
-fn admitted_pool(
+pub(super) fn admitted_pool(
     strategy: IntegrationStrategy,
 ) -> (tempfile::TempDir, Coordinator, FsStore, [Ulid; 3]) {
     let (root, c) = fixture();

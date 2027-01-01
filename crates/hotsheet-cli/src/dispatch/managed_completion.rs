@@ -1,9 +1,12 @@
 //! Native operator for the opt-in paired Git completion authority.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
+use hotsheet_cli::coordination::batch::BatchLedger;
+use hotsheet_cli::coordination::batch_replay::ReceiptFacts;
 use hotsheet_cli::publication_ci::{GITHUB_API_ORIGIN, read_repository, read_run};
 use hotsheet_extsync::{ConnectionRead, public_connection_access_token};
 use hotsheet_model::{ProjectTicketRef, Ulid};
@@ -12,8 +15,8 @@ use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::checkouts::{Checkout, CheckoutRegistry};
 use hotsheet_ticketing::claim_gate::ticket_gate_at;
 use hotsheet_ticketing::managed_completion::{
-    GithubCodeOrigin, GithubRun, PublicationCheck, ReceiptCycle, SerialCompletion,
-    SerialCompletionError, SerialExecution, VerifiedCompletion,
+    GithubCodeOrigin, GithubRun, PublicationCheck, ReceiptCycle, ReceiptRefusal, ReplayedReceipt,
+    SerialCompletion, SerialCompletionError, SerialExecution, VerifiedCompletion,
 };
 use hotsheet_ticketing::{KeyRegistry, OsKeychain, ProviderConfigRegistry, ProviderConnection};
 use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
@@ -390,6 +393,100 @@ pub(super) fn run_handover(args: ManagedHandoverArgs, ctx: &Ctx) -> Result<()> {
     };
     println!("{report}");
     Ok(())
+}
+
+/// HS2-Z24GMK: every operation a carried ledger records, with its verified receipt facts,
+/// read from the ticket remote of the member's Git source on this host before the pool
+/// lock is taken.
+///
+/// A connection id names a store by its local path, so the old host's ids rarely exist
+/// here. `sources` maps an old id to this checkout's; an unmapped id this checkout does not
+/// register uses its only linked Git store. The receipt check then proves the store is
+/// the same one: the retained evidence must name this source's store instance. Anything
+/// else fails the command, because guessing could mark a member done from another store.
+pub(super) fn batch_replay_receipts(
+    home: &Path,
+    ledger: &BatchLedger,
+    project_id: &str,
+    ticket_branch: &str,
+    sources: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, Result<Option<ReceiptFacts>, ReceiptRefusal>>> {
+    let mut receipts = BTreeMap::new();
+    if !ledger.holds_completion_intent() {
+        // Legacy members only: nothing to read, so no registered checkout is needed.
+        return Ok(receipts);
+    }
+    let checkout = CheckoutRegistry::new(home.join("checkouts.json")).describe(project_id)?;
+    let local = |carried: &str| -> Result<String> {
+        if let Some(mapped) = sources.get(carried) {
+            anyhow::ensure!(
+                checkout.source(mapped).is_some(),
+                "--source {carried}={mapped} names a connection this checkout does not link"
+            );
+            return Ok(mapped.clone());
+        }
+        if checkout.source(carried).is_some() {
+            return Ok(carried.to_owned());
+        }
+        let native: Vec<_> = checkout
+            .sources
+            .iter()
+            .filter(|source| source.is_native_store())
+            .collect();
+        match native.as_slice() {
+            [only] => Ok(only.connection_id.clone()),
+            _ => anyhow::bail!(
+                "the carried ledger's ticket source {carried} is not linked to this checkout, which links {} Git stores; pass --source {carried}=<connection>",
+                native.len()
+            ),
+        }
+    };
+    for member in ledger.batches.values().flat_map(|batch| &batch.tickets) {
+        let Some(operation) = member.completion_operation.as_deref() else {
+            continue;
+        };
+        if receipts.contains_key(operation) {
+            continue;
+        }
+        let parsed = Ulid::from_string(operation)
+            .ok()
+            .filter(|ulid| ulid.to_string() == operation);
+        let facts = match parsed {
+            None => Err(ReceiptRefusal::Tampered),
+            Some(ulid) => {
+                let ticket = ProjectTicketRef {
+                    project_id: project_id.to_owned(),
+                    connection_id: local(&member.ticket.connection_id)?,
+                    native_id: member.ticket.native_id.clone(),
+                };
+                replay_receipt(home, &ticket, ticket_branch, ulid)?.map(|receipt| {
+                    receipt.map(|receipt| ReceiptFacts {
+                        operation: receipt.operation.to_string(),
+                        ticket: receipt.ticket.to_string(),
+                        publication: receipt.code_head,
+                    })
+                })
+            }
+        };
+        receipts.insert(operation.to_owned(), facts);
+    }
+    Ok(receipts)
+}
+
+/// HS2-Z24GMK: one operation's verified receipt for batch replay. The outer error is a
+/// binding failure (no registered checkout, Git source or claim gate), which stops the
+/// replay; the inner one a typed refusal of the receipt itself. Never writes.
+fn replay_receipt(
+    home: &Path,
+    ticket: &ProjectTicketRef,
+    ticket_branch: &str,
+    operation: Ulid,
+) -> Result<Result<Option<ReplayedReceipt>, ReceiptRefusal>> {
+    let checkout = reviewed_checkout(home, ticket)?;
+    let store = checkout.verified_git_source(&ticket.connection_id)?;
+    let gate = ticket_gate_at(home, &store)?.ok_or(SerialCompletionError::Binding)?;
+    let serial = SerialCompletion::bind(&checkout, ticket, &gate, ticket_branch)?;
+    Ok(serial.replay_receipt(operation))
 }
 
 fn reviewed_checkout(home: &Path, ticket: &ProjectTicketRef) -> Result<Checkout> {
