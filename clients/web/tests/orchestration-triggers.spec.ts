@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { defined } from '../src/test-defined';
+import { isoDay, nextYear } from './future-dates';
 import { openMockedProject } from './open-mocked-project';
 import { resizeTo, syntheticTool } from './orchestration-real-fixtures';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
@@ -336,6 +337,11 @@ test('HS2-SEEMXR Triggers… schedules with every recurrence field the command s
   page,
 }) => {
   test.setTimeout(180_000);
+  // HS2-Q8GEG2: dates in next year, so the real server never sees an end or a one-time date pass.
+  const year = nextYear(),
+    endsOn = isoDay(year, 3, 1),
+    newYear = isoDay(year, 1, 1),
+    onceOn = isoDay(year, 1, 15);
   const server = await realTicketServer({ seed: ({ env }) => syntheticTool(env.HOTSHEET_HOME!) });
   try {
     await orchestrateSelf(server);
@@ -347,7 +353,7 @@ test('HS2-SEEMXR Triggers… schedules with every recurrence field the command s
     await dialog.getByRole('button', { name: 'New Trigger…' }).click();
     await dialog.getByLabel('Name', { exact: true }).fill('Weekday start');
     await dialog.getByRole('radio', { name: 'Start orchestration' }).check();
-    // Weekly on Monday, Wednesday and Friday, ending in March, skipping Christmas, at 06:30 UTC.
+    // Weekly on Monday, Wednesday and Friday, ending in March, skipping New Year's Day, at 06:30 UTC.
     await choose(page, dialog, 'Repeats', 'Weekly');
     // Weekday checkboxes: each toggles on its own, and every pick re-renders the setup with the whole set (HS2-22PBR7).
     const weekdays = dialog.getByRole('group', { name: 'Weekdays', exact: true });
@@ -360,8 +366,8 @@ test('HS2-SEEMXR Triggers… schedules with every recurrence field the command s
     await expect(friday).toBeFocused();
     await expect(weekdays.getByRole('checkbox', { name: 'Monday', exact: true })).toBeChecked();
     await openTimeRange(dialog);
-    await dialog.getByLabel('Ends On', { exact: true }).fill('2027-03-01');
-    await dialog.getByLabel('Exclude Dates', { exact: true }).fill('2026-12-25');
+    await dialog.getByLabel('Ends On', { exact: true }).fill(endsOn);
+    await dialog.getByLabel('Exclude Dates', { exact: true }).fill(newYear);
     await dialog.getByLabel('Start Time', { exact: true }).fill('06:30');
     await choose(page, dialog, 'Time Zone', 'UTC');
     await captureSizes(page, 'schedule-setup', async () => {
@@ -377,8 +383,8 @@ test('HS2-SEEMXR Triggers… schedules with every recurrence field the command s
       kind: 'weekly',
       every: 1,
       weekdays: [1, 3, 5],
-      end_date: '2027-03-01',
-      exclude_dates: ['2026-12-25'],
+      end_date: endsOn,
+      exclude_dates: [newYear],
     });
 
     // Edit… reads every field back into the shared controls.
@@ -394,20 +400,20 @@ test('HS2-SEEMXR Triggers… schedules with every recurrence field the command s
         dialog.getByRole('group', { name: 'Weekdays', exact: true }).getByRole('checkbox', { name: day, exact: true }),
       ).toBeChecked({ checked });
     await openTimeRange(dialog);
-    await expect(dialog.getByLabel('Ends On', { exact: true })).toHaveValue('2027-03-01');
-    await expect(dialog.getByLabel('Exclude Dates', { exact: true })).toHaveValue('2026-12-25');
+    await expect(dialog.getByLabel('Ends On', { exact: true })).toHaveValue(endsOn);
+    await expect(dialog.getByLabel('Exclude Dates', { exact: true })).toHaveValue(newYear);
     // One time, then saved: nothing of the weekly rule is carried over.
     await dialog.getByRole('radio', { name: 'One Time' }).check();
-    await dialog.getByLabel('Date', { exact: true }).fill('2027-01-15');
+    await dialog.getByLabel('Date', { exact: true }).fill(onceOn);
     await dialog.getByRole('button', { name: 'Save Changes' }).click();
     await expect(dialog.getByRole('button', { name: 'Edit…' })).toBeVisible();
     schedule = await savedSchedule(server);
-    expect(schedule.recurrence).toEqual({ kind: 'once', date: '2027-01-15' });
+    expect(schedule.recurrence).toEqual({ kind: 'once', date: onceOn });
 
     // Edit again: monthly on the last day, which the command schedule offers too.
     await dialog.getByRole('button', { name: 'Edit…' }).click();
     await expect(dialog.getByRole('radio', { name: 'One Time' })).toBeChecked();
-    await expect(dialog.getByLabel('Date', { exact: true })).toHaveValue('2027-01-15');
+    await expect(dialog.getByLabel('Date', { exact: true })).toHaveValue(onceOn);
     await dialog.getByRole('radio', { name: 'Repeating' }).check();
     await choose(page, dialog, 'Repeats', 'Monthly');
     await choose(page, dialog, 'On', 'Last Day');

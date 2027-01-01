@@ -52,6 +52,7 @@ import { captureDialogAcrossWidths } from './dialog-surface-captures';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { activateKeepingFocus, appCommandModifier, focusTabKey, pressLineStart } from './engine-input';
 import { routeAllFeaturesOn } from './feature-areas-route';
+import { addDays, firstWeekdayOfYear, isoDay, nextYear, scheduleDayLabel } from './future-dates';
 import { openGlobalDashboard } from './global-dashboards';
 import { mockHostChannel } from './host-channel-fixture';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
@@ -21344,6 +21345,10 @@ test('schedules selected date ranges and excludes a date range from a daily sche
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
+  // HS2-Q8GEG2: March of next year, so the real server's preview never walks past these runs.
+  const year = nextYear(),
+    march = (date: number) => isoDay(year, 3, date),
+    label = (date: number) => scheduleDayLabel(march(date));
   const server = await realTicketServer();
   try {
     mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
@@ -21404,17 +21409,17 @@ test('schedules selected date ranges and excludes a date range from a daily sche
       dialog.getByText('Dates or ranges, separated by commas: 2027-01-05, 2027-02-01 - 2027-02-14.'),
     ).toBeVisible();
     // An inverted range is refused by name and nothing is saved.
-    await dates.fill('2027-03-05 - 2027-03-01');
+    await dates.fill(`${march(5)} - ${march(1)}`);
     await dates.blur();
     await dialog.getByRole('button', { name: 'Create Schedule' }).click();
-    await expect(dialog.getByText(/'2027-03-05\/2027-03-01' ends before it starts/)).toBeVisible();
+    await expect(dialog.getByText(`'${march(5)}/${march(1)}' ends before it starts`)).toBeVisible();
     await expect(dialog).toBeVisible();
     expect(await saved()).toBeUndefined();
     // A range and a single date: the preview walks every day of the range in order.
-    await dates.fill('2027-03-10, 2027-03-01 - 2027-03-03');
+    await dates.fill(`${march(10)}, ${march(1)} - ${march(3)}`);
     await dates.blur();
-    await expect(dialog.getByText(/^Next Run: Mon, Mar 1, 2027/)).toBeVisible();
-    await expect(dialog.getByText(/^Then Tue, Mar 2, 2027.* and Wed, Mar 3, 2027/)).toBeVisible();
+    await expect(dialog.getByText(new RegExp(`^Next Run: ${label(1)}`))).toBeVisible();
+    await expect(dialog.getByText(new RegExp(`^Then ${label(2)}.* and ${label(3)}`))).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath('hs2-63npwz-selected-ranges-wide-light.png'),
       animations: 'disabled',
@@ -21423,7 +21428,7 @@ test('schedules selected date ranges and excludes a date range from a daily sche
     await dialog.getByRole('button', { name: 'Create Schedule' }).click();
     expect((await created).status()).toBe(200);
     await expect(dialog).not.toBeVisible();
-    await expect.poll(saved).toMatchObject({ kind: 'selected_dates', dates: ['2027-03-10', '2027-03-01/2027-03-03'] });
+    await expect.poll(saved).toMatchObject({ kind: 'selected_dates', dates: [march(10), `${march(1)}/${march(3)}`] });
     // Reloaded, the range reads back with a dash; it becomes a daily schedule that skips a range.
     await page.reload();
     await expect(page.getByRole('tab', { name: /demo/ })).toBeVisible();
@@ -21431,17 +21436,17 @@ test('schedules selected date ranges and excludes a date range from a daily sche
     await page.getByRole('button', { name: 'Commands', exact: true }).click();
     await openSchedule();
     const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
-    await expect(manage.getByLabel('Dates', { exact: true })).toHaveValue('2027-03-10, 2027-03-01 - 2027-03-03');
+    await expect(manage.getByLabel('Dates', { exact: true })).toHaveValue(`${march(10)}, ${march(1)} - ${march(3)}`);
     await manage.getByRole('combobox', { name: 'Repeats' }).click();
     await page.getByRole('option', { name: 'Daily', exact: true }).click();
     await openTimeRange(manage);
-    await manage.getByLabel('Starts', { exact: true }).fill('2027-03-01');
+    await manage.getByLabel('Starts', { exact: true }).fill(march(1));
     await manage.getByLabel('Starts', { exact: true }).blur();
-    await manage.getByLabel('Exclude Dates', { exact: true }).fill('2027-03-02 - 2027-03-04');
+    await manage.getByLabel('Exclude Dates', { exact: true }).fill(`${march(2)} - ${march(4)}`);
     await manage.getByLabel('Exclude Dates', { exact: true }).blur();
     await expect(manage.getByText('Optional dates or ranges: 2027-01-05, 2027-02-01 - 2027-02-14.')).toBeVisible();
-    await expect(manage.getByText(/^Next Run: Mon, Mar 1, 2027/)).toBeVisible();
-    await expect(manage.getByText(/^Then Fri, Mar 5, 2027.* and Sat, Mar 6, 2027/)).toBeVisible();
+    await expect(manage.getByText(new RegExp(`^Next Run: ${label(1)}`))).toBeVisible();
+    await expect(manage.getByText(new RegExp(`^Then ${label(5)}.* and ${label(6)}`))).toBeVisible();
     for (const [width, height, name] of [
       [1440, 900, 'wide'],
       [390, 844, 'phone'],
@@ -21460,7 +21465,7 @@ test('schedules selected date ranges and excludes a date range from a daily sche
     await expect(manage).not.toBeVisible();
     await expect
       .poll(saved)
-      .toMatchObject({ kind: 'daily', start_date: '2027-03-01', exclude_dates: ['2027-03-02/2027-03-04'] });
+      .toMatchObject({ kind: 'daily', start_date: march(1), exclude_dates: [`${march(2)}/${march(4)}`] });
   } finally {
     await server.stop(page);
   }
@@ -21471,15 +21476,8 @@ test('runs monthly and yearly schedules (HS2-GRZ1MD, HS2-ECNDXG)', async ({ brow
   const context = await browser.newContext({ baseURL, timezoneId: 'America/Los_Angeles' });
   const page = await context.newPage();
   // HS2-S0MX91: start next January 1 so the expected runs stay in the future.
-  const year = new Date().getFullYear() + 1;
-  const day = (month: number, date: number) =>
-    new Date(Date.UTC(year, month - 1, date)).toLocaleDateString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      timeZone: 'UTC',
-    });
+  const year = nextYear();
+  const day = (month: number, date: number) => scheduleDayLabel(isoDay(year, month, date));
   const server = await realTicketServer();
   try {
     mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
@@ -21623,13 +21621,18 @@ test('keeps the include dates of a schedule saved with them and saves them uncha
         commands: [{ id: 'review', kind: 'ai', title: 'Review synthetic plan', prompt: 'Review a synthetic plan.' }],
       }),
     );
+    // HS2-Q8GEG2: the first Monday of next year, a Saturday it adds and the Monday after it skips,
+    // so the real server keeps every date ahead of the real clock.
+    const start = firstWeekdayOfYear(nextYear(), 1),
+      included = addDays(start, 5),
+      excluded = addDays(start, 7);
     const recurrence = {
       kind: 'weekly',
-      start_date: '2027-01-04',
+      start_date: start,
       every: 1,
       weekdays: [1],
-      include_dates: ['2027-01-09'],
-      exclude_dates: ['2027-01-11'],
+      include_dates: [included],
+      exclude_dates: [excluded],
     };
     await server.request(`/checkouts/${server.checkoutId}/command-schedules/review`, 'PUT', {
       time_zone: 'UTC',
@@ -21666,8 +21669,8 @@ test('keeps the include dates of a schedule saved with them and saves them uncha
     await expect(manage.locator('[data-schedule-time-range] summary')).toContainText('1 included date');
     await openTimeRange(manage);
     const include = manage.getByLabel('Include Dates', { exact: true });
-    await expect(include).toHaveValue('2027-01-09');
-    await expect(manage.getByLabel('Exclude Dates', { exact: true })).toHaveValue('2027-01-11');
+    await expect(include).toHaveValue(included);
+    await expect(manage.getByLabel('Exclude Dates', { exact: true })).toHaveValue(excluded);
     await page.screenshot({
       path: testInfo.outputPath('hs2-vm4p2m-kept-include-dates-wide-light.png'),
       animations: 'disabled',
@@ -21675,7 +21678,7 @@ test('keeps the include dates of a schedule saved with them and saves them uncha
     // Clearing the field keeps it in place while editing.
     await include.fill('');
     await expect(include).toBeVisible();
-    await include.fill('2027-01-09');
+    await include.fill(included);
     await manage.getByRole('button', { name: 'Save Schedule' }).click();
     await expect(manage).not.toBeVisible();
     const saved = await server.request<Array<{ schedule: { recurrence: unknown } }>>(

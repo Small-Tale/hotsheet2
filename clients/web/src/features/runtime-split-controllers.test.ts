@@ -2572,7 +2572,9 @@ describe('host channel conversation and machine permissions (HS2-5Z8HY5)', () =>
     const unstamped = turn(11, { type: 'output', content: ' there', truncated: false });
     socket('b').event('store:S1', 2, { ...unstamped, turn: { ...unstamped.turn, at_ms: undefined } });
     const [stamped, fallback] = updaters;
-    const start = beginConversationTurn(EMPTY_CONVERSATION, 't1', 'hi');
+    // HS2-Q8GEG2: the turn starts a minute before the stamped event, not at the real clock, which
+    // passes these fixed server times on 2027-01-15.
+    const start = beginConversationTurn(EMPTY_CONVERSATION, 't1', 'hi', 1_799_999_940_000);
     expect(stamped?.(start).turnTiming?.lastEventAt).toBe(1_800_000_000_000);
     expect(fallback?.(start).turnTiming?.lastEventAt).toBe(1_800_000_200_000);
     controller.dispose();

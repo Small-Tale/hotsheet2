@@ -2352,6 +2352,18 @@ A test that clicks `New Drawer Item` right after `Show Terminal Drawer` first wa
 `.app-shell` to report `data-terminal-drawer-transitioning="false"`, because the button
 slides with the ~220 ms open transition (HS2-S4FJ85). The second `HS2-QY232J` policy case
 rejects the click without that wait.
+A real server's schedule preview and validation read the real clock, and a browser clock
+cannot move them. A spec that drives them therefore writes no literal date that the real
+date will pass. It builds dates from next January 1 with `tests/future-dates.ts`
+(`nextYear`, `isoDay`, `addDays`, `firstWeekdayOfYear`, `scheduleDayLabel`), as HS2-S0MX91
+first did (HS2-Q8GEG2). `src/future-date-policy.test.ts` (HS2-Q8GEG2) scans every top-level
+`test(…)` block under `tests/` that starts `realTicketServer(` and names a schedule surface.
+It rejects any ISO or `Mon, Mar 1, 2027`-style date from today through the next ten years.
+Past fixture dates and far-future ones such as 2099 stay allowed, and so does the schedule
+fields' fixed example hint, which the policy checks against the component source. A unit test
+whose code reads `Date.now()` passes an explicit time instead of comparing against a fixed
+epoch literal. HS2-Q8GEG2 found `1_800_000_200_000` (2027-01-15) racing the real clock in
+`runtime-split-controllers.test.ts`.
 
 ### Local Playwright parallelism and timeouts
 
