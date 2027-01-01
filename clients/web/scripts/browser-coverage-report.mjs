@@ -24,6 +24,7 @@ import {
   inlineSourceMap,
   inventorySources,
   parseCoverageKey,
+  posixLcovSourcePaths,
 } from './browser-coverage.mjs';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -126,6 +127,8 @@ export async function browserCoverageReport({
   mkdirSync(out, { recursive: true });
   const context = libReport.createContext({ dir: out, coverageMap, defaultSummarizer: 'flat' });
   reports.create('lcovonly', { projectRoot: packageRoot, file: 'lcov.info' }).execute(context);
+  const lcov = join(out, 'lcov.info');
+  writeFileSync(lcov, posixLcovSourcePaths(readFileSync(lcov, 'utf8')));
   reports.create('json-summary', { file: 'coverage-summary.json' }).execute(context);
   const summary = coverageMap.getCoverageSummary().toJSON();
   writeFileSync(

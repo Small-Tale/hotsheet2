@@ -883,7 +883,8 @@ args>` in `clients/web` runs Playwright with `HOTSHEET_BROWSER_COVERAGE=1`.
   plus one copy of each served module version. `npm run coverage:browser:report --
 --dir <shard dir>... --out <dir>` merges shards, converts each module version once
   through Vite's inline source maps, and adds unloaded inventory files at zero. It
-  writes package-relative `lcov.info` and `coverage-summary.json`. The inventory is
+  writes package-relative `lcov.info` (`/`-separated `SF:` paths on every platform,
+  HS2-CZX826) and `coverage-summary.json`. The inventory is
   the same list the unit report uses (`WEB_COVERAGE_INCLUDE`/`WEB_COVERAGE_EXCLUDE` in
   `scripts/browser-coverage.mjs`). Not counted: WebKit and Firefox, which have no
   precise coverage API (HS2-CAZVWA); Web Workers; persistent contexts; built bundles

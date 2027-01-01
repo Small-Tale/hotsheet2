@@ -96,6 +96,18 @@ export function coverageKey(/** @type {string} */ path, /** @type {string} */ ha
   return `${path}#${hash}`;
 }
 
+/**
+ * LCOV whose `SF:` source paths are `/`-separated on every platform (HS2-CZX826). Istanbul's
+ * lcovonly report writes each path with `path.relative`, which separates with `\` on Windows,
+ * so a Windows report named `src\app.ts` where every other report and the inventory name
+ * `src/app.ts`.
+ *
+ * @param {string} lcov
+ */
+export function posixLcovSourcePaths(lcov) {
+  return lcov.replace(/^SF:(.*)$/gmu, (_line, /** @type {string} */ path) => `SF:${path.split('\\').join('/')}`);
+}
+
 /** @param {string} key */
 export function parseCoverageKey(key) {
   const at = key.lastIndexOf('#');

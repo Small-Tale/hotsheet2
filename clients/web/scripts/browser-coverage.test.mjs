@@ -17,6 +17,7 @@ import {
   isWebCoverageSource,
   moduleSourcePath,
   parseCoverageKey,
+  posixLcovSourcePaths,
   sourceHash,
   WEB_COVERAGE_EXCLUDE,
   WEB_COVERAGE_INCLUDE,
@@ -116,6 +117,23 @@ describe('browser coverage helpers (HS2-FPXSD0)', () => {
     expect([...sources.values()].sort()).toEqual(['one', 'two']);
   });
 
+  it('writes every LCOV source path with / on every platform (HS2-CZX826)', () => {
+    const windows = [
+      'TN:',
+      'SF:src\\components\\app.tsx',
+      'DA:1,1',
+      'end_of_record',
+      'TN:',
+      'SF:src\\loaded.ts',
+      '',
+    ].join('\n');
+    expect(posixLcovSourcePaths(windows)).toBe(
+      ['TN:', 'SF:src/components/app.tsx', 'DA:1,1', 'end_of_record', 'TN:', 'SF:src/loaded.ts', ''].join('\n'),
+    );
+    // Only source lines change; a posix report is unchanged.
+    expect(posixLcovSourcePaths('SF:src/a.ts\nFN:1,a\\b\n')).toBe('SF:src/a.ts\nFN:1,a\\b\n');
+  });
+
   it('reads only a trailing base64 inline source map', () => {
     const map = { version: 3, sources: ['a.ts'], mappings: '' };
     const encoded = Buffer.from(JSON.stringify(map)).toString('base64');
@@ -203,7 +221,9 @@ describe('browser coverage report (HS2-FPXSD0)', () => {
     const lcov = readFileSync(join(out, 'lcov.info'), 'utf8');
     const record = (path) =>
       lcov.slice(lcov.indexOf(`SF:${path}`), lcov.indexOf('end_of_record', lcov.indexOf(`SF:${path}`)));
-    // Package-relative paths; the merged `used` body ran three times, `unused` never.
+    // Package-relative `/` paths on every platform (HS2-CZX826); the merged `used` body ran three
+    // times, `unused` never.
+    expect(lcov.match(/^SF:.*$/gmu)).toEqual(['SF:src/loaded.ts', 'SF:src/unloaded.ts']);
     expect(record('src/loaded.ts')).toContain('DA:2,3');
     expect(record('src/loaded.ts')).toContain('DA:5,0');
     expect(record('src/loaded.ts')).toContain('FNDA:0,unused');
