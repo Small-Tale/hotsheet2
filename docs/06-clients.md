@@ -6263,7 +6263,8 @@ server → viewers: { ptySize: {cols, rows}, drivenBy: viewerId, answeredBy: vie
   claim **expires** and the server recomputes size from the survivors — so a gone
   viewer never pins the PTY to its size forever. This is the piece HS1 never had.
 - The server broadcasts the resulting `ptySize` to **all** viewers, so everyone
-  agrees on the real size and each renders within its own viewport (§6.7.4).
+  agrees on the real size, and every viewer's emulator is sized for the most recently active
+  viewer (§6.7.4, **HS2-MYFVBA**).
 - A client treats a repeated `ptySize` that matches its current local grid as metadata,
   not a resize request. A genuine local-grid change keeps a marker on the reader's visible
   top line and restores that line after xterm reflows. Animated command output and steady
@@ -6344,7 +6345,13 @@ Default policy (= tmux `window-size latest`, which is exactly the maintainer's a
 - `SIZE_FOCUS_HOLD_MS` (~500 ms, retaining the protocol's historical name) — a newly
   eligible viewport must remain eligible this long before its size is applied. The terminal
   decides again when the hold ends, so the takeover lands without waiting for another claim
-  or heartbeat (HS2-G4C082).
+  or heartbeat (HS2-G4C082). The hold is timed from a candidate's first interaction: repeated
+  interacting claims from the same pending candidate (steady typing) do not restart it, while a
+  focus gain or a different candidate does. Typing sends an interacting claim at most every
+  250 ms (`TERMINAL_INTERACTION_CLAIM_INTERVAL_MS`, under the hold), so a device typed into after
+  another device's interaction reports the newer interaction before that takeover lands. Before,
+  typing was throttled to one claim a second, so alternating between two devices within a second
+  left the size on the device touched first (HS2-MYFVBA).
 - `SIZE_MIN_DELTA` (≥2 cols/rows) — ignore sub-threshold differences.
 - `SIZE_RESIZE_MIN_INTERVAL_MS` (~100 ms) — rate-limit actual PTY resizes to ten per
   second. A change inside the window is deferred, not dropped: the terminal decides again
@@ -6370,12 +6377,40 @@ above, and expose the alternatives as a per-terminal setting.
 
 ### 6.7.4 Rendering when a viewport ≠ the PTY size
 
-Every interactive viewport keeps its xterm fitted to the space it occupies, including while
-keyboard focus is in a toolbar, editor, or another app control. A broadcast naming another
-driver records the PTY's authoritative dimensions but does not replace the local fitted grid or
-show a misleading focus-to-resize badge. Genuine interaction with that terminal advances its
-recency claim and lets the server move the shared PTY to those fitted dimensions. Fixed 80×24
-rendering and physical scaling belong only to workspace and drawer grid tiles.
+**One grid for every viewer: the most recently active one's (HS2-MYFVBA).** The maintainer's
+rule: "we should always keep the scrollback buffer sized for the mostly recently active version of
+a terminal. the active one should switch based on the device that is active (interactive with most
+recently) and the terminals actively being viewed. it should be the same regardless of platform".
+
+- The **active viewer** is the viewport the server's arbiter names as `driven_by`: of the viewers
+  actively showing the terminal (visible and sizing-eligible), the one with the newest genuine
+  interaction (§6.7.2, §6.7.3). The PTY takes its fitted grid.
+- Every **other** viewer's emulator mirrors the PTY's cols × rows. A PTY grid larger than the
+  viewer's own fit is scaled down to fit it, anchored top-left; a smaller one is shown unscaled and
+  never enlarged. The viewer keeps measuring its own fit (a dedicated drawer or focus terminal's
+  fitted grid, a phone's 80×M, a magnified card's 80×24) and keeps claiming that grid, so a tap,
+  click, focus or keystroke makes it the active viewer and it refits to its own space after the
+  focus-hold. Its heartbeats stay passive and never take the size.
+- When the active viewer stops viewing (its view is hidden or parked) or detaches, the next most
+  recent viewer still showing the terminal becomes active at once, and every remaining mirror
+  follows the new size frame.
+- A frame with no driver (the spawn size before the first claim is decided, or a held size) keeps
+  each viewer's own fit, so a lone viewer never flips to the spawn grid and back.
+- The viewport reports `data-mirroring="true"` while it mirrors, beside `data-driving`,
+  `data-pty-size` and `data-grid-size` (which then equal each other).
+- The behaviour is identical on macOS, Linux and Windows. It matters most on Windows: ConPTY
+  answers a resize with a full-screen repaint in absolute rows of its own grid (`CSI H`, one
+  erased row per PTY row joined by CRLF, then an absolute cursor move). An emulator shorter than
+  the PTY scrolled that repaint's top rows away, so a second viewer showed a blank screen after
+  Clear Terminal (the `terminal-shared-clear` second-client failure). A Unix TUI drawn for the
+  PTY's grid mis-rendered the same way.
+- This supersedes the earlier rule that every interactive viewport keeps its own fitted grid
+  while another viewer drives (HS2-KKE1PM). Keyboard focus moving to a toolbar, editor or another
+  app control still never changes a terminal's geometry: only the active viewer's identity does.
+  Fixed 80×24 claims remain limited to workspace and drawer grid tiles, which already mirrored
+  the PTY grid when another viewer drove (HS2-JQCGQF).
+- A scaled mirror's pointer hit-testing is approximate; the press that lands on it makes it the
+  active viewer, which refits it at scale 1.
 
 **Mobile 80×M (HS2-Z84F78, HS2-S708S3).** On a phone-width viewport (`isMobileViewport`, the same
 1024px breakpoint as the single-column layout) a dedicated interactive terminal keeps a

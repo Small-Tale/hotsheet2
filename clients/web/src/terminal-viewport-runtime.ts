@@ -82,6 +82,7 @@ import {
   TERMINAL_FONT_FAMILY,
   TERMINAL_INITIAL_FOCUS_WINDOW_MS,
   TERMINAL_INPUT_PROBE_TIMEOUT_MS,
+  TERMINAL_INTERACTION_CLAIM_INTERVAL_MS,
   TERMINAL_PING_INTERVAL_MS,
   TERMINAL_PREVIEW_NATURAL_HEIGHT,
   TERMINAL_PREVIEW_NATURAL_WIDTH,
@@ -92,12 +93,15 @@ import {
   TERMINAL_VIEWPORT_REPARENT_EVENT,
   TERMINAL_VIEWPORT_RESUME_EVENT,
   terminalDedicatedGridSize,
+  terminalDisplayGrid,
   terminalFittedFontSize,
   terminalGestureClaimAtMount,
   terminalGestureClaimDue,
   terminalInputNeedsProbe,
   terminalInverseScalePercent,
   terminalLivenessFrame,
+  terminalMirrorsPty,
+  terminalMobileOwnRows,
   terminalPhysicalScale,
   terminalPing,
   terminalPreviewGridAspect,
@@ -542,6 +546,9 @@ function initializeTerminalViewport(
     // reconnect never drops what the user typed (HS2-A1R38J). Bounded like a paste.
     pendingInput = '',
     serverSize: { cols: number; rows: number } | undefined,
+    // The viewer the last size frame named as the PTY's driver; while it is another viewer this
+    // emulator mirrors the PTY grid (HS2-MYFVBA).
+    serverDriver: string | null | undefined,
     // Shown inside a grid tile rather than the drawer: fitted to the tile while sharing its socket.
     tiled = false,
     magnifiedPresentation = insideMagnified(),
@@ -576,6 +583,11 @@ function initializeTerminalViewport(
     socket?.close();
   });
   const claimsSizing = () => terminalViewportClaimsSizing(scaledPreview, fixedDashboardGrid);
+  // HS2-MYFVBA: while another viewer is the active one, this emulator shows the PTY's grid (scaled
+  // to fit, never enlarged) and keeps measuring its own fit for the claim that makes it active.
+  // Grid tiles and previews already mirror through their own paths.
+  const mirroring = () =>
+    !tiled && !scaledPreview && serverSize !== undefined && terminalMirrorsPty(viewerId, serverDriver);
   // xterm calls a write's callback right after parsing that chunk, before the next one, so every
   // reply the chunk's queries produce lands while the count is raised (HS2-0GZZHV).
   const replayParseStarted = () => {
@@ -620,10 +632,13 @@ function initializeTerminalViewport(
       return;
     }
     if (!serverSize) return;
-    const authoritative = claimsSizing() || element.dataset.driving === 'true',
-      size = proposed(),
+    const mirrored = mirroring(),
+      authoritative = !mirrored && (claimsSizing() || element.dataset.driving === 'true'),
+      // A mirror scales the PTY grid into the cells its own fit would show (HS2-MYFVBA).
+      size = mirrored ? claimDimensions() : proposed(),
       scale = authoritative ? 1 : terminalViewportScale(size.cols, size.rows, serverSize.cols, serverSize.rows),
       mismatch = scale < 1;
+    terminal.element.style.transformOrigin = mismatch ? 'top left' : '';
     terminal.element.style.transform = mismatch ? `scale(${scale})` : '';
     terminal.element.style.width = mismatch ? `${100 / scale}%` : '';
     terminal.element.style.height = mismatch ? `${100 / scale}%` : '';
@@ -681,9 +696,9 @@ function initializeTerminalViewport(
     gestureClaim = undefined;
   };
   // Typing fires per keystroke; throttle the interacting claim so steady typing doesn't flood the
-  // socket while still keeping this device's recency fresh.
+  // socket while still keeping this device's recency fresh within the focus-hold (HS2-MYFVBA).
   const signalInteractionThrottled = () => {
-    if (Date.now() - lastInteractionAt >= 1_000) signalInteraction();
+    if (Date.now() - lastInteractionAt >= TERMINAL_INTERACTION_CLAIM_INTERVAL_MS) signalInteraction();
   };
   const applyDashboardPhysicalFill = () => {
     const screen = terminal.element?.querySelector<HTMLElement>('.xterm-screen');
@@ -693,6 +708,39 @@ function initializeTerminalViewport(
       verticalPadding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom),
       targetWidth = Math.max(1, element.clientWidth - horizontalPadding - 1),
       targetHeight = Math.max(1, element.clientHeight - verticalPadding - 1);
+    if (mobile80xM() && mirroring() && serverSize) {
+      // HS2-MYFVBA: another viewer is active, so the phone shows the PTY's grid scaled to fit its
+      // width and height, and keeps the 80×M rows it would claim once it becomes active.
+      if (terminal.cols !== serverSize.cols || terminal.rows !== serverSize.rows) {
+        resizeTerminalPreservingScroll(terminal, serverSize.cols, serverSize.rows);
+        return;
+      }
+      const scale = Math.min(1, targetWidth / screen.offsetWidth, targetHeight / screen.offsetHeight);
+      if (!(scale > 0)) return;
+      const cols = mobileCols();
+      mobileGridRows = terminalMobileOwnRows(
+        cols,
+        screen.offsetWidth / Math.max(1, terminal.cols),
+        screen.offsetHeight / Math.max(1, terminal.rows),
+        targetWidth,
+        targetHeight,
+      );
+      terminal.element.style.transformOrigin = 'top left';
+      terminal.element.style.transform = `scale(${scale})`;
+      terminal.element.style.width = terminalInverseScalePercent(scale);
+      terminal.element.style.height = terminalInverseScalePercent(scale);
+      element.dataset.scale = String(scale);
+      element.dataset.physicalScale = String(scale);
+      element.dataset.gridSize = `${terminal.cols}x${terminal.rows}`;
+      element.dataset.geometryReady = 'true';
+      if (autoFocus && focusRequested) terminal.focus();
+      const grid = `${cols}x${mobileGridRows}`;
+      if (lastMobileClaimGrid !== grid) {
+        lastMobileClaimGrid = grid;
+        claim();
+      }
+      return;
+    }
     if (mobile80xM()) {
       // The mobile column count is fixed and scaled to fit the phone width; M rows chosen to fill the available
       // height at that scale (HS2-Z84F78). Resizing reflows the measured screen, so a cols/rows
@@ -838,15 +886,27 @@ function initializeTerminalViewport(
       claim();
       return;
     }
+    const mirrored = mirroring();
+    element.dataset.mirroring = String(mirrored);
     try {
       if (mobile80xM()) {
         releaseWebgl();
-        terminal.resize(mobileCols(), mobileGridRows);
-        scheduleDashboardFill();
-      } else if (fixedPresentation()) {
-        const size = fixedGridSize();
+        const size = terminalDisplayGrid({ cols: mobileCols(), rows: mobileGridRows }, serverSize, mirrored);
         terminal.resize(size.cols, size.rows);
         scheduleDashboardFill();
+      } else if (fixedPresentation()) {
+        const size = terminalDisplayGrid(fixedGridSize(), serverSize, mirrored);
+        terminal.resize(size.cols, size.rows);
+        scheduleDashboardFill();
+      } else if (mirrored && serverSize) {
+        // Measure this viewport's own fit for its next claim, but keep the emulator at the PTY grid.
+        if (element.clientWidth === 0 || element.clientHeight === 0) return;
+        const proposal = fit.proposeDimensions();
+        if (!proposal || !(proposal.cols > 0) || !(proposal.rows > 0)) return;
+        lastSettledGeometry = settledResize ? terminalDedicatedGridSize(proposal.cols, proposal.rows) : proposal;
+        resizeTerminalPreservingScroll(terminal, serverSize.cols, serverSize.rows);
+        element.dataset.geometryReady = 'true';
+        if (focusRequested && insideMagnified()) terminal.focus();
       } else {
         // HS2-RF6YQW: an element with no layout size (hidden for a moment while its socket
         // reconnects) is not a geometry. Fitting it proposed a degenerate grid (11×7); the reflow
@@ -867,7 +927,8 @@ function initializeTerminalViewport(
       /* layout can be transiently zero-sized */
       return;
     }
-    if (!fixedPresentation() && !mobile80xM()) lastSettledGeometry = { cols: terminal.cols, rows: terminal.rows };
+    if (!fixedPresentation() && !mobile80xM() && !mirrored)
+      lastSettledGeometry = { cols: terminal.cols, rows: terminal.rows };
     element.dataset.gridSize = `${terminal.cols}x${terminal.rows}`;
     reconcileScale();
     // The settled grid always reaches the arbiter: a deferred interaction that still cannot be sent
@@ -1057,8 +1118,10 @@ function initializeTerminalViewport(
         if (windowsPty && terminal.options.windowsPty?.backend !== windowsPty.backend)
           terminal.options.windowsPty = windowsPty;
         const drivenByViewer = size.driven_by === viewerId;
-        const local = claimDimensions();
+        serverDriver = size.driven_by;
+        const local = terminalDisplayGrid(claimDimensions(), serverSize, mirroring());
         resizeTerminalPreservingScroll(terminal, local.cols, local.rows);
+        element.dataset.mirroring = String(mirroring());
         element.dataset.driving = String(drivenByViewer);
         answeringQueries = terminalAnswersQueries(viewerId, size);
         element.dataset.answersQueries = String(answeringQueries);

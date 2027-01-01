@@ -132,6 +132,10 @@ pub struct SizeArbiter {
     /// genuine interaction. A different candidate must persist for `SIZE_FOCUS_HOLD_MS` past this
     /// before it takes over, debouncing rapid focus flips and stray double-taps.
     focus_changed_at_ms: u64,
+    /// The viewport whose takeover the focus-hold is timing. Repeated interactions from that same
+    /// candidate (steady typing) do not restart the hold, or a viewer typing faster than the hold
+    /// could never become the active viewer (HS2-MYFVBA). A focus gain still restarts it.
+    takeover_candidate: Option<String>,
     /// When the owner should decide again: the trailing edge of the min-interval rate limit or
     /// the end of a focus-hold takeover, until a later `decide` applies or drops it.
     deferred_until_ms: Option<u64>,
@@ -168,6 +172,7 @@ impl SizeArbiter {
             applied_at_ms: 0,
             driver: None,
             focus_changed_at_ms: 0,
+            takeover_candidate: None,
             deferred_until_ms: None,
             announced: Announced::default(),
         }
@@ -260,8 +265,12 @@ impl SizeArbiter {
         // persist for SIZE_FOCUS_HOLD_MS before it actually switches the driver.
         let starts_takeover = (gained_focus || claim.interacting)
             && self.driver.as_deref() != Some(claim.viewer_id.as_str());
-        if starts_takeover {
+        let repeated_interaction = !gained_focus
+            && claim.interacting
+            && self.takeover_candidate.as_deref() == Some(claim.viewer_id.as_str());
+        if starts_takeover && !repeated_interaction {
             self.focus_changed_at_ms = now_ms;
+            self.takeover_candidate = Some(claim.viewer_id.clone());
         }
         if claim.interacting {
             claim.activity_at_ms = now_ms;
@@ -327,6 +336,9 @@ impl SizeArbiter {
         }
         if self.driver.as_deref() == Some(viewer_id) {
             self.driver = None;
+        }
+        if self.takeover_candidate.as_deref() == Some(viewer_id) {
+            self.takeover_candidate = None;
         }
         // A held size outlives the viewport that drove it; report it as undriven from now on.
         if self.applied_by.as_deref() == Some(viewer_id) {
@@ -483,13 +495,16 @@ impl SizeArbiter {
             .is_some_and(|d| self.claims.contains_key(d));
 
         if self.driver.as_deref() == Some(cand.as_str()) && driver_present {
-            // The focused viewport is already the driver.
+            // The focused viewport is already the driver; any pending takeover was abandoned.
+            self.takeover_candidate = None;
         } else if !driver_present {
             // No live driver → follow the focused viewport immediately (self-heal).
             self.driver = Some(cand.clone());
+            self.takeover_candidate = None;
         } else if now_ms.saturating_sub(self.focus_changed_at_ms) >= SIZE_FOCUS_HOLD_MS {
             // Focus moved to a different live viewport and has been held long enough.
             self.driver = Some(cand.clone());
+            self.takeover_candidate = None;
         } else {
             // Within the hold window: keep the current driver (hold its size), and ask the owner to
             // decide again when the hold ends so the takeover lands without waiting for another
@@ -956,6 +971,127 @@ mod tests {
             t += every;
         }
         out
+    }
+
+    /// HS2-MYFVBA: the PTY follows the most recently active viewer among the viewers actively
+    /// showing the terminal. Only the active viewer's resize moves the PTY; when the active viewer
+    /// stops viewing (hidden, not detached) the next most recent visible viewer takes over at once,
+    /// and the hidden one gets the size back only by being viewed and interacted with again.
+    #[test]
+    fn hs2_myfvba_the_pty_follows_the_most_recent_active_visible_viewer() {
+        let hidden = |id: &str, cols, rows| ViewportClaim {
+            visible: false,
+            ..claim(id, cols, rows, true, 0)
+        };
+        let mut a = SizeArbiter::default();
+        // Three viewers touched in order desk, tablet, phone: the phone drives.
+        a.upsert(interacting_claim("desk", 200, 50, true, 0), 1_000);
+        assert_eq!(a.decide(1_000).unwrap().driven_by.as_deref(), Some("desk"));
+        a.upsert(interacting_claim("tablet", 120, 40, true, 0), 2_000);
+        let tablet = a.decide(2_000 + SIZE_FOCUS_HOLD_MS).unwrap();
+        assert_eq!((tablet.cols, tablet.rows), (120, 40));
+        a.upsert(interacting_claim("phone", 80, 24, true, 0), 4_000);
+        let phone = a.decide(4_000 + SIZE_FOCUS_HOLD_MS).unwrap();
+        assert_eq!(phone.driven_by.as_deref(), Some("phone"));
+
+        // Both resize: a passive viewer's new geometry never moves the PTY; the active one's does.
+        a.upsert(claim("desk", 180, 45, true, 0), 5_000);
+        assert!(a.decide(5_000).is_none());
+        a.upsert(claim("phone", 70, 30, true, 0), 5_200);
+        let resized = a.decide(5_200).unwrap();
+        assert_eq!(
+            (resized.cols, resized.rows, resized.driven_by.as_deref()),
+            (70, 30, Some("phone"))
+        );
+
+        // The phone stops viewing (its view is hidden while still attached): the next most
+        // recent visible viewer, the tablet and not the earlier-attached desk, drives at once.
+        a.upsert(hidden("phone", 70, 30), 6_000);
+        let fallback = a.decide(6_000).unwrap();
+        assert_eq!(
+            (fallback.cols, fallback.rows, fallback.driven_by.as_deref()),
+            (120, 40, Some("tablet"))
+        );
+        // The tablet is hidden too: the desk is the only viewer still showing the terminal.
+        a.upsert(hidden("tablet", 120, 40), 7_000);
+        assert_eq!(a.decide(7_000).unwrap().driven_by.as_deref(), Some("desk"));
+        // The phone is viewed again. It is still the most recently interacted viewer, so it is
+        // the active one again at once: a visibility gain keeps its focus, so no hold is armed.
+        a.upsert(claim("phone", 70, 30, true, 0), 8_000);
+        assert_eq!(a.decide(8_000).unwrap().driven_by.as_deref(), Some("phone"));
+        // Interacting with the desk moves the size there; the phone's return is not sticky.
+        a.upsert(interacting_claim("desk", 180, 45, true, 0), 9_000);
+        assert!(a.decide(9_000).is_none(), "held");
+        assert_eq!(
+            a.decide(9_000 + SIZE_FOCUS_HOLD_MS)
+                .unwrap()
+                .driven_by
+                .as_deref(),
+            Some("desk")
+        );
+        a.upsert(interacting_claim("phone", 70, 30, true, 0), 9_700);
+        assert_eq!(
+            a.decide(9_700 + SIZE_FOCUS_HOLD_MS)
+                .unwrap()
+                .driven_by
+                .as_deref(),
+            Some("phone")
+        );
+        // The active viewer detaches: the desk, the most recent viewer still showing the terminal
+        // (the tablet is hidden), drives immediately.
+        a.remove("phone");
+        assert_eq!(a.decide(11_000).unwrap().driven_by.as_deref(), Some("desk"));
+    }
+
+    /// HS2-MYFVBA: a viewer typing steadily (an interacting claim every keystroke batch) becomes
+    /// the active viewer one hold after its first keystroke; its later keystrokes do not restart
+    /// the hold. The debounce still applies to a new candidate and to a focus gain.
+    #[test]
+    fn hs2_myfvba_steady_typing_takes_over_one_hold_after_the_first_key() {
+        let mut a = desk_driving_with_a_passive_phone();
+        for t in (3_000..3_000 + SIZE_FOCUS_HOLD_MS).step_by(250) {
+            a.upsert(interacting_claim("phone", 80, 24, true, 0), t);
+            assert!(a.decide(t).is_none(), "held at {t}");
+        }
+        a.upsert(
+            interacting_claim("phone", 80, 24, true, 0),
+            3_000 + SIZE_FOCUS_HOLD_MS,
+        );
+        assert_eq!(
+            a.decide(3_000 + SIZE_FOCUS_HOLD_MS)
+                .unwrap()
+                .driven_by
+                .as_deref(),
+            Some("phone")
+        );
+        // The desk interacts, then the phone again inside the desk's hold: a new candidate, so the
+        // hold restarts from the phone's key and a flip back cancels the desk's takeover.
+        a.upsert(interacting_claim("desk", 200, 50, true, 0), 5_000);
+        assert!(a.decide(5_000).is_none(), "the desk is held");
+        a.upsert(interacting_claim("phone", 80, 24, true, 0), 5_200);
+        assert!(
+            a.decide(5_200 + SIZE_FOCUS_HOLD_MS).is_none(),
+            "the phone stays active"
+        );
+        // The desk's next key is a new takeover and waits a full hold from that key.
+        a.upsert(interacting_claim("desk", 200, 50, true, 0), 6_000);
+        assert!(a.decide(6_000 + SIZE_FOCUS_HOLD_MS - 1).is_none());
+        assert_eq!(
+            a.decide(6_000 + SIZE_FOCUS_HOLD_MS)
+                .unwrap()
+                .driven_by
+                .as_deref(),
+            Some("desk")
+        );
+        // A departed candidate leaves nothing pending.
+        a.upsert(interacting_claim("phone", 80, 24, true, 0), 7_000);
+        a.remove("phone");
+        assert!(a.decide(7_000 + SIZE_FOCUS_HOLD_MS).is_none());
+        a.upsert(interacting_claim("phone", 80, 24, true, 0), 8_000);
+        assert!(
+            a.decide(8_000).is_none(),
+            "a returning candidate is held again"
+        );
     }
 
     /// A desk that the user typed in drives, then a phone attaches and stays passive.

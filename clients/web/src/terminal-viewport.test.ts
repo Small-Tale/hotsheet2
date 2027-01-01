@@ -25,11 +25,14 @@ import {
   TERMINAL_STALE_AFTER_MS,
   terminalBrowserWebSocketUrl,
   terminalDedicatedGridSize,
+  terminalDisplayGrid,
   terminalFittedFontSize,
   terminalGestureClaimAtMount,
   terminalGestureClaimDue,
   terminalInputNeedsProbe,
   terminalInverseScalePercent,
+  terminalMirrorsPty,
+  terminalMobileOwnRows,
   terminalPhysicalScale,
   terminalPreviewGridAspect,
   terminalPreviewScale,
@@ -347,5 +350,44 @@ describe('a ConPTY resize repaint (HS2-X4RZA7)', () => {
     const lines = await history();
     expect(lines).not.toContain(10);
     expect(lines.length).toBeLessThan(60);
+  });
+});
+
+describe('mirroring the most recently active viewer (HS2-MYFVBA)', () => {
+  it('mirrors only a frame that names another viewer as the driver', () => {
+    expect(terminalMirrorsPty('me', 'other')).toBe(true);
+    expect(terminalMirrorsPty('me', 'me')).toBe(false);
+    // The spawn size and a held size are undriven: a lone viewer keeps its own fit.
+    expect(terminalMirrorsPty('me', null)).toBe(false);
+    expect(terminalMirrorsPty('me', undefined)).toBe(false);
+    expect(terminalMirrorsPty('me', '')).toBe(false);
+  });
+
+  it('shows the PTY grid while mirroring and the own grid otherwise', () => {
+    const own = { cols: 125, rows: 49 },
+      pty = { cols: 179, rows: 56 };
+    expect(terminalDisplayGrid(own, pty, true)).toEqual(pty);
+    expect(terminalDisplayGrid(own, pty, false)).toEqual(own);
+    // Before any size frame there is nothing to mirror.
+    expect(terminalDisplayGrid(own, undefined, true)).toEqual(own);
+    // A copy, so a later change to either input cannot move the emulator.
+    expect(terminalDisplayGrid(own, pty, true)).not.toBe(pty);
+  });
+
+  it("keeps the phone's own 80xM rows while it shows a mirrored grid", () => {
+    // 8x16 px cells; 390x700 px: 80 columns scale by 390/640, so 700 / (16 * 0.609375) = 71 rows.
+    expect(terminalMobileOwnRows(80, 8, 16, 390, 700)).toBe(71);
+    // The result does not depend on the mirrored grid, only on the cell size.
+    expect(terminalMobileOwnRows(40, 8, 16, 390, 700)).toBe(35);
+    const degenerate: Array<[number, number, number, number, number]> = [
+      [80, 0, 16, 390, 700],
+      [80, 8, 0, 390, 700],
+      [80, 8, 16, 0, 700],
+      [80, 8, 16, 390, 0],
+      [80, Number.NaN, 16, 390, 700],
+    ];
+    for (const [cols, width, height, targetWidth, targetHeight] of degenerate)
+      expect(terminalMobileOwnRows(cols, width, height, targetWidth, targetHeight)).toBe(1);
+    expect(terminalMobileOwnRows(0, 8, 16, 390, 10)).toBeGreaterThanOrEqual(1);
   });
 });

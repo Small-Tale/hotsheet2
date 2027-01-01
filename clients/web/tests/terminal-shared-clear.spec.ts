@@ -158,6 +158,14 @@ test('a shared clear reaches a second client, a reload, and an offline warm view
       await expect(surface.locator('.xterm-rows')).toContainText('echo:after-clear');
       await expect(surface.locator('.xterm-rows')).not.toContainText('OLD-OUTPUT');
     }
+    // HS2-MYFVBA: typing made the first client the active viewer. The second mirrors its grid, so
+    // ConPTY's full-screen repaint after the resize lands on the same rows in both clients.
+    await expect(clearing).toHaveAttribute('data-driving', 'true');
+    const activeGrid = (await clearing.getAttribute('data-grid-size'))!;
+    await expect(watching).toHaveAttribute('data-pty-size', activeGrid);
+    await expect(watching).toHaveAttribute('data-grid-size', activeGrid);
+    await expect(watching).toHaveAttribute('data-mirroring', 'true');
+    await expect(watching.locator('.xterm-rows')).toContainText('echo:after-clear');
 
     // The offline warm viewport reconnects with its pre-clear position and gets the cleared replay.
     await third.evaluate(() => {
@@ -185,6 +193,7 @@ test('a shared clear reaches a second client, a reload, and an offline warm view
     await first.keyboard.type('after-twice');
     await first.keyboard.press('Enter');
     await expect(reloaded.locator('.xterm-rows')).toContainText('echo:after-twice');
+    await expect(reloaded).toHaveAttribute('data-grid-size', (await clearing.getAttribute('data-pty-size'))!);
 
     mkdirSync('target/visual-captures', { recursive: true });
     const capture = 'target/visual-captures/hs2-ha0z3a-second-client-after-clear.png';

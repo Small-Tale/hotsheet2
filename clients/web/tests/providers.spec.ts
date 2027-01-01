@@ -8631,7 +8631,10 @@ test('streams ANSI terminal output, input, viewport leases, driver state, and re
   });
   await expect(magnified).toHaveAttribute('data-driving', 'false');
   await expect(magnified).toHaveAttribute('data-pty-size', '300x120');
-  await expect(magnified).toHaveAttribute('data-grid-size', magnifiedGrid!);
+  // HS2-MYFVBA: while another viewer is the active one, the emulator mirrors the PTY grid (scaled
+  // into the card) instead of keeping its own 80×24, so output drawn for the PTY lands on its rows.
+  await expect(magnified).toHaveAttribute('data-mirroring', 'true');
+  await expect(magnified).toHaveAttribute('data-grid-size', '300x120');
   await expect(magnified).toHaveAttribute('data-scale', '1');
   await expect(magnified).not.toHaveAttribute('data-viewing-label');
   await page.waitForTimeout(200);
@@ -8650,7 +8653,8 @@ test('streams ANSI terminal output, input, viewport leases, driver state, and re
       .at(-1)!
       .emitSize(300, 120, driver);
   });
-  await expect(magnified).toHaveAttribute('data-grid-size', magnifiedGrid!);
+  await expect(magnified).toHaveAttribute('data-grid-size', '300x120');
+  await expect(magnified).toHaveAttribute('data-mirroring', 'true');
   await expect(magnified).toHaveAttribute('data-sizing-focus', 'true');
   await expect(magnified).toHaveAttribute('data-scale', '1');
   await expect(magnified).not.toHaveAttribute('data-viewing-label');
@@ -8664,6 +8668,25 @@ test('streams ANSI terminal output, input, viewport leases, driver state, and re
     );
   });
   expect(contained).toBe(true);
+  // The magnified viewer becomes the active one again: it returns to its own 80×24 grid.
+  await page.evaluate(() => {
+    const socket = (
+        window as unknown as {
+          __terminalSockets: Array<{
+            url: string;
+            sent: unknown[];
+            emitSize(cols: number, rows: number, driver: string): void;
+          }>;
+        }
+      ).__terminalSockets
+        .filter((candidate) => candidate.url.includes('codex-main'))
+        .at(-1)!,
+      own = JSON.parse(socket.sent.find((value) => typeof value === 'string' && value.includes('viewer_id')) as string)
+        .resize.viewer_id;
+    socket.emitSize(80, 24, own);
+  });
+  await expect(magnified).toHaveAttribute('data-mirroring', 'false');
+  await expect(magnified).toHaveAttribute('data-grid-size', magnifiedGrid!);
   await page.screenshot({ path: 'target/visual-captures/hs2-pd4mz9-live-terminal.png', fullPage: true });
   const before = await page.evaluate(
     () => (window as unknown as { __terminalSockets: unknown[] }).__terminalSockets.length,

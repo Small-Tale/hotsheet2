@@ -89,6 +89,13 @@ export function isTerminalReplacementReplay(value: string): boolean {
  * carries the emulator's automatic replies to the program's queries, which every attached viewer sends.
  */
 export const TERMINAL_USER_INPUT_EVENTS = ['keydown', 'paste', 'input'] as const;
+/**
+ * The shortest gap between two interacting claims from steady typing. It stays under the server's
+ * 500 ms focus-hold, so a viewer typed into after another device's interaction always reports the
+ * newer interaction before that device's takeover lands (HS2-MYFVBA). The server does not restart a
+ * pending takeover's hold for the same viewer's repeated keys.
+ */
+export const TERMINAL_INTERACTION_CLAIM_INTERVAL_MS = 250;
 /** How long after a user gesture mounted a viewport its first eligible claim still counts as that gesture. */
 export const TERMINAL_GESTURE_CLAIM_WINDOW_MS = 5_000;
 
@@ -368,6 +375,44 @@ export function terminalInverseScalePercent(physicalScale: number): string {
 export function terminalFittedFontSize(current: number, physicalScale: number): number {
   if (!Number.isFinite(current) || !Number.isFinite(physicalScale) || current <= 0 || physicalScale <= 0) return 4;
   return Math.max(4, current * physicalScale);
+}
+
+/**
+ * Whether a viewport's emulator mirrors the PTY grid rather than its own fit (HS2-MYFVBA). The PTY
+ * follows the most recently active viewer, and every other viewer keeps its emulator at that same
+ * grid, so output drawn for the PTY (a TUI, or a full-screen ConPTY repaint in absolute rows) lands
+ * on the same rows everywhere, on every platform. Only a frame naming another driver mirrors: the
+ * spawn size and a held size (`driven_by` null) keep the viewer's own fit, so a lone viewer never
+ * flips to the spawn grid and back while its first claim is decided.
+ */
+export function terminalMirrorsPty(viewerId: string, drivenBy: string | null | undefined): boolean {
+  return typeof drivenBy === 'string' && drivenBy !== '' && drivenBy !== viewerId;
+}
+
+/** The grid a viewport's emulator shows: the PTY's while it mirrors (HS2-MYFVBA), else its own. */
+export function terminalDisplayGrid(
+  own: { cols: number; rows: number },
+  pty: { cols: number; rows: number } | undefined,
+  mirroring: boolean,
+): { cols: number; rows: number } {
+  return mirroring && pty ? { cols: pty.cols, rows: pty.rows } : { cols: own.cols, rows: own.rows };
+}
+
+/**
+ * The rows a phone's 80×M terminal would fill at its own column count while its emulator shows a
+ * mirrored grid (HS2-MYFVBA): the cell size is the same at any grid, so the phone keeps claiming
+ * the grid it would fit once it becomes the active viewer.
+ */
+export function terminalMobileOwnRows(
+  ownCols: number,
+  cellWidth: number,
+  cellHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+): number {
+  if (!(cellWidth > 0) || !(cellHeight > 0) || !(targetWidth > 0) || !(targetHeight > 0)) return 1;
+  const scale = targetWidth / (Math.max(1, ownCols) * cellWidth);
+  return Math.max(1, Math.floor(targetHeight / (scale * cellHeight)));
 }
 
 export function terminalDedicatedGridSize(cols: number, rows: number) {

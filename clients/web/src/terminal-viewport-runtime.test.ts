@@ -2444,7 +2444,7 @@ describe('an early interaction on a magnified terminal takes over PTY sizing (HS
     view.fire('keydown');
     view.data('a');
     expect(interactions(view)).toBe(1);
-    // Steady typing is throttled to one interacting claim a second.
+    // Steady typing is throttled to one interacting claim per 250 ms (HS2-MYFVBA).
     view.fire('keydown');
     view.fire('input');
     expect(interactions(view)).toBe(1);
@@ -3073,5 +3073,136 @@ describe('one emulator moves between the drawer and a grid tile (HS2-EYD24K)', (
     expect(view.terminal.options.disableStdin).toBe(false);
     view.dispose();
     expect(view.terminal.dispose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the PTY grid follows the most recently active viewer (HS2-MYFVBA)', () => {
+  function mountFitted(viewerId = 'viewer') {
+    windowMock.innerWidth = 1440;
+    allocated.openElement = true;
+    const frames: Array<() => void> = [];
+    windowMock.requestAnimationFrame.mockImplementation(((callback: () => void) => {
+      frames.push(callback);
+      return frames.length;
+    }) as never);
+    const runFrames = () => {
+      for (let pass = 0; pass < 3 && frames.length; pass += 1) for (const frame of frames.splice(0)) frame();
+    };
+    const { viewport } = element();
+    const dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId });
+    const terminal = defined(allocated.terminals[0]),
+      sent: string[] = [];
+    // The fit addon resizes the emulator to the cells that fit, as xterm's does.
+    const emulator = terminal as unknown as { resize: (cols: number, rows: number) => void };
+    defined(allocated.fits.at(-1)).fit.mockImplementation(() => {
+      emulator.resize(allocated.proposed.cols, allocated.proposed.rows);
+    });
+    const open = () => {
+      const socket = defined(sockets.at(-1)) as unknown as EventTarget & {
+        readyState: number;
+        send: (value: string) => void;
+      };
+      socket.send = (value: string) => sent.push(value);
+      socket.readyState = 1;
+      socket.dispatchEvent(new Event('open'));
+      runFrames();
+      return socket;
+    };
+    const size = async (cols: number, rows: number, drivenBy: string | null) => {
+      defined(sockets.at(-1)).dispatchEvent(
+        new MessageEvent('message', { data: JSON.stringify({ pty_size: { cols, rows }, driven_by: drivenBy }) }),
+      );
+      await Promise.resolve();
+    };
+    const style = () => (terminal as unknown as { element: { style: Record<string, string> } }).element.style;
+    const lastClaim = () =>
+      (
+        JSON.parse(defined(sent.filter((value) => value.includes('viewer_id')).at(-1))) as {
+          resize: Record<string, unknown>;
+        }
+      ).resize;
+    return { viewport, terminal, dispose, open, size, style, lastClaim, runFrames };
+  }
+
+  it('walks single viewer, a second driver, both resizing, a handoff back, a hold, and a reconnect', async () => {
+    allocated.proposed = { cols: 125, rows: 49 };
+    const view = mountFitted();
+    view.open();
+    // Single viewer: it drives at its own fit and never mirrors.
+    expect(view.terminal.resize).toHaveBeenLastCalledWith(125, 49);
+    await view.size(125, 49, 'viewer');
+    expect(view.viewport.dataset.mirroring).toBe('false');
+    expect(view.viewport.dataset.driving).toBe('true');
+    expect(view.viewport.dataset.gridSize).toBe('125x49');
+    expect(view.style().transform).toBe('');
+
+    // Another, taller viewer became active: this emulator takes the PTY grid, scaled into its fit.
+    await view.size(179, 56, 'other');
+    expect(view.terminal.resize).toHaveBeenLastCalledWith(179, 56);
+    expect(view.viewport.dataset.mirroring).toBe('true');
+    expect(view.viewport.dataset.driving).toBe('false');
+    expect(view.viewport.dataset.gridSize).toBe('179x56');
+    const scale = Math.min(125 / 179, 49 / 56);
+    expect(view.viewport.dataset.scale).toBe(String(scale));
+    expect(view.style().transform).toBe(`scale(${scale})`);
+    expect(view.style().transformOrigin).toBe('top left');
+
+    // Both resize: this viewport's own fit changes, its emulator stays at the PTY grid, and its
+    // claim reports the new fit for when it becomes active again.
+    allocated.proposed = { cols: 110, rows: 40 };
+    defined(resize[0]).callback();
+    view.runFrames();
+    expect(view.terminal.cols).toBe(179);
+    expect(view.terminal.rows).toBe(56);
+    expect(view.lastClaim()).toMatchObject({ cols: 110, rows: 40, interacting: false });
+    // The driver's resize is mirrored.
+    await view.size(150, 45, 'other');
+    expect(view.terminal.resize).toHaveBeenLastCalledWith(150, 45);
+    expect(view.viewport.dataset.scale).toBe(String(Math.min(110 / 150, 40 / 45)));
+
+    // A smaller PTY is shown unscaled, never enlarged.
+    await view.size(80, 24, 'phone');
+    expect(view.terminal.resize).toHaveBeenLastCalledWith(80, 24);
+    expect(view.viewport.dataset.scale).toBe('1');
+    expect(view.style().transform).toBe('');
+
+    // This viewer becomes active again: it returns to its own latest fit.
+    await view.size(110, 40, 'viewer');
+    expect(view.terminal.resize).toHaveBeenLastCalledWith(110, 40);
+    expect(view.viewport.dataset.mirroring).toBe('false');
+    expect(view.viewport.dataset.gridSize).toBe('110x40');
+
+    // A held, undriven size (the active viewer left and nobody is eligible) keeps the own fit.
+    await view.size(110, 40, null);
+    expect(view.viewport.dataset.mirroring).toBe('false');
+    expect(view.terminal.cols).toBe(110);
+
+    // Reconnect: the new attach's size frame names another driver, so the viewer mirrors again.
+    defined(sockets.at(-1)).dispatchEvent(new Event('close'));
+    defined(scheduledTimeouts.at(-1))();
+    view.open();
+    await view.size(179, 56, 'other');
+    expect(view.viewport.dataset.mirroring).toBe('true');
+    expect(view.terminal.resize).toHaveBeenLastCalledWith(179, 56);
+    view.dispose();
+  });
+
+  it('alternates rapidly without leaving the emulator at a stale grid', async () => {
+    allocated.proposed = { cols: 100, rows: 30 };
+    const view = mountFitted('desk');
+    view.open();
+    for (let round = 0; round < 6; round += 1) {
+      await view.size(80, 40, 'phone');
+      expect(view.terminal.cols).toBe(80);
+      expect(view.terminal.rows).toBe(40);
+      await view.size(100, 30, 'desk');
+      expect(view.terminal.cols).toBe(100);
+      expect(view.terminal.rows).toBe(30);
+    }
+    // The phone's frame is the last word: the desk mirrors it.
+    await view.size(80, 40, 'phone');
+    expect(view.viewport.dataset.mirroring).toBe('true');
+    expect(view.lastClaim()).toMatchObject({ cols: 100, rows: 30 });
+    view.dispose();
   });
 });

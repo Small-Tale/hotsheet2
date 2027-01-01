@@ -748,6 +748,16 @@ the default-on path is checked by hand.
 
 ### Cross-device terminal sizing
 
+**One grid for the most recently active viewer (HS2-MYFVBA).** On macOS, Linux and Windows hosts,
+open the same terminal in a desktop drawer and on a phone (or a second, smaller window). Type on the
+desktop: the phone's terminal shows the desktop's grid scaled down to fit, with no rows cut off at
+the top. Run Clear Terminal on the desktop, type a line, and check that the phone shows the prompt,
+the typed line and its echo at the top. Tap the phone's terminal and type: after about half a second
+the phone refits to its own space and the desktop shows the phone's smaller grid unscaled in its
+top-left corner. Alternate quickly between the devices and check the grid ends on the device you
+touched last. Close the phone's tab: the desktop refits at once. Repeat with a full-screen TUI (vim,
+htop) and check neither device shows a torn or shifted screen.
+
 **Regular drawer terminal visibility (HS2-3Z0TNH).** At wide, medium, and phone widths,
 start a disposable shell that continues producing output while its tab or project is hidden.
 Check that its attach WebSocket closes when you leave and that the old text is visible
