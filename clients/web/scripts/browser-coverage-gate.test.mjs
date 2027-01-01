@@ -223,8 +223,11 @@ describe('browser coverage workflow (HS2-FPXSD0)', () => {
     const shards = coverage.jobs['browser-coverage'];
     expect(shards.strategy.matrix.shard).toEqual(parse(workflow('ci.yml')).jobs['browser-full'].strategy.matrix.shard);
     expect(shards.strategy['max-parallel']).toBe(3);
+    // Collection outlasts ci.yml's 35-minute shard limit; a timed-out shard writes no coverage.
+    expect(shards['timeout-minutes']).toBe(75);
     const run = shards.steps.find((step) => step.env?.HOTSHEET_BROWSER_COVERAGE === '1');
     expect(run.env.HOTSHEET_PLAYWRIGHT_RETRIES).toBe('2');
+    expect(run['timeout-minutes']).toBe(55);
     expect(run.run).toContain('--fully-parallel --workers=2');
     const gate = coverage.jobs['browser-coverage-report'].steps.find((step) =>
       String(step.run).includes('browser-coverage-gate.mjs'),

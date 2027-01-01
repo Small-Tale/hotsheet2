@@ -66,7 +66,10 @@ jobs:
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # HS2-FPXSD0: collection slows the 23.5-minute planned shards to 26-35+ minutes (the first
+    # measuring run, 53106224195, timed out one shard at ci.yml's 35). A timed-out shard writes no
+    # coverage, because workers write at teardown, so allow more time here than browser-full.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -168,7 +171,7 @@ jobs:
       # Test failures fail the shard, as in ci.yml, but the raw coverage still uploads and merges.
       - name: Run shard ${{ matrix.shard }} of the full suite with coverage
         working-directory: clients/web
-        timeout-minutes: 35
+        timeout-minutes: 55
         env:
           HOTSHEET_MEDIA_TEST_VIDEO: tests/fixtures/video-scrub.mp4
           HOTSHEET_PLAYWRIGHT_RETRIES: '2'

@@ -895,8 +895,10 @@ args>` in `clients/web` runs Playwright with `HOTSHEET_BROWSER_COVERAGE=1`.
   two points below a measured baseline. `.github/workflows/browser-coverage.yml`
   (`Browser coverage`) runs at 03:41 UTC and by `workflow_dispatch`, never on push or pull
   request, so `ci.yml` keeps its per-commit cost. It mirrors the six `browser-full`
-  shards (setup, duration plan, two workers, two retries, time limits) with
-  `HOTSHEET_BROWSER_COVERAGE=1`. `max-parallel: 3` leaves runners for main CI. A
+  shards (setup, duration plan, two workers, two retries) with
+  `HOTSHEET_BROWSER_COVERAGE=1`. Collection slows a 23.5-minute planned shard to 26-35+
+  minutes, and a timed-out shard writes no coverage, so the shard step allows 55 minutes
+  (the job 75) against `browser-full`'s 35. `max-parallel: 3` leaves runners for main CI. A
   scheduled run skips when the newest successful run already measured the same commit.
   A run costs about three runner-hours. The report job merges every shard's raw
   coverage. It then runs `scripts/browser-coverage-gate.mjs`, which compares lines,
