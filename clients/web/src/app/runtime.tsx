@@ -1949,7 +1949,12 @@ export async function startHotSheetWebClient(
     const sidebarProject = projects.value.find((item) => item.id === selectedProjectId.value);
     if (sidebarProject && featureOn('drive') && usesDefaultDrive(driveOverridesByProject.value[sidebarProject.id]))
       wanted.add(sidebarProject.id);
-    launchAvailability.retain([...wanted]);
+    // The first read waits for the next frame, so a warm project switch paints from cache before the
+    // sidebar project's read starts (HS2-8YHY6V, HS2-99S0ME). The latest set wins within the frame.
+    const retained = [...wanted];
+    requestAnimationFrame(() => {
+      launchAvailability.retain(retained);
+    });
     const next = trackLimitBlockedChats(
       limitBlockedChats.peek(),
       subjects,

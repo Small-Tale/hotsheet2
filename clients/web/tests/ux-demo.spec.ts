@@ -7762,9 +7762,13 @@ test('exercises the five ProjectSidebar component demos and their controlled tra
   await expect(heading).toHaveAttribute('aria-expanded', 'false');
 
   await page.goto('/ux-demo?component=drive-control');
-  const drive = page.locator('[data-component="drive-control"]'),
-    driveAction = drive.locator('[data-action="toggle-drive"]');
+  // HS2-99S0ME: the demo's second DriveControl shows the default at its limit, naming the backup.
+  const drive = page.locator('[data-component="drive-control"]').first(),
+    driveAction = drive.locator('[data-action="toggle-drive"]'),
+    limitedAction = page.locator('[data-component="drive-control"]').nth(1).locator('[data-action="toggle-drive"]');
   await expect(driveAction).toHaveAccessibleName('Drive with Codex');
+  await expect(limitedAction).toHaveAccessibleName('Drive with Claude Code');
+  await expect(limitedAction).toHaveAccessibleDescription(/Codex is at its usage limit/);
   await drive.click();
   await expect(driveAction).toHaveAccessibleName('Codex workflow is running');
   await drive.click();
@@ -7775,7 +7779,7 @@ test('keeps the DriveControl label at WCAG AA contrast in both states and scheme
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto('/ux-demo?component=drive-control');
-    const drive = page.locator('[data-component="drive-control"]'),
+    const drive = page.locator('[data-component="drive-control"]').first(),
       // The Kerf SplitButton paints the fill and label color; its primary half takes clicks (HS2-TQDZET).
       primary = drive.locator('[data-action="toggle-drive"]');
     for (const running of ['false', 'true']) {

@@ -145,6 +145,8 @@ export function projectInitializationAnswers(
     { contract: '/checkouts/{reference}/command-runs', body: [] },
     { contract: '/checkouts/{reference}/views', body: [] },
     { contract: '/checkouts/{reference}/ai-settings', body: { tool: 'claude' } },
+    // HS2-99S0ME: the sidebar's Drive button reads its project's launch availability on open.
+    { contract: '/checkouts/{reference}/ai/launch-availability', body: { providers: [] } },
     {
       contract: '/checkouts/{reference}/permission-automation',
       body: { configured: false, action: 'off', delayMs: 0 },
