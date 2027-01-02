@@ -1844,6 +1844,35 @@ would cost about 11 minutes per push at the 2x Windows minute rate: in Platforms
 5.5-6.5 minutes. It would also break the Linux-only per-commit policy (HS2-WSE3FJ). The
 cross check does not cover `target_env = "msvc"` branches; the workspace has none.
 
+### 12.7.6.1 Native Rust tests on a Windows ARM64 development machine (HS2-R7YM4W)
+
+Everything that depends on `hotsheet-ticketing` needs the AVIF decoder built natively. A
+development machine or VM needs what the `windows-arm64` job in
+`.github/workflows/platforms.yml` installs, plus a few settings hosted runners already have:
+
+- Visual Studio 2022 Build Tools with the ARM64 toolset and ARM64 clang-cl, Python with `meson`
+  and `ninja`, the repository's pinned Rust toolchain and `cargo-nextest`.
+- vcpkg with `--overlay-ports=.github/vcpkg-ports`, installing
+  `dav1d:arm64-windows-static-md` and `pkgconf:arm64-windows`; then `PKG_CONFIG` and
+  `PKG_CONFIG_PATH` as in the workflow. `pkgconf --libs dav1d` must name the
+  `arm64-windows-static-md` directory.
+- `scripts/install-windows-arm64-gas-preprocessor.ps1`, and clang-cl for AWS-LC as in
+  `scripts/configure-windows-arm64-aws-lc.ps1`.
+- The `vcvarsall.bat arm64` environment, including `VisualStudioVersion`. With several Visual
+  Studio installations, vcpkg and CMake may otherwise pick one without ARM64 tools; also set
+  `VCPKG_VISUAL_STUDIO_PATH`.
+- Git's `usr\bin` last on `PATH`, so MSVC's `link.exe` comes before Git's.
+- `__COMPAT_LAYER=RunAsInvoker` in a shell that is not elevated. Windows otherwise refuses to
+  start test programs whose names look like installers, such as `coordination_dispatcher`
+  (error 740).
+- `CARGO_PROFILE_DEV_DEBUG` and `CARGO_PROFILE_TEST_DEBUG` set to `line-tables-only`, and
+  `CARGO_INCREMENTAL=0`. The five-crate test build below still used about 40 GB.
+
+Verified 2027-01-02 at `328cec5ca` on a 6-CPU VM: a test build of `hotsheet-ticketing`,
+`hotsheet-plugins`, `hotsheet-jobs`, `hotsheet-cli` and `hotsheet-server` finished in 19
+minutes, after an earlier partial build, and 869 of 870 selected tests passed. The other one has
+a 2-second time limit, and passed 10 of 10 on its own (HS2-VHEA62).
+
 ### 12.7.7 AI-tool integration testing (the HS1 Codex pain, designed out)
 
 Adding an AI tool to HS1 (Codex, when it started Claude-only) was a heavy **manual**
