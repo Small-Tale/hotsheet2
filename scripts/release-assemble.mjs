@@ -1,29 +1,22 @@
 #!/usr/bin/env node
-// HS2-Y17V12: finalize one reviewed five-target set after native acceptance.
-import { execFileSync } from 'node:child_process';
+// HS2-Y17V12: finalize one reviewed release set after native acceptance.
+// Beta decision (2026-12-31): the configured targets only, with plain SHA-256 checksums.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assetDigest, expectedReleaseAssets, releaseManifestProblems, verifyReleaseAssets } from './release-artifact-manifest.mjs';
+import { assetDigest, expectedReleaseAssets, releaseManifestProblems, releaseTargets, sha256Sums, verifyReleaseAssets } from './release-artifact-manifest.mjs';
 
-export function assembleReleaseAssets(directory, version, sha, verification, fingerprint, { command = execFileSync } = {}) {
-  if (!/^(?:[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})$/.test(fingerprint ?? '')) throw new Error('Configure the approved checksum signing fingerprint first.');
-  const expected = expectedReleaseAssets(version);
+export function assembleReleaseAssets(directory, version, sha, verification, targets) {
+  const expected = expectedReleaseAssets(version, targets);
   const names = new Set(expected.map((asset) => asset.name));
-  if (readdirSync(directory).some((name) => !names.has(name))) throw new Error('Assembly requires a new directory containing only the fifteen prepared assets. Preserve any prior signed set.');
+  if (readdirSync(directory).some((name) => !names.has(name))) throw new Error(`Assembly requires a new directory containing only the ${expected.length} prepared assets. Preserve any prior assembled set.`);
   const assets = expected.map((asset) => ({ ...asset, ...assetDigest(directory, asset.name) }));
   const manifest = { schema: 1, version, tag: `v${version}`, source_sha: sha, assets, verification };
-  const problems = releaseManifestProblems(manifest, version, sha);
+  const problems = releaseManifestProblems(manifest, version, sha, targets);
   if (problems.length) throw new Error(`Native acceptance is incomplete:\n${problems.join('\n')}`);
-  const settings = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 2 * 1024 * 1024 };
-  const publicKey = command('gpg', ['--batch', '--armor', '--export', fingerprint], settings);
-  if (!publicKey.includes('-----BEGIN PGP PUBLIC KEY BLOCK-----') || publicKey.includes('PRIVATE KEY')) throw new Error('The selected public signing key could not be exported.');
   writeFileSync(resolve(directory, 'release-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
-  writeFileSync(resolve(directory, 'release-signing-key.asc'), publicKey, { flag: 'wx' });
-  const checksums = [...assets, assetDigest(directory, 'release-manifest.json'), assetDigest(directory, 'release-signing-key.asc')].map(({ name, sha256 }) => `${sha256}  ${name}`).sort().join('\n') + '\n';
-  writeFileSync(resolve(directory, 'SHA256SUMS'), checksums, { flag: 'wx' });
-  command('gpg', ['--local-user', fingerprint, '--armor', '--detach-sign', '--output', resolve(directory, 'SHA256SUMS.asc'), resolve(directory, 'SHA256SUMS')], { stdio: 'inherit' });
-  return verifyReleaseAssets(directory, version, sha, { checksumFingerprint: fingerprint, command });
+  writeFileSync(resolve(directory, 'SHA256SUMS'), sha256Sums([...assets, assetDigest(directory, 'release-manifest.json')]), { flag: 'wx' });
+  return verifyReleaseAssets(directory, version, sha, targets);
 }
 
 export function assembleMain(argv, root = process.cwd()) {
@@ -36,7 +29,7 @@ export function assembleMain(argv, root = process.cwd()) {
   if (!options['--directory'] || !options['--verification']) throw new Error('Prepared assets and reviewed native verification are required.');
   const config = JSON.parse(readFileSync(resolve(root, 'release.json'), 'utf8'));
   const verification = JSON.parse(readFileSync(resolve(root, options['--verification']), 'utf8'));
-  const assets = assembleReleaseAssets(resolve(root, options['--directory']), options['--version'], options['--sha'], verification, config.checksumSigningFingerprint);
+  const assets = assembleReleaseAssets(resolve(root, options['--directory']), options['--version'], options['--sha'], verification, releaseTargets(config));
   console.log(`Verified ${assets.length} final release files. No tag or release was published.`);
 }
 

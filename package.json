@@ -12,6 +12,7 @@
     "release:beta": "node scripts/release.mjs --beta",
     "release:artifacts": "node scripts/release-artifacts.mjs",
     "release:assemble": "node scripts/release-assemble.mjs",
+    "release:notarize": "node scripts/release-notarize.mjs",
     "release:version:check": "node scripts/release-version.mjs --check"
   },
   "devDependencies": {

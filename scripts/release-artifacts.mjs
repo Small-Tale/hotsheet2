@@ -5,8 +5,8 @@ import { closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, open
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { desktopNodeRuntime, desktopTarget } from '../clients/web/scripts/desktop-node-runtime.mjs';
-import { assetDigest, expectedReleaseAssets } from './release-artifact-manifest.mjs';
-import { binaryArchitecture, nativeAcceptanceTemplate, nativePrepareInvocation, nativeReleasePlan, notarizeReleaseDmg, verifyAppleDeveloperId } from './release-native.mjs';
+import { assetDigest, expectedReleaseAssets, releaseTargets } from './release-artifact-manifest.mjs';
+import { binaryArchitecture, nativeAcceptanceTemplate, nativePrepareInvocation, nativeReleasePlan, verifyAppleDeveloperId } from './release-native.mjs';
 import { releaseLicenseInventory } from './release-licenses.mjs';
 import { versionChanges } from './release-version.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
@@ -34,28 +34,39 @@ export function stageHeadless(root, destination, plan) {
   return bin;
 }
 
+function signingMode(plan) {
+  if (plan.os === 'linux') return 'none';
+  return plan.signed ? (plan.os === 'macos' ? 'developer-id' : 'authenticode') : 'unsigned';
+}
+
 export function buildReleaseArtifacts(argv, { root = process.cwd(), command = execFileSync, environment = process.env, platform = process.platform, arch = process.arch, log = console.log } = {}) {
   const options = {};
   for (let index = 0; index < argv.length; index += 1) {
     const key = argv[index];
-    if (!['--version', '--sha', '--output', '--dry-run'].includes(key) || key in options) throw new Error('Usage: release-artifacts.mjs --version X.Y.Z[-beta.N] --sha <full-sha> --output <new-directory> [--dry-run]');
-    options[key] = key === '--dry-run' ? true : argv[++index];
+    if (!['--version', '--sha', '--output', '--dry-run', '--unsigned'].includes(key) || key in options) throw new Error('Usage: release-artifacts.mjs --version X.Y.Z[-beta.N] --sha <full-sha> --output <new-directory> [--unsigned] [--dry-run]');
+    options[key] = ['--dry-run', '--unsigned'].includes(key) ? true : argv[++index];
     if (!options[key] || String(options[key]).startsWith('--')) throw new Error(`${key} requires a value`);
   }
   if (!options['--output'] || !/^[a-f0-9]{40}$/.test(options['--sha'] ?? '')) throw new Error('An output directory and full candidate SHA are required.');
   const config = JSON.parse(readFileSync(join(root, 'release.json'), 'utf8'));
-  const plan = nativeReleasePlan(options['--version'], { platform, arch, environment, config });
+  const unsigned = Boolean(options['--unsigned']);
+  const plan = nativeReleasePlan(options['--version'], { platform, arch, environment, config, unsigned });
+  // HS2-Y17V12 beta decision: Windows is outside the configured release set until signing is ready.
+  const releaseTarget = releaseTargets(config).find((entry) => entry.target === plan.target);
+  if (!releaseTarget) throw new Error(`${plan.target} is not in this release's target set (release.json targets).`);
   const sha = options['--sha'];
+  // An unsigned local verification build must not pick up an ambient signing identity.
+  const buildEnvironment = unsigned ? Object.fromEntries(Object.entries(environment).filter(([name]) => !name.startsWith('APPLE_'))) : environment;
   const output = resolve(root, options['--output']);
-  const run = (program, args, extra = {}) => command(program, args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env: { ...withoutGitRepositoryEnv(environment), HOT_SHEET_BUILD_REVISION: sha }, ...extra });
+  const run = (program, args, extra = {}) => command(program, args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env: { ...withoutGitRepositoryEnv(buildEnvironment), HOT_SHEET_BUILD_REVISION: sha }, ...extra });
   const git = (...args) => run('git', args).trim();
   if (git('rev-parse', 'HEAD') !== sha || git('status', '--porcelain')) throw new Error('Build from a clean checkout of the exact candidate SHA.');
   if (git('branch', '--show-current') === 'main' || git('rev-parse', '--git-dir') === git('rev-parse', '--git-common-dir')) throw new Error('Use a separate linked artifact worktree, never the shipping checkout.');
   if (existsSync(output)) throw new Error('Output directory already exists. Reuse its verified bytes or choose a new directory.');
   const outputRelative = relative(root, output);
   if (!(isAbsolute(outputRelative) || outputRelative === '..' || outputRelative.startsWith(`..${sep}`))) throw new Error('Keep release output outside the source worktree.');
-  const expected = expectedReleaseAssets(plan.version).filter((asset) => asset.target === plan.target);
-  if (options['--dry-run']) { log(JSON.stringify({ version: plan.version, source_sha: sha, target: plan.target, bundle: plan.bundle, assets: expected, acceptance: 'pending until verified' }, null, 2)); return 0; }
+  const expected = expectedReleaseAssets(plan.version, [releaseTarget]);
+  if (options['--dry-run']) { log(JSON.stringify({ version: plan.version, source_sha: sha, target: plan.target, bundle: plan.bundle, signing: signingMode(plan), assets: expected, acceptance: 'pending until verified' }, null, 2)); return 0; }
   const changes = versionChanges(root, plan.version, { artifact: true });
   const tauriPath = 'clients/web/src-tauri/tauri.conf.json';
   const tauri = JSON.parse(changes.get(tauriPath) ?? readFileSync(join(root, tauriPath), 'utf8'));
@@ -64,7 +75,7 @@ export function buildReleaseArtifacts(argv, { root = process.cwd(), command = ex
   changes.set(tauriPath, `${JSON.stringify(tauri, null, 2)}\n`);
   const originals = new Map([...changes.keys()].map((path) => [path, readFileSync(join(root, path), 'utf8')]));
   mkdirSync(output, { recursive: true });
-  const record = { schema: 1, version: plan.version, source_sha: sha, target: plan.target, status: 'building', verification: nativeAcceptanceTemplate(plan, sha), assets: [] };
+  const record = { schema: 1, version: plan.version, source_sha: sha, target: plan.target, signing: signingMode(plan), status: 'building', verification: nativeAcceptanceTemplate(plan, sha), assets: [] };
   const recordPath = join(output, 'build-record.json');
   const save = () => writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
   save();
@@ -75,19 +86,19 @@ export function buildReleaseArtifacts(argv, { root = process.cwd(), command = ex
     const prepare = nativePrepareInvocation(platform, environment);
     run(prepare.file, prepare.args, { cwd: web, stdio: 'inherit' });
     run('cargo', ['build', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--release', '-j', '1'], { cwd: web, stdio: 'inherit' });
-    run(process.execPath, ['scripts/bundle-desktop.mjs', '--bundles', plan.bundle, '--ci'], { cwd: web, stdio: 'inherit' });
+    run(process.execPath, ['scripts/bundle-desktop.mjs', '--bundles', plan.bundle, '--ci', ...(unsigned ? ['--no-sign'] : [])], { cwd: web, stdio: 'inherit' });
     const bundleRoot = join(web, 'src-tauri/target/release/bundle');
     const installer = expected.find((asset) => asset.role === 'installer');
     const extension = installer.name.slice(installer.name.lastIndexOf('.'));
     const candidates = files(bundleRoot).filter((path) => path.endsWith(extension) && path.includes(plan.tauriVersion));
     if (candidates.length !== 1) throw new Error('Expected one freshly versioned native installer; inspect the retained build output.');
-    if (plan.os === 'macos') {
-      record.notarization_submission_id = notarizeReleaseDmg(candidates[0], environment, run);
-      run('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', candidates[0]], { stdio: 'inherit' });
+    // HS2-Y17V12 decision: notarization and stapling are the maintainer's release-time step
+    // (`npm run release:notarize`); they stay pending here.
+    if (plan.os === 'macos' && plan.signed) {
       const app = join(bundleRoot, 'macos/Hot Sheet 2.app');
       run('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
       verifyAppleDeveloperId(app, run);
-      record.verification.checks.notarized = 'passed'; record.verification.checks.stapled = 'passed';
+      run('codesign', ['--verify', '--strict', candidates[0]], { stdio: 'inherit' });
     } else if (plan.os === 'windows') {
       run('signtool', ['verify', '/pa', '/all', candidates[0]], { stdio: 'inherit' });
       record.verification.checks.authenticode = 'passed';
@@ -101,7 +112,7 @@ export function buildReleaseArtifacts(argv, { root = process.cwd(), command = ex
       try { length = readSync(fd, header, 0, header.length, 0); } finally { closeSync(fd); }
       const actual = binaryArchitecture(header.subarray(0, length));
       if (actual.os !== plan.os || actual.arch !== plan.arch) throw new Error('Packaged executable architecture does not match its target.');
-      if (plan.os === 'macos') {
+      if (plan.os === 'macos' && plan.signed) {
         run('codesign', ['--force', '--sign', environment.APPLE_SIGNING_IDENTITY, '--options', 'runtime', '--timestamp', ...(executable === join(bin, 'node') ? ['--entitlements', join(web, 'src-tauri/Entitlements.plist')] : []), executable], { stdio: 'inherit' });
         verifyAppleDeveloperId(executable, run);
       }
@@ -125,11 +136,11 @@ export function buildReleaseArtifacts(argv, { root = process.cwd(), command = ex
     else if (plan.os === 'linux') run('tar', ['-czf', join(output, headless.name), '-C', stage, '.']);
     else run('tar', ['-a', '-cf', join(output, headless.name), '-C', stage, '.']);
     record.verification.checks.architecture = 'passed'; record.verification.checks.runtime_version = 'passed';
-    if (plan.os === 'macos') record.verification.checks.developer_id = 'passed';
-    record.verification.evidence.push('build-record.json: native header, executable version and configured signer checks');
+    if (plan.os === 'macos' && plan.signed) record.verification.checks.developer_id = 'passed';
+    record.verification.evidence.push(`build-record.json: native header, executable version${plan.signed ? ' and configured signer' : ''} checks`);
     record.assets = expected.map((asset) => ({ ...asset, ...assetDigest(output, asset.name) }));
-    record.status = 'prepared-awaiting-native-acceptance'; save();
-    log(`Prepared ${plan.target} ${plan.version}. Reuse these bytes; clean install, upgrade, sidecar flow and license acceptance remain pending.`);
+    record.status = !plan.signed && plan.os === 'macos' ? 'prepared-unsigned-local-verification' : plan.os === 'macos' ? 'prepared-awaiting-notarization' : 'prepared-awaiting-native-acceptance'; save();
+    log(`Prepared ${plan.target} ${plan.version} (${record.signing}). ${plan.os === 'macos' && plan.signed ? 'Notarize with npm run release:notarize; ' : ''}Reuse these bytes; clean install, upgrade, sidecar flow and license acceptance remain pending.`);
     return 0;
   } catch (error) { record.status = 'failed'; save(); throw error; }
   finally {

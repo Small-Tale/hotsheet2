@@ -16,30 +16,59 @@ export function nativePrepareInvocation(platform = process.platform, environment
   return { file: environment.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', 'npm.cmd run desktop:prepare'] };
 }
 
-export function notarizeReleaseDmg(path, environment, run) {
-  // Tauri notarizes the app and signs the DMG; the final DMG needs its own ticket.
-  const result = JSON.parse(run('xcrun', ['notarytool', 'submit', path, '--key', environment.APPLE_API_KEY_PATH, '--key-id', environment.APPLE_API_KEY, '--issuer', environment.APPLE_API_ISSUER, '--wait', '--output-format', 'json']));
-  if (result.status !== 'Accepted' || typeof result.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(result.id)) throw new Error('The release DMG was not accepted by Apple notarization.');
-  run('xcrun', ['stapler', 'staple', path], { stdio: 'inherit' });
-  run('xcrun', ['stapler', 'validate', path], { stdio: 'inherit' });
+/**
+ * HS2-Y17V12 decision (2026-12-31): the build signs; the maintainer notarizes at release time.
+ * Credentials come from a notarytool keychain profile or the App Store Connect API key
+ * variables (for example injected by `op run`); neither is ever written to the build record.
+ */
+export function notaryCredentials(environment, keychainProfile) {
+  if (keychainProfile) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(keychainProfile)) throw new Error('Keychain profile names are plain identifiers.');
+    return ['--keychain-profile', keychainProfile];
+  }
+  const names = ['APPLE_API_KEY', 'APPLE_API_ISSUER', 'APPLE_API_KEY_PATH'];
+  if (!names.every((name) => environment[name]?.trim())) throw new Error('Supply --keychain-profile <name> or the APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_PATH notarization variables.');
+  if (names.some((name) => environment[name].startsWith('op://'))) throw new Error('Unresolved 1Password references; run this command through op run.');
+  return ['--key', environment.APPLE_API_KEY_PATH, '--key-id', environment.APPLE_API_KEY, '--issuer', environment.APPLE_API_ISSUER];
+}
+
+export function notarizeSubmission(path, credentials, run) {
+  const result = JSON.parse(run('xcrun', ['notarytool', 'submit', path, ...credentials, '--wait', '--output-format', 'json']));
+  if (result.status !== 'Accepted' || typeof result.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(result.id)) throw new Error(`${path} was not accepted by Apple notarization.`);
   return result.id;
 }
 
-export function nativeReleasePlan(version, { platform = process.platform, arch = process.arch, environment = process.env, config = {} } = {}) {
+export function notarizeReleaseDmg(path, credentials, run) {
+  // Tauri signs the DMG container; the final DMG needs its own notarization ticket.
+  const id = notarizeSubmission(path, credentials, run);
+  run('xcrun', ['stapler', 'staple', path], { stdio: 'inherit' });
+  run('xcrun', ['stapler', 'validate', path], { stdio: 'inherit' });
+  return id;
+}
+
+/** Per-target acceptance checks. Linux checksums are plain SHA-256 for the beta (no signer). */
+export function acceptanceChecks(os) {
+  const checks = ['architecture', 'runtime_version', 'sidecar_startup', 'clean_install', 'upgrade', 'licenses'];
+  if (os === 'macos') checks.push('developer_id', 'notarized', 'stapled', 'clean_account');
+  if (os === 'windows') checks.push('authenticode', 'webview2');
+  if (os === 'linux') checks.push('supported_baseline');
+  return checks;
+}
+
+export function nativeReleasePlan(version, { platform = process.platform, arch = process.arch, environment = process.env, config = {}, unsigned = false } = {}) {
   const parsed = releaseVersion(version);
   const os = { darwin: 'macos', win32: 'windows', linux: 'linux' }[platform];
   const architecture = arch === 'x64' ? 'x86_64' : arch;
   const target = CORE_TARGETS.find((entry) => entry.os === os && entry.arch === architecture);
   if (!target) throw new Error('Release packages must be built on one of the five supported native targets.');
-  if (os === 'macos') {
-    if (environment.APPLE_SIGNING_IDENTITY !== APPLE_RELEASE_IDENTITY) throw new Error('Select the local Small Tale Inc. Developer ID Application identity before packaging.');
-    if (!['APPLE_API_KEY', 'APPLE_API_ISSUER', 'APPLE_API_KEY_PATH'].every((name) => environment[name]?.trim())) throw new Error('Apple API notarization references are missing; use the existing local signing environment.');
-  }
+  // An unsigned macOS build is a local layout/version candidate only; assembly refuses it
+  // because developer_id stays pending. Notarization is a separate maintainer step.
+  if (os === 'macos' && !unsigned && environment.APPLE_SIGNING_IDENTITY !== APPLE_RELEASE_IDENTITY) throw new Error('Select the local Small Tale Inc. Developer ID Application identity before packaging, or pass --unsigned for a local verification build.');
   if (os === 'windows' && !/^[A-Fa-f0-9]{40}$/.test(config.windowsCertificateThumbprint ?? '')) throw new Error('Windows signing is not configured. Supply the approved certificate thumbprint before preparing public installers.');
   // NSIS derives its four-part numeric file version from numeric SemVer build metadata.
   // Keep the beta prerelease for installer upgrade comparison; macOS short versions stay numeric.
   const tauriVersion = os === 'macos' ? parsed.base : os === 'windows' ? `${parsed.version}+${parsed.beta ?? 999}` : parsed.version;
-  return { ...target, ...parsed, platform, nodeArch: arch, extension: os === 'windows' ? '.exe' : '', bundle: os === 'macos' ? 'dmg' : os === 'windows' ? 'nsis' : 'appimage', tauriVersion };
+  return { ...target, ...parsed, platform, nodeArch: arch, signed: os === 'macos' ? !unsigned : os === 'windows', extension: os === 'windows' ? '.exe' : '', bundle: os === 'macos' ? 'dmg' : os === 'windows' ? 'nsis' : 'appimage', tauriVersion };
 }
 
 /** Inspect file headers without loading or executing the binary. */
@@ -67,7 +96,5 @@ export function binaryArchitecture(bytes) {
 }
 
 export function nativeAcceptanceTemplate(plan, sha) {
-  const checks = ['architecture', 'runtime_version', 'sidecar_startup', 'clean_install', 'upgrade', 'licenses'];
-  checks.push(...(plan.os === 'macos' ? ['developer_id', 'notarized', 'stapled', 'clean_account'] : plan.os === 'windows' ? ['authenticode', 'webview2'] : ['supported_baseline', 'signed_checksums']));
-  return { source_sha: sha, version: plan.version, checks: Object.fromEntries(checks.map((name) => [name, 'pending'])), evidence: [] };
+  return { source_sha: sha, version: plan.version, checks: Object.fromEntries(acceptanceChecks(plan.os).map((name) => [name, 'pending'])), evidence: [] };
 }

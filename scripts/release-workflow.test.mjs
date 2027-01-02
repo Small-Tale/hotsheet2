@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { assetDigest } from './release-artifact-manifest.mjs';
-import { releaseAssetFixture, syntheticSigner } from './release-artifact-test-fixture.mjs';
+import { RELEASE_CONFIG, releaseAssetFixture } from './release-artifact-test-fixture.mjs';
 import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
@@ -20,11 +20,10 @@ function publisher(t) {
   const annotated = { object: { type: 'commit', sha }, message: 'Reviewed synthetic notes.' };
   const ref = { object: { type: 'tag', sha: 'b'.repeat(40) } };
   const release = { id: 7, draft: true, tag_name: tag, target_commitish: sha, prerelease: true, body: annotated.message, assets: readdirSync(f.directory).map((name, index) => { const bytes = assetDigest(f.directory, name); return { id: index + 1, name, size: bytes.size, digest: `sha256:${bytes.sha256}` }; }) };
-  const config = { repository: 'Small-Tale/hotsheet2', branch: 'main', checksumSigningFingerprint: 'A'.repeat(40) };
+  const config = structuredClone(RELEASE_CONFIG);
   const updates = [];
   const downloads = [];
   let mutateAfter = () => {};
-  let sign = syntheticSigner;
   const github = { rest: {
     git: { getRef: async () => ({ data: ref }), getTag: async () => ({ data: annotated }) },
     repos: {
@@ -42,8 +41,8 @@ function publisher(t) {
     downloads.push(asset.name);
     return { ok: true, body: [readFileSync(join(f.directory, asset.name))] };
   };
-  const require = (name) => name === 'node:child_process' ? { execFileSync: (...args) => sign(...args) } : realRequire(name);
-  return { ...f, release, config, annotated, updates, downloads, mutateAfter: (value) => { mutateAfter = value; }, signer: (value) => { sign = value; }, run: () => execute(require, github, { ref: `refs/tags/${tag}`, sha }, { info: () => {} }, fetch, { env: { GITHUB_TOKEN: 'synthetic-token' } }) };
+  const require = (name) => { assert.notEqual(name, 'node:child_process', 'the publisher executes no programs'); return realRequire(name); };
+  return { ...f, release, config, annotated, updates, downloads, mutateAfter: (value) => { mutateAfter = value; }, run: () => execute(require, github, { ref: `refs/tags/${tag}`, sha }, { info: () => {} }, fetch, { env: { GITHUB_TOKEN: 'synthetic-token' } }) };
 }
 
 test('HS2-5PEWKJ release workflow requires all platforms and confines write permission', ROOT_TEST_OPTIONS, () => {
@@ -53,31 +52,39 @@ test('HS2-5PEWKJ release workflow requires all platforms and confines write perm
   assert.match(workflow, /uses: \.\/\.github\/workflows\/platforms.yml\n    with:\n      targets: all/);
   assert.match(publish, /needs: platforms\n    if: needs.platforms.result == 'success'/);
   assert.equal((workflow.match(/contents: write/g) ?? []).length, 1);
-  assert.doesNotMatch(publish, /uses: actions\/checkout|npm |npx |cargo |execFileSync\('(?!gpg')/);
+  assert.doesNotMatch(publish, /uses: actions\/checkout|npm |npx |cargo |child_process|gpg/);
   assert.doesNotMatch(inline, /uploadReleaseAsset|deleteReleaseAsset|deleteRelease|createRef|updateRef/);
 });
 
 test('HS2-Y17V12 actual inline publisher downloads every asset and publishes once', ROOT_TEST_OPTIONS, async (t) => {
   const f = publisher(t);
   await f.run();
-  assert.equal(f.downloads.length, 19);
+  assert.equal(f.downloads.length, 11, 'nine beta assets, the manifest and SHA256SUMS');
+  assert.ok(f.downloads.every((name) => !name.includes('windows') && !name.endsWith('.asc')));
   assert.deepEqual(f.updates, [{ owner: 'Small-Tale', repo: 'hotsheet2', release_id: 7, draft: false, prerelease: true, make_latest: 'false' }]);
   await f.run();
   assert.equal(f.updates.length, 1, 'published release is never rewritten');
 });
 
-test('HS2-Y17V12 actual inline publisher refuses missing signing, acceptance and changed bytes', ROOT_TEST_OPTIONS, async (t) => {
-  const missing = publisher(t);
-  delete missing.config.checksumSigningFingerprint;
-  await assert.rejects(missing.run(), /signer is not configured/);
-  assert.equal(missing.downloads.length, 0);
+test('HS2-Y17V12 actual inline publisher refuses invalid targets, stale checksums and changed bytes', ROOT_TEST_OPTIONS, async (t) => {
+  for (const targets of [undefined, [], ['macos-arm64', 'macos-arm64'], ['macos-x86_64']]) {
+    const invalid = publisher(t);
+    invalid.config.targets = targets;
+    await assert.rejects(invalid.run(), /targets are invalid/);
+    assert.equal(invalid.downloads.length, 0);
+  }
+  const windows = publisher(t);
+  windows.config.targets = [...windows.config.targets, 'windows-x86_64'];
+  await assert.rejects(windows.run(), /incomplete or has unexpected assets/, 'a Windows target needs its own assets');
   const changed = publisher(t);
   changed.release.assets[0].digest = `sha256:${'0'.repeat(64)}`;
   await assert.rejects(changed.run(), /Downloaded bytes differ/);
   assert.equal(changed.updates.length, 0);
-  const unsigned = publisher(t);
-  unsigned.signer(() => '[GNUPG:] VALIDSIG ' + 'B'.repeat(40) + '\n');
-  await assert.rejects(unsigned.run(), /signer mismatch/);
+  const sums = publisher(t);
+  writeFileSync(join(sums.directory, 'SHA256SUMS'), 'stale\n');
+  const stale = assetDigest(sums.directory, 'SHA256SUMS');
+  Object.assign(sums.release.assets.find((asset) => asset.name === 'SHA256SUMS'), { size: stale.size, digest: `sha256:${stale.sha256}` });
+  await assert.rejects(sums.run(), /Final checksums mismatch/);
   const incomplete = publisher(t);
   incomplete.release.assets.pop();
   await assert.rejects(incomplete.run(), /incomplete/);

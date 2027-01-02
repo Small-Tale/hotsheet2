@@ -7,7 +7,7 @@ export function releaseFixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'hs2-release-version-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const write = (path, value) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`); };
-  write('release.json', { version: '2.0.0', repository: 'Small-Tale/hotsheet2', branch: 'main' });
+  write('release.json', { version: '2.0.0', repository: 'Small-Tale/hotsheet2', branch: 'main', targets: ['macos-arm64', 'linux-x86_64', 'linux-arm64'] });
   for (const directory of ['', 'clients/web/', 'migrator/']) {
     const name = `${directory || 'root'}synthetic`;
     write(`${directory}package.json`, { name, version: '0.0.0', dependencies: { example: '1.0.0' } });

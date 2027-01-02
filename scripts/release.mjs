@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { checkReleasePlatforms, RELEASE_REPOSITORY } from './release-platform-gate.mjs';
 import { releaseVersion, versionChanges } from './release-version.mjs';
 import { draftReleaseNotes, releaseChangelog } from './release-notes.mjs';
-import { assetDigest, verifyReleaseAssets } from './release-artifact-manifest.mjs';
+import { assetDigest, releaseTargets, verifyReleaseAssets } from './release-artifact-manifest.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
 const RELEASE_FILES = new Set(['release.json', 'package.json', 'package-lock.json', 'Cargo.toml', 'Cargo.lock', 'clients/web/package.json', 'clients/web/package-lock.json', 'clients/web/src-tauri/Cargo.toml', 'clients/web/src-tauri/Cargo.lock', 'clients/web/src-tauri/tauri.conf.json', 'migrator/package.json', 'migrator/package-lock.json', 'CHANGELOG.md']);
@@ -46,8 +46,8 @@ export function releaseMain(argv, { root = process.cwd(), command = execFileSync
   if (config.repository !== RELEASE_REPOSITORY || config.branch !== 'main') throw new Error('Release configuration must name Small-Tale/hotsheet2 and main.');
   if (git('branch', '--show-current') !== config.branch) throw new Error('Release from a clean main checkout. Keep implementation work on its reviewed branch until integrated.');
   run('gh', ['--version']);
-  run('gpg', ['--version']);
-  if (!/^(?:[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})$/.test(config.checksumSigningFingerprint ?? '')) throw new Error('Configure the approved checksum signing fingerprint in release.json before starting a release.');
+  // HS2-Y17V12 beta decision: the configured target set with plain SHA-256 checksums, no signer.
+  const targets = releaseTargets(config);
   if (!existsSync(resolve(root, '.github/workflows/release.yml'))) throw new Error('The tag-triggered release workflow is missing.');
   const remote = git('remote', 'get-url', 'origin');
   if (!/^(?:git@github\.com:|https:\/\/github\.com\/)Small-Tale\/hotsheet2(?:\.git)?$/.test(remote)) throw new Error('origin must be the approved Small-Tale/hotsheet2 GitHub repository.');
@@ -96,7 +96,7 @@ export function releaseMain(argv, { root = process.cwd(), command = execFileSync
     if (!notes) throw new Error('Reviewed release notes must not be empty.');
     state = { schema: 1, repository: RELEASE_REPOSITORY, beta: Boolean(options['--beta']), version: version.version, tag: version.tag, base: head, commit: head, notes, prepared_tree: null, local_gate: false };
     if (options['--dry-run']) {
-      log(JSON.stringify({ ...state, notes: '(reviewed notes supplied)', dry_run: true, requires: ['local gate', 'exact-SHA full Platforms run', 'verified signed assets', 'annotated tag', 'CI publication'] }, null, 2));
+      log(JSON.stringify({ ...state, notes: '(reviewed notes supplied)', dry_run: true, requires: ['local gate', 'exact-SHA full Platforms run', 'verified final assets', 'annotated tag', 'CI publication'] }, null, 2));
       return 0;
     }
     save(state);
@@ -146,7 +146,7 @@ export function releaseMain(argv, { root = process.cwd(), command = execFileSync
     return 2;
   }
   if (!options['--assets']) throw new Error(`Candidate is gated. Supply --assets <verified-directory> for ${state.tag} at ${state.commit}; no tag has been created.`);
-  const assets = verifyReleaseAssets(resolve(root, options['--assets']), state.version, state.commit, { checksumFingerprint: config.checksumSigningFingerprint, command });
+  const assets = verifyReleaseAssets(resolve(root, options['--assets']), state.version, state.commit, targets);
   if (git('ls-remote', 'origin', 'refs/heads/main').split(/\s+/)[0] !== state.commit) throw new Error('main moved before tagging. Retain the candidate and review before resuming.');
   writeFileSync(notesPath, `${state.notes}\n`, { mode: 0o600 });
   let existing;

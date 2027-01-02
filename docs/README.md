@@ -1,6 +1,6 @@
 # Hot Sheet 2 — Design Docs
 
-**Public beta distribution (HS2-BYXA4V).** GitHub prerelease downloads are selected. [Release preparation](releasing.md) implements resumable tagging, exact five-target admission and versioned artifact tooling (HS2-7MGYJQ, HS2-5PEWKJ, HS2-Y17V12). Native distribution acceptance remains partial: Windows signing, checksum-signer configuration and real install/upgrade evidence are still required.
+**Public beta distribution (HS2-BYXA4V).** GitHub prerelease downloads are selected. [Release preparation](releasing.md) implements resumable tagging, exact five-target admission and versioned artifact tooling (HS2-7MGYJQ, HS2-5PEWKJ, HS2-Y17V12). The beta distributes macOS arm64 and Linux x86_64/arm64 only, with plain SHA-256 checksums. The maintainer notarizes macOS at release time (HS2-Y17V12 decision, 2026-12-31). Native distribution acceptance remains partial: notarization, real install/upgrade evidence and Linux AppImage builds on native hosts are still required.
 
 Shipped: concurrent saved remote tabs on one binding share an in-flight discovery;
 later opens read fresh state and pairing changes retain their fences (HS2-XYNRBG;

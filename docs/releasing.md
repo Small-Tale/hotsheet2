@@ -7,10 +7,24 @@ packages and acceptance. These share one candidate and its final packaged bytes.
 
 Preparation tooling is implemented; native distribution acceptance remains
 partial. Apple signing uses the existing local Small Tale, Inc. Developer ID
-Application identity, team `5S45RN2WP9`. Windows signing is not ready. An approved
-public checksum-signing fingerprint is also required in `release.json` before
-release preparation can tag or upload anything. Never copy private signing
-material into this file or GitHub merely to enable this workflow.
+Application identity, team `5S45RN2WP9`. Never copy private signing material into
+`release.json` or GitHub merely to enable this workflow.
+
+## 2.0 beta release set (HS2-Y17V12 decision, 2026-12-31)
+
+| Decision           | Beta behavior                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Windows            | Not distributed. `release.json` `targets` lists `macos-arm64`, `linux-x86_64` and `linux-arm64` only.         |
+| Linux checksums    | Plain SHA-256 in `SHA256SUMS`. No checksum-signing key, `SHA256SUMS.asc` or public-key asset.                 |
+| macOS notarization | Build now, notarize later: `release:artifacts` signs; the maintainer runs `release:notarize` at release time. |
+
+`release.json` `targets` is the distributed set. The artifact builder, assembly,
+release command and tag-triggered publisher all read it and refuse any other
+target. Windows rejoins by adding `windows-x86_64` and `windows-arm64` once an
+approved `windowsCertificateThumbprint` exists. The pre-tag **Platforms**
+admission still tests all five targets; that is test coverage, not distribution.
+macOS x86_64 is not a supported target. A beta release has eleven assets: nine
+installer/headless/license files, `release-manifest.json` and `SHA256SUMS`.
 
 ## Version and source identity
 
@@ -40,28 +54,32 @@ dependencies installed at the root, `clients/web`, and `migrator`. On this Mac,
 invoke Node/npm through the configured login shell. Native build dependencies
 match the corresponding target in `.github/workflows/platforms.yml`.
 
-Load the existing Apple signing environment through its normal local mechanism
-(for example `op run --env-file <existing-signing-env> -- ...`). Required names
-are `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_ISSUER`, and
-`APPLE_API_KEY_PATH`. The identity must be Small Tale's Developer ID Application
-certificate. Windows preparation requires the approved
-`windowsCertificateThumbprint` in `release.json`; an unsigned installer cannot
-substitute. No Windows signer has been selected yet.
+A signed macOS build needs only `APPLE_SIGNING_IDENTITY`, set to Small Tale's
+Developer ID Application identity in the login keychain. Notarization
+credentials are not needed until [notarization](#notarize-the-macos-candidate-maintainer).
+Windows is outside the beta set; the builder refuses it before any work.
 
 ```sh
 npm run release:artifacts -- --version 2.0.0-beta.1 --sha <full-candidate-sha> --output <new-output-directory> --dry-run
-npm run release:artifacts -- --version 2.0.0-beta.1 --sha <full-candidate-sha> --output <new-output-directory>
+APPLE_SIGNING_IDENTITY='<APPLE_RELEASE_IDENTITY from scripts/release-native.mjs>' \
+  npm run release:artifacts -- --version 2.0.0-beta.1 --sha <full-candidate-sha> --output <new-output-directory>
 ```
+
+`--unsigned` builds a macOS local verification candidate with no signing step,
+ignoring any ambient `APPLE_*` variables. It checks layout, names, versions and
+archive contents. Its build record says `signing: unsigned`, and it cannot be
+notarized or assembled, because `developer_id` stays pending. Linux builds are
+unsigned by design and record `signing: none`.
 
 The output must be outside the source worktree. Existing output is preserved.
 The command reuses desktop resource preparation, builds the native shell and
 installer, and produces three files for the host target:
 
-| Target                 | Installer                                   | Headless archive |
-| ---------------------- | ------------------------------------------- | ---------------- |
-| macOS arm64            | Developer ID signed, notarized, stapled DMG | ZIP              |
-| Windows x86_64 / arm64 | Authenticode signed NSIS EXE                | ZIP              |
-| Linux x86_64 / arm64   | AppImage                                    | tar.gz           |
+| Target                 | Installer                                | Headless archive |
+| ---------------------- | ---------------------------------------- | ---------------- |
+| macOS arm64            | Developer ID signed DMG, notarized later | ZIP              |
+| Linux x86_64 / arm64   | AppImage                                 | tar.gz           |
+| Windows x86_64 / arm64 | Not in the beta (Authenticode NSIS EXE)  | ZIP              |
 
 Names contain the exact version and target. Each target also gets a license
 inventory. The headless archive contains `runtime/bin` with Node, server, CLI,
@@ -89,12 +107,81 @@ bytes for those checks; do not rebuild for each linked ticket. A failed build
 retains its output and restores owned version stamps. Concurrent source edits
 are preserved and require manual reconciliation.
 
+## Notarize the macOS candidate (maintainer)
+
+Notarization runs on the producing Mac at release time. It needs the
+maintainer's App Store Connect API key, held in 1Password. Run it on the signed
+output directory from `release:artifacts`, before acceptance and assembly.
+Stapling rewrites the DMG, so any hash taken earlier is stale; assembly
+recomputes `SHA256SUMS` from the final bytes.
+
+`npm run release:notarize` checks that the recorded bytes are unchanged and
+verifies the DMG signature. It submits the DMG with `notarytool --wait` and
+requires `Accepted`, then staples, validates and runs a Gatekeeper `spctl`
+assessment. It submits the headless ZIP the same way (a ZIP cannot be stapled).
+It then re-hashes the assets and updates `build-record.json`: the submission
+ids, and `notarized`/`stapled` passed. Credentials are never recorded. A
+rejected submission leaves the record unchanged.
+
+Replace every `<...>` placeholder. None of them is a real value.
+
+**Option A — 1Password at submission time.** Put references, not values, in a
+local environment file outside the repository, for example
+`<local-notary-env-file>`:
+
+```sh
+APPLE_API_KEY=op://<vault>/<item>/<key-id-field>
+APPLE_API_ISSUER=op://<vault>/<item>/<issuer-id-field>
+APPLE_API_KEY_PATH=<absolute-path-to-AuthKey_KEYID.p8>
+```
+
+If the `.p8` key lives only in 1Password, download it first to a private file
+and remove it afterward:
+
+```sh
+op document get '<p8-document-name>' --vault '<vault>' --out-file '<absolute-path-to-AuthKey_KEYID.p8>'
+chmod 600 '<absolute-path-to-AuthKey_KEYID.p8>'
+op run --env-file='<local-notary-env-file>' -- npm run release:notarize -- --output '<signed-output-directory>'
+rm -P '<absolute-path-to-AuthKey_KEYID.p8>'
+```
+
+The command refuses unresolved `op://` values, so it must run under `op run`.
+
+**Option B — a notarytool keychain profile.** Store the credentials once in the
+login keychain. This prompts for nothing further and keeps no file:
+
+```sh
+op run --env-file='<local-notary-env-file>' -- sh -c 'xcrun notarytool store-credentials "<profile-name>" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER"'
+npm run release:notarize -- --output '<signed-output-directory>' --keychain-profile '<profile-name>'
+```
+
+**Manual equivalent and independent check.** These are the same steps the
+command runs. Use them to re-verify, or if the script is unavailable. If you
+notarize by hand, record the submission ids in the reviewed evidence yourself.
+
+```sh
+cd '<signed-output-directory>'
+codesign --verify --strict --verbose=2 hotsheet2-<version>-macos-arm64.dmg
+xcrun notarytool submit hotsheet2-<version>-macos-arm64.dmg --keychain-profile '<profile-name>' --wait
+xcrun stapler staple hotsheet2-<version>-macos-arm64.dmg
+xcrun stapler validate hotsheet2-<version>-macos-arm64.dmg
+spctl --assess --type open --context context:primary-signature --verbose hotsheet2-<version>-macos-arm64.dmg
+xcrun notarytool submit hotsheet2-<version>-macos-arm64-headless.zip --keychain-profile '<profile-name>' --wait
+# On rejection, read Apple's log before changing anything:
+xcrun notarytool log <submission-id> --keychain-profile '<profile-name>'
+shasum -a 256 hotsheet2-<version>-macos-arm64*
+```
+
+After a fresh download on a clean account, mount the DMG and check the app:
+`spctl --assess --type execute --verbose '/Volumes/<volume>/Hot Sheet 2.app'`.
+It should report `source=Notarized Developer ID`.
+
 ## Assemble and review the final set
 
 Complete the [manual release acceptance](manual-test-plan.md#public-beta-package-acceptance-hs2-y17v12)
-for each target. Put the fifteen final installer/archive/license files in a new
-assembly directory. Keep build records and detailed evidence separately.
-Create a reviewed JSON object keyed by the five target ids, carrying each
+for each configured target. Put the nine final installer/archive/license files
+(three per beta target) in a new assembly directory. Keep build records and detailed evidence separately.
+Create a reviewed JSON object keyed by the configured target ids, carrying each
 target's `source_sha`, `version`, `checks`, and durable `evidence` references.
 Use its build record's verification object as the starting point; never turn
 pending fields into passed without the named witness.
@@ -103,11 +190,10 @@ pending fields into passed without the named witness.
 npm run release:assemble -- --directory <assembly-directory> --version 2.0.0-beta.1 --sha <full-candidate-sha> --verification <reviewed-evidence.json>
 ```
 
-This requires the approved `checksumSigningFingerprint` and its existing GPG
-signer. It exports only the public key, writes the source-bound manifest,
-hashes the final signed bytes, signs `SHA256SUMS`, and verifies the signature
-in an isolated keyring against the approved primary fingerprint. It neither
-tags nor publishes. A partially assembled directory is retained; inspect it
+It writes the source-bound manifest and a plain SHA-256 `SHA256SUMS` over the
+final bytes and the manifest, then re-verifies the set. Anyone can check a
+download with `shasum -a 256 -c SHA256SUMS` (macOS) or `sha256sum -c SHA256SUMS`
+(Linux). It neither tags nor publishes. A partially assembled directory is retained; inspect it
 and use a new assembly directory rather than overwriting prior signed output.
 
 ## Release and resume
@@ -144,9 +230,10 @@ creating a tag. Ordinary main CI and an ancestor's platform run do not qualify.
 
 After verified tagging, the command stages the already-built files in a GitHub
 draft. The tag-triggered Release workflow calls the complete Platforms workflow.
-Its separate publisher has no checkout, build or package-manager step. It
-downloads and hashes all nineteen final files, verifies native acceptance and
-the checksum signature, rechecks the draft and tag, then makes the draft public.
+Its separate publisher has no checkout, build, package-manager or subprocess
+step. It reads the candidate's `release.json` targets, downloads and hashes every
+final file (eleven for the beta), verifies native acceptance and `SHA256SUMS`,
+rechecks the draft and tag, then makes the draft public.
 Beta releases remain prereleases. It never rebuilds or overwrites published
 assets. Missing/incomplete draft uploads fail closed: resume local preparation,
 then rerun that same Release workflow. Platform failures use the existing

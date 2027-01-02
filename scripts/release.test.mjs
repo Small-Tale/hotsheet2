@@ -9,7 +9,7 @@ import { releaseFixture } from './release-test-fixture.mjs';
 import { syncReleaseVersion } from './release-version.mjs';
 import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 import { RELEASE_PLATFORM_JOBS } from './release-platform-gate.mjs';
-import { releaseAssetFixture, syntheticSigner } from './release-artifact-test-fixture.mjs';
+import { releaseAssetFixture } from './release-artifact-test-fixture.mjs';
 import { assetDigest } from './release-artifact-manifest.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
@@ -17,7 +17,6 @@ const cleanEnvironment = withoutGitRepositoryEnv(process.env);
 
 function repository(t) {
   const f = releaseFixture(t);
-  const config = JSON.parse(f.read('release.json')); config.checksumSigningFingerprint = 'A'.repeat(40); f.write('release.json', config);
   f.write('.github/workflows/release.yml', '# Synthetic workflow fixture\n');
   f.write('CHANGELOG.md', '# Changelog\n\n## Unreleased\n\nCurated future note.\n');
   f.write('.gitignore', 'node_modules/\n');
@@ -38,7 +37,6 @@ function repository(t) {
   let failGate = false;
   const command = (program, args, options = {}) => {
     calls.push([program, ...args]);
-    if (program === 'gpg' && args[0] === '--version') return 'Synthetic GPG';
     if (program === 'gh') {
       if (args[0] === '--version') return 'synthetic gh';
       if (args[1]?.includes('/workflows/platforms.yml/runs?')) return JSON.stringify([{ workflow_runs: [] }]);
@@ -144,8 +142,6 @@ test('HS2-7MGYJQ real command subprocess refuses a non-shipping branch before ex
 
 test('HS2-7MGYJQ annotated beta push to a real isolated remote resumes interrupted draft upload', ROOT_TEST_OPTIONS, (t) => {
   const f = repository(t);
-  const config = JSON.parse(f.read('release.json')); config.checksumSigningFingerprint = 'A'.repeat(40);
-  f.write('release.json', config);
   const sha = f.git('rev-parse', 'HEAD');
   const remote = `${f.root}-remote`; mkdirSync(remote);
   t.after(() => rmSync(remote, { recursive: true, force: true }));
@@ -156,7 +152,7 @@ test('HS2-7MGYJQ annotated beta push to a real isolated remote resumes interrupt
   const jobs = RELEASE_PLATFORM_JOBS.map((name) => ({ name, run_id: 42, run_attempt: 1, head_sha: sha, status: 'completed', conclusion: 'success' }));
   let draft; let interrupt = true; let uploads = 0;
   const command = (program, args, settings) => {
-    if (program === 'gpg') return args[0] === '--version' ? 'Synthetic GPG' : syntheticSigner(program, args);
+    assert.notEqual(program, 'gpg', 'beta checksums need no signer');
     if (program === 'git' && ['ls-remote', 'push'].includes(args[0])) return execFileSync(program, args, { ...settings, env: withoutGitRepositoryEnv(settings.env ?? cleanEnvironment), stdio: ['pipe', 'pipe', 'pipe'] });
     if (program !== 'gh' || args[0] === '--version') return f.command(program, args, settings);
     if (args[0] === 'api' && args[1].includes('/actions/runs/')) return JSON.stringify(args[1].includes('/jobs?') ? [{ jobs }] : run);
@@ -177,6 +173,6 @@ test('HS2-7MGYJQ annotated beta push to a real isolated remote resumes interrupt
   assert.equal(f.git('rev-parse', 'HEAD'), sha, 'beta makes no source commit');
   assert.equal(draft.assets.length, 2); assert.equal(existsSync(f.statePath), true);
   interrupt = false;
-  assert.equal(invoke(), 0); assert.equal(uploads, 19); assert.equal(draft.draft, true, 'only CI may publish');
+  assert.equal(invoke(), 0); assert.equal(uploads, 11); assert.equal(draft.draft, true, 'only CI may publish');
   assert.equal(existsSync(f.statePath), false); assert.equal(f.git('status', '--porcelain'), '');
 });

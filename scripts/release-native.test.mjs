@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { APPLE_RELEASE_IDENTITY, binaryArchitecture, nativeAcceptanceTemplate, nativePrepareInvocation, nativeReleasePlan, notarizeReleaseDmg, verifyAppleDeveloperId } from './release-native.mjs';
+import { APPLE_RELEASE_IDENTITY, acceptanceChecks, binaryArchitecture, nativeAcceptanceTemplate, nativePrepareInvocation, nativeReleasePlan, notarizeReleaseDmg, notaryCredentials, verifyAppleDeveloperId } from './release-native.mjs';
 import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 test('HS2-5KDGMJ Apple signer verification passes an inline requirement and preserves rejection', ROOT_TEST_OPTIONS, () => {
@@ -27,28 +27,41 @@ test('HS2-Y17V12 Windows preparation launches npm through Node or the command in
   assert.deepEqual(nativePrepareInvocation('win32', {}), { file: 'cmd.exe', args: ['/d', '/s', '/c', 'npm.cmd run desktop:prepare'] });
 });
 
-test('HS2-Y17V12 final DMG notarization must be accepted before stapling and verification', ROOT_TEST_OPTIONS, () => {
+test('HS2-Y17V12 notarization credentials come from a keychain profile or resolved API-key variables', ROOT_TEST_OPTIONS, () => {
+  assert.deepEqual(notaryCredentials({}, 'hotsheet-notary'), ['--keychain-profile', 'hotsheet-notary']);
+  assert.throws(() => notaryCredentials({}, 'bad profile; rm'), /plain identifiers/);
   const environment = { APPLE_API_KEY_PATH: 'synthetic.p8', APPLE_API_KEY: 'synthetic-key', APPLE_API_ISSUER: 'synthetic-issuer' };
+  assert.deepEqual(notaryCredentials(environment), ['--key', 'synthetic.p8', '--key-id', 'synthetic-key', '--issuer', 'synthetic-issuer']);
+  assert.throws(() => notaryCredentials({ ...environment, APPLE_API_KEY: '' }), /keychain-profile/);
+  assert.throws(() => notaryCredentials({ ...environment, APPLE_API_ISSUER: 'op://Vault/Item/issuer' }), /op run/);
+  assert.deepEqual(notaryCredentials({ ...environment, UNRELATED: 'op://elsewhere' }).length, 6, 'only the notarization variables are inspected');
+});
+
+test('HS2-Y17V12 final DMG notarization must be accepted before stapling and verification', ROOT_TEST_OPTIONS, () => {
+  const credentials = ['--keychain-profile', 'synthetic'];
   const id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
   const calls = [];
   const run = (file, args) => { calls.push([file, ...args]); return JSON.stringify({ status: 'Accepted', id }); };
-  assert.equal(notarizeReleaseDmg('synthetic.dmg', environment, run), id);
+  assert.equal(notarizeReleaseDmg('synthetic.dmg', credentials, run), id);
   assert.deepEqual(calls.map((call) => call.slice(1, 3)), [['notarytool', 'submit'], ['stapler', 'staple'], ['stapler', 'validate']]);
-  assert.ok(calls[0].includes('synthetic.p8'));
+  assert.deepEqual(calls[0].slice(3, 7), ['synthetic.dmg', '--keychain-profile', 'synthetic', '--wait']);
   for (const result of [{ status: 'Invalid', id }, { status: 'In Progress', id }, { status: 'Accepted' }]) {
     let count = 0;
-    assert.throws(() => notarizeReleaseDmg('synthetic.dmg', environment, () => { count += 1; return JSON.stringify(result); }), /not accepted/);
+    assert.throws(() => notarizeReleaseDmg('synthetic.dmg', credentials, () => { count += 1; return JSON.stringify(result); }), /not accepted/);
     assert.equal(count, 1, 'a rejected or unfinished submission cannot be stapled');
   }
-  assert.throws(() => notarizeReleaseDmg('synthetic.dmg', environment, (_file, args) => { if (args[0] === 'stapler') throw new Error('Synthetic staple failure'); return JSON.stringify({ status: 'Accepted', id }); }), /staple failure/);
+  assert.throws(() => notarizeReleaseDmg('synthetic.dmg', credentials, (_file, args) => { if (args[0] === 'stapler') throw new Error('Synthetic staple failure'); return JSON.stringify({ status: 'Accepted', id }); }), /staple failure/);
 });
 
 test('HS2-Y17V12 native release plans require the selected signer and preserve beta upgrade ordering', ROOT_TEST_OPTIONS, () => {
-  const environment = { APPLE_SIGNING_IDENTITY: APPLE_RELEASE_IDENTITY, APPLE_API_KEY: 'synthetic', APPLE_API_ISSUER: 'synthetic', APPLE_API_KEY_PATH: 'synthetic' };
+  // HS2-Y17V12 decision: signing needs only the identity; notarization is a later maintainer step.
+  const environment = { APPLE_SIGNING_IDENTITY: APPLE_RELEASE_IDENTITY };
   const mac = nativeReleasePlan('2.0.0-beta.2', { platform: 'darwin', arch: 'arm64', environment });
-  assert.equal(mac.bundle, 'dmg'); assert.equal(mac.tauriVersion, '2.0.0'); assert.equal(mac.bundleVersion, '2.0.2');
+  assert.equal(mac.bundle, 'dmg'); assert.equal(mac.tauriVersion, '2.0.0'); assert.equal(mac.bundleVersion, '2.0.2'); assert.equal(mac.signed, true);
   assert.throws(() => nativeReleasePlan('2.0.0', { platform: 'darwin', arch: 'arm64', environment: {} }), /Small Tale/);
-  assert.throws(() => nativeReleasePlan('2.0.0', { platform: 'darwin', arch: 'arm64', environment: { APPLE_SIGNING_IDENTITY: APPLE_RELEASE_IDENTITY } }), /notarization/);
+  assert.throws(() => nativeReleasePlan('2.0.0', { platform: 'darwin', arch: 'arm64', environment: { APPLE_SIGNING_IDENTITY: 'Developer ID Application: Someone Else (AAAAAAAAAA)' } }), /Small Tale/);
+  assert.equal(nativeReleasePlan('2.0.0', { platform: 'darwin', arch: 'arm64', environment: {}, unsigned: true }).signed, false);
+  assert.equal(nativeReleasePlan('2.0.0', { platform: 'linux', arch: 'x64' }).signed, false);
   assert.throws(() => nativeReleasePlan('2.0.0', { platform: 'darwin', arch: 'x64', environment }), /five supported/);
   for (const arch of ['x64', 'arm64']) {
     assert.throws(() => nativeReleasePlan('2.0.0', { platform: 'win32', arch }), /Windows signing/);
@@ -60,6 +73,9 @@ test('HS2-Y17V12 native release plans require the selected signer and preserve b
   const proof = nativeAcceptanceTemplate(mac, 'a'.repeat(40));
   assert.ok(Object.values(proof.checks).every((value) => value === 'pending'), 'preparation never invents install or signing evidence');
   assert.deepEqual(proof.evidence, []);
+  assert.deepEqual(Object.keys(proof.checks).slice(-4), ['developer_id', 'notarized', 'stapled', 'clean_account']);
+  assert.deepEqual(acceptanceChecks('linux').slice(-1), ['supported_baseline'], 'plain SHA-256: no signed-checksum check');
+  assert.ok(!acceptanceChecks('linux').includes('signed_checksums'));
 });
 
 test('HS2-Y17V12 architecture inspection recognizes all target headers and rejects other bytes', ROOT_TEST_OPTIONS, () => {

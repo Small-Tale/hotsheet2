@@ -3282,6 +3282,9 @@ Use the same immutable candidate and final installer/archive bytes for HS2-7MGYJ
 HS2-5PEWKJ and HS2-Y17V12. Record the full SHA, version, target, final hashes,
 OS/runtime versions and durable evidence references. See [release preparation](releasing.md).
 Synthetic fixtures and development-host installs do not satisfy these witnesses.
+The 2.0 beta distributes `macos-arm64`, `linux-x86_64` and `linux-arm64` only
+(`release.json` `targets`). Its checksums are plain SHA-256, and the maintainer
+notarizes the signed macOS candidate at release time (HS2-Y17V12 decision).
 
 - On a clean account or disposable native machine, download the signed installer,
   verify publisher/signature and checksum, install, launch the actual app, create
@@ -3290,23 +3293,25 @@ Synthetic fixtures and development-host installs do not satisfy these witnesses.
 - Install the previous accepted beta, save synthetic project/settings state, then
   upgrade using the candidate. Confirm state, source links and guidance host
   version survive. Exercise uninstall/reinstall without deleting user data.
-- On Apple Silicon, verify Small Tale's Developer ID and team, notarization,
-  stapling and Gatekeeper acceptance after a fresh download; retain the separate
-  clean-account witness required by HS2-R3AC9G.
-- On Windows x86_64 and arm64, verify Authenticode and the approved publisher,
-  native executable headers, NSIS upgrade ordering and WebView2 bootstrap/update
-  behavior. Windows signing is currently unavailable; leave these checks pending.
+- On Apple Silicon, run `npm run release:notarize` on the signed output first
+  ([steps](releasing.md#notarize-the-macos-candidate-maintainer)). Then verify
+  Small Tale's Developer ID and team, the notarization ticket, stapling and
+  Gatekeeper acceptance (`source=Notarized Developer ID`) after a fresh download.
+  Retain the separate clean-account witness required by HS2-R3AC9G.
+- Windows is not in the beta. When it rejoins the target set, verify Authenticode
+  and the approved publisher on x86_64 and arm64, with native executable headers,
+  NSIS upgrade ordering and WebView2 bootstrap/update behavior.
 - On Linux x86_64 and arm64, record the supported distribution/glibc baseline,
-  run the AppImage there, and verify the signed SHA256 checksums with the approved
-  public fingerprint. A build on a newer runner does not establish an older baseline.
+  run the AppImage there, and check the download with `sha256sum -c SHA256SUMS`.
+  A build on a newer runner does not establish an older baseline.
 - Extract each headless archive onto its matching clean native host. Add only its
   `runtime/bin` to PATH, run every executable, start the server on an ephemeral
   loopback port, and exercise CLI/API/MCP plus migrator help/export with synthetic
   input. Confirm provider packages and Node resolve from the archive after moving it.
 - Review the generated license inventory, missing-notice list and native-library
   obligations. Include required notices before marking `licenses` passed.
-- Finish the five target verification objects only from these observations.
-  Assemble/sign once after all files are final. The complete Release workflow
+- Complete each configured target's verification object only from these
+  observations. Assemble once, after all files are final. The complete Release workflow
   must pass before the draft becomes public; download the resulting assets and
   confirm their hashes match the accepted set.
 

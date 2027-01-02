@@ -104,6 +104,7 @@ export const ROOT_TOOLING_TESTS = [
   'release-artifacts',
   'release-licenses',
   'release-assemble',
+  'release-notarize',
   'release-workflow',
   'ai-cli-matrix',
 ];

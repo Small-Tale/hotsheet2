@@ -33,7 +33,9 @@ jobs:
       contents: write
     steps:
       # Deliberately no checkout, build, package manager or downloaded executable.
-      # The only executed code is this reviewed workflow and the runner's GPG verifier.
+      # The only executed code is this reviewed workflow. HS2-Y17V12 beta decision (2026-12-31):
+      # release.json `targets` names the distributed set (Windows is out until signing is ready)
+      # and SHA256SUMS is plain SHA-256 with no checksum signer.
       - name: Verify the prepared bytes and publish the immutable candidate
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
@@ -42,7 +44,6 @@ jobs:
             const fs = require('node:fs');
             const os = require('node:os');
             const path = require('node:path');
-            const cp = require('node:child_process');
             const repo = { owner: 'Small-Tale', repo: 'hotsheet2' };
             const fail = (message) => { throw new Error(message); };
             const tag = context.ref.replace(/^refs\/tags\//, '');
@@ -59,9 +60,10 @@ jobs:
             const configFile = (await github.rest.repos.getContent({ ...repo, path: 'release.json', ref: context.sha })).data;
             if (Array.isArray(configFile) || configFile.encoding !== 'base64') fail('Missing candidate release configuration');
             const config = JSON.parse(Buffer.from(configFile.content, 'base64').toString('utf8'));
-            const fingerprint = config.checksumSigningFingerprint?.toUpperCase();
-            if (config.repository !== 'Small-Tale/hotsheet2' || config.branch !== 'main' || !/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/.test(fingerprint ?? '')) fail('Approved checksum signer is not configured');
-            const targets = ['linux-x86_64', 'linux-arm64', 'windows-x86_64', 'windows-arm64', 'macos-arm64'];
+            if (config.repository !== 'Small-Tale/hotsheet2' || config.branch !== 'main') fail('Candidate release configuration mismatch');
+            const supported = ['linux-x86_64', 'linux-arm64', 'windows-x86_64', 'windows-arm64', 'macos-arm64'];
+            const targets = config.targets;
+            if (!Array.isArray(targets) || !targets.length || new Set(targets).size !== targets.length || targets.some((target) => !supported.includes(target))) fail('Candidate release targets are invalid');
             const expected = targets.flatMap((target) => {
               const prefix = `hotsheet2-${version}-${target}`;
               return [
@@ -70,7 +72,7 @@ jobs:
                 { name: `${prefix}-licenses.json`, target, role: 'licenses' },
               ];
             });
-            const names = [...expected.map((asset) => asset.name), 'release-manifest.json', 'release-signing-key.asc', 'SHA256SUMS', 'SHA256SUMS.asc'];
+            const names = [...expected.map((asset) => asset.name), 'release-manifest.json', 'SHA256SUMS'];
             const release = (await github.rest.repos.getReleaseByTag({ ...repo, tag })).data;
             if (release.tag_name !== tag || release.target_commitish !== context.sha || release.prerelease !== prerelease || release.body?.trim() !== annotated.message.trim()) fail('Draft identity or reviewed notes mismatch');
             if (release.assets.length !== names.length || names.some((name) => release.assets.filter((asset) => asset.name === name).length !== 1)) fail('Draft is incomplete or has unexpected assets; finish local preparation then rerun this workflow');
@@ -84,7 +86,7 @@ jobs:
                 if (!response.ok || !response.body) fail(`Cannot download ${name}`);
                 const hash = crypto.createHash('sha256');
                 let size = 0;
-                const small = ['release-manifest.json', 'release-signing-key.asc', 'SHA256SUMS', 'SHA256SUMS.asc'].includes(name);
+                const small = ['release-manifest.json', 'SHA256SUMS'].includes(name);
                 const chunks = [];
                 for await (const chunk of response.body) {
                   size += chunk.length;
@@ -104,21 +106,15 @@ jobs:
                 const actual = digests.get(asset.name);
                 if (matches.length !== 1 || matches[0].target !== asset.target || matches[0].role !== asset.role || matches[0].size !== actual.size || matches[0].sha256 !== actual.sha256) fail(`Manifest bytes mismatch: ${asset.name}`);
               }
+              if (Object.keys(manifest.verification ?? {}).some((target) => !targets.includes(target))) fail('Manifest verifies a target outside this release');
               for (const target of targets) {
                 const proof = manifest.verification?.[target];
                 const checks = ['architecture', 'runtime_version', 'sidecar_startup', 'clean_install', 'upgrade', 'licenses'];
-                checks.push(...(target.startsWith('macos') ? ['developer_id', 'notarized', 'stapled', 'clean_account'] : target.startsWith('windows') ? ['authenticode', 'webview2'] : ['supported_baseline', 'signed_checksums']));
+                checks.push(...(target.startsWith('macos') ? ['developer_id', 'notarized', 'stapled', 'clean_account'] : target.startsWith('windows') ? ['authenticode', 'webview2'] : ['supported_baseline']));
                 if (proof?.version !== version || proof?.source_sha !== context.sha || checks.some((check) => proof?.checks?.[check] !== 'passed') || !Array.isArray(proof?.evidence) || !proof.evidence.length || proof.evidence.some((value) => typeof value !== 'string' || !value.trim())) fail(`Native acceptance is incomplete: ${target}`);
               }
-              const checksums = [...digests.values()].filter(({ name }) => !['SHA256SUMS', 'SHA256SUMS.asc'].includes(name)).map(({ name, sha256 }) => `${sha256}  ${name}`).sort().join('\n') + '\n';
+              const checksums = [...digests.values()].filter(({ name }) => name !== 'SHA256SUMS').map(({ name, sha256 }) => `${sha256}  ${name}`).sort().join('\n') + '\n';
               if (fs.readFileSync(path.join(temporary, 'SHA256SUMS'), 'utf8') !== checksums) fail('Final checksums mismatch');
-              const home = path.join(temporary, 'keyring');
-              fs.mkdirSync(home, { mode: 0o700 });
-              const gpg = (args) => cp.execFileSync('gpg', ['--homedir', home, '--batch', '--no-auto-key-retrieve', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
-              gpg(['--import', path.join(temporary, 'release-signing-key.asc')]);
-              const status = gpg(['--status-fd', '1', '--verify', path.join(temporary, 'SHA256SUMS.asc'), path.join(temporary, 'SHA256SUMS')]);
-              const signers = status.split(/\r?\n/).filter((line) => line.startsWith('[GNUPG:] VALIDSIG ')).map((line) => { const fields = line.trim().split(/\s+/).slice(2); return (fields.length === 10 ? fields[9] : fields[0]).toUpperCase(); });
-              if (signers.length !== 1 || signers[0] !== fingerprint) fail('Checksum signer mismatch');
               const latest = (await github.rest.repos.getRelease({ ...repo, release_id: release.id })).data;
               const latestRef = (await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` })).data;
               if (latestRef.object.sha !== ref.object.sha || latest.tag_name !== tag || latest.target_commitish !== context.sha || latest.prerelease !== prerelease || latest.body !== release.body || latest.assets.length !== names.length || latest.assets.some((asset) => { const verified = digests.get(asset.name); return !verified || verified.id !== asset.id || verified.size !== asset.size || `sha256:${verified.sha256}` !== asset.digest; })) fail('Candidate changed during verification');
