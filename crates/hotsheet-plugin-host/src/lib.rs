@@ -9,6 +9,7 @@ mod connection;
 mod host;
 pub mod manifest;
 pub mod project;
+pub mod signature;
 mod stderr;
 pub mod ticket_source_mapping;
 mod ticket_source_provider;

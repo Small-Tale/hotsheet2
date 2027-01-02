@@ -1692,6 +1692,7 @@ name = "hotsheet-plugin-host"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "hotsheet-model",
  "hotsheet-plugin-protocol",
  "hotsheet-plugins",
@@ -1700,9 +1701,12 @@ dependencies = [
  "hotsheet-ticketing",
  "libc",
  "prost",
+ "ring",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
+ "time",
  "toml 0.8.23",
  "tracing",
  "tracing-subscriber",

@@ -192,6 +192,8 @@ fn project_trust_message(root: &Path, error: TrustError) -> String {
             command(&id)
         ),
         TrustError::Unreadable(why) => format!("project plugin trust could not be checked: {why}"),
+        // Project packages carry no signer checks yet (HS2-A3ZKQ9).
+        other => other.to_string(),
     }
 }
 

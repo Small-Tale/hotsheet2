@@ -279,7 +279,14 @@ impl ServerPluginHost {
         ids.iter().filter_map(|id| self.package(id)).collect()
     }
 
-    pub(crate) fn trust(&self, package: &Package, digest: &str) -> Result<(), TrustError> {
+    /// `accept_new_signer` is the person's explicit re-consent to a signer other than the
+    /// pinned one (HS2-A14SKY).
+    pub(crate) fn trust(
+        &self,
+        package: &Package,
+        digest: &str,
+        accept_new_signer: bool,
+    ) -> Result<(), TrustError> {
         let id = &package.manifest.id;
         let packaged = self.packaged(id);
         let _admission = packaged.as_ref().map(|package| package.admission());
@@ -287,7 +294,7 @@ impl ServerPluginHost {
         let same_revision = store
             .approval(id)?
             .is_some_and(|entry| entry.digest == digest);
-        store.approve_reviewed(id, &package.dir, digest)?;
+        store.approve_consented(id, &package.dir, digest, accept_new_signer)?;
         let packaged_ticket_source = packaged
             .as_ref()
             .is_some_and(|packaged| packaged.capability == TICKET_SOURCE);
@@ -314,6 +321,9 @@ impl ServerPluginHost {
         package: &Package,
     ) -> Result<hotsheet_plugin_host::code_plugin::Verification, TrustError> {
         let id = &package.manifest.id;
+        // HS2-A14SKY: the isolated home below knows no revocations, so the machine's
+        // signer checks run first.
+        self.host.trust_store().check(id, &package.dir)?;
         let digest = self
             .host
             .trust_store()

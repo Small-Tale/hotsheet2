@@ -367,6 +367,7 @@ impl ProjectTrustStore {
             id.to_string(),
             crate::trust::Approval {
                 digest: digest.clone(),
+                signer: None,
             },
         );
         self.write(&approvals)?;
@@ -420,9 +421,7 @@ impl ProjectTrustStore {
 pub fn trust_state(store: &ProjectTrustStore, project: &Path, id: &str, dir: &Path) -> String {
     match store.check(project, id, dir) {
         Ok(()) => "trusted".to_string(),
-        Err(TrustError::NotApproved { .. }) => "not trusted".to_string(),
-        Err(TrustError::Changed { .. }) => "changed since trusted".to_string(),
-        Err(TrustError::Unreadable(why)) => format!("unknown ({why})"),
+        Err(error) => error.state(),
     }
 }
 
@@ -439,6 +438,7 @@ pub fn review(
         trust,
         &digest,
         &provenance(project),
+        None,
     );
     Ok((disclosure, digest))
 }

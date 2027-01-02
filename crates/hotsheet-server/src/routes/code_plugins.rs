@@ -3,7 +3,8 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use hotsheet_plugin_host::{PluginStatus, TrustError, TrustStore};
+use hotsheet_plugin_host::trust::{PinState, Review};
+use hotsheet_plugin_host::{PluginStatus, TrustError};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -26,6 +27,8 @@ struct PluginSummary {
     digest: Option<String>,
     disclosure: String,
     trust: PluginTrust,
+    /// HS2-A14SKY: the author signature and how it compares with this machine's pin.
+    signature: SignatureSummary,
     status: SupervisorStatus,
     /// HS2-PGJQQY: the package revisions checkout connections run on this server's
     /// supervisor, apart from the management registration `status` describes.
@@ -44,6 +47,8 @@ enum PluginTrust {
     Trusted,
     Unapproved,
     Changed,
+    /// HS2-A14SKY: the approved bytes' signing key is revoked or expired.
+    SignerRefused,
     Unavailable,
 }
 
@@ -53,8 +58,49 @@ impl PluginTrust {
             Self::Trusted => "trusted",
             Self::Unapproved => "not trusted",
             Self::Changed => "changed since trusted",
+            Self::SignerRefused => "signing key revoked or expired",
             Self::Unavailable => "trust could not be checked",
         }
+    }
+}
+
+/// The signer review consent shows, as `plugin verify-signature --json` reports it.
+#[derive(Serialize)]
+struct SignatureSummary {
+    /// `unsigned`, `new_signer`, `pinned`, `signer_changed`, `invalid`, `expired`,
+    /// `revoked`, or `unavailable`.
+    state: &'static str,
+    fingerprint: Option<String>,
+    key_expires_at: Option<String>,
+    signed_at: Option<String>,
+    /// The fingerprint pinned for this id, when one is.
+    pinned: Option<String>,
+    detail: String,
+}
+
+fn signature_summary(review: Option<&Review>, id: &str) -> SignatureSummary {
+    let Some(review) = review else {
+        return SignatureSummary {
+            state: "unavailable",
+            fingerprint: None,
+            key_expires_at: None,
+            signed_at: None,
+            pinned: None,
+            detail: "the signature could not be checked".to_string(),
+        };
+    };
+    let signer = &review.signer;
+    SignatureSummary {
+        state: signer.state(),
+        fingerprint: signer.signer().map(|s| s.fingerprint.clone()),
+        key_expires_at: signer.key_expires_at.clone(),
+        signed_at: signer.signer().map(|s| s.signed_at.clone()),
+        pinned: match &signer.pin {
+            PinState::Changed { pinned } => Some(pinned.fingerprint.clone()),
+            PinState::Matches => signer.signer().map(|s| s.fingerprint.clone()),
+            _ => None,
+        },
+        detail: signer.describe(id),
     }
 }
 
@@ -96,31 +142,45 @@ impl From<PluginStatus> for SupervisorStatus {
 
 fn summary(host: &ServerPluginHost, package: Package) -> PluginSummary {
     let store = host.host().trust_store();
-    let digest = TrustStore::digest(&package.dir).ok();
+    let id = &package.manifest.id;
+    // HS2-A14SKY: the digest and its signer review come from one read of the files.
+    let review = store.review(id, &package.dir).ok();
     // Display consent only when the parsed manifest belongs to the reviewed bytes.
-    let digest = digest.filter(|digest| {
-        host.package(&package.manifest.id).is_some_and(|current| {
+    let review = review.filter(|review| {
+        host.package(id).is_some_and(|current| {
             current.manifest == package.manifest
                 && current.dir == package.dir
-                && TrustStore::digest(&current.dir).is_ok_and(|current| current == *digest)
+                && hotsheet_plugin_host::TrustStore::digest(&current.dir)
+                    .is_ok_and(|current| current == review.digest)
         })
     });
-    let trust = match (digest.as_ref(), store.approval(&package.manifest.id)) {
-        (Some(digest), Ok(Some(approval))) if approval.digest == *digest => PluginTrust::Trusted,
+    let digest = review.as_ref().map(|review| review.digest.clone());
+    let trust = match (digest.as_ref(), store.approval(id)) {
+        (Some(digest), Ok(Some(approval))) if approval.digest == *digest => {
+            match store.check(id, &package.dir) {
+                Err(TrustError::KeyRevoked { .. } | TrustError::KeyExpired { .. }) => {
+                    PluginTrust::SignerRefused
+                }
+                _ => PluginTrust::Trusted,
+            }
+        }
         (Some(_), Ok(Some(_))) => PluginTrust::Changed,
         (Some(_), Ok(None)) => PluginTrust::Unapproved,
         _ => PluginTrust::Unavailable,
+    };
+    let signature = signature_summary(review.as_ref(), id);
+    let (provenance, signer_line) = match (&review, package.packaged) {
+        (_, true) => ("packaged first-party".to_string(), None),
+        (Some(review), false) => (review.signer.provenance(), Some(review.signer.describe(id))),
+        (None, false) => ("third-party".to_string(), None),
     };
     let disclosure = hotsheet_plugin_host::code_plugin::describe_reviewed(
         &package.manifest,
         &package.dir,
         Some(trust.label()),
         digest.as_deref().unwrap_or("unavailable"),
-        if package.packaged {
-            "packaged first-party"
-        } else {
-            "third-party (unsigned)"
-        },
+        &provenance,
+        signer_line.as_deref(),
     );
     let status = host
         .host()
@@ -151,6 +211,7 @@ fn summary(host: &ServerPluginHost, package: Package) -> PluginSummary {
         digest,
         disclosure,
         trust,
+        signature,
         status,
         attached,
     }
@@ -171,6 +232,9 @@ pub(crate) async fn list(_local: HostAccess, State(state): State<AppState>) -> J
 #[serde(deny_unknown_fields)]
 pub(crate) struct TrustPlugin {
     digest: String,
+    /// HS2-A14SKY: explicit re-consent to a signer other than the pinned one.
+    #[serde(default)]
+    accept_new_signer: bool,
 }
 
 pub(crate) async fn trust(
@@ -193,7 +257,7 @@ pub(crate) async fn trust(
     let package = package(&state, &id)?;
     state
         .code_plugins
-        .trust(&package, &request.digest)
+        .trust(&package, &request.digest, request.accept_new_signer)
         .map_err(trust_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -268,5 +332,21 @@ fn trust_error(error: TrustError) -> ApiError {
             StatusCode::INTERNAL_SERVER_ERROR,
             "plugin trust could not be checked or saved",
         ),
+        // HS2-A14SKY: signer refusals, each with its own code for clients.
+        TrustError::SignerChanged { .. } => ApiError::new(
+            StatusCode::CONFLICT,
+            "plugin signer differs from the pinned signer; re-consent with accept_new_signer",
+        )
+        .with_code("plugin_signer_changed"),
+        TrustError::SignatureInvalid { .. } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "plugin signature is invalid",
+        )
+        .with_code("plugin_signature_invalid"),
+        TrustError::KeyExpired { .. } | TrustError::KeyRevoked { .. } => ApiError::new(
+            StatusCode::FORBIDDEN,
+            "plugin signing key is revoked or expired",
+        )
+        .with_code("plugin_signer_refused"),
     }
 }

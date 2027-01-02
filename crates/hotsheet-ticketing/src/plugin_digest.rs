@@ -42,7 +42,65 @@ pub fn plugin_digest(dir: &Path) -> Result<String, PluginDigestError> {
     digest_within(dir, DIGEST_MAX_BYTES)
 }
 
+/// One file of a [`PluginSnapshot`]: its `/`-separated path relative to the plugin
+/// directory, its length and its own SHA-256 (HS2-A14SKY).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginFile {
+    pub path: String,
+    pub size: u64,
+    pub sha256: [u8; 32],
+    /// A symbolic link: `size` and `sha256` describe its target text.
+    pub symlink: bool,
+}
+
+/// The directory digest together with the per-file digests read in the same pass
+/// (HS2-A14SKY). A signature checked against `files` therefore covers exactly the bytes
+/// whose `digest` an approval records, with no window for a file to change between them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginSnapshot {
+    pub digest: String,
+    /// Sorted by path bytes.
+    pub files: Vec<PluginFile>,
+}
+
+/// [`plugin_digest`] plus every file's own SHA-256, from one read of the tree.
+pub fn plugin_snapshot(dir: &Path) -> Result<PluginSnapshot, PluginDigestError> {
+    let mut files = Vec::new();
+    let digest = walk(dir, DIGEST_MAX_BYTES, Some(&mut files))?;
+    files.sort_by(|a: &PluginFile, b| a.path.as_bytes().cmp(b.path.as_bytes()));
+    Ok(PluginSnapshot { digest, files })
+}
+
 fn digest_within(dir: &Path, max_bytes: u64) -> Result<String, PluginDigestError> {
+    walk(dir, max_bytes, None)
+}
+
+/// A hasher that feeds the directory digest and, when asked, one file's own digest.
+struct Tee<'a> {
+    all: &'a mut sha2::Sha256,
+    one: Option<&'a mut sha2::Sha256>,
+}
+
+impl std::io::Write for Tee<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        use sha2::Digest;
+        self.all.update(bytes);
+        if let Some(one) = self.one.as_deref_mut() {
+            one.update(bytes);
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn walk(
+    dir: &Path,
+    max_bytes: u64,
+    mut files: Option<&mut Vec<PluginFile>>,
+) -> Result<String, PluginDigestError> {
     use sha2::{Digest, Sha256};
     let mut entries = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
@@ -104,6 +162,14 @@ fn digest_within(dir: &Path, max_bytes: u64) -> Result<String, PluginDigestError
             }
             hasher.update((target.len() as u64).to_le_bytes());
             hasher.update(&target);
+            if let Some(files) = files.as_deref_mut() {
+                files.push(PluginFile {
+                    path: relative,
+                    size: target.len() as u64,
+                    sha256: Sha256::digest(&target).into(),
+                    symlink: true,
+                });
+            }
             continue;
         }
         // Stream the file: the digest is unchanged, but a large executable is never held in
@@ -116,11 +182,24 @@ fn digest_within(dir: &Path, max_bytes: u64) -> Result<String, PluginDigestError
             return Err(too_large());
         }
         hasher.update(length.to_le_bytes());
-        let read = std::io::copy(&mut std::io::Read::take(&mut file, length), &mut hasher)
+        let mut own = files.is_some().then(Sha256::new);
+        let mut tee = Tee {
+            all: &mut hasher,
+            one: own.as_mut(),
+        };
+        let read = std::io::copy(&mut std::io::Read::take(&mut file, length), &mut tee)
             .map_err(unreadable)?;
         if read != length || std::io::Read::read(&mut file, &mut [0u8; 1]).map_err(unreadable)? != 0
         {
             return Err(PluginDigestError::Changed { path });
+        }
+        if let (Some(files), Some(own)) = (files.as_deref_mut(), own) {
+            files.push(PluginFile {
+                path: relative,
+                size: length,
+                sha256: own.finalize().into(),
+                symlink: false,
+            });
         }
     }
     Ok(hasher
@@ -175,6 +254,27 @@ mod tests {
                 .starts_with(&missing.display().to_string())
         );
         assert!(std::error::Error::source(&error).is_some());
+    }
+
+    /// HS2-A14SKY: the snapshot's digest is the directory digest, and each file's own
+    /// digest is read in the same pass, sorted by path bytes.
+    #[test]
+    fn hs2_a14sky_snapshot_matches_the_digest_and_lists_every_file() {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("manifest.toml"), b"id = \"x\"\n").unwrap();
+        std::fs::create_dir(dir.path().join("bin")).unwrap();
+        std::fs::write(dir.path().join("bin").join("run"), b"#!").unwrap();
+        std::fs::write(dir.path().join("Z"), b"").unwrap();
+        let snapshot = plugin_snapshot(dir.path()).unwrap();
+        assert_eq!(snapshot.digest, plugin_digest(dir.path()).unwrap());
+        let paths: Vec<&str> = snapshot.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["Z", "bin/run", "manifest.toml"]);
+        let run = &snapshot.files[1];
+        assert_eq!(run.size, 2);
+        assert_eq!(run.sha256, <[u8; 32]>::from(Sha256::digest(b"#!")));
+        assert!(!run.symlink);
+        assert_eq!(snapshot, plugin_snapshot(dir.path()).unwrap(), "repeatable");
     }
 
     #[test]

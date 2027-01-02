@@ -31,6 +31,12 @@ serde_json.workspace = true
 toml.workspace = true
 tempfile.workspace = true
 tracing.workspace = true
+# HS2-A14SKY: author signatures. Ed25519 from the workspace's existing `ring`, base64 key
+# and signature text, per-file SHA-256 and RFC 3339 key expiry (docs/09 §9.18).
+base64.workspace = true
+ring.workspace = true
+sha2.workspace = true
+time.workspace = true
 
 # The Unix group kill that also ends members being started (HS2-THBS8K); the
 # kill-on-close job object that holds a plugin's process tree on Windows (HS2-CYDK9Z).

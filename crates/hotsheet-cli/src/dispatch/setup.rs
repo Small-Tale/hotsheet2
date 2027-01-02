@@ -23,6 +23,8 @@ use super::{Ctx, misrouted};
 mod guidance_commit;
 #[path = "guidance_commit_safety.rs"]
 mod guidance_commit_safety;
+#[path = "plugin_signing.rs"]
+mod plugin_signing;
 #[path = "project_plugins.rs"]
 mod project_plugins;
 
@@ -1808,6 +1810,7 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
             id,
             yes,
             project: Some(project),
+            ..
         } => project_plugins::trust(&project, &id, yes)?,
         PluginCmd::Untrust { id, project } => project_plugins::untrust(&project, &id)?,
         PluginCmd::List { project: None } => {
@@ -1850,6 +1853,10 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
                             "trusted" => "trusted",
                             "not trusted" => "untrusted",
                             "changed since trusted" => "changed",
+                            // HS2-A14SKY: signer refusals.
+                            "signer changed since trusted" => "signer",
+                            "signing key expired" => "expired",
+                            "signing key revoked" => "revoked",
                             _ => "unknown",
                         };
                         println!(
@@ -1868,7 +1875,7 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
             if let Some((dir, m)) = code_plugin::find(&machine_plugins_dir(), &id) {
                 let store = TrustStore::new(&hotsheet_plugins::hotsheet_home());
                 let trust = code_plugin::trust_state(&store, &id, &dir);
-                println!("{}", code_plugin::describe(&m, &dir, Some(&trust)));
+                println!("{}", code_plugin::describe(&store, &m, &dir, Some(&trust)));
                 return Ok(());
             }
             let p =
@@ -1920,21 +1927,30 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
                 );
             }
         }
-        PluginCmd::Install { dir, yes } => {
+        PluginCmd::Install {
+            dir,
+            yes,
+            accept_new_signer,
+        } => {
             if hotsheet_plugins::is_code_bearing_dir(&dir) {
                 // HS2-XY0VTN: consent to install is the approval of these exact files.
                 let m = code_plugin::read_source(&dir)?;
+                let store = TrustStore::new(&hotsheet_plugins::hotsheet_home());
                 println!("About to install and trust this plugin:");
-                // HS2-CVX05G: approve exactly the digest shown here.
-                let (disclosure, reviewed) = code_plugin::review(&m, &dir, None)?;
-                println!("{disclosure}");
+                // HS2-CVX05G: approve exactly the digest shown here; HS2-A14SKY: and its
+                // signer, refused before the prompt when consent could not succeed.
+                let reviewed = code_plugin::review(&store, &m, &dir, None)?;
+                println!("{}", reviewed.disclosure);
+                reviewed
+                    .consentable(&m.id, accept_new_signer)
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
                 if !yes && !confirm("Install and trust this plugin? [y/N] ")? {
                     println!("Aborted.");
                     return Ok(());
                 }
-                let store = TrustStore::new(&hotsheet_plugins::hotsheet_home());
                 let dest = machine_plugins_dir();
-                let id = code_plugin::install(&dir, &dest, &store, &reviewed)?;
+                let id =
+                    code_plugin::install(&dir, &dest, &store, &reviewed.digest, accept_new_signer)?;
                 println!(
                     "Installed and trusted plugin '{id}' in {}",
                     dest.join(&id).display()
@@ -1975,20 +1991,24 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
             id,
             yes,
             project: None,
+            accept_new_signer,
         } => {
             let (dir, m) = code_plugin::find(&machine_plugins_dir(), &id)
                 .with_context(|| format!("no installed code-bearing plugin '{id}'"))?;
             let store = TrustStore::new(&hotsheet_plugins::hotsheet_home());
             let trust = code_plugin::trust_state(&store, &id, &dir);
             // HS2-CVX05G: approve exactly the digest shown, as `POST /plugins/{id}/trust` does.
-            let (disclosure, reviewed) = code_plugin::review(&m, &dir, Some(&trust))?;
-            println!("{disclosure}");
+            let reviewed = code_plugin::review(&store, &m, &dir, Some(&trust))?;
+            println!("{}", reviewed.disclosure);
+            reviewed
+                .consentable(&id, accept_new_signer)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
             if !yes && !confirm("Trust this plugin as it is now? [y/N] ")? {
                 println!("Aborted.");
                 return Ok(());
             }
             let digest = store
-                .approve_reviewed(&id, &dir, &reviewed)
+                .approve_consented(&id, &dir, &reviewed.digest, accept_new_signer)
                 .map_err(|e| match e {
                     hotsheet_plugin_host::TrustError::Changed {
                         approved, current, ..
@@ -1997,6 +2017,9 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
                 })?;
             println!("Trusted plugin '{id}' at {digest}");
         }
+        PluginCmd::Sign { dir, key } => plugin_signing::sign(&dir, &key)?,
+        PluginCmd::VerifySignature { dir, json } => plugin_signing::verify(&dir, json)?,
+        PluginCmd::Key { cmd } => plugin_signing::key(cmd)?,
     }
     Ok(())
 }
@@ -2405,6 +2428,10 @@ pub(crate) enum PluginCmd {
         /// Skip the confirmation prompt (non-interactive install).
         #[arg(long)]
         yes: bool,
+        /// Re-consent to a code-bearing plugin signed by a different key than the one
+        /// pinned when it was first trusted, or no longer signed (HS2-A14SKY).
+        #[arg(long)]
+        accept_new_signer: bool,
     },
     /// Verify a plugin: AI-tool plugins structurally (loads, known MCP format, safe write
     /// targets); code-bearing plugins also by starting them over each transport.
@@ -2429,6 +2456,10 @@ pub(crate) enum PluginCmd {
         /// (HS2-4V38T2).
         #[arg(long, value_name = "DIR")]
         project: Option<PathBuf>,
+        /// Re-consent to a signer other than the pinned one, or to an unsigned package
+        /// where a key is pinned (HS2-A14SKY).
+        #[arg(long, conflicts_with = "project")]
+        accept_new_signer: bool,
     },
     /// Remove this machine's approval of a project's package (HS2-4V38T2).
     Untrust {
@@ -2437,6 +2468,46 @@ pub(crate) enum PluginCmd {
         #[arg(long, value_name = "DIR")]
         project: PathBuf,
     },
+    /// Sign a code-bearing plugin directory with an author key, writing
+    /// `hotsheet-plugin.sig` (HS2-A14SKY).
+    Sign {
+        dir: PathBuf,
+        /// The key file from `plugin key generate`.
+        #[arg(long, value_name = "FILE")]
+        key: PathBuf,
+    },
+    /// Check a plugin directory's signature against this machine's pinned signers and
+    /// revoked keys: the same verdict consent shows (HS2-A14SKY).
+    VerifySignature {
+        dir: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Author keys and this machine's signer pins and revocations (HS2-A14SKY).
+    Key {
+        #[command(subcommand)]
+        cmd: PluginKeyCmd,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum PluginKeyCmd {
+    /// Write a new Ed25519 author key file (owner-only permissions; never overwrites).
+    Generate {
+        #[arg(long, value_name = "FILE")]
+        out: PathBuf,
+        /// When the key stops being accepted: RFC 3339 or YYYY-MM-DD (UTC).
+        #[arg(long, value_name = "WHEN")]
+        expires: Option<String>,
+    },
+    /// List pinned signers and revoked keys.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Revoke a key on this machine by fingerprint; packages it signed are refused at
+    /// consent and before every start. Repeating it changes nothing.
+    Revoke { fingerprint: String },
 }
 
 #[derive(Subcommand)]

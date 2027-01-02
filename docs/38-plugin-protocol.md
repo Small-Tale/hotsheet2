@@ -274,11 +274,17 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
   - the executable path and digest;
   - the capabilities;
   - the declared settings and secrets;
-  - the provenance: first-party, or third-party (unsigned).
+  - the provenance: first-party, third-party signed by an author key (with its
+    fingerprint and expiry), or third-party (unsigned);
+  - for a third-party package, a `signer:` line: new signer (consent pins it),
+    matches the pinned key, changed from the pinned key, or refused and why
+    (§38.7.2, HS2-A14SKY).
 - **Packaged first-party ticket sources.** The server selects an executable only
   when its bytes match a machine approval. Discovering resources in the desktop
   app or standalone install does not grant consent (HS2-2RZVFF).
-- **Signing.** Code signing for third-party plugins is a follow-up.
+- **Signing.** Third-party packages may carry an author signature, verified at
+  consent and pinned on first consent; unsigned packages stay allowed and are
+  labelled (§38.7.2, HS2-A14SKY).
 - **Secrets.** Secrets stay in the OS keychain (`KeyRegistry`/`SecretStore`).
   - They are sent only inside protocol messages: `Configure`, or a per-call credential
     field. Never in argv or the environment.
@@ -290,8 +296,10 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
   Linux landlock/seccomp, Windows AppContainer) is a follow-up.
 
 The authenticated host management API lists code-bearing packages and their
-CLI-equivalent disclosure at `GET /plugins`. `POST /plugins/{id}/trust` takes
-the reviewed SHA-256 `digest` and returns a conflict if the bytes changed.
+CLI-equivalent disclosure at `GET /plugins`, with a `signature` object per
+package (§38.7.2). `POST /plugins/{id}/trust` takes the reviewed SHA-256
+`digest` and returns a conflict if the bytes changed; its optional
+`accept_new_signer: true` is the explicit re-consent to a changed signer.
 `POST /plugins/{id}/verify` reports both-transport checks using isolated
 credential-free probes, and `POST /plugins/{id}/reset-circuit` clears an open
 circuit and its backoff. Each listed package also reports `attached`: one
@@ -346,6 +354,100 @@ installed.
 - **Not yet wired.** No runtime consumer loads a project package yet. Ticket sources,
   notifiers, claim backends and AI drives load none, pending the capability and
   consent-scope CHOICE on HS2-4V38T2 (follow-up HS2-4ZTPJP).
+
+## 38.7.2 Author signatures (HS2-A14SKY)
+
+Maintainer decision (2026-12-31): author keys, no registry; the signer is pinned on
+first consent (trust on first use); unsigned packages are allowed and labelled; key
+expiry plus local revocation. Scope: machine-installed code-bearing packages
+(`${HOTSHEET_HOME}/plugins/<id>/`). Project-scoped packages (§38.7.1) are still labelled
+unsigned and are not checked for a signature yet (HS2-A3ZKQ9).
+
+- **Crypto.** Ed25519 through the workspace's existing `ring` 0.17 (docs/09 §9.18).
+  Fingerprints are `ed25519:` plus the lowercase hex SHA-256 of the 32-byte public key.
+- **Author keys.** `hotsheet-cli plugin key generate --out <file> [--expires <RFC 3339 |
+YYYY-MM-DD>]` writes a `hotsheet-plugin-key/v1` JSON file: the PKCS#8 document, the
+  public key and the optional expiry. It has owner-only permissions and an existing
+  file is never overwritten. Hot Sheet never stores author keys and never puts them in
+  the OS keychain. `hotsheet-cli plugin sign <dir> --key <file>` writes the signature
+  and refuses an expired key.
+- **Signature file.** `hotsheet-plugin.sig` at the package root, strict JSON (unknown
+  fields are refused): `format` (`hotsheet-plugin-signature/v1`), `algorithm`
+  (`ed25519`), `public_key` (base64), `plugin_id`, `plugin_version`, `signed_at` and the
+  optional `key_expires_at` (RFC 3339), `files`, and `signature` (base64, 64 bytes).
+  `files` lists every package file except the signature file itself as `{path, size,
+sha256}`. Paths are relative and `/`-separated, with no empty, `.` or `..` component
+  and no control character. The list is strictly ascending by path bytes, so a
+  duplicate or out-of-order list is malformed. `manifest.toml` must be listed. Symbolic
+  links are never signed.
+- **Signed payload.** The canonical UTF-8 statement, one line each, in this order:
+  - `format hotsheet-plugin-signature/v1`
+  - `algorithm ed25519`
+  - `public-key <base64>`
+  - `plugin-id <id>`
+  - `plugin-version <version>`
+  - `signed-at <time>`
+  - `key-expires-at <time | none>`
+  - `files <count>`
+  - then one `<sha256> <size> <path>` line per file, in list order.
+
+  Each line ends in `\n`. The first line separates this statement from any other
+  signed data.
+
+- **Verification.**
+  - The verifier parses the file and rebuilds the statement from the listed entries,
+    then checks the Ed25519 signature.
+  - It then compares the list with the package's files. Files are read once by
+    `plugin_snapshot` (`hotsheet-ticketing/src/plugin_digest.rs`), which returns the
+    approval digest and every file's own SHA-256 from the same read. The approved
+    digest is therefore exactly the set of bytes whose signature was checked.
+  - Each refusal is named: a malformed file; a signature that does not verify;
+    `manifest.toml` changed; a file changed, added or removed; a signature for another
+    plugin id or version; or an expired key (expired now, or expired before
+    `signed_at`).
+  - Verification writes nothing, so repeating it gives the same answer.
+- **Pinning.** `approvals.json` keeps schema 1 with additive fields. An approvals file
+  from before signing reads as unsigned approvals.
+  - `pins` records the signer (fingerprint, public key, expiry) per plugin id. Pins
+    survive `plugin remove`.
+  - Each approval also records `signer`.
+  - The first consent to a signed package pins its key.
+  - A later package signed by another key, or no longer signed, is refused until the
+    person re-consents explicitly: `--accept-new-signer` on `plugin install` and
+    `plugin trust`, or `accept_new_signer: true` on `POST /plugins/{id}/trust`.
+    Re-consent replaces the pin, or drops it for an unsigned package.
+  - The expiry that applies to a pinned key is the earliest one it has declared to
+    this machine, so re-signing cannot extend a key's life.
+  - `plugin install` checks the signer of the staged copy before it replaces an
+    earlier install, so a refused update leaves the installed package and its
+    approval intact.
+- **Revocation and expiry.** `hotsheet-cli plugin key revoke <fingerprint>` records the
+  key in `revoked_keys`. It is idempotent and reports when the key was already revoked.
+  `plugin key list [--json]` shows pins and revocations.
+  - Consent, install and trust refuse a revoked or expired key. Re-consent cannot
+    accept one.
+  - Every spawn check (`TrustStore::check`) refuses one as well. When the digest
+    matches, the signature file is the one consent verified, so the spawn check reads
+    only the approval's recorded signer and does not hash the package twice.
+  - A remote revocation list waits for a registry.
+- **Headless parity.** `hotsheet-cli plugin verify-signature <dir> [--json]` reports
+  the same review consent shows, and fails when consent would refuse. The JSON has
+  `state`, `fingerprint`, `key_expires_at`, `signed_at`, `pinned`, `provenance`,
+  `detail` and `refusal`. `plugin list` shows `signer`, `expired` or `revoked` in its
+  trust column.
+- **REST.** `GET /plugins` adds `signature` with the same fields: `state` (`unsigned`,
+  `new_signer`, `pinned`, `signer_changed`, `invalid`, `expired`, `revoked` or
+  `unavailable`), `fingerprint`, `key_expires_at`, `signed_at`, `pinned` and `detail`.
+  `trust` gains `signer_refused` for approved bytes whose key is revoked or expired.
+  Trust and verify refusals use these codes:
+
+  | Refusal                | Status | Code                       |
+  | ---------------------- | ------ | -------------------------- |
+  | Changed signer         | 409    | `plugin_signer_changed`    |
+  | Invalid signature      | 422    | `plugin_signature_invalid` |
+  | Revoked or expired key | 403    | `plugin_signer_refused`    |
+
+  No web client surface consumes these fields yet.
 
 ## 38.8 Capability: `ticket_source`
 
@@ -1082,7 +1184,7 @@ carry no tool- or provider-specific code.
   HS2-4JVJEV (route), HS2-V9TA0W (third-party packages) and HS2-PT5ZYX (host boundary).
 - HS2-WXBD02: policy test that host crates carry no tool- or provider-specific code.
 - Follow-ups filed by HS2-XE0ZVB:
-  - code signing for third-party plugins (HS2-A14SKY);
+  - code signing for third-party plugins (HS2-A14SKY, built: §38.7.2);
   - OS sandboxing of plugin processes (HS2-SA5KGZ);
   - moving claim backends onto this protocol (HS2-DRMG92; staged as HS2-EPAEFN route,
     HS2-SC7B2V third-party packages (built) and HS2-4B8S1X host boundary, §38.10.1);

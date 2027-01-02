@@ -19,6 +19,8 @@ mod packaged_notifiers;
 mod packaged_ticket_source;
 #[path = "plugin_code_bearing/project_plugins.rs"]
 mod project_plugins;
+#[path = "plugin_code_bearing/signing.rs"]
+mod signing;
 #[path = "../../test-support/stage_bin.rs"]
 mod stage_bin;
 #[path = "../../test-support/workspace_bin.rs"]

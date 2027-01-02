@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use crate::manifest::{MANIFEST_FILE, SettingKind};
 use crate::project::ProjectPlugin;
+use crate::trust::SignerReview;
 use crate::{CodePluginManifest, HostConfig, PluginHost, TrustError, TrustStore};
 use anyhow::{Context, Result, bail};
 use hotsheet_plugin_protocol::diagnostics::{self, method};
@@ -77,33 +78,77 @@ pub fn trusted_packaged_ticket_source(home: &Path, id: &str) -> Option<Arc<Plugi
     )
 }
 
-/// `trusted`, `not trusted`, `changed since trusted`, or why trust could not be read.
+/// `trusted`, `not trusted`, `changed since trusted`, a signer refusal, or why trust could
+/// not be read.
 pub fn trust_state(store: &TrustStore, id: &str, dir: &Path) -> String {
     match store.check(id, dir) {
         Ok(()) => "trusted".to_string(),
-        Err(TrustError::NotApproved { .. }) => "not trusted".to_string(),
-        Err(TrustError::Changed { .. }) => "changed since trusted".to_string(),
-        Err(TrustError::Unreadable(why)) => format!("unknown ({why})"),
+        Err(error) => error.state(),
     }
 }
 
-/// The trust disclosure shown by `info`, `install` and `trust`.
-pub fn describe(manifest: &CodePluginManifest, dir: &Path, trust: Option<&str>) -> String {
-    let digest = TrustStore::digest(dir).unwrap_or_else(|e| format!("! {e}"));
-    describe_reviewed(manifest, dir, trust, &digest, "third-party (unsigned)")
+/// A third-party package reviewed for consent (HS2-CVX05G, HS2-A14SKY): the disclosure,
+/// the digest it names and its signer review, all from one read of the files.
+pub struct Reviewed {
+    pub disclosure: String,
+    pub digest: String,
+    pub signer: SignerReview,
 }
 
-/// The disclosure for `dir` together with the digest it names, hashed once (HS2-CVX05G). The
-/// caller approves exactly that digest, so files changed while the person reads the
-/// disclosure are never trusted.
-pub fn review(
+impl Reviewed {
+    /// Whether consent may proceed: `Err` carries the refusal the disclosure already
+    /// named. A changed signer proceeds only with `accept_new_signer`.
+    pub fn consentable(&self, id: &str, accept_new_signer: bool) -> Result<(), TrustError> {
+        if let Some(refusal) = self.signer.refusal(id) {
+            return Err(refusal);
+        }
+        match self.signer.signer_change(id) {
+            Some(change) if !accept_new_signer => Err(change),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The trust disclosure shown by `info`.
+pub fn describe(
+    store: &TrustStore,
     manifest: &CodePluginManifest,
     dir: &Path,
     trust: Option<&str>,
-) -> Result<(String, String)> {
-    let digest = TrustStore::digest(dir).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let disclosure = describe_reviewed(manifest, dir, trust, &digest, "third-party (unsigned)");
-    Ok((disclosure, digest))
+) -> String {
+    match review(store, manifest, dir, trust) {
+        Ok(reviewed) => reviewed.disclosure,
+        Err(e) => describe_reviewed(manifest, dir, trust, &format!("! {e}"), "third-party", None),
+    }
+}
+
+/// The disclosure for `dir` together with the digest it names and its signer, hashed once
+/// (HS2-CVX05G). The caller approves exactly that digest, so files changed while the person
+/// reads the disclosure are never trusted; the signer is checked again under the approval
+/// lock.
+pub fn review(
+    store: &TrustStore,
+    manifest: &CodePluginManifest,
+    dir: &Path,
+    trust: Option<&str>,
+) -> Result<Reviewed> {
+    let review = store
+        .review(&manifest.id, dir)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let signer_line = review.signer.describe(&manifest.id);
+    let disclosure = describe_reviewed(
+        manifest,
+        dir,
+        trust,
+        &review.digest,
+        &review.signer.provenance(),
+        Some(&signer_line),
+    );
+    Ok(Reviewed {
+        disclosure,
+        digest: review.digest,
+        signer: review.signer,
+    })
 }
 
 /// The refusal when a package's files differ from the digest the person was shown
@@ -122,6 +167,7 @@ pub fn describe_reviewed(
     trust: Option<&str>,
     digest: &str,
     provenance: &str,
+    signer: Option<&str>,
 ) -> String {
     use std::fmt::Write;
     let program = manifest
@@ -153,6 +199,9 @@ pub fn describe_reviewed(
         "  kind:         code-bearing plugin (runs as a separate program)"
     );
     let _ = writeln!(s, "  provenance:   {provenance}");
+    if let Some(signer) = signer {
+        s.push_str(&format!("  signer:       {signer}\n"));
+    }
     let _ = writeln!(s, "  capabilities: {}", manifest.capabilities.join(", "));
     let _ = writeln!(
         s,
@@ -195,8 +244,16 @@ pub fn read_source(src: &Path) -> Result<CodePluginManifest> {
 /// Copies `src` into `dest_root/<id>` (replacing an earlier install of the same plugin)
 /// and records its approval. The caller has shown the disclosure naming `reviewed` and has
 /// consent: a source or copy whose digest is not `reviewed` is refused and nothing is
-/// installed or trusted (HS2-CVX05G).
-pub fn install(src: &Path, dest_root: &Path, store: &TrustStore, reviewed: &str) -> Result<String> {
+/// installed or trusted (HS2-CVX05G). A refused signature, or a signer other than the
+/// pinned one without `accept_new_signer`, is refused before an earlier install is
+/// replaced (HS2-A14SKY).
+pub fn install(
+    src: &Path,
+    dest_root: &Path,
+    store: &TrustStore,
+    reviewed: &str,
+    accept_new_signer: bool,
+) -> Result<String> {
     let manifest = read_source(src)?;
     let id = manifest.id.clone();
     if hotsheet_plugins::builtin_plugins()
@@ -239,10 +296,26 @@ pub fn install(src: &Path, dest_root: &Path, store: &TrustStore, reviewed: &str)
         .context("the installed copy cannot run")?;
     // The source can change while it is copied: the copy itself must be what was reviewed
     // before it replaces an earlier install.
-    let copied = TrustStore::digest(&staging).map_err(|e| anyhow::anyhow!("{e}"))?;
-    if copied != reviewed {
+    let copied = match store.review(&id, &staging) {
+        Ok(review) => review,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&staging); // reason: the refusal below is the outcome; a leftover staging dir is cleared by the next install
+            return Err(anyhow::anyhow!("{e}"));
+        }
+    };
+    if copied.digest != reviewed {
         let _ = std::fs::remove_dir_all(&staging); // reason: the refusal below is the outcome; a leftover staging dir is cleared by the next install
-        return Err(changed_after_review(&id, reviewed, &copied));
+        return Err(changed_after_review(&id, reviewed, &copied.digest));
+    }
+    let refusal = copied.signer.refusal(&id).or_else(|| {
+        copied
+            .signer
+            .signer_change(&id)
+            .filter(|_| !accept_new_signer)
+    });
+    if let Some(refusal) = refusal {
+        let _ = std::fs::remove_dir_all(&staging); // reason: the refusal below is the outcome; a leftover staging dir is cleared by the next install
+        bail!("{refusal}");
     }
     if dest.exists() {
         std::fs::remove_dir_all(&dest).with_context(|| format!("replacing {}", dest.display()))?;
@@ -250,7 +323,7 @@ pub fn install(src: &Path, dest_root: &Path, store: &TrustStore, reviewed: &str)
     std::fs::rename(&staging, &dest)
         .with_context(|| format!("installing into {}", dest.display()))?;
     store
-        .approve_reviewed(&id, &dest, reviewed)
+        .approve_consented(&id, &dest, reviewed, accept_new_signer)
         .map_err(|e| match e {
             crate::TrustError::Changed {
                 approved, current, ..

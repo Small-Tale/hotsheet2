@@ -392,6 +392,27 @@ wake a read that is already blocked, so `hotsheet_http::build_interruptible` add
 `Interrupter` whose agent waits for input in 250 ms slices between TCP and TLS and stops at
 the next slice once interrupted, with no network traffic (HS2-PA6DKE, HS2-SMPYAD).
 
+## 9.18 Plugin author signatures: **Ed25519 via the existing `ring`** — **Decided** (HS2-A14SKY, 2027-01-01)
+
+Third-party code-bearing plugins may be signed by their authors, and the signer is
+pinned on first consent (maintainer decision on HS2-A14SKY: author keys, TOFU, unsigned
+packages allowed and labelled, key expiry plus local revocation). The signature is
+Ed25519 from `ring` 0.17, which the workspace already depends on for hashing and HMAC. No
+crypto crate is added. Ed25519 is deterministic, has small fixed-size keys (32 bytes)
+and signatures (64 bytes), and `ring` has been reviewed and audited extensively. Base64,
+SHA-256 (`sha2`) and RFC 3339 times (`time`) are also existing workspace dependencies.
+The alternatives were rejected:
+
+- `ed25519-dalek` would add a second Ed25519 implementation.
+- `aws-lc-rs` is in the tree for TLS (§9.17) but is not a dependency of the plugin host.
+- Sigstore keyless signing needs network verification and a large dependency, and it
+  makes offline installs hard.
+- GPG would need an external binary or OpenPGP parsing.
+
+The signed statement is a fixed line format with a domain-separating first line. It is
+not canonical JSON, so no JSON canonicaliser is part of the trusted path. Format and
+rules: [38](38-plugin-protocol.md) §38.7.2.
+
 ---
 
 ## 9.11 Decision status
