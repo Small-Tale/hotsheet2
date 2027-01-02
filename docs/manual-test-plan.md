@@ -2058,6 +2058,30 @@ Restart that server and confirm the old terminal is gone, matching the documente
 Windows persistence limit. Run the managed credential-cache/account tests on the
 same build; a Unix broker compile error must not prevent them from starting.
 
+### Windows turn job object: Stop, nested launch, Ctrl-C (HS2-34QZZH)
+
+On a native Windows build, use a disposable store with an isolated `HOTSHEET_HOME`, run
+`hotsheet-cli setup claude`, and watch the turn's process tree (Task Manager's Details view).
+
+1. In a Claude chat, run a long `ping` with its Bash tool, then press Stop. The `claude`,
+   `bash` and `ping` processes all end.
+2. Have a turn run `hotsheet-cli trigger claude`, whose own turn runs a long `ping`, then press
+   Stop on the outer chat. Both turns start, and every process of both ends.
+3. Run `hotsheet-cli trigger claude` in a console window with a long `ping` running, then press
+   Ctrl-C. The whole turn ends.
+4. Have a tool start a background process and let the turn finish. The turn ends at once and the
+   process keeps running.
+
+**Result, 2027-01-02, Windows 11 ARM64, commit `328cec5ca`: all four pass with a stand-in
+`claude`.** The real server and CLI ran it; it spoke the stream-json protocol and started real
+`bash`, `ping` and nested `hotsheet-cli` processes. Stops used the chat interrupt route, not the
+Stop button. Ctrl-C was typed into a console window: the tree ran untouched for 5 seconds, then
+ended within 1 second of the key. Step 4 used `hotsheet-cli trigger`. Not covered: the real
+Claude Code binary (not installed on that machine) and x86_64.
+
+Step 4 passes only if `claude` does not pass its own output pipe on to the background process.
+When it does, the turn stays busy until that process ends (HS2-T0ZGR0).
+
 ### Terminal launch relay with real launchd (HS2-HYF56Y)
 
 Automated tests use a fake `launchctl` and a relay started by the test, never the real
