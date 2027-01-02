@@ -25,6 +25,7 @@ import {
   Info,
   ListTree,
   MessageSquareCode,
+  MessageSquareShare,
   Minus,
   Paperclip,
   Star,
@@ -36,6 +37,7 @@ import type { CodeReview, DuplicateBacklink, ProviderOutboxOperation, StartedPha
 import type { AttachmentFilenameEditing } from '../attachment-filename-editing';
 import type { AttachmentReferenceContext } from '../attachment-references';
 import { type FeatureId, featureOn } from '../feature-areas';
+import type { FeedbackDeliveryNotice } from '../feedback-delivery-summary';
 import type { InlineFeedbackReply } from '../feedback-replies';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
 import { TICKET_JOBS_LINK_ACTION } from '../interaction-attrs/jobs';
@@ -121,6 +123,8 @@ export interface TicketInspectorProps {
   liveClaim?: LiveClaimNoticeProps;
   jobs?: JobsListProps;
   advisoryClaim?: AdvisoryClaimNoticeProps;
+  /** HS2-XG3RP6: where the person's last note on this ticket went, for example "Sent to Claude 2". */
+  noteDelivery?: FeedbackDeliveryNotice;
   /** Recent Jira write-behind states for this ticket, including confirmed history. */
   pendingOperations?: readonly ProviderOutboxOperation[];
   duplicateTarget?: DuplicateTargetSummary;
@@ -248,6 +252,7 @@ export function ticketInspectorPanel({
   liveClaim,
   jobs,
   advisoryClaim,
+  noteDelivery,
   pendingOperations = [],
   duplicateTarget,
   duplicateBacklinks = [],
@@ -501,6 +506,19 @@ export function ticketInspectorPanel({
             title="Needs Review"
             tone="warning"
             icon={<LucideIcon icon={CircleAlert} name="circle-alert" size="s" />}
+          />
+        </div>
+      )}
+      {noteDelivery && (
+        // HS2-XG3RP6: where the person's note went, named by the session's tab title.
+        <div class="ticket-inspector__notice" data-note-delivery="">
+          <StateBanner
+            title={noteDelivery.title}
+            detail={noteDelivery.detail || undefined}
+            tone="info"
+            urgency="status"
+            copyLayout="stacked"
+            icon={<LucideIcon icon={MessageSquareShare} name="message-square-share" size="s" />}
           />
         </div>
       )}

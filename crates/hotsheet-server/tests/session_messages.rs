@@ -1562,6 +1562,263 @@ password_env = "OPENCODE_SERVER_PASSWORD"
     }
 }
 
+/// HS2-XG3RP6: with no live claim, a person's note goes to the ticket's last session (the
+/// newest worker in its claim history or AI notes that still has a live session), not the
+/// project's primary, and every outcome says where it went. Covers repeated notes, the claim
+/// returning, another worker taking over, several candidates, the last session leaving (the
+/// existing fallback, naming it), a note saved without the server and routed on request, and
+/// no session at all. Synthetic fake tools and tickets only.
+#[tokio::test]
+async fn hs2_xg3rp6_a_note_reaches_the_tickets_last_session_and_says_so() {
+    let store_dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(store_dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let plugins = tempfile::tempdir().unwrap();
+    write_plugin(
+        plugins.path(),
+        "fake-push",
+        r#"
+[session_push]
+mechanism = "opencode-http"
+port_args = ["--port", "{port}"]
+password_env = "OPENCODE_SERVER_PASSWORD"
+"#,
+    );
+    let registry = tempfile::tempdir().unwrap();
+    let router = app(AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_plugin_dirs(vec![plugins.path().to_path_buf()])
+        .with_checkout_registry(registry.path().join("checkouts.json")));
+    let project = tempfile::tempdir().unwrap();
+    let root = hotsheet_sync::paths::canonicalize(project.path()).unwrap();
+    let registration = serde_json::json!({
+        "root": root, "alias": "last", "stores": [store_dir.path()]
+    })
+    .to_string();
+    let (status, json) = send(&router, "POST", "/checkouts", Some(&registration)).await;
+    assert!(status.is_success(), "{json}");
+    let (_, created) = send(
+        &router,
+        "POST",
+        "/checkouts/last/tickets",
+        Some(r#"{"title":"Synthetic last-session routing"}"#),
+    )
+    .await;
+    let qualified = created["qualified_id"].as_str().unwrap().to_string();
+    let path = format!("/checkouts/last/tickets/{qualified}");
+    let (status, _) = send(&router, "PATCH", &path, Some(r#"{"status":"started"}"#)).await;
+    assert!(status.is_success());
+    let open = |id: &'static str| {
+        let router = router.clone();
+        let root = root.clone();
+        async move {
+            let (_, port, _) = launch_in(&router, "fake-push", id, Some(&root)).await;
+            fake_opencode(port.parse().unwrap())
+        }
+    };
+    let claim = |worker: &str, action: &'static str| {
+        let router = router.clone();
+        let path = format!("{path}/{action}");
+        let body = serde_json::json!({ "worker": worker }).to_string();
+        async move {
+            let (status, json) = send(&router, "POST", &path, Some(&body)).await;
+            assert!(status.is_success(), "{action}: {json}");
+        }
+    };
+    let human_note = |text: &'static str| {
+        let router = router.clone();
+        let path = path.clone();
+        async move {
+            let body = serde_json::json!({
+                "note": text, "actor": {"role": "human"}, "note_kind": "regular"
+            })
+            .to_string();
+            let (status, ticket) = send(&router, "PATCH", &path, Some(&body)).await;
+            assert!(status.is_success(), "{ticket}");
+            ticket["feedback_delivery"].clone()
+        }
+    };
+    let prompts = |seen: &Arc<Mutex<Vec<Seen>>>| {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|seen| seen.route.ends_with("/prompt_async"))
+            .count()
+    };
+    let activity = || {
+        let router = router.clone();
+        let path = path.clone();
+        async move {
+            let (_, ticket) = send(&router, "GET", &path, None).await;
+            ticket["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|note| note["text"].as_str())
+                .filter(|text| text.starts_with("HS2-25TP3N notified note "))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        }
+    };
+    let primary_worker = hotsheet_aitools::session_worker_id("fake-push", "xg-primary");
+    let last_worker = hotsheet_aitools::session_worker_id("fake-push", "xg-last");
+    // The primary is the older terminal; the ticket's session opens second.
+    let primary = open("xg-primary").await;
+    let last = open("xg-last").await;
+
+    // Before any AI worked the ticket, the primary receives a note, as before.
+    let delivery = human_note("Synthetic note before any session").await;
+    assert_eq!(delivery["connection_id"], "xg-primary", "{delivery}");
+    assert_eq!(delivery["route"], "primary", "{delivery}");
+    assert!(delivery.get("fallback_from").is_none(), "{delivery}");
+
+    // The ticket's session works it and releases: the note goes there, not to the primary.
+    claim(&last_worker, "claim").await;
+    claim(&last_worker, "release").await;
+    let delivery = human_note("Synthetic answer one").await;
+    assert_eq!(delivery["status"], "sent", "{delivery}");
+    assert_eq!(delivery["connection_id"], "xg-last", "{delivery}");
+    assert_eq!(delivery["route"], "last_session", "{delivery}");
+    assert_eq!(delivery["worker"], last_worker.as_str(), "{delivery}");
+    assert_eq!(delivery["tool"], "fake-push", "{delivery}");
+    assert_eq!((prompts(&primary), prompts(&last)), (1, 1));
+    let note_one = delivery["note_id"].as_str().unwrap().to_string();
+    let records = activity().await;
+    assert!(
+        records.iter().any(|text| text
+            == &format!(
+                "HS2-25TP3N notified note {note_one} through session xg-last (the ticket's \
+                 last session, worker {last_worker})."
+            )),
+        "{records:?}"
+    );
+    // Asking again for the same note never resends it (HS2-WKRFD5).
+    let (status, refused) = send(
+        &router,
+        "POST",
+        &format!("{path}/notes/{note_one}/notify"),
+        Some("{}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!((prompts(&primary), prompts(&last)), (1, 1));
+
+    // A repeated answer reaches the same session once more.
+    let delivery = human_note("Synthetic answer two").await;
+    assert_eq!(delivery["connection_id"], "xg-last", "{delivery}");
+    assert_eq!(delivery["route"], "last_session");
+    assert_eq!((prompts(&primary), prompts(&last)), (1, 2));
+
+    // The claim returns mid-flow: the live claim names the same session.
+    claim(&last_worker, "claim").await;
+    let delivery = human_note("Synthetic answer three").await;
+    assert_eq!(delivery["connection_id"], "xg-last", "{delivery}");
+    assert_eq!(delivery["route"], "live_claim", "{delivery}");
+    assert_eq!((prompts(&primary), prompts(&last)), (1, 3));
+
+    // Another session takes the ticket over: its live claim wins, and once it releases it is
+    // the ticket's newest session.
+    claim(&last_worker, "release").await;
+    claim(&primary_worker, "claim").await;
+    let delivery = human_note("Synthetic answer four").await;
+    assert_eq!(delivery["connection_id"], "xg-primary", "{delivery}");
+    assert_eq!(delivery["route"], "live_claim");
+    claim(&primary_worker, "release").await;
+    let delivery = human_note("Synthetic answer five").await;
+    assert_eq!(delivery["connection_id"], "xg-primary", "{delivery}");
+    assert_eq!(delivery["route"], "last_session");
+    assert_eq!((prompts(&primary), prompts(&last)), (3, 3));
+
+    // Several candidates: with the newest gone, the next newest live session receives it.
+    let (status, _) = send(&router, "DELETE", "/terminals/xg-primary", None).await;
+    assert!(status.is_success());
+    let delivery = human_note("Synthetic answer six").await;
+    assert_eq!(delivery["connection_id"], "xg-last", "{delivery}");
+    assert_eq!(delivery["route"], "last_session");
+    assert!(delivery.get("fallback_from").is_none(), "{delivery}");
+    assert_eq!(prompts(&last), 4);
+
+    // Every session that worked the ticket is gone: the existing fallback receives it and the
+    // result names the ticket's last session that was not reached.
+    let (status, _) = send(&router, "DELETE", "/terminals/xg-last", None).await;
+    assert!(status.is_success());
+    let fresh = open("xg-fresh").await;
+    let delivery = human_note("Synthetic answer seven").await;
+    assert_eq!(delivery["connection_id"], "xg-fresh", "{delivery}");
+    assert_eq!(delivery["route"], "only_session", "{delivery}");
+    assert_eq!(
+        delivery["fallback_from"],
+        primary_worker.as_str(),
+        "{delivery}"
+    );
+    let note_seven = delivery["note_id"].as_str().unwrap().to_string();
+    assert!(
+        activity().await.iter().any(|text| text
+            == &format!(
+                "HS2-25TP3N notified note {note_seven} through session xg-fresh (the only \
+                 session in the project; the ticket's last session, worker {primary_worker}, \
+                 is not connected)."
+            )),
+        "{:?}",
+        activity().await
+    );
+    assert_eq!(prompts(&fresh), 1);
+
+    // A person's note saved straight to the store (as `hotsheet-cli edit --note` does) is
+    // routed on request with the same rules.
+    let saved = {
+        let store = FsStore::open(store_dir.path()).unwrap();
+        let ticket = store
+            .list_tickets()
+            .unwrap()
+            .into_iter()
+            .find(|ticket| ticket.title == "Synthetic last-session routing")
+            .unwrap();
+        let note_id = hotsheet_model::Ulid::new();
+        hotsheet_ticketing::ops::add_note_with_metadata(
+            &store,
+            &ticket.id,
+            note_id,
+            live_now(),
+            hotsheet_model::NoteKind::Regular,
+            hotsheet_ticketing::ops::NoteMetadataInput {
+                kind_explicit: true,
+                actor: Some(hotsheet_model::NoteActor {
+                    role: hotsheet_model::AttachmentActorRole::Human,
+                    id: None,
+                    on_behalf_of: None,
+                }),
+                ..Default::default()
+            },
+            "Synthetic headless answer".into(),
+        )
+        .unwrap();
+        note_id.to_string()
+    };
+    let (status, delivery) = send(
+        &router,
+        "POST",
+        &format!("{path}/notes/{saved}/notify"),
+        Some("{}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{delivery}");
+    assert_eq!(delivery["status"], "sent", "{delivery}");
+    assert_eq!(delivery["connection_id"], "xg-fresh");
+    assert_eq!(delivery["fallback_from"], primary_worker.as_str());
+    assert_eq!(prompts(&fresh), 2);
+
+    // No session at all: Start, still naming the ticket's last session.
+    let (status, _) = send(&router, "DELETE", "/terminals/xg-fresh", None).await;
+    assert!(status.is_success());
+    let delivery = human_note("Synthetic answer eight").await;
+    assert_eq!(delivery["status"], "start", "{delivery}");
+    assert_eq!(
+        delivery["fallback_from"],
+        primary_worker.as_str(),
+        "{delivery}"
+    );
+}
+
 #[tokio::test]
 async fn hs2_db2fq2_an_exited_push_session_is_announced_so_clients_show_the_new_primary() {
     // A terminal whose tool exits on its own: every client must learn that the project's

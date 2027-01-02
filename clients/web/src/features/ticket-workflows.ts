@@ -44,6 +44,7 @@ import { draftFiles } from '../draft-file-recovery';
 import { flushDraftInputs } from '../draft-input-coalescing';
 import { finishDraftSubmission } from '../draft-submission-state';
 import { featureOn } from '../feature-areas';
+import { feedbackDeliveryToast } from '../feedback-delivery-summary';
 import {
   DETAILS_FEEDBACK_ID,
   isStaleDescriptionFeedbackDismissal,
@@ -329,6 +330,17 @@ export interface TicketWorkflowDependencies {
   ago: (value?: string) => string;
   /** The composer opened in this project, so a minimized composer there is restored (HS2-3JR0ZH). */
   composerOpened?: (projectId: string | undefined) => void;
+  /** HS2-XG3RP6: a session's drawer tab title (or tool) in a project, to name where a note went. */
+  feedbackSessionTitle?: (
+    projectId: string,
+    session: { id: string; tool: string; worker?: string },
+  ) => string | undefined;
+}
+
+/** HS2-XG3RP6: the last delivered note of a ticket, for the inspector's "Sent to …" notice. */
+export interface DeliveredNote {
+  projectId: string;
+  delivery: FeedbackDelivery;
 }
 
 /** A saved human note waiting on the app-level Choose/Start an AI Session prompt (HS2-6RXBS9). */
@@ -348,6 +360,26 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
    * project, or view (HS2-6RXBS9).
    */
   const feedbackDelivery = signal<PendingFeedbackDelivery | undefined>();
+  /**
+   * HS2-XG3RP6: each ticket's last delivered note, by qualified ticket id, so the inspector says where it
+   * went. Kept for the app session; the next delivered note on the ticket replaces it.
+   */
+  const deliveredNotes = signal<Readonly<Record<string, DeliveredNote>>>({});
+  function rememberDelivery(ticketId: string, projectId: string, delivery: FeedbackDelivery) {
+    if (delivery.status !== 'sent' && delivery.status !== 'queued') return;
+    deliveredNotes.value = { ...deliveredNotes.value, [ticketId]: { projectId, delivery } };
+  }
+  /** The receiving session's tab title (or tool); `tool` fills in for a server that omits it. */
+  function deliveryLabel(projectId: string, delivery: FeedbackDelivery, tool?: string) {
+    if (delivery.status !== 'sent' && delivery.status !== 'queued') return undefined;
+    return (
+      dependencies.feedbackSessionTitle?.(projectId, {
+        id: delivery.connection_id,
+        tool: delivery.tool ?? tool ?? '',
+        worker: delivery.worker,
+      }) || undefined
+    );
+  }
   /** Show the saved note's notification outcome; `choose` and `start` wait in the app-level prompt. */
   function announceFeedbackDelivery(
     owner: Project,
@@ -358,10 +390,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       delivery.status === 'choose' || delivery.status === 'start'
         ? { ticketId: ticket.qualified_id, projectId: owner.id, slug: ticket.slug, title: ticket.title, delivery }
         : undefined;
-    if (delivery.status === 'sent') showToast('The AI session was notified.');
-    if (delivery.status === 'queued') showToast('The AI session will be notified after its current turn.');
-    // HS2-H9Z9KZ: delivery is best-effort; the note stays on the ticket for the AI's next read.
-    if (delivery.status === 'not_shared') showToast('Saved, but the AI session could not be told right now.');
+    rememberDelivery(ticket.qualified_id, owner.id, delivery);
+    const toast = feedbackDeliveryToast(delivery, deliveryLabel(owner.id, delivery));
+    if (toast) showToast(toast);
   }
   async function chooseFeedbackSession(ticketId: string, connectionId: string) {
     const pending = feedbackDelivery.value;
@@ -376,10 +407,14 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         connectionId,
       );
       if (feedbackDelivery.value === pending) feedbackDelivery.value = undefined;
+      const chosen = pending.delivery.sessions.find((session) => session.id === connectionId) ?? undefined,
+        shown =
+          delivery.status === 'sent' || delivery.status === 'queued'
+            ? { ...delivery, tool: delivery.tool ?? chosen?.tool }
+            : delivery;
+      rememberDelivery(ticketId, owner.id, shown);
       showToast(
-        delivery.status === 'queued'
-          ? 'The AI session will be notified after its current turn.'
-          : 'The AI session was notified.',
+        feedbackDeliveryToast(shown, deliveryLabel(owner.id, shown)) ?? 'Your note was sent to the AI session.',
       );
     } catch (reason) {
       showToast(errorText(reason));
@@ -3467,6 +3502,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   return {
     knownTicketRows,
     feedbackDelivery,
+    deliveredNotes,
     chooseFeedbackSession,
     dismissFeedbackDelivery,
     attachmentEpochs: () => ({ composer: composerAttachmentEpoch, notWorking: notWorkingAttachmentEpoch }),

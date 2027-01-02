@@ -24,6 +24,8 @@ export interface FeedbackSessionContext {
 }
 
 export interface FeedbackSessionLabel {
+  /** The session's own name: its drawer tab title, else the tool (HS2-XG3RP6). */
+  title: string;
   /** The button text: `Claude 1 · demo · HS2-ABC123`. */
   label: string;
   /** Secondary detail for a tooltip and screen readers, including the session id. */
@@ -41,6 +43,7 @@ export function feedbackSessionLabel(
     label = [title, context.projectName, claim?.slug].filter(Boolean).join(' · '),
     working = claim ? `working on ${claim.slug} ${claim.title}` : 'no claimed ticket';
   return {
+    title,
     label,
     description: `${context.toolLabel(session.tool)} in ${context.projectName}, ${working} (session ${session.id})`,
   };

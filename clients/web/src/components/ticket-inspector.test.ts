@@ -27,6 +27,26 @@ const base = {
 };
 
 describe('TicketInspector', () => {
+  it('names where the person’s last note went with a status banner (HS2-XG3RP6)', () => {
+    expect(String(TicketInspector({ ...base }))).not.toContain('data-note-delivery');
+    const html = String(
+      TicketInspector({
+        ...base,
+        noteDelivery: { title: 'Sent to Claude 2', detail: 'It last worked on this ticket.' },
+      }),
+    );
+    expect(html).toContain('data-note-delivery');
+    expect(html).toContain('Sent to Claude 2');
+    expect(html).toContain('It last worked on this ticket.');
+    expect(html).toContain('data-lucide="message-square-share"');
+    // The same notice in the reader presentation.
+    expect(
+      String(
+        TicketInspector({ ...base, presentation: 'reader', noteDelivery: { title: 'Queued for Codex', detail: '' } }),
+      ),
+    ).toContain('Queued for Codex');
+  });
+
   it('shows advisory conflicts and provisional work through the shipped inspector (HS2-2MZWZT)', () => {
     const status = {
       projection: {

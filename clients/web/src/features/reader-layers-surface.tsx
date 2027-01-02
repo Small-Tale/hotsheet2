@@ -30,6 +30,7 @@ import { type InspectorTab } from '../components/ticket-inspector';
 import { TicketReaderLoading } from '../components/ticket-reader-loading';
 import { ticketReaderNavigationView } from '../components/ticket-reader-view';
 import { type TicketPriority } from '../components/ticket-row';
+import type { FeedbackDeliveryNotice } from '../feedback-delivery-summary';
 import { fullTicketFeedbackNeeded } from '../feedback-needed';
 import { type InlineFeedbackReply } from '../feedback-replies';
 import type { FeedbackResponseDrafts } from '../feedback-response-drafts';
@@ -102,6 +103,8 @@ export interface ReaderLayersSurfaceDependencies {
   liveClaimNotice: (ticket: WireTicketRow) => LiveClaimNoticeProps | undefined;
   ticketJobs?: (projectId: string, ticket: WireTicketRow) => JobsListProps | undefined;
   advisoryClaimNotice: (ticket: WireTicketRow) => AdvisoryClaimNoticeProps | undefined;
+  /** HS2-XG3RP6: where the ticket's last delivered note went, for the inspector notice. */
+  noteDeliveryNotice?: (ticket: WireTicketRow) => FeedbackDeliveryNotice | undefined;
   newNoteDraft: Signal<string>;
   noteWindows?: TicketNoteWindows;
   notes: (ticket: FullTicket) => {
@@ -203,6 +206,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
     liveClaimNotice,
     ticketJobs,
     advisoryClaimNotice,
+    noteDeliveryNotice,
     newNoteDraft,
     noteWindows,
     notes,
@@ -318,6 +322,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
       liveClaim: liveClaimNotice(ticket),
       jobs: ticketJobs?.(frame?.projectId ?? current.id, ticket),
       advisoryClaim: editable ? advisoryClaimNotice(ticket) : undefined,
+      noteDelivery: editable ? noteDeliveryNotice?.(ticket) : undefined,
       // Retry and Discard refresh the selected workspace ticket (HS2-BYAVFD).
       pendingOperations: editable ? pendingOperationsFor(ticket) : undefined,
       detailsMode: linked?.detailsMode ?? (editable ? readerDetailsMode.value : 'preview'),

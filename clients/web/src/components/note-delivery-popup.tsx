@@ -4,6 +4,7 @@ import { Button } from '@kerfjs/ui/button';
 import { foregroundColorVar } from '@kerfjs/ui/css-values';
 import { MessageSquareShare } from 'lucide';
 
+import { LAST_SESSION_GONE } from '../feedback-delivery-summary';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import {
   TOP_LAYER_DISMISS_ATTRIBUTE,
@@ -22,6 +23,8 @@ export interface NoteDeliveryPrompt {
   title: string;
   projectName: string;
   kind: 'choose' | 'start';
+  /** HS2-XG3RP6: the session that last worked the ticket is not connected, so it was not notified. */
+  lastSessionGone?: boolean;
   /** Each candidate session with its human label (HS2-5MCAKY). */
   sessions: ReadonlyArray<{ id: string; label: string; description: string }>;
 }
@@ -57,9 +60,14 @@ export function NoteDeliveryPopup({ prompt }: { prompt: NoteDeliveryPrompt }) {
           color: foregroundColorVar('--wa-color-brand-fill-loud'),
         }}
         details={{
-          text: choose
-            ? `Your note on “${prompt.title}” was saved. Select the session to notify.`
-            : `Your note on “${prompt.title}” was saved. Start a session in this project to continue work on the ticket.`,
+          text: [
+            choose
+              ? `Your note on “${prompt.title}” was saved. Select the session to notify.`
+              : `Your note on “${prompt.title}” was saved. Start a session in this project to continue work on the ticket.`,
+            prompt.lastSessionGone ? LAST_SESSION_GONE : undefined,
+          ]
+            .filter(Boolean)
+            .join(' '),
           appearance: 'prose',
         }}
         quietActions={

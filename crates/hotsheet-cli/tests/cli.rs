@@ -18516,6 +18516,158 @@ fn hs2_82a7a7_ticket_flow_and_activity_read_the_project_through_the_machine_host
     let _ = serve.wait();
 }
 
+/// HS2-XG3RP6: a person's note written by `hotsheet-cli edit --note` is routed by the running
+/// machine host with the app's rules, and the CLI prints the outcome: before the host runs it
+/// says no server is running; with the host and no AI session it says none is running and names
+/// the ticket's last session that is not connected; an AI's own note asks nothing.
+#[cfg(unix)]
+#[test]
+fn hs2_xg3rp6_a_cli_note_by_a_person_is_routed_by_the_running_host() {
+    use hotsheet_model::{Timestamp, Ulid};
+    use hotsheet_ticketing::{FsStore, StoreMetadata};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let mut host = TemporaryLaunchHost::new(&home);
+    let bootstrap = home.join("server-bootstrap.hs2");
+    FsStore::init(&bootstrap, &StoreMetadata::new("BT")).unwrap();
+    let project = root.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let store_path = root.path().join("project.hs2");
+    let store = FsStore::init_git(&store_path, &StoreMetadata::new("PJ")).unwrap();
+    let ticket = hotsheet_ticketing::ops::create(
+        &store,
+        Ulid::new(),
+        "PJ",
+        Timestamp::new("2026-11-01T00:00:00Z"),
+        hotsheet_ticketing::NewTicket {
+            title: "Synthetic routed note".into(),
+            category: "task".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let checkout =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
+            .register(&project, None, None, vec![store_path.clone()])
+            .unwrap();
+    let cli = |role: &str, args: &[&str]| {
+        let output = Command::new(workspace_bin::path("hotsheet-cli"))
+            .env("HOTSHEET_HOME", &home)
+            .env("HOTSHEET_ACTOR_ROLE", role)
+            .env("HOTSHEET_ACTOR_ID", format!("synthetic-{role}"))
+            .current_dir(&project)
+            .args(["-C", store_path.to_str().unwrap()])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let slug = ticket.slug.as_str();
+    // An AI works the ticket and releases it: it is the ticket's last session.
+    let claimed = cli("ai", &["claim", slug, "--worker", "claude-synthetic-last"]);
+    assert!(claimed.contains("Claimed"), "{claimed}");
+    cli(
+        "ai",
+        &["release", slug, "--worker", "claude-synthetic-last"],
+    );
+
+    // No host yet: the note is saved and the CLI says nobody was notified.
+    let out = cli(
+        "human",
+        &["edit", slug, "--note", "Synthetic answer, no host"],
+    );
+    assert!(out.contains(&format!("Updated {slug}")), "{out}");
+    assert!(
+        out.contains("No AI session was notified: no Hot Sheet server is running."),
+        "{out}"
+    );
+
+    let serve_log = root.path().join("serve.stderr");
+    let mut serve = std::process::Command::new(workspace_bin::path("hotsheet-cli"))
+        .arg("--test-fixture-credentials")
+        .arg("-C")
+        .arg(&bootstrap)
+        .args(["serve", "--bind", "127.0.0.1:0"])
+        .env("HOTSHEET_HOME", &home)
+        .env(
+            "HOTSHEET_TEST_SERVER_OWNER_PID",
+            std::process::id().to_string(),
+        )
+        .env("CODEX_HOME", home.join("codex-home"))
+        .env("CLAUDE_CONFIG_DIR", home.join("claude-home"))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::fs::File::create(&serve_log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut ready = false;
+    for _ in 0..200 {
+        if hotsheet_cli::external_launch::discover_running_server(&bootstrap, &home).is_ok() {
+            ready = true;
+            break;
+        }
+        if let Some(status) = serve.try_wait().unwrap() {
+            panic!(
+                "machine host exited during startup ({status}): {}",
+                std::fs::read_to_string(&serve_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(ready, "machine host did not become ready");
+    // The host serves the project once it has hosted the checkout's store after startup.
+    let server = hotsheet_cli::external_launch::discover_running_server(&bootstrap, &home).unwrap();
+    let listing = format!(
+        "{}/checkouts/{}/tickets",
+        server.url.trim_end_matches('/'),
+        checkout.id
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let served = hotsheet_http::agent()
+            .get(&listing)
+            .header("X-Hotsheet-Secret", server.secret.expose())
+            .call()
+            .ok()
+            .and_then(|mut response| response.body_mut().read_to_string().ok())
+            .is_some_and(|body| body.contains(slug));
+        if served {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the host never served the project's ticket"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
+    // With the host and no AI session: routed, and the ticket's last session is named.
+    let out = cli(
+        "human",
+        &["edit", slug, "--note", "Synthetic answer, with host"],
+    );
+    assert!(
+        out.contains("No AI session was notified: none is running in this project."),
+        "{out}"
+    );
+    assert!(
+        out.contains("The ticket's last session (claude-synthetic-last) is not connected."),
+        "{out}"
+    );
+    // An AI's own note asks the host nothing.
+    let out = cli("ai", &["edit", slug, "--note", "Synthetic AI note"]);
+    assert_eq!(out.trim(), format!("Updated {slug}"), "{out}");
+
+    host.stop();
+    let _ = serve.wait();
+}
+
 /// Headless parity for Ticket sources' "review its location" recovery (HS2-47AFBK): a Git
 /// source linked before identities were recorded is reviewed read-only, recorded only on
 /// --yes, idempotent afterwards, and a moved store relinks through the same command.

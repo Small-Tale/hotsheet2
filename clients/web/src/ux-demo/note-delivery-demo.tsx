@@ -9,6 +9,8 @@ import { selectedId } from './components/demo-state';
 import type { DemoModule } from './demo-module';
 
 export const noteDeliveryDemoKind = signal<'choose' | 'start' | undefined>('choose'),
+  /** HS2-XG3RP6: the ticket's last session is gone, so the prompt says so. */
+  noteDeliveryDemoLastSessionGone = signal(false),
   noteDeliveryDemoResult = signal('Your note was saved. Choose the session to notify.');
 
 /** The production prompt over synthetic sessions (HS2-6RXBS9). */
@@ -23,6 +25,9 @@ export function NoteDeliveryPopupDemo() {
       <button type="button" data-note-delivery-demo="start">
         Show Start
       </button>
+      <button type="button" data-note-delivery-demo="gone">
+        Show Start, Last Session Gone
+      </button>
       {kind && (
         <NoteDeliveryPopup
           prompt={{
@@ -32,6 +37,7 @@ export function NoteDeliveryPopupDemo() {
             title: 'Synthetic ticket awaiting feedback',
             projectName: 'Hot Sheet demo',
             kind,
+            lastSessionGone: noteDeliveryDemoLastSessionGone.value,
             sessions:
               kind === 'choose'
                 ? [
@@ -59,7 +65,9 @@ function wireNoteDeliveryDemo(root: HTMLElement): () => void {
   const scope = createScope();
   scope.add(
     delegate(root, 'click', '[data-note-delivery-demo]', (_event, target) => {
-      noteDeliveryDemoKind.value = (target as HTMLElement).dataset.noteDeliveryDemo === 'start' ? 'start' : 'choose';
+      const shown = (target as HTMLElement).dataset.noteDeliveryDemo;
+      noteDeliveryDemoLastSessionGone.value = shown === 'gone';
+      noteDeliveryDemoKind.value = shown === 'start' || shown === 'gone' ? 'start' : 'choose';
     }),
   );
   for (const [action, result] of [

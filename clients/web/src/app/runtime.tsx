@@ -336,6 +336,7 @@ import { createTicketWorkflows } from '../features/ticket-workflows';
 import { createWorkerGitStatusController } from '../features/worker-git-status';
 import { createWorkspaceSearchController, type SidebarSearchCounts } from '../features/workspace-search';
 import { createWorkspaceSurface } from '../features/workspace-surface';
+import { feedbackDeliveryNotice } from '../feedback-delivery-summary';
 import { type InlineFeedbackReply } from '../feedback-replies';
 import { createFeedbackResponseDrafts } from '../feedback-response-drafts';
 import { feedbackSessionLabel } from '../feedback-session-labels';
@@ -6814,6 +6815,7 @@ export async function startHotSheetWebClient(
   window.addEventListener('online', wakeChangeStreamsOnline);
   const {
     feedbackDelivery,
+    deliveredNotes,
     chooseFeedbackSession,
     dismissFeedbackDelivery,
     attachmentEpochs,
@@ -7091,6 +7093,11 @@ export async function startHotSheetWebClient(
       minimizedComposerControls.opened(projectId);
     },
     beginBulkUpdateProgress: bulkUpdateActivities.begin,
+    feedbackSessionTitle: (projectId, session) => {
+      const owner = projects.value.find((item) => item.id === projectId);
+      if (!owner) return session.tool ? aiToolLabel(session.tool) : undefined;
+      return feedbackSessionLabel(session, feedbackSessionContext(owner)).title || undefined;
+    },
   });
   // Minimizing ticket readers without closing them (HS2-Q8WF64).
   const minimizedReaderControls = createMinimizedReaders({
@@ -7266,20 +7273,39 @@ export async function startHotSheetWebClient(
     replaceFrame: replaceLinkedReaderFrame,
   });
   /** The app-level Choose/Start an AI Session prompt for a saved human note (HS2-6RXBS9, HS2-5MCAKY). */
+  /** How a project's AI sessions are named: tab titles, project, and claimed tickets (HS2-5MCAKY). */
+  function feedbackSessionContext(owner: Project) {
+    const rows = owner.id === selectedProjectId.value ? tickets.value : (ticketRowsByProject.value[owner.id] ?? []);
+    return {
+      projectName: owner.name,
+      terminals: terminalGroups.value.find((group) => group.projectId === owner.id)?.sessions ?? [],
+      chats: terminalDrawerChatsByProject.value[owner.id] ?? [],
+      claims: rows.flatMap((ticket) =>
+        ticket.claimed_by ? [{ worker: ticket.claimed_by, slug: ticket.slug, title: ticket.title }] : [],
+      ),
+      toolLabel: aiToolLabel,
+    };
+  }
+  /** HS2-XG3RP6: the inspector's "Sent to …" notice for the ticket's last delivered note. */
+  function noteDeliveryNotice(ticket: Pick<WireTicketRow, 'qualified_id'>) {
+    const delivered = deliveredNotes.value[ticket.qualified_id],
+      owner = delivered && projects.value.find((item) => item.id === delivered.projectId);
+    if (!delivered || !owner || (delivered.delivery.status !== 'sent' && delivered.delivery.status !== 'queued'))
+      return undefined;
+    const { delivery } = delivered;
+    return feedbackDeliveryNotice(
+      delivery,
+      feedbackSessionLabel(
+        { id: delivery.connection_id, tool: delivery.tool ?? '', worker: delivery.worker },
+        feedbackSessionContext(owner),
+      ).title || 'the AI session',
+    );
+  }
   function noteDeliveryPopup(): SafeHtml | undefined {
     const pending = feedbackDelivery.value,
       owner = pending && projects.value.find((item) => item.id === pending.projectId);
     if (!pending || !owner || (pending.delivery.status !== 'choose' && pending.delivery.status !== 'start')) return;
-    const rows = owner.id === selectedProjectId.value ? tickets.value : (ticketRowsByProject.value[owner.id] ?? []),
-      context = {
-        projectName: owner.name,
-        terminals: terminalGroups.value.find((group) => group.projectId === owner.id)?.sessions ?? [],
-        chats: terminalDrawerChatsByProject.value[owner.id] ?? [],
-        claims: rows.flatMap((ticket) =>
-          ticket.claimed_by ? [{ worker: ticket.claimed_by, slug: ticket.slug, title: ticket.title }] : [],
-        ),
-        toolLabel: aiToolLabel,
-      };
+    const context = feedbackSessionContext(owner);
     return (
       <NoteDeliveryPopup
         prompt={{
@@ -7289,6 +7315,7 @@ export async function startHotSheetWebClient(
           title: pending.title,
           projectName: owner.name,
           kind: pending.delivery.status,
+          lastSessionGone: Boolean(pending.delivery.fallback_from),
           sessions:
             pending.delivery.status === 'choose'
               ? pending.delivery.sessions.map((session) => ({
@@ -8755,6 +8782,7 @@ export async function startHotSheetWebClient(
       liveClaimNotice,
       ticketJobs,
       advisoryClaimNotice,
+      noteDeliveryNotice,
       newNoteDraft,
       noteDraft,
       noteWindows,
@@ -8812,6 +8840,7 @@ export async function startHotSheetWebClient(
     liveClaimNotice,
     ticketJobs,
     advisoryClaimNotice,
+    noteDeliveryNotice,
     newNoteDraft,
     noteWindows,
     notes,

@@ -1121,6 +1121,35 @@ it('accepts the best-effort not_shared feedback delivery status (HS2-H9Z9KZ)', (
   expect(() => parseFeedbackDelivery({ status: 'unknown', note_id: 'note-1' })).toThrow();
 });
 
+it('accepts the route, target and fallback a delivery names (HS2-XG3RP6)', () => {
+  const sent = {
+    status: 'sent',
+    note_id: 'note-1',
+    connection_id: 'term-2',
+    route: 'last_session',
+    tool: 'claude',
+    worker: 'claude-w-1',
+  };
+  expect(parseFeedbackDelivery(sent)).toEqual(sent);
+  const fallback = { ...sent, status: 'queued', route: 'primary', fallback_from: 'claude-w-1' };
+  expect(parseFeedbackDelivery(fallback)).toEqual(fallback);
+  expect(parseFeedbackDelivery({ status: 'start', note_id: 'n', fallback_from: 'claude-w-1' })).toEqual({
+    status: 'start',
+    note_id: 'n',
+    fallback_from: 'claude-w-1',
+  });
+  // A server from before HS2-XG3RP6 omits every new field.
+  expect(parseFeedbackDelivery({ status: 'sent', note_id: 'n', connection_id: 'c' })).toEqual({
+    status: 'sent',
+    note_id: 'n',
+    connection_id: 'c',
+  });
+  expect(() => parseFeedbackDelivery({ ...sent, route: 'somewhere' })).toThrow();
+  expect(() => parseFeedbackDelivery({ ...sent, tool: 1 })).toThrow();
+  expect(() => parseFeedbackDelivery({ ...sent, worker: false })).toThrow();
+  expect(() => parseFeedbackDelivery({ status: 'start', note_id: 'n', fallback_from: 2 })).toThrow();
+});
+
 describe('HS2-ADHFKZ ticket-store sync health parser matches the Rust SyncHealth wire shape', () => {
   const minimal = {
     state: 'pending',

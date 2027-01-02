@@ -13,6 +13,7 @@ pub(crate) mod claims;
 mod claude_status_line;
 mod command_schedules;
 pub(crate) mod coordination;
+mod feedback_notify;
 pub(crate) mod groups;
 pub(crate) mod host_doctor;
 mod job_ci_rest;

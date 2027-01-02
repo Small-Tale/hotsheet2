@@ -42,4 +42,13 @@ describe('app-level note delivery prompt (HS2-6RXBS9, HS2-25TP3N)', () => {
     expect(html).toContain('data-action="start-feedback-session"');
     expect(html).not.toContain('choose-feedback-session');
   });
+
+  it('says when the session that last worked the ticket is not connected (HS2-XG3RP6)', () => {
+    for (const kind of ['choose', 'start'] as const) {
+      const gone = String(NoteDeliveryPopup({ prompt: { ...prompt, kind, lastSessionGone: true } }));
+      expect(gone).toContain('The session that last worked on this ticket is not connected.');
+      const present = String(NoteDeliveryPopup({ prompt: { ...prompt, kind } }));
+      expect(present).not.toContain('not connected');
+    }
+  });
 });

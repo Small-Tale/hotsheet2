@@ -820,9 +820,27 @@ export const parseFullTicket = shape<FullTicket>('ticket', fullTicketRequired, {
  * A checkout-scoped full ticket, which names its source `store` when the route knows it; the
  * field is type-checked when present but not required, as before this parser existed.
  */
+const FEEDBACK_ROUTES = new Set([
+  'live_claim',
+  'asker',
+  'last_session',
+  'chosen_primary',
+  'primary',
+  'only_session',
+  'person_chose',
+]);
+const optionalString = (value: unknown) => value === undefined || typeof value === 'string';
+
 export const parseFeedbackDelivery: ResponseParser<FeedbackDelivery> = (value) => {
-  if (!isRecord(value) || typeof value.note_id !== 'string') return invalid('feedback delivery');
-  if ((value.status === 'sent' || value.status === 'queued') && typeof value.connection_id === 'string')
+  if (!isRecord(value) || typeof value.note_id !== 'string' || !optionalString(value.fallback_from))
+    return invalid('feedback delivery');
+  if (
+    (value.status === 'sent' || value.status === 'queued') &&
+    typeof value.connection_id === 'string' &&
+    (value.route === undefined || (typeof value.route === 'string' && FEEDBACK_ROUTES.has(value.route))) &&
+    optionalString(value.tool) &&
+    optionalString(value.worker)
+  )
     return value as FeedbackDelivery;
   if (value.status === 'start' || value.status === 'not_shared') return value as FeedbackDelivery;
   if (

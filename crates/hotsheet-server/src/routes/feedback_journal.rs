@@ -34,11 +34,27 @@ pub(crate) struct JournalEntry {
     pub(crate) store_root: PathBuf,
     pub(crate) connection_id: String,
     pub(crate) state: JournalState,
+    /// HS2-XG3RP6: why this session received the note, as the activity note's trailing clause
+    /// (for example "the ticket's last session, worker claude-1"). Absent in entries written
+    /// before routes were recorded, which reconcile to the plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) route: Option<String>,
 }
 
 /// The activity-note text that records a confirmed delivery (HS2-25TP3N).
 pub(crate) fn sent_text(note_id: &str, connection_id: &str) -> String {
     format!("HS2-25TP3N notified note {note_id} through session {connection_id}.")
+}
+
+/// [`sent_text`] with the route that chose the session (HS2-XG3RP6). The text still starts with
+/// the same prefix, so [`records_delivery`] recognizes it.
+pub(crate) fn sent_text_via(note_id: &str, connection_id: &str, route: Option<&str>) -> String {
+    match route {
+        Some(route) => {
+            format!("HS2-25TP3N notified note {note_id} through session {connection_id} ({route}).")
+        }
+        None => sent_text(note_id, connection_id),
+    }
 }
 
 /// The activity-note text that records a delivery whose outcome a restart made unknowable.
@@ -59,7 +75,9 @@ impl JournalEntry {
     /// The activity note reconciliation writes for this entry.
     pub(crate) fn activity_text(&self) -> String {
         match self.state {
-            JournalState::Sent => sent_text(&self.note_id, &self.connection_id),
+            JournalState::Sent => {
+                sent_text_via(&self.note_id, &self.connection_id, self.route.as_deref())
+            }
             JournalState::Sending => uncertain_text(&self.note_id, &self.connection_id),
         }
     }
@@ -196,6 +214,7 @@ mod tests {
             store_root: PathBuf::from("/synthetic/store"),
             connection_id: "session-1".into(),
             state,
+            route: None,
         }
     }
 
@@ -302,6 +321,41 @@ mod tests {
         std::fs::write(dir.path().join(format!("{note}.json")), b"{not json").unwrap();
         assert_eq!(admit(&journal, &note, || false), Admission::Unreadable);
         assert!(journal.for_store(Path::new("/synthetic/store")).is_empty());
+    }
+
+    /// HS2-XG3RP6: a delivery's route is kept in the journal, reconciles to the same activity
+    /// text the live send writes, and still counts as a recorded delivery; an entry written
+    /// before routes were recorded reads back without one and reconciles to the plain text.
+    #[test]
+    fn hs2_xg3rp6_the_route_clause_survives_the_journal_and_the_duplicate_guard() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::at(dir.path());
+        let note = Ulid::new().to_string();
+        let route = "the ticket's last session, worker claude-1";
+        let sent = JournalEntry {
+            route: Some(route.into()),
+            ..entry(&note, JournalState::Sent)
+        };
+        journal.write(&sent).unwrap();
+        assert_eq!(journal.read(&note).unwrap(), Some(sent.clone()));
+        let text = sent.activity_text();
+        assert_eq!(text, sent_text_via(&note, "session-1", Some(route)));
+        assert_eq!(
+            text,
+            format!("HS2-25TP3N notified note {note} through session session-1 ({route}).")
+        );
+        assert!(records_delivery(&text, &note));
+        assert_eq!(
+            sent_text_via(&note, "session-1", None),
+            sent_text(&note, "session-1")
+        );
+        let legacy = dir.path().join(format!("{note}.json"));
+        let mut old = serde_json::to_value(entry(&note, JournalState::Sent)).unwrap();
+        old.as_object_mut().unwrap().remove("route");
+        std::fs::write(&legacy, serde_json::to_vec(&old).unwrap()).unwrap();
+        let read = journal.read(&note).unwrap().unwrap();
+        assert_eq!(read.route, None);
+        assert_eq!(read.activity_text(), sent_text(&note, "session-1"));
     }
 
     #[test]

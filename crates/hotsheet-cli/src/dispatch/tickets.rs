@@ -1323,6 +1323,7 @@ pub(crate) fn cmd_edit(
     // HS2-K6KG1T: an edit that ends a claim says so instead of a bare "Updated".
     warnings.extend(ops::claim_released_by_edit_notice(&ticket, &updated));
     let mut written_note = None;
+    let mut appended_note = None;
     if let Some(note_id) = edit_note {
         let edit = ops::NoteEditInput {
             kind: note_kind,
@@ -1340,6 +1341,9 @@ pub(crate) fn cmd_edit(
     } else if let Some(text) = note {
         let note_id = Ulid::new();
         written_note = Some(note_id);
+        if note_kind.is_none_or(|kind| kind == NoteKind::Regular) {
+            appended_note = Some(note_id);
+        }
         updated = ops::add_note_with_metadata(
             &store,
             &ticket.id,
@@ -1367,8 +1371,19 @@ pub(crate) fn cmd_edit(
     for warning in warnings {
         eprintln!("warning: {warning}");
     }
+    // HS2-XG3RP6: a person's note reaches an AI session through a running server, which
+    // routes it with the app's rules; the CLI says where it went.
+    let delivery = appended_note
+        .filter(|_| super::feedback_notify::may_notify(actor, &updated))
+        .map(|note_id| {
+            let cwd = std::env::current_dir().unwrap_or_else(|_| path.clone());
+            super::feedback_notify::route_saved_note(path, &cwd, &updated, note_id)
+        });
     if !quiet {
         println!("Updated {}", updated.slug);
+        if let Some(delivery) = delivery {
+            println!("{delivery}");
+        }
         if let Some(nudge) = completion_phase_nudge(ticket.status, &updated) {
             eprintln!("{nudge}");
         }

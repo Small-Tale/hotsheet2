@@ -63,29 +63,126 @@ pub(crate) struct SessionChoice {
     pub(crate) worker: String,
 }
 
+/// HS2-XG3RP6: why a session received a person's note, so clients and the CLI can say where
+/// it went and the delivery activity note records it.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RouteReason {
+    /// The session whose worker holds the ticket's live claim (HS2-25TP3N).
+    LiveClaim,
+    /// The AI that asked the FEEDBACK NEEDED question the note answers (HS2-N5BDE4).
+    Asker,
+    /// The ticket's last session: the newest worker in the ticket's claim history or AI notes
+    /// that still has a live session (HS2-XG3RP6, see [`last_sessions`]).
+    LastSession,
+    /// The terminal a person chose as the project's feedback session (HS2-H3S7YQ).
+    ChosenPrimary,
+    /// The project's derived primary: its oldest push-capable terminal (HS2-DB2FQ2).
+    Primary,
+    /// The only session that can see the ticket's checkout and source.
+    OnlySession,
+    /// The person picked it in the Choose an AI Session prompt.
+    PersonChose,
+}
+
+impl RouteReason {
+    /// The trailing clause of the delivery activity note (HS2-XG3RP6). `worker` is the
+    /// receiving session's worker id; `fallback_from` the ticket's last session when it could
+    /// not be reached.
+    pub(crate) fn clause(self, worker: &str, fallback_from: Option<&str>) -> String {
+        let by = |what: &str| {
+            if worker.is_empty() {
+                what.to_string()
+            } else {
+                format!("{what}, worker {worker}")
+            }
+        };
+        let mut clause = match self {
+            Self::LiveClaim => by("the ticket's live claim"),
+            Self::Asker => by("the AI that asked"),
+            Self::LastSession => by("the ticket's last session"),
+            Self::ChosenPrimary => "the project's chosen feedback session".to_string(),
+            Self::Primary => "the project's primary feedback session".to_string(),
+            Self::OnlySession => "the only session in the project".to_string(),
+            Self::PersonChose => "chosen by the person".to_string(),
+        };
+        if let Some(last) = fallback_from {
+            clause.push_str(&format!(
+                "; the ticket's last session, worker {last}, is not connected"
+            ));
+        }
+        clause
+    }
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(crate) enum Delivery {
     Sent {
         note_id: String,
         connection_id: String,
+        /// Why this session received the note (HS2-XG3RP6).
+        route: RouteReason,
+        tool: String,
+        /// The receiving session's claim worker id, when it has one.
+        #[serde(skip_serializing_if = "String::is_empty")]
+        worker: String,
+        /// The ticket's last session, when it could not be reached and the note went to the
+        /// fallback instead (HS2-XG3RP6).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fallback_from: Option<String>,
     },
     Queued {
         note_id: String,
         connection_id: String,
+        route: RouteReason,
+        tool: String,
+        #[serde(skip_serializing_if = "String::is_empty")]
+        worker: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fallback_from: Option<String>,
     },
     Choose {
         note_id: String,
         sessions: Vec<SessionChoice>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fallback_from: Option<String>,
     },
     Start {
         note_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        fallback_from: Option<String>,
     },
     /// Best-effort delivery failed; the saved note reaches the AI when it next reads the
     /// ticket (HS2-H9Z9KZ).
-    NotShared {
-        note_id: String,
-    },
+    NotShared { note_id: String },
+}
+
+/// HS2-XG3RP6: the ticket's AI sessions, newest first, read from the records the ticket
+/// already keeps: each claim-history event (claim, renew, release) names its worker, and each
+/// AI-authored note with an actor id names its writer. Both ids are write-time ULIDs, so they
+/// order the records in time. A person's and Hot Sheet's own records never count. Routing
+/// treats the newest of these workers that has a live session as the ticket's last session.
+pub(crate) fn last_sessions(ticket: &Ticket) -> Vec<&str> {
+    let mut records = ticket
+        .claim_history
+        .iter()
+        .map(|event| (event.id, event.worker.as_str()))
+        .chain(ticket.notes.iter().filter_map(|note| {
+            note.actor
+                .as_ref()
+                .filter(|actor| actor.role == AttachmentActorRole::Ai)
+                .and_then(|actor| actor.id.as_deref())
+                .map(|worker| (note.id, worker))
+        }))
+        .filter(|(_, worker)| !worker.trim().is_empty())
+        .collect::<Vec<_>>();
+    records.sort_by_key(|record| std::cmp::Reverse(record.0));
+    let mut seen = HashSet::new();
+    records
+        .into_iter()
+        .filter_map(|(_, worker)| seen.insert(worker).then_some(worker))
+        .collect()
 }
 
 fn choice(candidate: &Candidate) -> SessionChoice {
@@ -130,11 +227,28 @@ pub(crate) enum Notify<'a> {
     },
 }
 
+impl<'a> Notify<'a> {
+    /// The note this notification is about.
+    pub(crate) fn note(&self) -> &'a hotsheet_model::Note {
+        match self {
+            Self::Route(note) | Self::Asker { note, .. } => note,
+        }
+    }
+}
+
 /// Only a newly appended human regular note triggers a notification: on a Started ticket
 /// always, and on a Not Started or Backlog ticket only when it answers an AI's question
 /// (HS2-A1M4KN). A closed ticket never notifies.
 pub(crate) fn note_to_notify(ticket: &Ticket) -> Option<Notify<'_>> {
-    let note = ticket.notes.last().filter(|note| {
+    note_notify(ticket, ticket.notes.last()?)
+}
+
+/// [`note_to_notify`] for one saved note of `ticket`, the newest or not (HS2-XG3RP6).
+pub(crate) fn note_notify<'a>(
+    ticket: &'a Ticket,
+    note: &'a hotsheet_model::Note,
+) -> Option<Notify<'a>> {
+    let note = Some(note).filter(|note| {
         note.kind == NoteKind::Regular
             && note
                 .actor
@@ -548,6 +662,7 @@ async fn send_recorded(
     record: Option<(&StoreEntry, Ulid)>,
     note_id: &str,
     connection_id: &str,
+    route: Option<String>,
     send: impl std::future::Future<Output = Result<(), ApiError>>,
 ) -> Result<(), ApiError> {
     let Some((entry, ticket_id)) = record else {
@@ -560,6 +675,7 @@ async fn send_recorded(
         store_root: entry.store.root().to_path_buf(),
         connection_id: connection_id.to_string(),
         state: JournalState::Sending,
+        route,
     };
     if let Err(error) = journal.write(&pending) {
         tracing::warn!(%error, note_id, "recording feedback delivery intent failed");
@@ -582,12 +698,7 @@ async fn send_recorded(
         // The `sending` entry stays, which still refuses a resend.
         tracing::warn!(%error, note_id, "confirming feedback delivery in the journal failed");
     }
-    match write_activity(
-        state,
-        entry,
-        &ticket_id,
-        feedback_journal::sent_text(note_id, connection_id),
-    ) {
+    match write_activity(state, entry, &ticket_id, pending.activity_text()) {
         Ok(()) => {
             if let Err(error) = journal.remove(note_id) {
                 tracing::warn!(%error, note_id, "clearing a recorded feedback delivery failed");
@@ -614,15 +725,18 @@ async fn deliver(
     note_id: &str,
     candidate: Candidate,
     text: String,
+    (route, fallback_from): (RouteReason, Option<String>),
 ) -> Result<Delivery, ApiError> {
     if let Some((entry, ticket_id)) = record {
         reserve(state, entry, &ticket_id, note_id)?;
     }
+    let clause = Some(route.clause(&candidate.worker, fallback_from.as_deref()));
+    let (tool, worker) = (candidate.tool, candidate.worker);
     let connection_id = candidate.id;
     let result = match candidate.channel {
         Channel::Terminal => {
             let adapter = session_messages::adapter(state, &connection_id);
-            send_recorded(state, record, note_id, &connection_id, async move {
+            send_recorded(state, record, note_id, &connection_id, clause, async move {
                 let adapter = adapter.ok_or_else(|| {
                     ApiError::new(StatusCode::NOT_FOUND, "AI session is no longer reachable")
                 })?;
@@ -644,6 +758,7 @@ async fn deliver(
                 let record = record.map(|(entry, ticket_id)| (entry.clone(), ticket_id));
                 let queued_note_id = note_id.to_string();
                 let id = connection_id.clone();
+                let queued_clause = clause.clone();
                 tokio::spawn(async move {
                     let note_id = queued_note_id;
                     let mut events = state.subscribe();
@@ -664,7 +779,8 @@ async fn deliver(
                                 .as_ref()
                                 .map(|(entry, ticket_id)| (entry, *ticket_id));
                             if let Err(error) =
-                                send_recorded(&state, record, &note_id, &id, send).await
+                                send_recorded(&state, record, &note_id, &id, queued_clause, send)
+                                    .await
                             {
                                 tracing::warn!(?error, note_id, "queued feedback delivery failed");
                                 release(&state, &note_id);
@@ -685,12 +801,16 @@ async fn deliver(
                 return Ok(Delivery::Queued {
                     note_id: note_id.into(),
                     connection_id,
+                    route,
+                    tool,
+                    worker,
+                    fallback_from,
                 });
             }
             Ok(_) => {
                 let send =
                     permissions::send_feedback_turn(state.clone(), connection_id.clone(), text);
-                send_recorded(state, record, note_id, &connection_id, send).await
+                send_recorded(state, record, note_id, &connection_id, clause, send).await
             }
             Err(error) => {
                 release(state, note_id);
@@ -701,6 +821,10 @@ async fn deliver(
     result.map(|()| Delivery::Sent {
         note_id: note_id.into(),
         connection_id,
+        route,
+        tool,
+        worker,
+        fallback_from,
     })
 }
 
@@ -712,96 +836,146 @@ pub(crate) async fn after_human_note(
     entry: &StoreEntry,
     ticket: &Ticket,
 ) -> Option<Delivery> {
-    let note = match note_to_notify(ticket)? {
+    let notify = note_to_notify(ticket)?;
+    let note_id = notify.note().id.to_string();
+    route_human_note(state, checkout, source, entry, ticket, notify)
+        .await
+        // A refused duplicate cannot happen for a note just written; if it does, nothing is
+        // resent and the person may start a session, as before HS2-XG3RP6.
+        .unwrap_or(Some(Delivery::Start {
+            note_id,
+            fallback_from: None,
+        }))
+}
+
+/// Route one saved human note on a Git ticket (HS2-25TP3N, HS2-XG3RP6). Sessions are
+/// preferred in order: the live claim's, the AI that asked, then the ticket's last sessions
+/// newest first ([`last_sessions`]); otherwise the project's fallback. A failed send drops that
+/// session and routes again among the rest. When the ticket's last session (its newest worker)
+/// could not be reached, every fallback outcome names it in `fallback_from`. A delivery the
+/// journal refuses (already delivered, or uncertain) is returned as that error and never
+/// retried through another session (HS2-WKRFD5).
+pub(crate) async fn route_human_note(
+    state: &AppState,
+    checkout: &Checkout,
+    source: &str,
+    entry: &StoreEntry,
+    ticket: &Ticket,
+    notify: Notify<'_>,
+) -> Result<Option<Delivery>, ApiError> {
+    let note = match notify {
         Notify::Route(note) => note,
         Notify::Asker { note, worker } => {
             let note_id = note.id.to_string();
             let all = candidates(state, checkout, source).await;
-            let candidate = asker_candidate(&checkout.root, source, worker, all)?;
+            let candidate = asker_candidate(&checkout.root, source, worker, all);
             let text = message(&ticket.slug, note.response_to.is_some());
-            return match deliver(state, Some((entry, ticket.id)), &note_id, candidate, text).await {
-                Ok(delivery) => Some(delivery),
+            let Some(candidate) = candidate else {
+                return Ok(None);
+            };
+            return match deliver(
+                state,
+                Some((entry, ticket.id)),
+                &note_id,
+                candidate,
+                text,
+                (RouteReason::Asker, None),
+            )
+            .await
+            {
+                Ok(delivery) => Ok(Some(delivery)),
+                Err(error) if error.status == StatusCode::CONFLICT => Err(error),
                 Err(error) => {
                     // The note stays; the AI reads it when it next reads the ticket.
                     tracing::warn!(?error, note_id, "asking AI session unreachable");
-                    None
+                    Ok(None)
                 }
             };
         }
     };
     let note_id = note.id.to_string();
-    let response = note.response_to.is_some();
-    let all = candidates(state, checkout, source).await;
+    let text = message(&ticket.slug, note.response_to.is_some());
     let chosen = chosen_primary(state, &checkout.root);
-    let claim = (!ops::claim_available(ticket, &now()))
+    let live_claim = (!ops::claim_available(ticket, &now()))
         .then_some(ticket.claimed_by.as_deref())
-        .flatten()
-        // HS2-N5BDE4: without a live claim, the answer goes back to the AI that asked,
-        // such as an orchestration planner waiting on a goal ticket's question.
-        .or_else(|| asker(ticket, note));
-    match route(
-        &checkout.root,
-        source,
-        claim,
-        chosen.as_deref(),
-        all.clone(),
-    ) {
-        Route::Direct(candidate) => {
-            let text = message(&ticket.slug, response);
-            match deliver(
-                state,
-                Some((entry, ticket.id)),
-                &note_id,
-                candidate.clone(),
-                text.clone(),
-            )
-            .await
-            {
-                Ok(delivery) => Some(delivery),
-                Err(error) => {
-                    tracing::warn!(?error, note_id, "claimed feedback session unreachable");
-                    let remaining = all
-                        .into_iter()
-                        .filter(|other| other.id != candidate.id)
-                        .collect::<Vec<_>>();
-                    Some(
-                        match route(
-                            &checkout.root,
-                            source,
-                            None,
-                            chosen.as_deref(),
-                            remaining.clone(),
-                        ) {
-                            Route::Direct(next) => {
-                                match deliver(state, Some((entry, ticket.id)), &note_id, next, text)
-                                    .await
-                                {
-                                    Ok(delivery) => delivery,
-                                    Err(error) => {
-                                        tracing::warn!(
-                                            ?error,
-                                            note_id,
-                                            "fallback feedback session unreachable"
-                                        );
-                                        Delivery::Start { note_id }
-                                    }
-                                }
-                            }
-                            Route::Choose(candidates) => Delivery::Choose {
-                                note_id,
-                                sessions: candidates.iter().map(choice).collect(),
-                            },
-                            Route::Start => Delivery::Start { note_id },
-                        },
-                    )
-                }
+        .flatten();
+    let last = last_sessions(ticket);
+    let preferred = live_claim
+        .map(|worker| (worker, RouteReason::LiveClaim))
+        .into_iter()
+        // HS2-N5BDE4: the AI that asked, such as an orchestration planner waiting on a goal
+        // ticket's question.
+        .chain(asker(ticket, note).map(|worker| (worker, RouteReason::Asker)))
+        // HS2-XG3RP6: the session that last worked the ticket, when it released its claim.
+        .chain(
+            last.iter()
+                .map(|worker| (*worker, RouteReason::LastSession)),
+        )
+        .collect::<Vec<_>>();
+    let mut remaining = candidates(state, checkout, source).await;
+    loop {
+        let (route, reason) = routed(
+            &checkout.root,
+            source,
+            &preferred,
+            chosen.as_deref(),
+            remaining.clone(),
+        );
+        let receiving = match &route {
+            Route::Direct(candidate) => Some(candidate.worker.as_str()),
+            _ => None,
+        };
+        let fallback_from = fallback_from(reason, &last, receiving);
+        let candidate = match route {
+            Route::Direct(candidate) => candidate,
+            Route::Choose(candidates) => {
+                return Ok(Some(Delivery::Choose {
+                    note_id,
+                    sessions: candidates.iter().map(choice).collect(),
+                    fallback_from,
+                }));
+            }
+            Route::Start => {
+                return Ok(Some(Delivery::Start {
+                    note_id,
+                    fallback_from,
+                }));
+            }
+        };
+        let reason = reason.unwrap_or(RouteReason::OnlySession);
+        match deliver(
+            state,
+            Some((entry, ticket.id)),
+            &note_id,
+            candidate.clone(),
+            text.clone(),
+            (reason, fallback_from.clone()),
+        )
+        .await
+        {
+            Ok(delivery) => return Ok(Some(delivery)),
+            // A refused duplicate is never retried elsewhere (HS2-WKRFD5).
+            Err(error) if error.status == StatusCode::CONFLICT => return Err(error),
+            Err(error) => {
+                tracing::warn!(?error, note_id, ?reason, "feedback session unreachable");
+                remaining.retain(|other| other.id != candidate.id);
             }
         }
-        Route::Choose(candidates) => Some(Delivery::Choose {
-            note_id,
-            sessions: candidates.iter().map(choice).collect(),
-        }),
-        Route::Start => Some(Delivery::Start { note_id }),
+    }
+}
+
+/// HS2-XG3RP6: the ticket's last session (its newest worker) when a fallback received the note
+/// instead; `None` when the note reached a preferred session, or the ticket has no AI records.
+fn fallback_from(
+    reason: Option<RouteReason>,
+    last: &[&str],
+    receiving: Option<&str>,
+) -> Option<String> {
+    let newest = *last.first()?;
+    match reason {
+        Some(RouteReason::LiveClaim | RouteReason::Asker | RouteReason::LastSession) => None,
+        _ if receiving == Some(newest) => None,
+        _ => Some(newest.to_string()),
     }
 }
 
@@ -829,44 +1003,66 @@ pub(crate) async fn after_provider_note(
     if let Some(worker) = asker_only {
         let candidate = asker_candidate(&checkout.root, source, worker, all)?;
         return Some(
-            deliver(state, None, &note_id, candidate, text)
-                .await
-                .unwrap_or(Delivery::NotShared { note_id }),
+            deliver(
+                state,
+                None,
+                &note_id,
+                candidate,
+                text,
+                (RouteReason::Asker, None),
+            )
+            .await
+            .unwrap_or(Delivery::NotShared { note_id }),
         );
     }
     let chosen = chosen_primary(state, &checkout.root);
-    let claim = {
-        let (state, checkout_id, source, native_id) = (
-            state.clone(),
-            checkout.id.clone(),
-            source.to_string(),
-            ticket.native_id.clone(),
-        );
-        tokio::task::spawn_blocking(move || {
-            crate::provider_advisory_claims::safe_claim_worker(
-                &state,
-                &checkout_id,
-                &source,
-                &native_id,
-            )
-        })
-        .await
-        .ok()
-        .flatten()
-        // HS2-Z3SBRQ: without a safe claim, the answer goes back to the AI that asked, as
-        // HS2-N5BDE4 does for Git tickets.
-        .or_else(|| api_asker(ticket, note).map(str::to_owned))
+    let (state_for_claim, checkout_id, claim_source, native_id) = (
+        state.clone(),
+        checkout.id.clone(),
+        source.to_string(),
+        ticket.native_id.clone(),
+    );
+    let advisory = tokio::task::spawn_blocking(move || {
+        crate::provider_advisory_claims::safe_claim_worker(
+            &state_for_claim,
+            &checkout_id,
+            &claim_source,
+            &native_id,
+        )
+    })
+    .await
+    .ok()
+    .flatten();
+    // HS2-Z3SBRQ: without a safe claim, the answer goes back to the AI that asked, as
+    // HS2-N5BDE4 does for Git tickets.
+    let preferred = match advisory.as_deref() {
+        Some(worker) => vec![(worker, RouteReason::LiveClaim)],
+        None => api_asker(ticket, note)
+            .map(|worker| (worker, RouteReason::Asker))
+            .into_iter()
+            .collect(),
     };
+    let reason_or_only =
+        |reason: Option<RouteReason>| (reason.unwrap_or(RouteReason::OnlySession), None);
     Some(
-        match route(
+        match routed(
             &checkout.root,
             source,
-            claim.as_deref(),
+            &preferred,
             chosen.as_deref(),
             all.clone(),
         ) {
-            Route::Direct(candidate) => {
-                match deliver(state, None, &note_id, candidate.clone(), text.clone()).await {
+            (Route::Direct(candidate), reason) => {
+                match deliver(
+                    state,
+                    None,
+                    &note_id,
+                    candidate.clone(),
+                    text.clone(),
+                    reason_or_only(reason),
+                )
+                .await
+                {
                     Ok(delivery) => delivery,
                     Err(error) => {
                         tracing::warn!(?error, note_id, "provider feedback session unreachable");
@@ -874,30 +1070,41 @@ pub(crate) async fn after_provider_note(
                             .into_iter()
                             .filter(|other| other.id != candidate.id)
                             .collect::<Vec<_>>();
-                        match route(&checkout.root, source, None, chosen.as_deref(), remaining) {
-                            Route::Direct(next) => deliver(state, None, &note_id, next, text)
-                                .await
-                                .unwrap_or(Delivery::NotShared { note_id }),
+                        match routed(&checkout.root, source, &[], chosen.as_deref(), remaining) {
+                            (Route::Direct(next), reason) => {
+                                deliver(state, None, &note_id, next, text, reason_or_only(reason))
+                                    .await
+                                    .unwrap_or(Delivery::NotShared { note_id })
+                            }
                             _ => Delivery::NotShared { note_id },
                         }
                     }
                 }
             }
-            Route::Choose(candidates) => Delivery::Choose {
+            (Route::Choose(candidates), _) => Delivery::Choose {
                 note_id,
                 sessions: candidates.iter().map(choice).collect(),
+                fallback_from: None,
             },
-            Route::Start => Delivery::Start { note_id },
+            (Route::Start, _) => Delivery::Start {
+                note_id,
+                fallback_from: None,
+            },
         },
     )
 }
 
 #[derive(Deserialize)]
 pub(crate) struct ChooseSessionReq {
-    pub(crate) connection_id: String,
+    /// The session the person picked. HS2-XG3RP6: absent asks the server to route the saved
+    /// note itself, exactly as a note saved through the checkout PATCH is routed; a headless
+    /// note written straight to the store (`hotsheet-cli edit --note` by a person) uses this.
+    #[serde(default)]
+    pub(crate) connection_id: Option<String>,
 }
 
-/// Explicit human fallback after a note was saved and no unique session could be selected.
+/// Explicit human fallback after a note was saved and no unique session could be selected,
+/// or (with no `connection_id`) the automatic routing of a note saved without the server.
 pub(crate) async fn choose_feedback_session(
     State(state): State<AppState>,
     Path((reference, id, note_id)): Path<(String, String, String)>,
@@ -909,7 +1116,7 @@ pub(crate) async fn choose_feedback_session(
     let human_note = |kind: NoteKind, role: Option<AttachmentActorRole>| {
         kind == NoteKind::Regular && role == Some(AttachmentActorRole::Human)
     };
-    let (slug, response, record) = if source.is_native_store() {
+    let (slug, response, record, connection_id) = if source.is_native_store() {
         let entry = state
             .hosted_source(&source)
             .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "ticket source is not hosted"))?;
@@ -922,6 +1129,32 @@ pub(crate) async fn choose_feedback_session(
             .find(|note| note.id.to_string() == note_id)
             .filter(|note| human_note(note.kind, note.actor.as_ref().map(|actor| actor.role)))
             .ok_or_else(|| ApiError::not_found(&note_id))?;
+        let Some(connection_id) = request.connection_id.as_deref() else {
+            // HS2-XG3RP6: route the saved note automatically, with the same rules as a note
+            // the server saved itself; a note that notifies nobody is refused.
+            let notify = note_notify(&ticket, note).ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::CONFLICT,
+                    "this note does not notify an AI session: the ticket is not Started and \
+                     the note answers no AI's question",
+                )
+            })?;
+            let delivery = route_human_note(
+                &state,
+                &checkout,
+                &source.connection_id,
+                &entry,
+                &ticket,
+                notify,
+            )
+            .await?;
+            return delivery.map(Json).ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::NOT_FOUND,
+                    "the AI that asked has no live session; it reads the note at its next read",
+                )
+            });
+        };
         if ticket.status != Status::Started {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
@@ -929,7 +1162,12 @@ pub(crate) async fn choose_feedback_session(
             ));
         }
         let response = note.response_to.is_some();
-        (ticket.slug.clone(), response, Some((entry, ticket.id)))
+        (
+            ticket.slug.clone(),
+            response,
+            Some((entry, ticket.id)),
+            connection_id.to_string(),
+        )
     } else {
         // HS2-H9Z9KZ: provider tickets are delivered best-effort, without a durable record.
         let provider = crate::routes::providers::provider_for(&state, &source.connection_id)?;
@@ -958,12 +1196,23 @@ pub(crate) async fn choose_feedback_session(
                 "ticket is no longer Started",
             ));
         }
-        (ticket.slug.clone(), note.response_to.is_some(), None)
+        let connection_id = request.connection_id.clone().ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "connection_id is required for a provider ticket's note",
+            )
+        })?;
+        (
+            ticket.slug.clone(),
+            note.response_to.is_some(),
+            None,
+            connection_id,
+        )
     };
     let candidate = candidates(&state, &checkout, &source.connection_id)
         .await
         .into_iter()
-        .find(|candidate| candidate.id == request.connection_id)
+        .find(|candidate| candidate.id == connection_id)
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::NOT_FOUND,
@@ -975,7 +1224,15 @@ pub(crate) async fn choose_feedback_session(
         .as_ref()
         .map(|(entry, ticket_id)| (entry, *ticket_id));
     Ok(Json(
-        deliver(&state, record, &note_id, candidate, text).await?,
+        deliver(
+            &state,
+            record,
+            &note_id,
+            candidate,
+            text,
+            (RouteReason::PersonChose, None),
+        )
+        .await?,
     ))
 }
 
@@ -1017,6 +1274,25 @@ pub(crate) fn route(
     chosen_primary: Option<&str>,
     candidates: impl IntoIterator<Item = Candidate>,
 ) -> Route {
+    let preferred = live_claim_worker
+        .map(|worker| (worker, RouteReason::LiveClaim))
+        .into_iter()
+        .collect::<Vec<_>>();
+    routed(project, source, &preferred, chosen_primary, candidates).0
+}
+
+/// [`route`] with an ordered list of preferred workers and the reason the chosen session was
+/// picked (HS2-XG3RP6). The first preferred worker with a scoped session wins (the live claim,
+/// then the AI that asked, then the ticket's last sessions newest first); otherwise the
+/// project's fallback applies: the only session, the chosen or derived primary terminal, a
+/// chooser among drives, or Start. The reason is `None` for a chooser or Start.
+pub(crate) fn routed(
+    project: &str,
+    source: &str,
+    preferred: &[(&str, RouteReason)],
+    chosen_primary: Option<&str>,
+    candidates: impl IntoIterator<Item = Candidate>,
+) -> (Route, Option<RouteReason>) {
     let mut scoped = candidates
         .into_iter()
         .filter(|candidate| {
@@ -1028,33 +1304,42 @@ pub(crate) fn route(
         })
         .collect::<Vec<_>>();
     scoped.sort_by(|left, right| left.id.cmp(&right.id));
-    if let Some(worker) = live_claim_worker
-        && let Some(candidate) = scoped.iter().find(|candidate| candidate.worker == worker)
-    {
-        return Route::Direct(candidate.clone());
+    for (worker, reason) in preferred {
+        if let Some(candidate) = scoped.iter().find(|candidate| candidate.worker == *worker) {
+            return (Route::Direct(candidate.clone()), Some(*reason));
+        }
     }
     match scoped.len() {
-        0 => Route::Start,
-        1 => Route::Direct(scoped.remove(0)),
+        0 => (Route::Start, None),
+        1 => (
+            Route::Direct(scoped.remove(0)),
+            Some(RouteReason::OnlySession),
+        ),
         // HS2-DB2FQ2: no claim names a session, so the project's primary (the terminal a
         // person chose, HS2-H3S7YQ, else the oldest push-capable terminal, see
         // [`primary_terminals`]) receives it. Only client-owned drives with no terminal still
         // ask the human to choose.
-        _ => match scoped
-            .iter()
-            .filter(|candidate| candidate.channel == Channel::Terminal)
-            .find(|candidate| chosen_primary.is_some_and(|chosen| candidate.id == chosen))
-            .or_else(|| {
+        _ => {
+            let terminals = || {
                 scoped
                     .iter()
                     .filter(|candidate| candidate.channel == Channel::Terminal)
-                    .min_by(|left, right| {
-                        (left.started_at_ms, &left.id).cmp(&(right.started_at_ms, &right.id))
-                    })
+            };
+            if let Some(chosen) = terminals()
+                .find(|candidate| chosen_primary.is_some_and(|chosen| candidate.id == chosen))
+            {
+                return (
+                    Route::Direct(chosen.clone()),
+                    Some(RouteReason::ChosenPrimary),
+                );
+            }
+            match terminals().min_by(|left, right| {
+                (left.started_at_ms, &left.id).cmp(&(right.started_at_ms, &right.id))
             }) {
-            Some(primary) => Route::Direct(primary.clone()),
-            None => Route::Choose(scoped),
-        },
+                Some(primary) => (Route::Direct(primary.clone()), Some(RouteReason::Primary)),
+                None => (Route::Choose(scoped), None),
+            }
+        }
     }
 }
 
@@ -1105,6 +1390,7 @@ mod tests {
         let delivery = Delivery::Choose {
             note_id: "NOTE1".to_owned(),
             sessions: vec![choice(&claimed), choice(&idle)],
+            fallback_from: None,
         };
         let json = serde_json::to_value(&delivery).expect("serializes");
         assert_eq!(json["status"], "choose");
@@ -1828,6 +2114,7 @@ mod tests {
                     store_root: root,
                     connection_id: "drive-1".into(),
                     state: state_now,
+                    route: None,
                 })
                 .unwrap();
         }
@@ -1885,6 +2172,7 @@ mod tests {
             Some((&entry, ticket_id)),
             &note,
             "drive-1",
+            None,
             async {
                 assert!(
                     journal_file.exists(),
@@ -1903,6 +2191,7 @@ mod tests {
             Some((&entry, ticket_id)),
             &note,
             "drive-1",
+            None,
             async { Ok(()) },
         )
         .await
@@ -1936,6 +2225,7 @@ mod tests {
             Some((&entry, ticket_id)),
             &note,
             "session-1",
+            None,
             async {
                 sent.store(true, std::sync::atomic::Ordering::SeqCst);
                 Ok(())
@@ -2081,5 +2371,353 @@ mod tests {
             route("/project", "source", None, None, [ours.clone()]),
             Route::Direct(ours)
         );
+    }
+
+    /// A note for the HS2-XG3RP6 matrices: `id` orders it in time against claim events.
+    fn xg_note(
+        id: u128,
+        kind: NoteKind,
+        actor: Option<(AttachmentActorRole, &str)>,
+    ) -> hotsheet_model::Note {
+        hotsheet_model::Note {
+            id: Ulid::from(id),
+            kind,
+            actor: actor.map(|(role, id)| hotsheet_model::NoteActor {
+                role,
+                id: (!id.is_empty()).then(|| id.into()),
+                on_behalf_of: None,
+            }),
+            kind_explicit: true,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            edited_at: "2026-01-01T00:00:00Z".into(),
+            summary: None,
+            confidence: None,
+            feedback_for: None,
+            feedback_request: false,
+            response_to: None,
+            ai_feedback: None,
+            human_edited: false,
+            text: String::new(),
+        }
+    }
+
+    fn xg_event(
+        id: u128,
+        kind: hotsheet_model::ClaimEventKind,
+        worker: &str,
+    ) -> hotsheet_model::ClaimEvent {
+        hotsheet_model::ClaimEvent {
+            id: Ulid::from(id),
+            kind,
+            worker: worker.into(),
+            at: hotsheet_model::Timestamp::default(),
+            lease_expires_at: None,
+            eta_at: None,
+            worker_label: None,
+            host: None,
+            reason: None,
+            holder: None,
+        }
+    }
+
+    /// HS2-XG3RP6: the ticket's last sessions are its workers newest first, read from claim
+    /// history (claim, renew, release) and AI-authored notes, ordered by their write-time ULIDs
+    /// across both records; a person's and Hot Sheet's records, AI notes without an id and blank
+    /// workers never count, and a worker appears once at its newest record.
+    #[test]
+    fn hs2_xg3rp6_last_sessions_rank_claims_and_ai_notes_newest_first() {
+        use hotsheet_model::ClaimEventKind::{Claim, Release, Renew};
+        let ai = AttachmentActorRole::Ai;
+        let person = AttachmentActorRole::Human;
+        let system = AttachmentActorRole::System;
+        // Empty ticket: nobody.
+        assert!(last_sessions(&Ticket::default()).is_empty());
+        // Claim then release by one worker: that worker.
+        let mut ticket = Ticket {
+            claim_history: vec![
+                xg_event(1, Claim, "claude-a"),
+                xg_event(2, Release, "claude-a"),
+            ],
+            ..Ticket::default()
+        };
+        assert_eq!(last_sessions(&ticket), ["claude-a"]);
+        // A second worker claims, renews and releases later: it is newest.
+        ticket.claim_history.extend([
+            xg_event(5, Claim, "codex-b"),
+            xg_event(6, Renew, "codex-b"),
+            xg_event(7, Release, "codex-b"),
+        ]);
+        assert_eq!(last_sessions(&ticket), ["codex-b", "claude-a"]);
+        // An AI note written after both (interleaved record kinds): its writer is newest.
+        ticket
+            .notes
+            .push(xg_note(8, NoteKind::Activity, Some((ai, "claude-a"))));
+        assert_eq!(last_sessions(&ticket), ["claude-a", "codex-b"]);
+        // A person's note, Hot Sheet's own note, an AI note with no id, and a blank worker
+        // never move the ranking, even when newer.
+        ticket.notes.extend([
+            xg_note(9, NoteKind::Regular, Some((person, "maintainer"))),
+            xg_note(
+                10,
+                NoteKind::Activity,
+                Some((system, "hotsheet-automation")),
+            ),
+            xg_note(11, NoteKind::Regular, Some((ai, ""))),
+            xg_note(12, NoteKind::Regular, None),
+        ]);
+        ticket.claim_history.push(xg_event(13, Release, "  "));
+        assert_eq!(last_sessions(&ticket), ["claude-a", "codex-b"]);
+        // Records out of order in the file still rank by time.
+        ticket
+            .claim_history
+            .insert(0, xg_event(20, Claim, "codex-b"));
+        assert_eq!(last_sessions(&ticket), ["codex-b", "claude-a"]);
+        // Only notes, no claim history: the AI writers, newest first.
+        let notes_only = Ticket {
+            notes: vec![
+                xg_note(1, NoteKind::FeedbackNeeded, Some((ai, "planner"))),
+                xg_note(2, NoteKind::Regular, Some((ai, "worker"))),
+            ],
+            ..Ticket::default()
+        };
+        assert_eq!(last_sessions(&notes_only), ["worker", "planner"]);
+    }
+
+    /// HS2-XG3RP6: routing prefers the live claim, then the AI that asked, then the ticket's
+    /// last sessions newest first, and only then the project's fallback (only session, chosen
+    /// or derived primary, chooser, Start), reporting why the session was picked.
+    #[test]
+    fn hs2_xg3rp6_routed_precedence_and_reasons() {
+        let session = |id: &str, worker: &str, started_at_ms: u64| Candidate {
+            worker: worker.into(),
+            started_at_ms,
+            ..candidate(id, "/project", None)
+        };
+        let primary = session("primary", "claude-primary", 1);
+        let older = session("older", "claude-older", 5);
+        let last = session("last", "claude-last", 9);
+        let all = vec![primary.clone(), older.clone(), last.clone()];
+        let ranked = [
+            ("claude-last", RouteReason::LastSession),
+            ("claude-older", RouteReason::LastSession),
+        ];
+        // The last session wins over the primary.
+        assert_eq!(
+            routed("/project", "source", &ranked, None, all.clone()),
+            (Route::Direct(last.clone()), Some(RouteReason::LastSession))
+        );
+        // Several candidates: the newest live one wins; with the newest gone, the next.
+        assert_eq!(
+            routed(
+                "/project",
+                "source",
+                &ranked,
+                None,
+                [primary.clone(), older.clone()]
+            ),
+            (Route::Direct(older.clone()), Some(RouteReason::LastSession))
+        );
+        // A live claim and the asker come first, in that order.
+        let mut preferred = vec![
+            ("claude-primary", RouteReason::LiveClaim),
+            ("claude-older", RouteReason::Asker),
+        ];
+        preferred.extend(ranked);
+        assert_eq!(
+            routed("/project", "source", &preferred, None, all.clone()),
+            (Route::Direct(primary.clone()), Some(RouteReason::LiveClaim))
+        );
+        assert_eq!(
+            routed("/project", "source", &preferred[1..], None, all.clone()),
+            (Route::Direct(older.clone()), Some(RouteReason::Asker))
+        );
+        // No ticket session is live: the existing fallback, with its own reason.
+        let others = vec![primary.clone(), session("new", "claude-new", 20)];
+        assert_eq!(
+            routed("/project", "source", &ranked, None, others.clone()),
+            (Route::Direct(primary.clone()), Some(RouteReason::Primary))
+        );
+        assert_eq!(
+            routed("/project", "source", &ranked, Some("new"), others.clone()),
+            (
+                Route::Direct(others[1].clone()),
+                Some(RouteReason::ChosenPrimary)
+            )
+        );
+        assert_eq!(
+            routed("/project", "source", &ranked, None, [primary.clone()]),
+            (
+                Route::Direct(primary.clone()),
+                Some(RouteReason::OnlySession)
+            )
+        );
+        assert_eq!(
+            routed("/project", "source", &ranked, None, []),
+            (Route::Start, None)
+        );
+        let drives = [
+            candidate("drive-1", "/project", Some("source")),
+            candidate("drive-2", "/project", Some("source")),
+        ];
+        assert_eq!(
+            routed("/project", "source", &ranked, None, drives.clone()),
+            (Route::Choose(drives.to_vec()), None)
+        );
+        // A last session in another project never counts.
+        let elsewhere = Candidate {
+            worker: "claude-last".into(),
+            ..candidate("elsewhere", "/other", None)
+        };
+        assert_eq!(
+            routed(
+                "/project",
+                "source",
+                &ranked,
+                None,
+                [primary.clone(), elsewhere]
+            ),
+            (Route::Direct(primary), Some(RouteReason::OnlySession))
+        );
+    }
+
+    /// HS2-XG3RP6: a fallback outcome names the ticket's last session that could not be
+    /// reached; a preferred session, a ticket without AI records, or a fallback that happens
+    /// to be the last session names nobody.
+    #[test]
+    fn hs2_xg3rp6_fallback_names_the_unreachable_last_session() {
+        let last = ["claude-last", "claude-older"];
+        for reason in [
+            RouteReason::LiveClaim,
+            RouteReason::Asker,
+            RouteReason::LastSession,
+        ] {
+            assert_eq!(
+                fallback_from(Some(reason), &last, Some("x")),
+                None,
+                "{reason:?}"
+            );
+        }
+        for reason in [
+            Some(RouteReason::Primary),
+            Some(RouteReason::ChosenPrimary),
+            Some(RouteReason::OnlySession),
+            None,
+        ] {
+            assert_eq!(
+                fallback_from(reason, &last, Some("claude-primary")),
+                Some("claude-last".to_string()),
+                "{reason:?}"
+            );
+            assert_eq!(fallback_from(reason, &[], Some("claude-primary")), None);
+        }
+        assert_eq!(fallback_from(None, &last, None), Some("claude-last".into()));
+        assert_eq!(
+            fallback_from(Some(RouteReason::OnlySession), &last, Some("claude-last")),
+            None
+        );
+    }
+
+    /// HS2-XG3RP6: the wire shape names the route, tool, worker and any fallback; the activity
+    /// clause says why the session received the note and when the last session was gone.
+    #[test]
+    fn hs2_xg3rp6_delivery_names_its_target_and_route() {
+        let sent = Delivery::Sent {
+            note_id: "N".into(),
+            connection_id: "term-2".into(),
+            route: RouteReason::LastSession,
+            tool: "claude".into(),
+            worker: "claude-last".into(),
+            fallback_from: None,
+        };
+        let json = serde_json::to_value(&sent).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"status": "sent", "note_id": "N", "connection_id": "term-2",
+                "route": "last_session", "tool": "claude", "worker": "claude-last"})
+        );
+        let fallback = Delivery::Queued {
+            note_id: "N".into(),
+            connection_id: "drive-1".into(),
+            route: RouteReason::Primary,
+            tool: "codex".into(),
+            worker: String::new(),
+            fallback_from: Some("claude-last".into()),
+        };
+        let json = serde_json::to_value(&fallback).unwrap();
+        assert_eq!(json["status"], "queued");
+        assert_eq!(json["route"], "primary");
+        assert_eq!(json["fallback_from"], "claude-last");
+        assert!(json.get("worker").is_none());
+        let start = serde_json::to_value(Delivery::Start {
+            note_id: "N".into(),
+            fallback_from: Some("claude-last".into()),
+        })
+        .unwrap();
+        assert_eq!(start["fallback_from"], "claude-last");
+        assert!(
+            serde_json::to_value(Delivery::Start {
+                note_id: "N".into(),
+                fallback_from: None
+            })
+            .unwrap()
+            .get("fallback_from")
+            .is_none()
+        );
+        assert_eq!(
+            RouteReason::LastSession.clause("claude-last", None),
+            "the ticket's last session, worker claude-last"
+        );
+        assert_eq!(
+            RouteReason::Primary.clause("claude-primary", Some("claude-last")),
+            "the project's primary feedback session; the ticket's last session, worker \
+             claude-last, is not connected"
+        );
+        assert_eq!(
+            RouteReason::LiveClaim.clause("", None),
+            "the ticket's live claim"
+        );
+        assert_eq!(
+            RouteReason::Asker.clause("p", None),
+            "the AI that asked, worker p"
+        );
+        assert_eq!(
+            RouteReason::ChosenPrimary.clause("x", None),
+            "the project's chosen feedback session"
+        );
+        assert_eq!(
+            RouteReason::OnlySession.clause("x", None),
+            "the only session in the project"
+        );
+        assert_eq!(
+            RouteReason::PersonChose.clause("x", None),
+            "chosen by the person"
+        );
+    }
+
+    /// HS2-XG3RP6: `note_notify` classifies any saved note of the ticket, not only the newest,
+    /// with the same rules as [`note_to_notify`].
+    #[test]
+    fn hs2_xg3rp6_note_notify_classifies_an_earlier_note() {
+        let person = Some((AttachmentActorRole::Human, "maintainer"));
+        let ai = Some((AttachmentActorRole::Ai, "claude-a"));
+        let ticket = Ticket {
+            status: Status::Started,
+            notes: vec![
+                xg_note(1, NoteKind::Regular, person),
+                xg_note(2, NoteKind::Regular, ai),
+            ],
+            ..Ticket::default()
+        };
+        assert_eq!(note_to_notify(&ticket), None, "the newest note is the AI's");
+        assert_eq!(
+            note_notify(&ticket, &ticket.notes[0]),
+            Some(Notify::Route(&ticket.notes[0]))
+        );
+        assert_eq!(note_notify(&ticket, &ticket.notes[1]), None);
+        let closed = Ticket {
+            status: Status::Completed,
+            ..ticket.clone()
+        };
+        assert_eq!(note_notify(&closed, &closed.notes[0]), None);
     }
 }

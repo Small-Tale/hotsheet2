@@ -122,7 +122,8 @@ test('HS2-25TP3N saves human feedback and offers a project session chooser acros
     }
     await codex.click();
     await expect(choice).toHaveCount(0);
-    await expect(page.locator('[data-app-toast]').first()).toContainText('notified');
+    // HS2-XG3RP6: the toast names the chosen session.
+    await expect(page.locator('[data-app-toast]').first()).toContainText('Your note was sent to Codex.');
     expect(notifications).toHaveLength(1);
     expect(notifications[0]?.connection_id).toBe('session-123456');
     // A second note's prompt can be dismissed without notifying anyone.

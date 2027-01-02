@@ -30,6 +30,7 @@ import { type TicketStatus } from '../components/status-badge';
 import type { TicketBlockersProps } from '../components/ticket-blockers';
 import { type InspectorTab, type TicketInspectorProps } from '../components/ticket-inspector';
 import { type TicketPriority } from '../components/ticket-row';
+import type { FeedbackDeliveryNotice } from '../feedback-delivery-summary';
 import { fullTicketFeedbackNeeded } from '../feedback-needed';
 import { type NotWorkingTarget, type Project } from '../interactions/types';
 import { type ProjectTicketSources } from '../new-ticket-source';
@@ -95,6 +96,8 @@ export interface InspectorSurfaceDependencies {
   liveClaimNotice: (ticket: WireTicketRow) => LiveClaimNoticeProps | undefined;
   ticketJobs?: (projectId: string, ticket: WireTicketRow) => JobsListProps | undefined;
   advisoryClaimNotice: (ticket: WireTicketRow) => AdvisoryClaimNoticeProps | undefined;
+  /** HS2-XG3RP6: where the ticket's last delivered note went, for the inspector notice. */
+  noteDeliveryNotice?: (ticket: WireTicketRow) => FeedbackDeliveryNotice | undefined;
   newNoteDraft: Signal<string>;
   noteDraft: Signal<string>;
   noteWindows?: TicketNoteWindows;
@@ -180,6 +183,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
     liveClaimNotice,
     ticketJobs,
     advisoryClaimNotice,
+    noteDeliveryNotice,
     newNoteDraft,
     noteDraft,
     noteWindows,
@@ -258,6 +262,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
       liveClaim: liveClaimNotice(ticket),
       jobs: ticketJobs?.(current.id, ticket),
       advisoryClaim: advisoryClaimNotice(ticket),
+      noteDelivery: noteDeliveryNotice?.(ticket),
       pendingOperations: pendingOperationsFor(ticket),
       titleEditing: titleEditingSurface.value === 'inspector',
       titleDraft: titleDraft.value,

@@ -1042,16 +1042,31 @@ export interface AttachmentNameRepairResult {
   repaired: Array<{ id: string; slug: string; renames: Array<{ from: string; to: string }> }>;
   refused: Array<{ id?: string | null; slug?: string | null; reason: string }>;
 }
+/** Why the server picked the session that received a person's note (HS2-XG3RP6). */
+export type FeedbackRoute =
+  'live_claim' | 'asker' | 'last_session' | 'chosen_primary' | 'primary' | 'only_session' | 'person_chose';
+
 /** Result of notifying a session after a human note on a Started ticket (HS2-25TP3N). */
 export type FeedbackDelivery =
-  | { status: 'sent' | 'queued'; note_id: string; connection_id: string }
+  | {
+      status: 'sent' | 'queued';
+      note_id: string;
+      connection_id: string;
+      /** HS2-XG3RP6: why this session received it, its tool, and its claim worker. */
+      route?: FeedbackRoute;
+      tool?: string;
+      worker?: string;
+      /** HS2-XG3RP6: the ticket's last session, when it was not connected and a fallback received the note. */
+      fallback_from?: string;
+    }
   | {
       status: 'choose';
       note_id: string;
       /** `worker` is the session's claim worker id, when it has one (HS2-5MCAKY). */
       sessions: Array<{ id: string; tool: string; worker?: string }>;
+      fallback_from?: string;
     }
-  | { status: 'start'; note_id: string }
+  | { status: 'start'; note_id: string; fallback_from?: string }
   /** Best-effort delivery failed; the saved note reaches the AI when it next reads the ticket (HS2-H9Z9KZ). */
   | { status: 'not_shared'; note_id: string };
 

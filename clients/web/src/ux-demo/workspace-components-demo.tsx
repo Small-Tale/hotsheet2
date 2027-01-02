@@ -34,6 +34,7 @@ import {
 } from '../components/workspace-header';
 import { wireWorkspaceHeaderActions } from '../components/workspace-header-interactions';
 import { menuTriggerAnchor } from '../context-menu-position';
+import { type FeedbackDeliveryNotice, feedbackDeliveryNotice } from '../feedback-delivery-summary';
 import { orderedSearchText } from '../inline-search';
 import { restoreInlineSearchCaret } from '../inline-search-caret';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
@@ -368,6 +369,25 @@ export type InspectorLiveClaimDemo =
   | 'unconfirmed';
 export const inspectorLiveClaim = signal<InspectorLiveClaimDemo>('none');
 export const inspectorJobs = signal(false);
+/** HS2-XG3RP6: where the demo ticket's last note went, through the production notice builder. */
+export type InspectorNoteDeliveryDemo = 'none' | 'last-session' | 'queued' | 'fallback';
+export const inspectorNoteDelivery = signal<InspectorNoteDeliveryDemo>('none');
+function demoNoteDelivery(): FeedbackDeliveryNotice | undefined {
+  const state = inspectorNoteDelivery.value;
+  if (state === 'none') return undefined;
+  return feedbackDeliveryNotice(
+    {
+      status: state === 'queued' ? 'queued' : 'sent',
+      note_id: 'demo-note',
+      connection_id: 'demo-terminal',
+      route: state === 'fallback' ? 'primary' : 'last_session',
+      tool: 'claude',
+      worker: 'claude-demo',
+      fallback_from: state === 'fallback' ? 'claude-demo-old' : undefined,
+    },
+    state === 'fallback' ? 'Claude 1' : 'Claude 2',
+  );
+}
 function demoLiveClaim(): LiveClaimNoticeProps | undefined {
   const state = inspectorLiveClaim.value;
   if (state === 'none') return undefined;
@@ -466,11 +486,17 @@ function demoFieldConflictProps(): Partial<TicketInspectorProps> {
 export function resetTicketInspectorDemo(root?: ParentNode): void {
   inspectorLiveClaim.value = 'none';
   inspectorJobs.value = false;
+  inspectorNoteDelivery.value = 'none';
   inspectorDuplicates.value = 'none';
   inspectorFieldConflict.value = 'none';
   if (root)
     syncSettingsControls(root, 'ticket-inspector', {
-      values: { 'inspector-live-claim': 'none', 'inspector-duplicates': 'none', 'inspector-field-conflict': 'none' },
+      values: {
+        'inspector-live-claim': 'none',
+        'inspector-note-delivery': 'none',
+        'inspector-duplicates': 'none',
+        'inspector-field-conflict': 'none',
+      },
       checked: { 'inspector-jobs': false },
     });
 }
@@ -492,6 +518,17 @@ export function TicketInspectorSettings() {
           { value: 'provisional', label: 'Provisional Claim' },
           { value: 'lost', label: 'Claim Lost to Another Machine' },
           { value: 'unconfirmed', label: 'Claim Ownership Unconfirmed' },
+        ]}
+      />
+      <Select
+        name="inspector-note-delivery"
+        label="Note Delivery"
+        value={inspectorNoteDelivery.value}
+        choices={[
+          { value: 'none', label: 'None' },
+          { value: 'last-session', label: 'Sent to the Last Session' },
+          { value: 'queued', label: 'Queued for the Last Session' },
+          { value: 'fallback', label: 'Last Session Not Connected' },
         ]}
       />
       <Select
@@ -558,6 +595,7 @@ export function demoInspectorProps(slug?: string): TicketInspectorProps {
     feedbackNeeded: inspectorDemoNotes.value.some((note) => note.kind === 'feedback_needed'),
     latestConfidence: latestDemoConfidence(inspectorDemoNotes.value),
     liveClaim: demoLiveClaim(),
+    noteDelivery: demoNoteDelivery(),
     jobs: inspectorJobs.value ? demoJobsProps() : undefined,
     codeReview: inspectorCodeReview,
     ...demoDuplicateProps(),
@@ -866,6 +904,16 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
     delegate(root, 'change', '[data-settings="ticket-inspector"] [name="inspector-live-claim"]', (_event, target) => {
       inspectorLiveClaim.value = (target as FormControl).value as InspectorLiveClaimDemo;
     }),
+  );
+  demoListeners.add(
+    delegate(
+      root,
+      'change',
+      '[data-settings="ticket-inspector"] [name="inspector-note-delivery"]',
+      (_event, target) => {
+        inspectorNoteDelivery.value = (target as FormControl).value as InspectorNoteDeliveryDemo;
+      },
+    ),
   );
   demoListeners.add(
     delegate(root, 'change', '[data-settings="ticket-inspector"] [name="inspector-duplicates"]', (_event, target) => {

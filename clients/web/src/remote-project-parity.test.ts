@@ -442,10 +442,14 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
         expect(holding.status, await holding.clone().text()).toBe(202);
         await expect.poll(() => isBusy(defined(first).id), DRIVE_POLL).toBe(true);
         const queuedDelivery = await reply(queued);
+        // HS2-XG3RP6: the delivery names why this session received it and who it is.
         expect(queuedDelivery).toEqual({
           status: 'queued',
           note_id: expect.any(String),
           connection_id: defined(first).id,
+          route: 'live_claim',
+          tool: defined(first).tool,
+          worker: `${defined(first).tool}-${defined(first).id}`,
         });
         expect(await turns(queued.slug)).toEqual([0, 0]);
         await heldTurn.release();
@@ -468,6 +472,9 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
           status: 'sent',
           note_id: chooser.note_id,
           connection_id: defined(second).id,
+          route: 'person_chose',
+          tool: defined(second).tool,
+          worker: `${defined(second).tool}-${defined(second).id}`,
         });
         await expect.poll(() => turns(choose.slug), DRIVE_POLL).toEqual([0, 1]);
         await expect.poll(() => isBusy(defined(second).id), DRIVE_POLL).toBe(false);

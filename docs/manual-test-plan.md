@@ -1719,6 +1719,12 @@ With the ticket store temporarily read-only, choose a session for a saved note:
 the session receives one reference, a retry is refused, and after restoring
 writes and restarting the server a retry still sends nothing while the ticket
 gains the delivery activity note (HS2-WKRFD5).
+HS2-XG3RP6: open two live AI terminals in one synthetic project.
+
+1. Let the newer one claim and release the ticket, then add a human note. Confirm that the newer terminal receives it, not the older primary.
+2. Confirm that the inspector shows **Sent to** followed by that tab's title and "It last worked on this ticket."
+3. Close that terminal and add another note. Confirm that the primary receives it and that the notice says the last session is not connected.
+4. From a shell in the checkout with the app running, run `HOTSHEET_ACTOR_ROLE=human hotsheet-cli edit <slug> --note …`. Confirm that the CLI prints the receiving session and why.
 
 ### Announcer audio on a real device (HS2-5PSQJQ)
 
