@@ -102,6 +102,33 @@ fn hs2_jv4n4m_drops_a_published_duplicate_and_a_repeat_pass_is_idempotent() {
     }
 }
 
+/// HS2-Y43EB5: with Git for Windows' default `core.autocrlf=true`, on any OS, the drop
+/// still happens. The upstream file is checked out through the clone's own line-ending
+/// filter, as `git merge --ff-only` would write it. The CRLF copy is not a local change:
+/// the tree is clean and a repeat pass has nothing to do.
+#[test]
+fn hs2_y43eb5_a_crlf_checkout_still_drops_the_duplicate_and_stays_clean() {
+    let (world, root) = World::new();
+    git_in(&root, &["config", "core.autocrlf", "true"]);
+    let local = strand(&world, &root, &["Sprint"]);
+    let status = sync_checkout(&root);
+    assert_dropped(&world, &root, &status, &local);
+    assert_eq!(
+        fs::read_to_string(root.join("lib.rs")).unwrap(),
+        "theirs\r\n"
+    );
+    assert_eq!(git_in(&root, &["show", "HEAD:lib.rs"]), "theirs");
+    assert_eq!(git_in(&root, &["status", "--porcelain"]), "");
+    assert_eq!(GroupRegistry::for_checkout(&root).names().unwrap().len(), 1);
+    let again = sync_checkout(&root);
+    assert_eq!(
+        (again.state, again.committed),
+        (RegistrySyncState::Synced, false),
+        "{again:?}"
+    );
+    assert_eq!(head(&root), world.remote_head());
+}
+
 #[test]
 fn hs2_jv4n4m_drops_several_stacked_duplicates_published_as_one_commit() {
     let (world, root) = World::new();

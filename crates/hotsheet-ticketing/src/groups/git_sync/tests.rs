@@ -30,6 +30,11 @@ fn write(root: &Path, path: &str, text: &str) {
 
 /// A bare remote and one clone of it with a first commit on `main`, tracking
 /// `origin/main`.
+///
+/// HS2-Y43EB5: Git for Windows sets `core.autocrlf=true` system-wide, so a checkout there
+/// writes CRLF copies of the LF blobs these tests commit and compare byte for byte. The
+/// seed and every clone opt out, so the assertions read committed content on every OS;
+/// `hs2_y43eb5_*` in `tests/jv4n4m_tests.rs` turns the Windows default back on deliberately.
 struct World {
     dir: tempfile::TempDir,
     remote: PathBuf,
@@ -46,6 +51,7 @@ impl World {
         let world = Self { dir, remote };
         let seed = world.dir.path().join("seed");
         git_in(world.dir.path(), &["init", "-q", "-b", "main", "seed"]);
+        git_in(&seed, &["config", "core.autocrlf", "false"]);
         write(&seed, ".gitignore", "/.hotsheet2/*\n!/.hotsheet2/groups/\n");
         write(&seed, "README.md", "code\n");
         git_in(&seed, &["add", "."]);
@@ -62,7 +68,14 @@ impl World {
     fn clone(&self, name: &str) -> PathBuf {
         git_in(
             self.dir.path(),
-            &["clone", "-q", self.remote.to_str().unwrap(), name],
+            &[
+                "clone",
+                "-q",
+                "-c",
+                "core.autocrlf=false",
+                self.remote.to_str().unwrap(),
+                name,
+            ],
         );
         self.dir.path().join(name)
     }
