@@ -107,6 +107,49 @@ bytes for those checks; do not rebuild for each linked ticket. A failed build
 retains its output and restores owned version stamps. Concurrent source edits
 are preserved and require manual reconciliation.
 
+### Linux packages on native runners (HS2-4AE0ZY)
+
+The producing Mac cannot build the Linux targets. The **Linux release
+artifacts** workflow (`.github/workflows/linux-release-artifacts.yml`) builds
+them on native `linux-x86_64` and `linux-arm64` runners, the same runners as the
+Platforms matrix. It can only be dispatched by hand. It has read-only contents
+permission, receives no secrets, restores no cache, and never creates a tag or
+release or publishes anything. Its only output is workflow artifacts, kept for 14 days.
+`scripts/release-workflow.test.mjs` pins this.
+
+Each job checks out the exact candidate SHA without persisted credentials,
+creates a detached linked worktree, installs the `clients/web` and `migrator`
+dependencies, and runs the same `npm run release:artifacts` with setup-node's
+official standalone Node as the bundled runtime. It then re-verifies the bytes
+from the output alone:
+
+- the three expected names are present;
+- `build-record.json` matches the SHA, version and target, with `signing: none`;
+- the extracted tar.gz `release-build.json` matches, and `hotsheet-cli`, `-server`, `-mcp` and `-migrate` report the exact version;
+- `SHA256SUMS` over the three files matches the build record.
+
+It writes `runner-evidence.json` with the runner image, the runner's glibc and
+the highest `GLIBC_` symbol version the shipped ELF files require (headless
+`runtime/bin` and the extracted AppImage `usr`). Use that value as the Linux
+baseline evidence for the `supported_baseline` check.
+
+```sh
+gh workflow run linux-release-artifacts.yml --ref main -f version=2.0.0-beta.1 -f sha=<full-candidate-sha>
+gh run watch <run-id> -i 120
+gh run download <run-id> --dir <new-linux-download-directory>
+cd <new-linux-download-directory>/linux-release-linux-x86_64 && sha256sum -c SHA256SUMS   # shasum -a 256 -c on macOS
+cd ../linux-release-linux-arm64 && sha256sum -c SHA256SUMS
+```
+
+Each `linux-release-<target>` artifact holds the AppImage, the headless tar.gz,
+the license inventory, `build-record.json`, `runner-evidence.json` and a
+per-target `SHA256SUMS`. Copy only the three `hotsheet2-<version>-<target>*`
+files per target into the assembly directory. Keep the build records and runner
+evidence with the acceptance evidence. The per-target `SHA256SUMS` is only for
+checking the download; assembly writes the release `SHA256SUMS`. Native Linux
+acceptance (clean install, upgrade, sidecar flow, licenses, baseline) is still
+witnessed on these downloaded bytes. Never rebuild them per check.
+
 ## Notarize the macOS candidate (maintainer)
 
 Notarization runs on the producing Mac at release time. It needs the

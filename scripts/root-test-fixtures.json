@@ -24,6 +24,7 @@
     ".github/workflows/ci-quick.yml": ["ci-cadence", "platform-matrix"],
     ".github/workflows/ci.yml": ["browser-engines", "ci-cadence", "gate-plan", "integration-batch", "platform-matrix", "throughput-baseline", "windows-cfg-check", "windows-crt-directives", "windows-crt-link-correlation"],
     ".github/workflows/platforms.yml": ["browser-engines", "platform-failure-report", "platform-matrix", "windows-crt-directives", "windows-crt-link-correlation"],
+    ".github/workflows/linux-release-artifacts.yml": ["release-workflow"],
     ".github/workflows/release.yml": ["platform-matrix", "release-workflow"],
     "Cargo.lock": ["release-version"],
     "Cargo.toml": ["platform-matrix", "release-version"],

@@ -1,0 +1,163 @@
+# HS2-4AE0ZY: build the beta Linux release bytes on native runners without publishing anything.
+# Only a native Linux host can run `npm run release:artifacts` for linux-x86_64 and linux-arm64, and
+# release.yml is tag-triggered and publishes. This workflow is dispatched by hand for an exact
+# candidate SHA and version. It runs the same builder from a linked worktree and uploads the bytes
+# as workflow artifacts only. The maintainer downloads them into the assembly directory
+# (docs/releasing.md). It has read-only contents permission, receives no secrets, restores no
+# cache, and creates no tag or release; scripts/release-workflow.test.mjs pins that (HS2-4AE0ZY).
+name: Linux release artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version, for example 2.0.0-beta.1'
+        type: string
+        required: true
+      sha:
+        description: 'Full 40-character candidate commit SHA'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-release-artifacts-${{ inputs.sha }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-latest
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      RELEASE_SHA: ${{ inputs.sha }}
+      RELEASE_TARGET: ${{ matrix.target }}
+      # linuxdeploy and the AppImage runtime are AppImages; the runner has no FUSE.
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - name: Validate the candidate identity
+        run: |
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::sha must be a full 40-character lowercase commit SHA"; exit 1; }
+          [[ "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[1-9][0-9]*)?$ ]] || { echo "::error::version must be X.Y.Z or X.Y.Z-beta.N"; exit 1; }
+          # Outside the checkout: the builder keeps release output out of the source worktree.
+          echo "CANDIDATE=$RUNNER_TEMP/candidate" >> "$GITHUB_ENV"
+          echo "OUTPUT=$RUNNER_TEMP/release-output/$RELEASE_TARGET" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.sha }}
+          path: source
+          persist-credentials: false
+
+      # The builder refuses the shipping checkout; it needs a separate linked worktree at the SHA.
+      - name: Create the linked artifact worktree
+        run: |
+          [ "$(git -C source rev-parse HEAD)" = "$RELEASE_SHA" ] || { echo "::error::checkout is not the candidate SHA"; exit 1; }
+          git -C source worktree add --detach "$CANDIDATE" "$RELEASE_SHA"
+
+      - name: Free runner disk
+        run: bash "$CANDIDATE/.github/scripts/free-runner-disk.sh"
+
+      - name: Install native build, WebKitGTK and AppImage dependencies
+        timeout-minutes: 30
+        run: bash "$CANDIDATE/.github/scripts/apt-install-retry.sh" libdav1d-dev meson ninja-build cmake nasm libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file
+
+      - name: Install the pinned toolchain
+        working-directory: ${{ runner.temp }}/candidate
+        run: rustup show
+
+      # setup-node's official standalone Node binary is the bundled runtime; its LICENSE sits beside it.
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: source/.nvmrc
+
+      - name: Install Node dependencies
+        working-directory: ${{ runner.temp }}/candidate
+        run: |
+          (cd clients/web && npm ci)
+          (cd migrator && npm ci)
+
+      - name: Build the release artifacts
+        working-directory: ${{ runner.temp }}/candidate
+        run: |
+          mkdir -p "$(dirname "$OUTPUT")"
+          npm run release:artifacts -- --version "$RELEASE_VERSION" --sha "$RELEASE_SHA" --output "$OUTPUT"
+
+      # Re-verify from the output bytes alone: names, versions, checksums and the glibc baseline.
+      - name: Verify the artifacts and record runner evidence
+        run: |
+          set -euo pipefail
+          cd "$OUTPUT"
+          prefix="hotsheet2-$RELEASE_VERSION-$RELEASE_TARGET"
+          assets=("$prefix.AppImage" "$prefix-headless.tar.gz" "$prefix-licenses.json")
+          for asset in "${assets[@]}"; do [ -s "$asset" ] || { echo "::error::missing $asset"; exit 1; }; done
+          sha256sum "${assets[@]}" | sort > SHA256SUMS
+          node -e '
+            const fs = require("node:fs");
+            const [version, sha, target] = process.argv.slice(1);
+            const record = JSON.parse(fs.readFileSync("build-record.json", "utf8"));
+            if (record.version !== version || record.source_sha !== sha || record.target !== target || record.signing !== "none") throw new Error("build record identity mismatch");
+            if (record.status !== "prepared-awaiting-native-acceptance") throw new Error(`unexpected build status ${record.status}`);
+            const sums = new Map(fs.readFileSync("SHA256SUMS", "utf8").trim().split("\n").map((line) => line.split(/\s+/).reverse()));
+            if (record.assets.length !== 3 || record.assets.some((asset) => sums.get(asset.name) !== asset.sha256)) throw new Error("SHA256SUMS differs from build-record.json");
+          ' "$RELEASE_VERSION" "$RELEASE_SHA" "$RELEASE_TARGET"
+          inspect="$(mktemp -d)"
+          tar -xzf "$prefix-headless.tar.gz" -C "$inspect/"
+          node -e '
+            const fs = require("node:fs");
+            const [file, version, sha, target] = process.argv.slice(1);
+            const build = JSON.parse(fs.readFileSync(file, "utf8"));
+            if (build.version !== version || build.source_sha !== sha || build.target !== target) throw new Error("release-build.json identity mismatch");
+          ' "$inspect/release-build.json" "$RELEASE_VERSION" "$RELEASE_SHA" "$RELEASE_TARGET"
+          for name in hotsheet-cli hotsheet-server hotsheet-mcp hotsheet-migrate; do
+            reported="$("$inspect/runtime/bin/$name" --version)"
+            echo "$name: $reported"
+            [[ "$reported" == *" $RELEASE_VERSION" ]] || { echo "::error::$name reports $reported"; exit 1; }
+          done
+          node_version="$("$inspect/runtime/bin/node" --version)"
+          appimage="$(mktemp -d)"
+          cp "$prefix.AppImage" "$appimage/"
+          (cd "$appimage" && chmod +x "$prefix.AppImage" && "./$prefix.AppImage" --appimage-extract >/dev/null)
+          glibc_required="$(find "$inspect/runtime/bin" "$appimage/squashfs-root/usr" -type f -exec sh -c 'file -b "$1" | grep -q "^ELF" && objdump -T "$1"' _ {} \; 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+          VERSION_NODE="$node_version" GLIBC_REQUIRED="$glibc_required" GLIBC_RUNNER="$(ldd --version | head -1)" KERNEL="$(uname -srm)" node -e '
+            const fs = require("node:fs");
+            const env = process.env;
+            const evidence = { schema: 1, target: env.RELEASE_TARGET, version: env.RELEASE_VERSION, source_sha: env.RELEASE_SHA, runner: { image_os: env.ImageOS ?? null, image_version: env.ImageVersion ?? null, kernel: env.KERNEL, glibc: env.GLIBC_RUNNER }, glibc_required: env.GLIBC_REQUIRED, bundled_node: env.VERSION_NODE, workflow_run: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}` };
+            fs.writeFileSync("runner-evidence.json", `${JSON.stringify(evidence, null, 2)}\n`);
+            console.log(JSON.stringify(evidence, null, 2));
+          '
+          sha256sum -c SHA256SUMS
+          rm -rf "$inspect" "$appimage"
+
+      - name: Upload the release artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-release-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/release-output/${{ matrix.target }}/hotsheet2-*.AppImage
+            ${{ runner.temp }}/release-output/${{ matrix.target }}/hotsheet2-*-headless.tar.gz
+            ${{ runner.temp }}/release-output/${{ matrix.target }}/hotsheet2-*-licenses.json
+            ${{ runner.temp }}/release-output/${{ matrix.target }}/build-record.json
+            ${{ runner.temp }}/release-output/${{ matrix.target }}/runner-evidence.json
+            ${{ runner.temp }}/release-output/${{ matrix.target }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

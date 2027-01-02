@@ -3,11 +3,13 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { CORE_TARGETS } from './platform-matrix.mjs';
 import { assetDigest } from './release-artifact-manifest.mjs';
 import { RELEASE_CONFIG, releaseAssetFixture } from './release-artifact-test-fixture.mjs';
 import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+const linuxArtifacts = readFileSync(new URL('../.github/workflows/linux-release-artifacts.yml', import.meta.url), 'utf8');
 const inline = workflow.split('          script: |\n')[1]?.split('\n        env:')[0].split('\n').map((line) => line.slice(12)).join('\n');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const execute = new AsyncFunction('require', 'github', 'context', 'core', 'fetch', 'process', inline);
@@ -101,4 +103,33 @@ test('HS2-7MGYJQ actual inline publisher refuses changed draft during verificati
   const target = publisher(t);
   target.annotated.object.sha = 'c'.repeat(40);
   await assert.rejects(target.run(), /candidate mismatch/);
+});
+
+test('HS2-4AE0ZY Linux release artifact workflow is dispatch-only, read-only and never publishes', ROOT_TEST_OPTIONS, () => {
+  const lines = linuxArtifacts.split('\n');
+  const code = lines.filter((line) => !line.trimStart().startsWith('#')).join('\n');
+  // Dispatch only: no push, tag, schedule, pull request or workflow_call trigger.
+  assert.match(code, /\non:\n  workflow_dispatch:\n    inputs:\n/);
+  assert.equal(code.split('\non:\n')[1].split(/\n(?=\S)/)[0].split('\n').filter((line) => /^  [a-z_]+:/.test(line)).join(','), '  workflow_dispatch:');
+  assert.doesNotMatch(code, /^ *(push|pull_request|pull_request_target|schedule|workflow_call|workflow_run|repository_dispatch|release):/m);
+  // Exactly one permissions block, top level, contents read; no job widens it.
+  assert.equal((code.match(/permissions:/g) ?? []).length, 1);
+  assert.match(code, /\npermissions:\n  contents: read\n\n/);
+  assert.doesNotMatch(code, /: write\b|write-all|id-token|attestations:|packages:/);
+  // No signing or other secrets, no cache, and no credentials left in the checkout.
+  assert.doesNotMatch(code, /secrets[.:]|APPLE_|GPG|gpg|actions\/cache|cache:/);
+  assert.match(code, /uses: actions\/checkout@v5\n        with:\n          ref: \$\{\{ inputs\.sha \}\}\n          path: source\n          persist-credentials: false\n/);
+  // No release, tag, push or publishing step of any kind; artifacts are the only output.
+  assert.doesNotMatch(code, /github-script|gh release|gh api|git tag|git push|createRelease|updateRelease|uploadReleaseAsset|createRef|action-gh-release|upload-release-asset|npm publish|release:beta|release:assemble|npm run release(?!:artifacts)/);
+  assert.deepEqual([...code.matchAll(/uses: ([^\s]+)/g)].map((match) => match[1]).sort(), ['actions/checkout@v5', 'actions/setup-node@v5', 'actions/upload-artifact@v6']);
+  // Inputs reach shell only through env, never interpolated into a script.
+  for (const block of code.split(/\n      - /).filter((step) => /\n        run: \|/.test(step) || /\n        run: [^|]/.test(step))) assert.doesNotMatch(block.split(/\n        run:/)[1], /\$\{\{/);
+  // Same builder, from a linked worktree at the exact candidate, on the platform matrix's native Linux runners.
+  assert.match(code, /git -C source worktree add --detach "\$CANDIDATE" "\$RELEASE_SHA"/);
+  assert.match(code, /npm run release:artifacts -- --version "\$RELEASE_VERSION" --sha "\$RELEASE_SHA" --output "\$OUTPUT"/);
+  assert.doesNotMatch(code, /--unsigned|--dry-run/);
+  const matrix = [...code.matchAll(/- target: (\S+)\n\s+runner: (\S+)/g)].map((match) => [match[1], match[2]]);
+  assert.deepEqual(matrix, CORE_TARGETS.filter((target) => target.os === 'linux').map((target) => [target.target, target.runner]));
+  for (const name of ['.AppImage', '-headless.tar.gz', '-licenses.json', 'build-record.json', 'runner-evidence.json', 'SHA256SUMS']) assert.ok(code.includes(`\${{ matrix.target }}/${name.startsWith('-') || name.startsWith('.') ? `hotsheet2-*${name}` : name}\n`), `uploads ${name}`);
+  assert.match(code, /sha256sum -c SHA256SUMS/);
 });

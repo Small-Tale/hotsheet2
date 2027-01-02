@@ -9018,6 +9018,8 @@ The `scripts/release*.test.mjs` suites cover version/lock preservation, numeric 
 
 These controls do not establish signed native installer, clean-account, upgrade, Linux-baseline or hosted all-platform acceptance. Those witnesses remain in [the manual release plan](manual-test-plan.md#public-beta-package-acceptance-hs2-y17v12) and the exact candidate's build records. No live release or private signing material is used by these tests.
 
+HS2-4AE0ZY adds `release-workflow.test.mjs # HS2-4AE0ZY`, which pins the Linux release artifact workflow. The workflow may only be dispatched by hand, the single permissions block is `contents: read`, and it references no secrets, caches or persisted checkout credentials. It has no release, tag, push or publish step, and uses only checkout, setup-node and upload-artifact. Inputs reach shell only through env. It runs `release:artifacts` from a linked worktree on the platform matrix's native Linux runners, and it uploads the three assets, build record, runner evidence and a checked `SHA256SUMS`. A real native dispatch-equivalent run (temporary branch, recorded on the ticket) is the build evidence; Linux native acceptance stays manual.
+
 HS2-5KDGMJ adds the inline `codesign` requirement boundary to `release-native.test.mjs`: app and headless paths retain strict verification, the exact Apple team and Developer ID requirement, one argument for paths with spaces, and failure propagation. The actual macOS signer parser and publisher checks remain native evidence, separate from notarization or clean-account acceptance.
 
 ### Unconfirmed Codex question delivery (HS2-M6VHW4)
